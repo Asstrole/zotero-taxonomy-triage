@@ -1914,7 +1914,7 @@
     };
 
     let dlg = null;
-    const features = "chrome,dialog=no,dependent,centerscreen,resizable,width=880,height=740" + (modal ? ",modal" : "");
+    const features = "chrome,dialog,dependent,centerscreen,resizable,width=880,height=740" + (modal ? ",modal" : "");
     dlg = win.openDialog("chrome://taxonomy-triage/content/batch.xhtml", "tpt-batch-queue", features, io);
     try {
       dlg?.focus?.();

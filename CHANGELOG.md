@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.4.3 — 2026-12-13
+
+- **Fixed Linux KDE/Wayland Batch Window Stacking (`dialog,dependent`):** Removed `dialog=no` from `openBatchDialog()` window features so Gecko/GTK3 registers the non-modal Batch Queue window as a genuine Wayland transient child (`xdg_toplevel.set_parent`) of Zotero's main window — keeping it visible in front of Zotero whenever temporary PDF reader tabs open/close during batch extraction.
+
 ## v1.4.2 — 2026-12-13
 
 - **Fixed `+ Attach Selected Zotero Item` Inside Standalone Objectives Dialog:** Passed `Zotero`, `Services`, `Components`, and `getSelectedItems` cleanly into `objectives.xhtml` via dialog arguments (fixing `Attach failed: Zotero is not defined` inside the modal Research Objectives dialog), and added a quick item selector when multiple library items are currently selected (e.g., when opened from a multi-select Batch Queue).
