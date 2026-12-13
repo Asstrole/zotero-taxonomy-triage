@@ -610,7 +610,7 @@
   }
 
   function buildGeminiRequest(cfg, prompt) {
-    const model = encodeURIComponent(String(cfg.model || "gemini-2.5-flash").trim() || "gemini-2.5-flash");
+    const model = encodeURIComponent(String(cfg.model || "gemini-3.5-flash-lite").trim() || "gemini-3.5-flash-lite");
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
     const headers = {
       "Content-Type": "application/json",

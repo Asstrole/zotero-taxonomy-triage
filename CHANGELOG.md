@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.1.1 — 2026-12-13
+
+- **Updated Default Gemini Model (`gemini-3.5-flash-lite`):** Switched the default Gemini model ID from deprecated `gemini-2.5-flash` (which returns HTTP 404 for new Google AI Studio keys) to `gemini-3.5-flash-lite`, synced byte-identical `triage-core.js`, and updated the API key placeholder to reflect both `AIza...` and `AQ....` Google AI Studio keys.
+
 ## v1.1.0 — 2026-12-13
 
 - **PDF Reader Toolbar & Annotation Context Menu:** Added a 1-click `🧠` **Analyze PDF…** button (`extensions.taxonomy-triage.toolbar.button`, default on) to the Zotero 7 PDF Reader toolbar right alongside Taxonomy Note-Taker's `📊` summary button, plus right-click actions on PDF annotations.

@@ -31,7 +31,7 @@ Optional, **verbatim-grounded AI first-pass PDF auto-highlighter** and **colored
 
 - **Explicit Trigger Only:** PDF text is sent to your chosen endpoint **only** when you click **Analyze PDF…**. Nothing runs automatically in the background.
 - **Two Provider Modes:**
-  1. **Google Gemini API** (e.g., `gemini-2.5-flash`) — structured JSON schema output (`responseMimeType: "application/json"`, thinking-part safe).
+  1. **Google Gemini API** (e.g., `gemini-3.5-flash-lite`) — structured JSON schema output (`responseMimeType: "application/json"`, thinking-part safe).
   2. **OpenAI-Compatible / 100% Local Private LLM** — works with OpenAI, OpenRouter, Groq, or **local Ollama (`http://localhost:11434/v1`) / LM Studio** with zero API key so PDFs never leave your computer.
 - **Credential Storage:** Zotero stores extension preferences (including cloud API keys) in plain text inside your profile's `prefs.js`. Choose local Ollama or LM Studio if you prefer not to store cloud API keys.
 - **Reader Tab Behavior:** Running **Analyze PDF…** from the library tree briefly opens the PDF in a reader tab to extract exact coordinates via PDF.js and closes it automatically afterward while restoring your previous tab (configurable in Settings).
@@ -66,8 +66,8 @@ Optional, **verbatim-grounded AI first-pass PDF auto-highlighter** and **colored
 1. Generate a Gemini API key in Google AI Studio.
 2. In Zotero **Settings → Taxonomy PDF Triage**:
    - **AI provider:** `Google Gemini API`
-   - **Gemini API key:** paste your `AIza...` key
-   - **Gemini model:** `gemini-2.5-flash`
+   - **Gemini API key:** paste your Google AI Studio key (`AIza...` or `AQ....`)
+   - **Gemini model:** `gemini-3.5-flash-lite`
    - Click **Test connection**.
 
 ### Inspect, Apply, or Roll Back

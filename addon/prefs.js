@@ -4,7 +4,7 @@
 // "gemini" | "openai"
 pref("extensions.taxonomy-triage.provider", "gemini");
 pref("extensions.taxonomy-triage.gemini.apiKey", "");
-pref("extensions.taxonomy-triage.gemini.model", "gemini-2.5-flash");
+pref("extensions.taxonomy-triage.gemini.model", "gemini-3.5-flash-lite");
 
 pref("extensions.taxonomy-triage.openai.baseURL", "http://localhost:11434/v1");
 pref("extensions.taxonomy-triage.openai.apiKey", "");
