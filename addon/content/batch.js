@@ -207,6 +207,28 @@ window.TaxonomyTriageBatch = (function () {
     }
   }
 
+  function showRowErrorDetails(r) {
+    if (!r || !r.errorInfo) return;
+    const info = r.errorInfo;
+    const report = [
+      `Item: ${info.title}`,
+      `Model: ${info.model || "(unknown)"}`,
+      `Stage: ${info.stage || "(unknown)"}`,
+      `Error: ${info.message || "(no details)"}`,
+      info.stack ? `\nStack:\n${info.stack}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    if (io && typeof io.onShowErrorDetails === "function") {
+      io.onShowErrorDetails(window, info.title, report);
+      return;
+    }
+    try {
+      window.alert(report);
+    } catch (_) {}
+  }
+
   function setRowState(r, state, statusText, detailText, pct) {
     r.state = state;
     if (r.rowEl) {
@@ -218,6 +240,9 @@ window.TaxonomyTriageBatch = (function () {
     if (r.detailEl && detailText != null) {
       r.detailEl.textContent = detailText;
       r.detailEl.title = detailText;
+    }
+    if (r.errBtnEl) {
+      r.errBtnEl.hidden = state !== "error";
     }
     if (r.progEl && pct != null) {
       r.progEl.value = Math.max(0, Math.min(100, Math.round(pct)));
@@ -350,6 +375,8 @@ window.TaxonomyTriageBatch = (function () {
         }
 
         setRowState(r, "running", "🔄 Starting…", "Opening PDF…", 5);
+        r.lastStage = "starting";
+        r.errorInfo = null;
 
         try {
           const res = await io.processItem(r.target, {
@@ -364,6 +391,7 @@ window.TaxonomyTriageBatch = (function () {
             onProgress: (info) => {
               if (cancelled) return;
               const phase = info.phase || "";
+              if (phase) r.lastStage = info.detail || phase;
               const pct = info.pct != null ? info.pct : 15;
               const statusTxt = info.status || "🔄 Working…";
               const detailTxt = info.detail || "";
@@ -418,7 +446,15 @@ window.TaxonomyTriageBatch = (function () {
           } else {
             totals.errors++;
             totals.done++;
-            setRowState(r, "error", "⚠️ Error", err && err.message ? err.message : String(err), 100);
+            const msg = err && err.message ? err.message : String(err);
+            r.errorInfo = {
+              title: r.target.title || "Untitled PDF",
+              model: io.modelLabel || "",
+              stage: r.lastStage || mode,
+              message: msg,
+              stack: err && err.stack ? String(err.stack).slice(0, 900) : "",
+            };
+            setRowState(r, "error", "⚠️ Error", msg, 100);
           }
         }
 
@@ -595,6 +631,13 @@ window.TaxonomyTriageBatch = (function () {
         statusEl.className = "tpt-brow-status";
         statusEl.textContent = "⏳ Queued";
         top.appendChild(statusEl);
+
+        const errBtnEl = document.createElementNS(NS, "button");
+        errBtnEl.type = "button";
+        errBtnEl.className = "tpt-mini-btn tpt-err-btn";
+        errBtnEl.textContent = "Details…";
+        errBtnEl.hidden = true;
+        top.appendChild(errBtnEl);
         rowEl.appendChild(top);
 
         const bottom = document.createElementNS(NS, "div");
@@ -616,12 +659,22 @@ window.TaxonomyTriageBatch = (function () {
           target: t,
           checked: true,
           state: "queued",
+          lastStage: "",
+          errorInfo: null,
           rowEl,
           cbEl: cb,
           statusEl,
+          errBtnEl,
           progEl,
           detailEl,
         };
+        errBtnEl.addEventListener("click", () => showRowErrorDetails(rec));
+        statusEl.addEventListener("click", () => {
+          if (rec.state === "error") showRowErrorDetails(rec);
+        });
+        detailEl.addEventListener("click", () => {
+          if (rec.state === "error") showRowErrorDetails(rec);
+        });
         cb.addEventListener("change", () => {
           rec.checked = cb.checked;
           updateQueueHeader();

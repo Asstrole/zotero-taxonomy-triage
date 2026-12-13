@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.2 — 2026-12-13
+
+- **Fixed `+ Attach Selected Zotero Item` Inside Standalone Objectives Dialog:** Passed `Zotero`, `Services`, `Components`, and `getSelectedItems` cleanly into `objectives.xhtml` via dialog arguments (fixing `Attach failed: Zotero is not defined` inside the modal Research Objectives dialog), and added a quick item selector when multiple library items are currently selected (e.g., when opened from a multi-select Batch Queue).
+- **Fixed Batch Queue Slipping Behind Zotero During PDF Extraction:** Marked the Batch Queue and Objectives windows `dependent` on Zotero's main window (transient parent on Linux Wayland/KDE, X11, macOS, and Windows) and gently restores Batch Queue focus after each temporary PDF reader tab closes ONLY when Zotero itself is the active application (never stealing focus from other apps).
+- **Resilient Dense-Paper JSON Parsing & Clickable Error Diagnostics (`triage-core.js`):** Raised Gemini `maxOutputTokens` from `8192` → `32768` (preventing thinking models like `gemini-3.8-flash` from truncating JSON mid-array on dense policy papers) and Anthropic `max_tokens` to `16384`, added graceful truncated-JSON highlight salvage + 1 automatic chunk retry on malformed JSON, and made Batch error rows clickable (`Details…`) with a 1-click **Copy Error Details** button.
+
 ## v1.4.1 — 2026-12-13
 
 - **Fixed Zotero 7 XUL Dropdown Overflow Glitch:** Replaced all `<html:select>` elements across `batch.xhtml`, `preview.xhtml`, and `preferences.xhtml` with native Zotero XUL `<menulist><menupopup><menuitem>` controls (with `chrome://global/skin/global.css`), eliminating option text bleed/overlap on Linux Wayland/KDE, macOS, and Windows.

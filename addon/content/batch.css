@@ -330,6 +330,18 @@ window, html, body, #tpt-batch-root {
 
 .tpt-brow.is-error .tpt-brow-detail {
   color: #fca5a5;
+  white-space: normal;
+  word-break: break-word;
+  cursor: pointer;
+}
+
+.tpt-brow.is-error .tpt-brow-status {
+  cursor: pointer;
+}
+
+.tpt-err-btn {
+  border-color: #b84444;
+  color: #fecaca;
 }
 
 #tpt-batch-actions {

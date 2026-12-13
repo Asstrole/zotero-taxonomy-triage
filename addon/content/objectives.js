@@ -14,6 +14,18 @@ window.TaxonomyTriageObjectives = (function () {
     return (io && io.api) || (typeof Zotero !== "undefined" && Zotero.TaxonomyTriage && Zotero.TaxonomyTriage.api) || null;
   }
 
+  function getZotero() {
+    return (io && io.Zotero) || (typeof Zotero !== "undefined" ? Zotero : null);
+  }
+
+  function getServices() {
+    return (io && io.Services) || (typeof Services !== "undefined" ? Services : null);
+  }
+
+  function getComponents() {
+    return (io && io.Components) || (typeof Components !== "undefined" ? Components : null);
+  }
+
   function setStatus(msg) {
     const node = el("tpt-obj-status");
     if (!node) return;
@@ -159,15 +171,43 @@ window.TaxonomyTriageObjectives = (function () {
 
       const btnSel = document.createElementNS(NS, "button");
       btnSel.type = "button";
+      btnSel.className = "tpt-btn-attach-selected";
       btnSel.textContent = "+ Attach Selected Zotero Item";
       btnSel.addEventListener("click", async () => {
         try {
-          const sel = Zotero.getMainWindow()?.ZoteroPane?.getSelectedItems?.() || [];
+          const z = getZotero();
+          const srv = getServices();
+          const rawSel =
+            (io && typeof io.getSelectedItems === "function" ? io.getSelectedItems() : null) ||
+            (api && typeof api.getSelectedItems === "function" ? api.getSelectedItems() : null) ||
+            z?.getMainWindow()?.ZoteroPane?.getSelectedItems?.() ||
+            [];
+          const sel = Array.isArray(rawSel) ? rawSel.filter((it) => it && !it.isAnnotation?.()) : [];
           if (!sel.length) {
-            setStatus("Select an article or note in Zotero's main library pane first.");
+            setStatus("Select an article or note in Zotero's main library pane first (or use '+ Search Zotero Item / Note…').");
             return;
           }
-          const ctx = await api.extractZoteroItemContext(sel[0]);
+          let targetItem = sel[0];
+          if (sel.length > 1 && srv?.prompt?.select) {
+            const labels = sel.map((it) => {
+              try {
+                return String(it.getField?.("title") || it.getDisplayTitle?.() || it.key || "Zotero Item").slice(0, 90);
+              } catch (_) {
+                return String(it.key || "Zotero Item");
+              }
+            });
+            const picked = { value: 0 };
+            const ok = srv.prompt.select(
+              window,
+              "Choose Selected Zotero Item",
+              `${sel.length} items are currently selected in Zotero. Pick which one to attach as framework context:`,
+              labels,
+              picked
+            );
+            if (!ok || !sel[picked.value]) return;
+            targetItem = sel[picked.value];
+          }
+          const ctx = await api.extractZoteroItemContext(targetItem);
           if (!ctx) return;
           const list = Array.isArray(profiles[idx].sources) ? profiles[idx].sources : (profiles[idx].sources = []);
           const existing = list.find((s) => s.key === ctx.key);
@@ -187,8 +227,9 @@ window.TaxonomyTriageObjectives = (function () {
       btnSearch.textContent = "+ Search Zotero Item / Note…";
       btnSearch.addEventListener("click", async () => {
         try {
+          const srv = getServices();
           const qObj = { value: "" };
-          const ok = Services.prompt.prompt(
+          const ok = srv.prompt.prompt(
             window,
             "Attach Zotero Article or Note",
             "Enter author, title, year, or keyword (leave blank to browse selected & recent items):",
@@ -203,7 +244,7 @@ window.TaxonomyTriageObjectives = (function () {
             return;
           }
           const picked = { value: 0 };
-          const selOk = Services.prompt.select(
+          const selOk = srv.prompt.select(
             window,
             "Select Zotero Context Source",
             "Choose an article or note to attach as framework context:",
@@ -326,8 +367,9 @@ window.TaxonomyTriageObjectives = (function () {
       try {
         if (!api?.exportObjectivesJSON) return;
         const json = JSON.stringify(api.exportObjectivesJSON(), null, 2);
-        Components.classes["@mozilla.org/widget/clipboardhelper;1"]
-          .getService(Components.interfaces.nsIClipboardHelper)
+        const comp = getComponents();
+        comp.classes["@mozilla.org/widget/clipboardhelper;1"]
+          .getService(comp.interfaces.nsIClipboardHelper)
           .copyString(json);
         setStatus("Copied Research Objectives JSON to clipboard.");
       } catch (e) {
@@ -337,8 +379,9 @@ window.TaxonomyTriageObjectives = (function () {
     el("tpt-obj-import")?.addEventListener("click", () => {
       try {
         if (!api?.importObjectivesJSON) return;
+        const srv = getServices();
         const input = { value: "" };
-        const ok = Services.prompt.prompt(
+        const ok = srv.prompt.prompt(
           window,
           "Import Research Objectives JSON",
           "Paste a { version: 1, objectives: [ ... ] } JSON:",

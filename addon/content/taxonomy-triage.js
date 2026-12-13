@@ -1654,9 +1654,13 @@
     const win = parentWin || Zotero.getMainWindow();
     const io = {
       api: Zotero.TaxonomyTriage?.api || null,
+      Zotero,
+      Services,
+      Components,
+      getSelectedItems: () => getSelectedItemsFallback(),
       onDone,
     };
-    const features = "chrome,dialog,centerscreen,resizable,width=720,height=720" + (modal ? ",modal" : "");
+    const features = "chrome,dialog,dependent,centerscreen,resizable,width=720,height=720" + (modal ? ",modal" : "");
     const dlg = win.openDialog("chrome://taxonomy-triage/content/objectives.xhtml", "tpt-objectives-editor", features, io);
     try {
       dlg?.focus?.();
@@ -1679,6 +1683,29 @@
       activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
       onShowGuide: (parentWin) => showObjectivesGuide(parentWin),
       onManageObjectives: (parentWin) => openObjectivesDialog({ parentWin, modal: true }),
+      onShowErrorDetails: (parentWin, itemTitle, reportText) => {
+        const flags =
+          Services.prompt.BUTTON_POS_0 * Services.prompt.BUTTON_TITLE_OK +
+          Services.prompt.BUTTON_POS_1 * Services.prompt.BUTTON_TITLE_IS_STRING;
+        const btn = Services.prompt.confirmEx(
+          parentWin || win,
+          `Batch Error Details — ${itemTitle}`,
+          reportText,
+          flags,
+          null,
+          "Copy Error Details",
+          null,
+          null,
+          {}
+        );
+        if (btn === 1) {
+          try {
+            Components.classes["@mozilla.org/widget/clipboardhelper;1"]
+              .getService(Components.interfaces.nsIClipboardHelper)
+              .copyString(reportText);
+          } catch (_) {}
+        }
+      },
       obsidianUri: att ? buildObsidianVisualBookUri(att, { mode: "ai" }) : "",
       result: null,
     };
@@ -1747,6 +1774,29 @@
       activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
       onShowGuide: (parentWin) => showObjectivesGuide(parentWin),
       onManageObjectives: (parentWin) => openObjectivesDialog({ parentWin, modal: true }),
+      onShowErrorDetails: (parentWin, itemTitle, reportText) => {
+        const flags =
+          Services.prompt.BUTTON_POS_0 * Services.prompt.BUTTON_TITLE_OK +
+          Services.prompt.BUTTON_POS_1 * Services.prompt.BUTTON_TITLE_IS_STRING;
+        const btn = Services.prompt.confirmEx(
+          parentWin || win,
+          `Batch Error Details — ${itemTitle}`,
+          reportText,
+          flags,
+          null,
+          "Copy Error Details",
+          null,
+          null,
+          {}
+        );
+        if (btn === 1) {
+          try {
+            Components.classes["@mozilla.org/widget/clipboardhelper;1"]
+              .getService(Components.interfaces.nsIClipboardHelper)
+              .copyString(reportText);
+          } catch (_) {}
+        }
+      },
       validateLlm: () => (llmOverride ? "" : validateLlmConfig()),
       onConfigError: (parentWin, msg) => {
         Services.prompt.alert(parentWin || win, "Taxonomy PDF Triage", msg);
@@ -1797,6 +1847,12 @@
           onStage: (stage) => {
             if (stage === "extracting") {
               onProgress?.({ phase: "extract", status: "🔄 Extracting…", detail: "Extracting PDF text layer", pct: 10 });
+            } else if (stage === "analyzing") {
+              try {
+                if (dlg && !dlg.closed && Services.focus?.activeWindow === win) {
+                  dlg.focus();
+                }
+              } catch (_) {}
             }
           },
           onRetry: ({ attempt, maxRetries, delayMs, status }) => {
@@ -1857,8 +1913,9 @@
       summary: null,
     };
 
-    const features = "chrome,dialog=no,centerscreen,resizable,width=880,height=740" + (modal ? ",modal" : "");
-    const dlg = win.openDialog("chrome://taxonomy-triage/content/batch.xhtml", "tpt-batch-queue", features, io);
+    let dlg = null;
+    const features = "chrome,dialog=no,dependent,centerscreen,resizable,width=880,height=740" + (modal ? ",modal" : "");
+    dlg = win.openDialog("chrome://taxonomy-triage/content/batch.xhtml", "tpt-batch-queue", features, io);
     try {
       dlg?.focus?.();
     } catch (_) {}
@@ -2471,6 +2528,7 @@
       exportObjectivesJSON,
       importObjectivesJSON,
       searchLibrarySources,
+      getSelectedItems: getSelectedItemsFallback,
       extractZoteroItemContext,
       autoFindLibrarySourcesForProfile,
       distillProfileFrameworkBrief,

@@ -1002,7 +1002,7 @@
       ],
       generationConfig: {
         temperature: 0.2,
-        maxOutputTokens: 8192,
+        maxOutputTokens: 32768,
         responseMimeType: "application/json",
         responseSchema: prompt.schema,
       },
@@ -1032,7 +1032,7 @@
       'Respond ONLY with a single valid JSON object in this exact shape: {"highlights":[{"id":"h1","page":1,"slot":"1","quote":"verbatim sentence from page","reason":"brief explanation"}],"takeaways":[{"slot":"1","text":"synthesized takeaway","highlightIds":["h1"]}]}.';
     const bodyObj = {
       model: String(cfg.model || DEFAULT_ANTHROPIC_MODEL).trim() || DEFAULT_ANTHROPIC_MODEL,
-      max_tokens: 8192,
+      max_tokens: 16384,
       temperature: 0.2,
       system: prompt.system + "\n\n" + jsonExample,
       messages: [
@@ -1295,20 +1295,93 @@
     }
   }
 
+  function extractBalancedObjectsFromArray(src, keyName) {
+    const keyRe = new RegExp(`"${keyName}"\\s*:\\s*\\[`);
+    const m = keyRe.exec(src);
+    if (!m) return [];
+    let i = m.index + m[0].length;
+    const items = [];
+    let inStr = false;
+    let esc = false;
+    let objStart = -1;
+    let depth = 0;
+
+    for (; i < src.length; i++) {
+      const ch = src[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === "\\") esc = true;
+        else if (ch === '"') inStr = false;
+        continue;
+      }
+      if (ch === '"') {
+        inStr = true;
+        continue;
+      }
+      if (ch === "{") {
+        if (depth === 0) objStart = i;
+        depth++;
+      } else if (ch === "}") {
+        if (depth > 0) {
+          depth--;
+          if (depth === 0 && objStart !== -1) {
+            try {
+              const parsed = JSON.parse(src.slice(objStart, i + 1));
+              if (parsed && typeof parsed === "object") items.push(parsed);
+            } catch (_) {}
+            objStart = -1;
+          }
+        }
+      } else if (ch === "]" && depth === 0) {
+        break;
+      }
+    }
+    return items;
+  }
+
   function parseLLMJson(text) {
     let s = String(text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
     const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(s);
     if (fence) s = fence[1].trim();
+    else if (/^```(?:json)?\s*/i.test(s)) {
+      s = s.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    }
     const first = s.indexOf("{");
-    const last = s.lastIndexOf("}");
-    if (first === -1 || last === -1 || last < first) {
+    if (first === -1) {
       throw new Error("No JSON object found in LLM response");
     }
-    const obj = JSON.parse(s.slice(first, last + 1));
-    return {
-      highlights: Array.isArray(obj.highlights) ? obj.highlights : [],
-      takeaways: Array.isArray(obj.takeaways) ? obj.takeaways : [],
-    };
+    const last = s.lastIndexOf("}");
+    let parseErr = null;
+    if (last >= first) {
+      try {
+        const obj = JSON.parse(s.slice(first, last + 1));
+        return {
+          highlights: Array.isArray(obj.highlights) ? obj.highlights : [],
+          takeaways: Array.isArray(obj.takeaways) ? obj.takeaways : [],
+        };
+      } catch (e) {
+        parseErr = e;
+      }
+    } else {
+      parseErr = new Error("Truncated JSON response (missing closing brace)");
+    }
+
+    // Graceful salvage for truncated JSON (e.g., MAX_TOKENS cut off mid-array)
+    const slice = s.slice(first);
+    const salvagedHl = extractBalancedObjectsFromArray(slice, "highlights").filter(
+      (h) => h && typeof h.quote === "string" && h.quote.trim() && h.slot != null
+    );
+    const salvagedTw = extractBalancedObjectsFromArray(slice, "takeaways").filter(
+      (t) => t && typeof t.text === "string" && t.text.trim() && t.slot != null
+    );
+    if (salvagedHl.length > 0) {
+      return {
+        highlights: salvagedHl,
+        takeaways: salvagedTw,
+        salvaged: true,
+      };
+    }
+    throw parseErr || new Error("Malformed JSON in LLM response");
   }
 
   // ── Verbatim Triage Pipeline ──────────────────────────────────────────────
@@ -1356,8 +1429,21 @@
         maxPerPage: opts.maxPerPage,
         activeProfiles: opts.activeProfiles || null,
       });
-      const raw = await llm(prompt, chunk);
-      const parsed = parseLLMJson(raw);
+      let parsed = null;
+      for (let parseTry = 0; parseTry < 2; parseTry++) {
+        if (typeof isCancelled === "function" && isCancelled()) {
+          throw new Error("Triage cancelled");
+        }
+        const raw = await llm(prompt, chunk);
+        try {
+          parsed = parseLLMJson(raw);
+          break;
+        } catch (parseErr) {
+          if (parseTry === 1) {
+            throw new Error(`Chunk ${k + 1}/${chunks.length} returned malformed/truncated JSON: ${parseErr.message || parseErr}`);
+          }
+        }
+      }
 
       const idMap = new Map();
       const chunkPageSet = new Set(chunk.pages);

@@ -425,7 +425,7 @@ describe("triage-core", () => {
 
   it("handles Gemini thought parts, reasoning <think> blocks, colored Zotero <blockquote> boxes, and ZotLit indexedKeys", () => {
     const gemReq = core.buildGeminiRequest({ apiKey: "k", model: "gemini-2.5-flash" }, { system: "s", user: "u", schema: { type: "OBJECT" } });
-    assert.equal(JSON.parse(gemReq.body).generationConfig.maxOutputTokens, 8192);
+    assert.equal(JSON.parse(gemReq.body).generationConfig.maxOutputTokens, 32768);
 
     const gemText = core.extractGeminiText({
       candidates: [
@@ -690,5 +690,36 @@ describe("triage-core", () => {
     assert.equal(core.isLocalLLM({ provider: "openai", baseURL: "http://127.0.0.1:1234/v1" }), true);
     assert.equal(core.isLocalLLM({ provider: "openai", baseURL: "https://api.openai.com/v1" }), false);
     assert.equal(core.isLocalLLM({ provider: "gemini" }), false);
+
+    // Truncated JSON salvage (e.g., Gemini MAX_TOKENS cut off mid-array)
+    const truncated = `{
+      "highlights": [
+        {"id":"h1","page":1,"slot":"4","quote":"Survey responses from 212 gardeners confirm trust gains.","reason":"Key empirical finding"},
+        {"id":"h2","page":2,"slot":"7","quote":"Future studies should test longitudinal durability.","reason":"Future direction"},
+        {"id":"h3","page":2,"slot":"2","quote":"Incomplete truncated sentence`;
+    const salvaged = core.parseLLMJson(truncated);
+    assert.equal(salvaged.salvaged, true);
+    assert.equal(salvaged.highlights.length, 2);
+    assert.equal(salvaged.highlights[0].id, "h1");
+    assert.equal(salvaged.highlights[1].slot, "7");
+
+    // runTriage automatically retries once on completely broken chunk JSON
+    let jsonTries = 0;
+    const retryPlan = await core.runTriage({
+      pages: [textPage],
+      taxonomy: core.resolveTaxonomy(),
+      llm: async () => {
+        jsonTries++;
+        if (jsonTries === 1) return '{"highlights": [BROKEN';
+        return JSON.stringify({
+          highlights: [
+            { id: "h1", page: 1, slot: "4", quote: "Substantive scholarly findings from a multi-year longitudinal evaluation of governance.", reason: "Main finding" },
+          ],
+          takeaways: [],
+        });
+      },
+    });
+    assert.equal(jsonTries, 2);
+    assert.equal(retryPlan.highlights.length, 1);
   });
 });
