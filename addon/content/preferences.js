@@ -57,31 +57,50 @@ window.TaxonomyTriagePrefs = {
     const fillSelect = (selId, presets, prefKey, inputId) => {
       const sel = document.getElementById(selId);
       if (!sel) return;
-      while (sel.firstChild) sel.removeChild(sel.firstChild);
+      let popup = sel.menupopup || sel.querySelector("menupopup");
+      if (!popup) {
+        popup = document.createXULElement("menupopup");
+        sel.appendChild(popup);
+      }
+      while (popup.firstChild) popup.removeChild(popup.firstChild);
       const cur = String(Zotero.Prefs.get(this.PREF + prefKey, true) || "");
       let matched = false;
       for (const m of presets || []) {
-        const opt = document.createElementNS(NS, "option");
-        opt.value = m.id;
-        opt.textContent = m.label || m.id;
+        const mi = document.createXULElement("menuitem");
+        mi.setAttribute("value", m.id);
+        mi.setAttribute("label", m.label || m.id);
         if (m.id === cur) matched = true;
-        sel.appendChild(opt);
+        popup.appendChild(mi);
       }
       if (cur && !matched) {
-        const cust = document.createElementNS(NS, "option");
-        cust.value = cur;
-        cust.textContent = `Custom (${cur})`;
-        sel.appendChild(cust);
+        const cust = document.createXULElement("menuitem");
+        cust.setAttribute("value", cur);
+        cust.setAttribute("label", `Custom (${cur})`);
+        popup.appendChild(cust);
       }
-      sel.value = cur || (presets && presets[0] ? presets[0].id : "");
+      const targetVal = cur || (presets && presets[0] ? presets[0].id : "");
+      try { sel.value = targetVal; } catch (_) {}
+      if (sel.value !== targetVal) {
+        for (const mi of popup.children) {
+          if (mi.getAttribute("value") === targetVal) {
+            if ("selectedItem" in sel) sel.selectedItem = mi;
+            sel.setAttribute("value", targetVal);
+            sel.setAttribute("label", mi.getAttribute("label") || targetVal);
+            break;
+          }
+        }
+      }
       if (!sel._tptBound) {
         sel._tptBound = true;
-        sel.addEventListener("change", () => {
-          if (!sel.value) return;
-          Zotero.Prefs.set(this.PREF + prefKey, sel.value, true);
+        const onPick = () => {
+          const v = String(sel.value || sel.getAttribute("value") || "");
+          if (!v) return;
+          Zotero.Prefs.set(this.PREF + prefKey, v, true);
           const inp = document.getElementById(inputId);
-          if (inp) inp.value = sel.value;
-        });
+          if (inp) inp.value = v;
+        };
+        sel.addEventListener("command", onPick);
+        sel.addEventListener("change", onPick);
       }
     };
 

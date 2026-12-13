@@ -107,18 +107,34 @@ window.TaxonomyTriagePreview = {
     const chkSvg = document.getElementById("tpt-chk-svg");
     const selLayout = document.getElementById("tpt-sel-layout");
     const selTheme = document.getElementById("tpt-sel-theme");
-    const objPanel = document.getElementById("tpt-objectives-panel");
     const objList = document.getElementById("tpt-objectives-list");
     const btnObjGuide = document.getElementById("tpt-btn-obj-guide");
+    const btnObjManage = document.getElementById("tpt-btn-obj-manage");
     const btnObsidian = document.getElementById("tpt-btn-obsidian");
+
+    const setMenuValue = (node, val) => {
+      if (!node) return;
+      const v = String(val ?? "");
+      try { node.value = v; } catch (_) {}
+      if (node.value !== v) {
+        for (const mi of node.querySelectorAll ? node.querySelectorAll("menuitem") : []) {
+          if (mi.getAttribute("value") === v) {
+            if ("selectedItem" in node) node.selectedItem = mi;
+            node.setAttribute("value", v);
+            node.setAttribute("label", mi.getAttribute("label") || v);
+            break;
+          }
+        }
+      }
+    };
 
     const vbOpts = io.visualOpts || {};
     if (chkPdf) chkPdf.checked = vbOpts.pdfDefault !== false;
     if (chkSvg) chkSvg.checked = Boolean(vbOpts.svgDefault);
-    if (selLayout && vbOpts.layout) selLayout.value = vbOpts.layout;
-    if (selTheme && vbOpts.theme) selTheme.value = vbOpts.theme;
+    if (selLayout && vbOpts.layout) setMenuValue(selLayout, vbOpts.layout);
+    if (selTheme && vbOpts.theme) setMenuValue(selTheme, vbOpts.theme);
 
-    const profiles = Array.isArray(io.researchProfiles) ? io.researchProfiles : [];
+    let profiles = Array.isArray(io.researchProfiles) ? io.researchProfiles : [];
     const selectedProfileIds = new Set(
       profiles.filter((p) => p && p.enabled !== false).map((p) => String(p.id || ""))
     );
@@ -126,10 +142,29 @@ window.TaxonomyTriagePreview = {
       selectedProfileIds.add(String(io.activeResearchProfileId));
     }
 
-    if (objPanel && objList && profiles.length) {
-      objPanel.hidden = false;
+    const renderObjectives = (list, { autoSelectNew = false, prevIds = null } = {}) => {
+      if (!objList) return;
+      const validIds = new Set(list.map((p) => String(p.id || "")));
+      for (const id of [...selectedProfileIds]) {
+        if (!validIds.has(id)) selectedProfileIds.delete(id);
+      }
+      if (autoSelectNew) {
+        for (const p of list) {
+          const pid = String(p.id || "");
+          if (pid && p.enabled !== false && (!prevIds || !prevIds.has(pid))) {
+            selectedProfileIds.add(pid);
+          }
+        }
+      }
       while (objList.firstChild) objList.removeChild(objList.firstChild);
-      for (const p of profiles) {
+      if (!list.length) {
+        const hint = document.createElementNS(NS, "span");
+        hint.className = "tpt-muted";
+        hint.textContent = "None configured yet — click “⚙️ Manage / Create Objectives…” to add frameworks or working constructs.";
+        objList.appendChild(hint);
+        return;
+      }
+      for (const p of list) {
         const lbl = document.createElementNS(NS, "label");
         lbl.className = "tpt-obj-item";
         const cb = document.createElementNS(NS, "input");
@@ -158,9 +193,22 @@ window.TaxonomyTriagePreview = {
 
         objList.appendChild(lbl);
       }
-      if (btnObjGuide && typeof io.onShowGuide === "function") {
-        btnObjGuide.addEventListener("click", () => io.onShowGuide(window));
-      }
+    };
+
+    renderObjectives(profiles);
+    if (btnObjGuide && typeof io.onShowGuide === "function") {
+      btnObjGuide.addEventListener("click", () => io.onShowGuide(window));
+    }
+    if (btnObjManage && typeof io.onManageObjectives === "function") {
+      btnObjManage.addEventListener("click", () => {
+        const prevIds = new Set(profiles.map((p) => String(p.id || "")));
+        const updated = io.onManageObjectives(window);
+        if (Array.isArray(updated)) {
+          profiles = updated;
+          io.researchProfiles = updated;
+          renderObjectives(updated, { autoSelectNew: true, prevIds });
+        }
+      });
     }
 
     if (btnObsidian && io.obsidianUri) {
@@ -178,8 +226,8 @@ window.TaxonomyTriagePreview = {
         slots: [...selected],
         attachPdf: chkPdf ? chkPdf.checked : false,
         attachSvg: chkSvg ? chkSvg.checked : false,
-        layout: selLayout ? selLayout.value : "bento",
-        theme: selTheme ? selTheme.value : "dark",
+        layout: (selLayout && (selLayout.value || selLayout.getAttribute?.("value"))) || "bento",
+        theme: (selTheme && (selTheme.value || selTheme.getAttribute?.("value"))) || "dark",
         profileId: chosenIds[0] || "",
         profileIds: chosenIds,
       };

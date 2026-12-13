@@ -3,6 +3,7 @@
         onload="window.TaxonomyTriageBatch &amp;&amp; window.TaxonomyTriageBatch.init()"
         xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
         xmlns:html="http://www.w3.org/1999/xhtml">
+  <html:link rel="stylesheet" href="chrome://global/skin/global.css"/>
   <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/batch.css"/>
   <html:div id="tpt-batch-root">
     <html:div class="tpt-batch-header">
@@ -31,22 +32,28 @@
 
     <html:div id="tpt-batch-config">
       <html:div class="tpt-cfg-row">
-        <html:label class="tpt-cfg-field">Mode:
-          <html:select id="tpt-batch-mode">
-            <html:option value="highlights+summary">Highlights + Summary Note</html:option>
-            <html:option value="summary">Summary Note Only (No PDF Highlights)</html:option>
-            <html:option value="visuals">AI Visual Books Only (No Highlights/Note)</html:option>
-            <html:option value="offline-visuals">Offline Visual Boards / PDFs (Zero AI — Existing Annotations)</html:option>
-          </html:select>
-        </html:label>
-        <html:label class="tpt-cfg-field">Pacing:
-          <html:select id="tpt-batch-delay">
-            <html:option value="0">0s (Local / Ollama)</html:option>
-            <html:option value="1000">1s between PDFs</html:option>
-            <html:option value="2000">2s between PDFs (Cloud)</html:option>
-            <html:option value="4000">4s (Conservative)</html:option>
-          </html:select>
-        </html:label>
+        <html:div class="tpt-cfg-field">
+          <html:span>Mode:</html:span>
+          <menulist id="tpt-batch-mode" class="tpt-menulist">
+            <menupopup>
+              <menuitem value="highlights+summary" label="Highlights + Summary Note"/>
+              <menuitem value="summary" label="Summary Note Only (No PDF Highlights)"/>
+              <menuitem value="visuals" label="AI Visual Books Only (No Highlights/Note)"/>
+              <menuitem value="offline-visuals" label="Offline Visual Boards / PDFs (Zero AI — Existing Annotations)"/>
+            </menupopup>
+          </menulist>
+        </html:div>
+        <html:div class="tpt-cfg-field">
+          <html:span>Pacing:</html:span>
+          <menulist id="tpt-batch-delay" class="tpt-menulist">
+            <menupopup>
+              <menuitem value="0" label="0s (Local / Ollama)"/>
+              <menuitem value="1000" label="1s between PDFs"/>
+              <menuitem value="2000" label="2s between PDFs (Cloud)"/>
+              <menuitem value="4000" label="4s (Conservative)"/>
+            </menupopup>
+          </menulist>
+        </html:div>
         <html:label class="tpt-check-lbl">
           <html:input id="tpt-batch-skip-triaged" type="checkbox" checked="checked"/> ⏭ Skip already-triaged items
         </html:label>
@@ -59,19 +66,25 @@
         <html:label class="tpt-check-lbl">
           <html:input id="tpt-batch-svg" type="checkbox"/> 🎨 Attach Visual Board (.svg)
         </html:label>
-        <html:label class="tpt-cfg-field">Layout:
-          <html:select id="tpt-batch-layout">
-            <html:option value="bento">Scholarly Bento</html:option>
-            <html:option value="radial">Concept Hub</html:option>
-            <html:option value="flow">Research Flow</html:option>
-          </html:select>
-        </html:label>
-        <html:label class="tpt-cfg-field">Theme:
-          <html:select id="tpt-batch-theme">
-            <html:option value="dark">Dark</html:option>
-            <html:option value="light">Light</html:option>
-          </html:select>
-        </html:label>
+        <html:div class="tpt-cfg-field">
+          <html:span>Layout:</html:span>
+          <menulist id="tpt-batch-layout" class="tpt-menulist">
+            <menupopup>
+              <menuitem value="bento" label="Scholarly Bento"/>
+              <menuitem value="radial" label="Concept Hub"/>
+              <menuitem value="flow" label="Research Flow"/>
+            </menupopup>
+          </menulist>
+        </html:div>
+        <html:div class="tpt-cfg-field">
+          <html:span>Theme:</html:span>
+          <menulist id="tpt-batch-theme" class="tpt-menulist">
+            <menupopup>
+              <menuitem value="dark" label="Dark"/>
+              <menuitem value="light" label="Light"/>
+            </menupopup>
+          </menulist>
+        </html:div>
       </html:div>
 
       <html:div id="tpt-batch-slots-wrap" class="tpt-cfg-sub">
@@ -79,10 +92,13 @@
         <html:div id="tpt-batch-slots" class="tpt-chip-list"></html:div>
       </html:div>
 
-      <html:div id="tpt-batch-objectives-panel" class="tpt-cfg-sub" hidden="true">
+      <html:div id="tpt-batch-objectives-panel" class="tpt-cfg-sub">
         <html:div class="tpt-obj-head">
           <html:span class="tpt-sub-label">🎯 Research Objectives / Project Lenses:</html:span>
-          <html:button id="tpt-batch-obj-guide" type="button" class="tpt-mini-btn">? Guide</html:button>
+          <html:div class="tpt-obj-btns">
+            <html:button id="tpt-batch-obj-manage" type="button" class="tpt-mini-btn">⚙️ Manage / Create Objectives…</html:button>
+            <html:button id="tpt-batch-obj-guide" type="button" class="tpt-mini-btn">? Guide</html:button>
+          </html:div>
         </html:div>
         <html:div id="tpt-batch-objectives" class="tpt-chip-list"></html:div>
       </html:div>

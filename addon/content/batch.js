@@ -29,6 +29,82 @@ window.TaxonomyTriageBatch = (function () {
     return document.getElementById(id);
   }
 
+  function setMenuValue(node, val) {
+    if (!node) return;
+    const v = String(val ?? "");
+    try {
+      node.value = v;
+    } catch (_) {}
+    if (node.value !== v) {
+      const items = node.querySelectorAll ? node.querySelectorAll("menuitem") : [];
+      for (const mi of items) {
+        if (mi.getAttribute("value") === v) {
+          if ("selectedItem" in node) node.selectedItem = mi;
+          node.setAttribute("value", v);
+          node.setAttribute("label", mi.getAttribute("label") || v);
+          break;
+        }
+      }
+    }
+  }
+
+  function getMenuValue(node, fallback = "") {
+    if (!node) return fallback;
+    return String(node.value || node.getAttribute?.("value") || fallback);
+  }
+
+  function renderObjectivesList(profiles, { autoSelectNew = false, prevIds = null } = {}) {
+    const objWrap = el("tpt-batch-objectives");
+    if (!objWrap) return;
+    const list = Array.isArray(profiles) ? profiles : [];
+    const validIds = new Set(list.map((p) => String(p.id || "")));
+    for (const id of [...selectedProfileIds]) {
+      if (!validIds.has(id)) selectedProfileIds.delete(id);
+    }
+    if (autoSelectNew) {
+      for (const p of list) {
+        const pid = String(p.id || "");
+        if (pid && p.enabled !== false && (!prevIds || !prevIds.has(pid))) {
+          selectedProfileIds.add(pid);
+        }
+      }
+    }
+
+    while (objWrap.firstChild) objWrap.removeChild(objWrap.firstChild);
+    if (!list.length) {
+      const hint = document.createElementNS(NS, "span");
+      hint.className = "tpt-muted";
+      hint.textContent = "None configured yet — click “⚙️ Manage / Create Objectives…” to add frameworks or working constructs.";
+      objWrap.appendChild(hint);
+      return;
+    }
+    for (const p of list) {
+      const lbl = document.createElementNS(NS, "label");
+      lbl.className = "tpt-chip";
+      const cb = document.createElementNS(NS, "input");
+      cb.type = "checkbox";
+      cb.checked = selectedProfileIds.has(String(p.id || ""));
+      cb.disabled = running;
+      cb.addEventListener("change", () => {
+        if (cb.checked) selectedProfileIds.add(String(p.id || ""));
+        else selectedProfileIds.delete(String(p.id || ""));
+      });
+      lbl.appendChild(cb);
+      const sw = document.createElementNS(NS, "span");
+      sw.className = "tpt-swatch";
+      sw.style.backgroundColor = p.color || "#FFD400";
+      lbl.appendChild(sw);
+      const metaBits = [];
+      const lensCount = Array.isArray(p.lensEntries) ? p.lensEntries.length : (Array.isArray(p.lenses) ? p.lenses.length : 0);
+      if (lensCount) metaBits.push(`${lensCount}L`);
+      if (p.contextBrief) metaBits.push("primed");
+      const txt = document.createElementNS(NS, "span");
+      txt.textContent = `${p.name || p.id}${metaBits.length ? ` (${metaBits.join(", ")})` : ""}`;
+      lbl.appendChild(txt);
+      objWrap.appendChild(lbl);
+    }
+  }
+
   function setWinTitle(text) {
     document.title = text;
     try {
@@ -90,6 +166,7 @@ window.TaxonomyTriageBatch = (function () {
       "tpt-batch-svg",
       "tpt-batch-layout",
       "tpt-batch-theme",
+      "tpt-batch-obj-manage",
       "tpt-batch-sel-all",
       "tpt-batch-sel-untriaged",
       "tpt-batch-sel-none",
@@ -110,7 +187,7 @@ window.TaxonomyTriageBatch = (function () {
   }
 
   function syncModeUI() {
-    const mode = el("tpt-batch-mode")?.value || "highlights+summary";
+    const mode = getMenuValue(el("tpt-batch-mode"), "highlights+summary");
     const isOffline = mode === "offline-visuals";
     const isVisualsOnly = mode === "visuals" || isOffline;
     const modelPill = el("tpt-batch-model");
@@ -120,7 +197,7 @@ window.TaxonomyTriageBatch = (function () {
         : (io.modelLabel || "Configured LLM");
     }
     const objPanel = el("tpt-batch-objectives-panel");
-    if (objPanel && Array.isArray(io.researchProfiles) && io.researchProfiles.length) {
+    if (objPanel) {
       objPanel.hidden = isOffline;
     }
     const chkPdf = el("tpt-batch-pdf");
@@ -170,13 +247,13 @@ window.TaxonomyTriageBatch = (function () {
     const queue = Array.isArray(targetRows) ? targetRows : rows.filter((r) => r.checked);
     if (!queue.length) return;
 
-    const mode = el("tpt-batch-mode")?.value || "highlights+summary";
-    const delayMs = Math.max(0, Number(el("tpt-batch-delay")?.value || 0) || 0);
+    const mode = getMenuValue(el("tpt-batch-mode"), "highlights+summary");
+    const delayMs = Math.max(0, Number(getMenuValue(el("tpt-batch-delay"), "0")) || 0);
     const skipTriaged = !!el("tpt-batch-skip-triaged")?.checked;
     const attachPdf = !!el("tpt-batch-pdf")?.checked;
     const attachSvg = !!el("tpt-batch-svg")?.checked;
-    const layout = el("tpt-batch-layout")?.value || "bento";
-    const theme = el("tpt-batch-theme")?.value || "dark";
+    const layout = getMenuValue(el("tpt-batch-layout"), "bento");
+    const theme = getMenuValue(el("tpt-batch-theme"), "dark");
     const slots = [...selectedSlots];
     const profileIds = [...selectedProfileIds];
 
@@ -411,13 +488,13 @@ window.TaxonomyTriageBatch = (function () {
     const selLayout = el("tpt-batch-layout");
     const selTheme = el("tpt-batch-theme");
 
-    if (selMode && io.modeHint) selMode.value = io.modeHint;
-    if (selDelay && io.defaultDelayMs != null) selDelay.value = String(io.defaultDelayMs);
+    if (selMode && io.modeHint) setMenuValue(selMode, io.modeHint);
+    if (selDelay && io.defaultDelayMs != null) setMenuValue(selDelay, String(io.defaultDelayMs));
     if (chkSkip) chkSkip.checked = io.skipTriagedDefault !== false;
     if (chkPdf) chkPdf.checked = vbOpts.pdfDefault !== false;
     if (chkSvg) chkSvg.checked = Boolean(vbOpts.svgDefault);
-    if (selLayout && vbOpts.layout) selLayout.value = vbOpts.layout;
-    if (selTheme && vbOpts.theme) selTheme.value = vbOpts.theme;
+    if (selLayout && vbOpts.layout) setMenuValue(selLayout, vbOpts.layout);
+    if (selTheme && vbOpts.theme) setMenuValue(selTheme, vbOpts.theme);
 
     // Active Taxonomy Slot Chips
     selectedSlots = new Set((taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => String(s.num)));
@@ -446,44 +523,27 @@ window.TaxonomyTriageBatch = (function () {
       }
     }
 
-    // Multi-Color Research Objectives
+    // Multi-Color Research Objectives (always visible in AI modes + live Manage/Create button)
     selectedProfileIds = new Set(profiles.filter((p) => p && p.enabled !== false).map((p) => String(p.id || "")));
     if (!selectedProfileIds.size && io.activeResearchProfileId && profiles.some((p) => p.id === io.activeResearchProfileId)) {
       selectedProfileIds.add(String(io.activeResearchProfileId));
     }
-    const objPanel = el("tpt-batch-objectives-panel");
-    const objWrap = el("tpt-batch-objectives");
+    renderObjectivesList(profiles);
+
     const btnGuide = el("tpt-batch-obj-guide");
-    if (objPanel && objWrap && profiles.length) {
-      objPanel.hidden = false;
-      while (objWrap.firstChild) objWrap.removeChild(objWrap.firstChild);
-      for (const p of profiles) {
-        const lbl = document.createElementNS(NS, "label");
-        lbl.className = "tpt-chip";
-        const cb = document.createElementNS(NS, "input");
-        cb.type = "checkbox";
-        cb.checked = selectedProfileIds.has(String(p.id || ""));
-        cb.addEventListener("change", () => {
-          if (cb.checked) selectedProfileIds.add(String(p.id || ""));
-          else selectedProfileIds.delete(String(p.id || ""));
-        });
-        lbl.appendChild(cb);
-        const sw = document.createElementNS(NS, "span");
-        sw.className = "tpt-swatch";
-        sw.style.backgroundColor = p.color || "#FFD400";
-        lbl.appendChild(sw);
-        const metaBits = [];
-        const lensCount = Array.isArray(p.lensEntries) ? p.lensEntries.length : (Array.isArray(p.lenses) ? p.lenses.length : 0);
-        if (lensCount) metaBits.push(`${lensCount}L`);
-        if (p.contextBrief) metaBits.push("primed");
-        const txt = document.createElementNS(NS, "span");
-        txt.textContent = `${p.name || p.id}${metaBits.length ? ` (${metaBits.join(", ")})` : ""}`;
-        lbl.appendChild(txt);
-        objWrap.appendChild(lbl);
-      }
-      if (btnGuide && typeof io.onShowGuide === "function") {
-        btnGuide.addEventListener("click", () => io.onShowGuide(window));
-      }
+    if (btnGuide && typeof io.onShowGuide === "function") {
+      btnGuide.addEventListener("click", () => io.onShowGuide(window));
+    }
+    const btnManageObj = el("tpt-batch-obj-manage");
+    if (btnManageObj && typeof io.onManageObjectives === "function") {
+      btnManageObj.addEventListener("click", () => {
+        const prevIds = new Set((io.researchProfiles || []).map((p) => String(p.id || "")));
+        const updated = io.onManageObjectives(window);
+        if (Array.isArray(updated)) {
+          io.researchProfiles = updated;
+          renderObjectivesList(updated, { autoSelectNew: true, prevIds });
+        }
+      });
     }
 
     // Queue rows
@@ -577,7 +637,10 @@ window.TaxonomyTriageBatch = (function () {
       }
     }
 
-    if (selMode) selMode.addEventListener("change", syncModeUI);
+    if (selMode) {
+      selMode.addEventListener("command", syncModeUI);
+      selMode.addEventListener("change", syncModeUI);
+    }
     if (chkSkip) chkSkip.addEventListener("change", updateQueueHeader);
 
     const btnAll = el("tpt-batch-sel-all");
@@ -679,6 +742,11 @@ window.TaxonomyTriageBatch = (function () {
   return {
     init,
     runBatch,
+    refreshObjectives: (nextProfiles) => {
+      const prevIds = new Set((io?.researchProfiles || []).map((p) => String(p.id || "")));
+      if (io) io.researchProfiles = Array.isArray(nextProfiles) ? nextProfiles : [];
+      renderObjectivesList(io ? io.researchProfiles : [], { autoSelectNew: true, prevIds });
+    },
     getState: () => ({
       running,
       paused,

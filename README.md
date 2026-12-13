@@ -75,12 +75,65 @@ Optional, **verbatim-grounded AI first-pass PDF auto-highlighter**, **colored vi
 2. In Zotero **Settings → Taxonomy PDF Triage**:
    - Choose **Google Gemini API** (`gemini-3.8-flash`, or pick a Gemini 4 tier / click **↻ Fetch Models**) or **Anthropic Claude API** (`claude-sonnet-5-5`), paste your key, and click **Test connection**.
 
-### Inspect, Attach Visual Books, or Roll Back
-1. Review verified quotes & dropped proposals in the **Preview** dialog.
-2. Uncheck any taxonomy categories you want to exclude, optionally choose a **Research Objectives / Project Lens**, and select **📄 Attach Shareable Visual Book (.pdf)** and/or **🎨 Attach Visual Taxonomy Board (.svg)** with your preferred topology (`Scholarly Bento`, `Concept Hub`, `Research Flow`) and theme (`Dark` / `Light`).
-3. Click **Apply Highlights + Build Colored Summary**, **Build Colored Summary Only**, or **🎨 Visual Book Only**. Attached `.pdf` / `.svg` Visual Books appear directly under the parent item and are cross-linked inside the `📊 AI Taxonomy Summary` note's `🎨 Visual Outputs:` bar.
-4. Want to build a Visual Board from **manual highlights with zero AI**? Click the **`🎨`** button in the PDF Reader toolbar (or right-click any PDF/item → **🎨 Build Offline Visual Book (PDF / SVG) from Existing Annotations**).
-5. Want a clean slate later? Right-click the item or open PDF → **🧹 Clear `[AI]` First-Pass Highlights on This PDF**. Your own manual highlights are never touched.
+### Inspect, Attach Visual Books, or Roll Back (Single PDF)
+1. Open any PDF and click the **`🧠`** button in the Reader toolbar, or right-click a single item → **🧠 Taxonomy PDF Triage: Analyze PDF…**.
+2. Review verified quotes & dropped proposals in the **Preview** dialog.
+3. Uncheck any taxonomy categories you want to exclude, check one or more **Research Objectives / Project Lenses** (or click **`⚙️ Manage / Create Objectives…`** right from Preview!), and choose **📄 Attach Shareable Visual Book (.pdf)** and/or **🎨 Attach Visual Taxonomy Board (.svg)** with your preferred topology (`Scholarly Bento`, `Concept Hub`, `Research Flow`) and theme (`Dark` / `Light`).
+4. Click **Apply Highlights + Build Colored Summary**, **Build Colored Summary Only**, or **🎨 Excalidraw in Obsidian…**. A live progress window tracks highlight writing, synthesis, and Visual Book generation. Attached `.pdf` / `.svg` Visual Books appear directly under the parent item and are cross-linked inside the `📊 AI Taxonomy Summary` note's `🎨 Visual Outputs:` bar.
+5. Want to build a Visual Board from **manual highlights with zero AI**? Click the **`🎨`** button in the PDF Reader toolbar (or right-click any PDF/item → **🎨 Build Offline Visual Board / PDF (From Annotations)**).
+6. Want a clean slate later? Right-click the item or open PDF → **🧹 Clear `[AI]` First-Pass Highlights on This PDF**. Your own manual highlights are never touched.
+
+---
+
+## Batch Triage How-To (Multi-Select & Entire Collections)
+
+Process `2`, `10`, or an entire Zotero collection sequentially in a dedicated **non-modal stay-open Batch Queue window** (you can continue browsing Zotero while it runs):
+
+1. **Launch a Batch:**
+   - **Multi-Select:** Hold `Ctrl`/`Cmd` or `Shift` to select `2+` items in your library, right-click → **🧠 Taxonomy PDF Triage: Batch Analyze N PDFs…** (or **🎨 Batch Build Offline Visual Boards / PDFs (N PDFs)…** / **🧹 Batch Clear `[AI]` Highlights (N PDFs)**).
+   - **Entire Collection:** Right-click any Zotero collection in the left pane → **🧠 Taxonomy PDF Triage: Batch Analyze Collection…** (or **🎨 Build Offline Visual Boards / PDFs for Collection…**). Generated `#ai-visual-board-pdf` Visual Books are excluded automatically so they are never re-triaged.
+2. **Configure Your Batch:**
+   - **Queue Checklist:** Review every detected PDF. Items that already have `#ai-first-pass` highlights or a `📊 AI Taxonomy Summary` note display a green **`Triaged`** badge, and **⏭ Skip already-triaged items** is checked **ON by default** (use **Select All**, **Untriaged Only**, or **Select None** anytime).
+   - **Mode:** Choose `Highlights + Summary Note`, `Summary Note Only`, `AI Visual Books Only`, or `Offline Visual Boards / PDFs (Zero AI)`.
+   - **Pacing:** Automatically defaults to **`0s (Local / Ollama)`** for local endpoints and **`2s between PDFs (Cloud)`** for Gemini / Claude / OpenAI to avoid burst rate limits.
+   - **Visual Outputs & Objectives:** Toggle `.pdf` / `.svg` attachments, Layout, Theme, Active Taxonomy Categories, and checked **🎯 Research Objectives** — or click **`⚙️ Manage / Create Objectives…`** directly inside the Batch window to create or prime objectives before clicking Start!
+3. **Monitor & Control Live:**
+   - Watch live overall progress in the **window titlebar** (`[3/10 · 30%] Taxonomy PDF Triage — Batch Queue`), the overall progress bar, per-PDF mini progress bars, elapsed timer, and live totals (`Done`, `Highlights`, `Notes`, `Visuals`, `Skipped`, `Errors`).
+   - Use **⏸ Pause / ▶ Resume**, **⏹ Stop**, and **↻ Retry Failed** anytime.
+   - **Built-In Safeguards:** PDFs are extracted strictly 1-by-1 (closing each temporary reader tab cleanly — zero tab pileup), scanned 0-text PDFs skip cleanly (`⏭ No Text`) without wasting API tokens, and transient HTTP `429` / `503` / `529` errors automatically back off and retry (honoring `Retry-After`).
+
+---
+
+## Research Objectives / Project Lenses — Step-by-Step Guide
+
+> **Key Distinction — Pass 1 (Verbatim) vs. Pass 2 (Conceptual Synthesis):**
+> - **Pass 1 (PDF Highlights)** is **strictly verbatim**: every highlight written to the PDF must exist word-for-word in the PDF's text layer so coordinates and quotes can never be fabricated.
+> - **Pass 2 (`🎯 Why It Matters`)** performs **conceptual synthesis**: it bridges the paper's verified Pass 1 passages to your overarching framework, analytical lenses, and novel working constructs. **Your framework terms do NOT need to appear verbatim in the target PDF** — Pass 2 explains *how* the paper's verified findings support, extend, complicate, or expose gaps in your framework, anchored to clickable verified page/annotation links.
+
+### How to Set Up a Source-Primed, Color-Coded Objective
+1. Open the editor from **Settings → Taxonomy PDF Triage → Research Objectives** *or* click **`⚙️ Manage / Create Objectives…`** directly inside the **Batch Queue** or **Preview** dialog (click **`? Guide & Example`** anytime for the built-in walkthrough).
+2. Click **`+ Add Objective`**, pick a **custom block color** (e.g., warm gold `#FFD400` for your main theoretical framework, sky blue `#38BDF8` for a secondary grant or chapter lens), and name it.
+3. Fill in **Research goal / overarching framework** (e.g., *"Evaluate how institutional design principles sustain long-term trust in shared urban commons"*).
+4. Define **Analytical lenses & working construct definitions** (`Lens Name: clear definition`, one per line) — especially helpful for **novel or working constructs** that no single paper defines yet:
+   ```text
+   Institutional Boundaries: Clear membership rules, leases, and governance rights
+   Relational Trust: Day-to-day interpersonal reciprocity built through routine contact
+   Civic-Digital Stewardship: Hybrid construct describing how online coordination supports (without replacing) physical shared care
+   ```
+5. **Prime With Foundational Zotero Sources:**
+   - Click **`+ Attach Selected Zotero Item`**, **`+ Search Zotero Item / Note…`**, or **`🔎 Auto-Find Matches`** to attach foundational framework articles and/or your own concept notes from Zotero.
+   - Click **`✨ Distill Sources into Framework Brief`** to synthesize a crisp, editable ~250–350 word primer stored directly on the objective (you can edit or paste your own primer anytime).
+6. Check one or more objectives before running single-item or batch triage. Every checked objective renders as its own color-coded **`🎯 Why It Matters — <Objective Name>`** block inside `📊 AI Taxonomy Summary` notes and `.pdf` / `.svg` Visual Books!
+7. Use **`Copy Objectives JSON`** / **`Import Objectives JSON…`** to keep your primed objectives 100% synced between Zotero 7 and Obsidian.
+
+---
+
+## Troubleshooting & Tips
+
+- **Scanned / Image-Only PDFs:** PDFs without an embedded text layer cannot be verbatim-verified (Batch mode skips them automatically as `⏭ No Text`). Run OCR first (e.g., `ocrmypdf`) and re-run triage.
+- **Rate Limits (`HTTP 429`) on Cloud Keys:** Both single-item and batch runs automatically back off and retry up to 2 times (honoring `Retry-After`). For free-tier Gemini keys on large batches, set **Pacing** to `2s` or `4s` — or switch to local **Ollama** (`0s` pacing, zero rate limits).
+- **Finding New Models:** Click **`↻ Fetch Models`** in Settings to query the live models currently enabled on your Gemini, Anthropic, or OpenAI-compatible API key.
+- **Clean Rollback:** Every AI highlight carries `#ai-first-pass`. Use **🧹 Clear `[AI]` First-Pass Highlights** on 1 PDF or `2+` selected PDFs anytime — your manual annotations are never touched.
 
 ---
 

@@ -1,0 +1,31 @@
+<window id="tpt-objectives-window"
+        title="Research Objectives / Project Lenses — Taxonomy PDF Triage"
+        onload="window.TaxonomyTriageObjectives &amp;&amp; window.TaxonomyTriageObjectives.init()"
+        xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+        xmlns:html="http://www.w3.org/1999/xhtml">
+  <html:link rel="stylesheet" href="chrome://global/skin/global.css"/>
+  <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/objectives.css"/>
+  <html:div id="tpt-obj-root">
+    <html:div class="tpt-obj-header">
+      <html:h2>🎯 Research Objectives / Project Lenses</html:h2>
+      <html:div class="tpt-obj-desc">
+        Define one or more research frameworks or working constructs. Pass 1 captures verbatim PDF highlights; Pass 2 performs conceptual synthesis bridging the paper's verified evidence to each checked objective in its own color-coded 🎯 Why It Matters block (your framework terms do NOT need to appear verbatim in the target PDF). Attach Zotero articles or notes to prime each objective accurately.
+      </html:div>
+      <html:div class="tpt-obj-toolbar">
+        <html:button id="tpt-obj-guide" type="button">? Guide &amp; Example</html:button>
+        <html:button id="tpt-obj-add" type="button" class="tpt-primary">+ Add Objective</html:button>
+        <html:button id="tpt-obj-export" type="button">Copy Objectives JSON</html:button>
+        <html:button id="tpt-obj-import" type="button">Import Objectives JSON…</html:button>
+      </html:div>
+    </html:div>
+
+    <html:div id="tpt-obj-status" class="tpt-obj-status" hidden="true"></html:div>
+    <html:div id="tpt-obj-cards"></html:div>
+
+    <html:div class="tpt-obj-footer">
+      <html:span class="tpt-obj-footer-hint">Changes save automatically to Zotero preferences and sync live to Batch &amp; Preview.</html:span>
+      <html:button id="tpt-obj-done" type="button" class="tpt-primary">Done</html:button>
+    </html:div>
+  </html:div>
+  <html:script src="chrome://taxonomy-triage/content/objectives.js"></html:script>
+</window>

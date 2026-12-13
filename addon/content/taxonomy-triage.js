@@ -293,7 +293,7 @@
       for (const it of items) {
         if (!it || seenKeys.has(it.key)) continue;
         if (!it.isRegularItem?.() && !it.isNote?.()) continue;
-        if (it.isNote?.() && String(it.getNote?.() || "").includes("<h1>📊 AI Taxonomy Summary")) continue;
+        if (it.isNote?.() && String(it.getNote?.() || "").includes("📊 AI Taxonomy Summary")) continue;
         seenKeys.add(it.key);
         const lbl = formatZoteroItemShortLabel(it);
         results.push({
@@ -1650,6 +1650,20 @@
     return { deleted, kept };
   }
 
+  function openObjectivesDialog({ parentWin = null, modal = true, onDone = null } = {}) {
+    const win = parentWin || Zotero.getMainWindow();
+    const io = {
+      api: Zotero.TaxonomyTriage?.api || null,
+      onDone,
+    };
+    const features = "chrome,dialog,centerscreen,resizable,width=720,height=720" + (modal ? ",modal" : "");
+    const dlg = win.openDialog("chrome://taxonomy-triage/content/objectives.xhtml", "tpt-objectives-editor", features, io);
+    try {
+      dlg?.focus?.();
+    } catch (_) {}
+    return modal ? getResearchProfiles() : { io, window: dlg };
+  }
+
   function openPreview(plan, taxonomy, { modal = true, att = null } = {}) {
     const win = Zotero.getMainWindow();
     const io = {
@@ -1664,6 +1678,7 @@
       researchProfiles: getResearchProfiles(),
       activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
       onShowGuide: (parentWin) => showObjectivesGuide(parentWin),
+      onManageObjectives: (parentWin) => openObjectivesDialog({ parentWin, modal: true }),
       obsidianUri: att ? buildObsidianVisualBookUri(att, { mode: "ai" }) : "",
       result: null,
     };
@@ -1731,6 +1746,7 @@
       researchProfiles: getResearchProfiles(),
       activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
       onShowGuide: (parentWin) => showObjectivesGuide(parentWin),
+      onManageObjectives: (parentWin) => openObjectivesDialog({ parentWin, modal: true }),
       validateLlm: () => (llmOverride ? "" : validateLlmConfig()),
       onConfigError: (parentWin, msg) => {
         Services.prompt.alert(parentWin || win, "Taxonomy PDF Triage", msg);
@@ -2474,6 +2490,7 @@
       buildOfflineVisualBoard,
       clearAIHighlights,
       openPreview,
+      openObjectivesDialog,
       openBatchDialog,
       runInteractive,
       runInteractiveBatchClear,

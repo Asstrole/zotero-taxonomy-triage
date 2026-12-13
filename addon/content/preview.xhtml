@@ -3,6 +3,7 @@
         onload="window.TaxonomyTriagePreview &amp;&amp; window.TaxonomyTriagePreview.init()"
         xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
         xmlns:html="http://www.w3.org/1999/xhtml">
+  <html:link rel="stylesheet" href="chrome://global/skin/global.css"/>
   <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/preview.css"/>
   <html:div id="tpt-preview-root">
     <html:h2 id="tpt-preview-title">Taxonomy PDF Triage — Preview</html:h2>
@@ -22,24 +23,33 @@
         <html:label class="tpt-check-lbl"><html:input id="tpt-chk-svg" type="checkbox"/> 🎨 Attach Visual Taxonomy Board (.svg)</html:label>
       </html:div>
       <html:div class="tpt-visual-selects">
-        <html:label>Layout:
-          <html:select id="tpt-sel-layout">
-            <html:option value="bento">Scholarly Bento</html:option>
-            <html:option value="radial">Concept Hub</html:option>
-            <html:option value="flow">Research Flow</html:option>
-          </html:select>
-        </html:label>
-        <html:label>Theme:
-          <html:select id="tpt-sel-theme">
-            <html:option value="dark">Dark</html:option>
-            <html:option value="light">Light</html:option>
-          </html:select>
-        </html:label>
+        <html:div class="tpt-select-field">
+          <html:span>Layout:</html:span>
+          <menulist id="tpt-sel-layout" class="tpt-menulist">
+            <menupopup>
+              <menuitem value="bento" label="Scholarly Bento"/>
+              <menuitem value="radial" label="Concept Hub"/>
+              <menuitem value="flow" label="Research Flow"/>
+            </menupopup>
+          </menulist>
+        </html:div>
+        <html:div class="tpt-select-field">
+          <html:span>Theme:</html:span>
+          <menulist id="tpt-sel-theme" class="tpt-menulist">
+            <menupopup>
+              <menuitem value="dark" label="Dark"/>
+              <menuitem value="light" label="Light"/>
+            </menupopup>
+          </menulist>
+        </html:div>
       </html:div>
-      <html:div id="tpt-objectives-panel" hidden="true">
+      <html:div id="tpt-objectives-panel">
         <html:div class="tpt-obj-head">
           <html:span class="tpt-obj-title">🎯 Research Objectives / Project Lenses:</html:span>
-          <html:button id="tpt-btn-obj-guide" type="button" class="tpt-mini-btn">? Guide</html:button>
+          <html:div class="tpt-obj-btns">
+            <html:button id="tpt-btn-obj-manage" type="button" class="tpt-mini-btn">⚙️ Manage / Create Objectives…</html:button>
+            <html:button id="tpt-btn-obj-guide" type="button" class="tpt-mini-btn">? Guide</html:button>
+          </html:div>
         </html:div>
         <html:div id="tpt-objectives-list"></html:div>
       </html:div>

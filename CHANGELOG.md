@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.1 — 2026-12-13
+
+- **Fixed Zotero 7 XUL Dropdown Overflow Glitch:** Replaced all `<html:select>` elements across `batch.xhtml`, `preview.xhtml`, and `preferences.xhtml` with native Zotero XUL `<menulist><menupopup><menuitem>` controls (with `chrome://global/skin/global.css`), eliminating option text bleed/overlap on Linux Wayland/KDE, macOS, and Windows.
+- **In-Dialog `⚙️ Manage / Create Objectives…` Editor (`objectives.xhtml`):** Always shows the **🎯 Research Objectives / Project Lenses** section inside both the **Batch Queue** and **Preview** dialogs (even before any objectives exist) with a 1-click **`⚙️ Manage / Create Objectives…`** button opening the full multi-color, source-primed Research Objectives editor right inside the workflow and live-refreshing the checkboxes upon closing.
+- **Smarter Context Source Filtering & Expanded GitHub How-Tos:** Prevents auto-generated `📊 AI Taxonomy Summary` notes from appearing in `Auto-Find Matches`, and adds complete step-by-step How-Tos in `README.md` for Batch Triage, Source-Primed Research Objectives (Pass 1 vs. Pass 2 worked example), Offline Visual Boards, and Cross-App Obsidian sync.
+
 ## v1.4.0 — 2026-12-13
 
 - **Stay-Open Batch Triage Queue (Multi-Select & Collection-Wide):** Added a dedicated non-modal stay-open Batch Queue window (`batch.xhtml`) with live OS titlebar progress (`[3/10 · 30%]`), overall & per-item progress bars, elapsed timer, live counters (`Done`, `Highlights`, `Notes`, `Visuals`, `Skipped`, `Errors`), pre-run queue checklist with `Triaged` badges, **Skip already-triaged items** (ON by default), Mode selector (`Highlights + Summary`, `Summary Only`, `AI Visual Books Only`, `Offline Visual Boards / PDFs`), Visual Book layout/theme & Multi-Color Research Objectives checklists, configurable pacing (`0s` local Ollama / `2s` cloud), and **Pause / Resume / Stop / Retry Failed** controls.

@@ -1,4 +1,4 @@
-html, body, #tpt-preview-root {
+window, html, body, #tpt-preview-root {
   margin: 0;
   padding: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -130,13 +130,22 @@ html, body, #tpt-preview-root {
   color: #cbd5e1;
 }
 
-.tpt-visual-selects select {
-  margin-left: 4px;
-  padding: 3px 6px;
-  border-radius: 4px;
-  border: 1px solid #424b5c;
-  background: #1b1f27;
-  color: #e2e4ea;
+.tpt-select-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tpt-menulist {
+  margin: 0;
+  min-height: 26px;
+  font-size: 12px;
+}
+
+.tpt-obj-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 #tpt-objectives-panel {
