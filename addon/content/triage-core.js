@@ -468,6 +468,24 @@
     return textForItems(items, items.map((_, i) => i));
   }
 
+  function effectiveChunkOpts(cfg, opts = {}) {
+    const ppc = Math.max(1, Number(opts.pagesPerChunk) || 8);
+    const ov = Math.max(0, opts.overlapPages != null ? Number(opts.overlapPages) : Number(opts.overlap ?? 1));
+    const maxC = Math.max(500, Number(opts.maxCharsPerChunk != null ? opts.maxCharsPerChunk : opts.maxChars) || 60000);
+    const maxPerPage = Math.max(1, Number(opts.maxPerPage) || 2);
+    const isLocalOllama =
+      cfg &&
+      cfg.provider === "openai" &&
+      /(?:localhost|127\.0\.0\.1|\[::1\]):11434\b/i.test(String(cfg.baseURL || ""));
+    if (!isLocalOllama) {
+      return { pagesPerChunk: ppc, overlapPages: ov, maxCharsPerChunk: maxC, maxPerPage };
+    }
+    const safePpc = Math.min(ppc, 3);
+    const safeMaxC = Math.min(maxC, 10000);
+    const safeOv = Math.min(ov, Math.max(0, safePpc - 1));
+    return { pagesPerChunk: safePpc, overlapPages: safeOv, maxCharsPerChunk: safeMaxC, maxPerPage };
+  }
+
   function chunkPages(pages, { pagesPerChunk = 8, overlap = 1, maxChars = 60000 } = {}) {
     const list = Array.isArray(pages) ? pages : [];
     if (!list.length) return [];
@@ -610,6 +628,7 @@
       ],
       generationConfig: {
         temperature: 0.2,
+        maxOutputTokens: 8192,
         responseMimeType: "application/json",
         responseSchema: prompt.schema,
       },
@@ -620,7 +639,9 @@
   function extractGeminiText(json) {
     const cand = json && Array.isArray(json.candidates) ? json.candidates[0] : null;
     const parts = cand && cand.content && Array.isArray(cand.content.parts) ? cand.content.parts : [];
-    return parts.map((p) => (p && typeof p.text === "string" ? p.text : "")).join("").trim();
+    const nonThought = parts.filter((p) => p && !p.thought && typeof p.text === "string");
+    const chosen = nonThought.length ? nonThought : parts.filter((p) => p && typeof p.text === "string");
+    return chosen.map((p) => p.text).join("").trim();
   }
 
   function buildOpenAIRequest(cfg, prompt) {
@@ -633,11 +654,13 @@
     if (apiKey) {
       headers.Authorization = `Bearer ${apiKey}`;
     }
+    const jsonExample =
+      'Respond ONLY with a single valid JSON object in this exact shape: {"highlights":[{"id":"h1","page":1,"slot":"1","quote":"verbatim sentence from page","reason":"brief explanation"}],"takeaways":[{"slot":"1","text":"synthesized takeaway","highlightIds":["h1"]}]}.';
     const bodyObj = {
       model: String(cfg.model || "llama3.1").trim() || "llama3.1",
       temperature: 0.2,
       messages: [
-        { role: "system", content: prompt.system + "\n\nRespond with a single JSON object with keys \"highlights\" and \"takeaways\"." },
+        { role: "system", content: prompt.system + "\n\n" + jsonExample },
         { role: "user", content: prompt.user },
       ],
     };
@@ -696,7 +719,7 @@
   }
 
   function parseLLMJson(text) {
-    let s = String(text || "").trim();
+    let s = String(text || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
     const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(s);
     if (fence) s = fence[1].trim();
     const first = s.indexOf("{");
@@ -1042,9 +1065,11 @@
       });
 
       const headingLabel = s.label ? `${s.name} — ${s.label}` : s.name;
-      const bgHex = `${validHex(s.hex, "#FFD400").toLowerCase()}80`;
+      const normHex = validHex(s.hex, "#FFD400");
+      const hexLower = normHex.toLowerCase();
+      const bannerBg = `${hexLower === "#ffffff" ? "#999999" : hexLower}30`;
       parts.push(
-        `<h2><span style="background-color: ${escapeHtml(bgHex)}">${escapeHtml(s.emoji)} ${escapeHtml(headingLabel)} (${slotHl.length})</span></h2>`
+        `<blockquote><h2><span style="background-color: ${escapeHtml(bannerBg)}"><span style="color: ${escapeHtml(normHex)}">${escapeHtml(s.emoji)} ${escapeHtml(headingLabel)} (${slotHl.length})</span></span></h2>`
       );
 
       if (slotTw.length) {
@@ -1059,7 +1084,7 @@
               return href ? `<a href="${escapeHtml(href)}">${lbl}</a>` : lbl;
             });
           const suffix = refLinks.length ? ` ${refLinks.join(" ")}` : "";
-          parts.push(`<li><strong>Takeaway:</strong> ${escapeHtml(tw.text)}${suffix}</li>`);
+          parts.push(`<li><p><strong>Takeaway:</strong> ${escapeHtml(tw.text)}${suffix}</p></li>`);
         }
         parts.push("</ul>");
       }
@@ -1070,10 +1095,10 @@
         const pageTag = href
           ? `<a href="${escapeHtml(href)}">(p. ${escapeHtml(h.pageLabel)})</a>`
           : `(p. ${escapeHtml(h.pageLabel)})`;
-        const reasonLine = h.reason ? `<br>[AI] ${escapeHtml(h.reason)}` : "";
-        parts.push(`<li>“${escapeHtml(h.text)}” ${pageTag}${reasonLine}</li>`);
+        const reasonBlock = h.reason ? `<ul><li><p><em>[AI]</em> ${escapeHtml(h.reason)}</p></li></ul>` : "";
+        parts.push(`<li><p>“${escapeHtml(h.text)}” ${pageTag}</p>${reasonBlock}</li>`);
       }
-      parts.push("</ul>");
+      parts.push("</ul></blockquote>");
     }
 
     parts.push("</div>");
@@ -1123,10 +1148,17 @@
     return "";
   }
 
+  function parseZotLitIndexedKey(raw) {
+    const s = String(raw || "").trim();
+    const m = /^([A-Z0-9]{8})(?:g(\d+))?$/i.exec(s);
+    if (!m) return null;
+    return { key: m[1].toUpperCase(), groupID: m[2] ? m[2] : null };
+  }
+
   function libPrefixFor(libraryId, userID) {
     const lib = String(libraryId || "").trim();
     const uid = String(userID || "").trim();
-    if (!lib || (uid && lib === uid)) return `users/${uid || lib}`;
+    if (!lib || lib === "0" || lib === "1" || (uid && lib === uid)) return `users/${uid || lib}`;
     return `groups/${lib}`;
   }
 
@@ -1282,6 +1314,7 @@
     textForItems,
     sortIndexFor,
     pageDisplayText,
+    effectiveChunkOpts,
     chunkPages,
     buildPrompt,
     buildGeminiRequest,
@@ -1300,6 +1333,7 @@
     upsertSummaryBlock,
     formatZoteroSummaryHTML,
     buildWebAnnotation,
+    parseZotLitIndexedKey,
     zoteroGetKeyInfo,
     libPrefixFor,
     zoteroFindPdfAttachment,

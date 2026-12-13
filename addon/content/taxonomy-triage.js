@@ -14,6 +14,8 @@
   let alive = false;
   let prefPaneID = null;
   let readerMenuHandler = null;
+  let readerAnnMenuHandler = null;
+  let readerToolbarHandler = null;
   const itemMenuListeners = [];
 
   function log(msg) {
@@ -473,12 +475,12 @@
       pages,
       taxonomy,
       llm,
-      opts: {
+      opts: TriageCore.effectiveChunkOpts(cfg, {
         pagesPerChunk: Number(getPref("chunk.pages", 8)) || 8,
         overlapPages: Number(getPref("chunk.overlap", 1)) || 1,
         maxCharsPerChunk: Number(getPref("chunk.maxChars", 60000)) || 60000,
         maxPerPage: Number(getPref("maxPerPage", 2)) || 2,
-      },
+      }),
       onProgress,
       isCancelled,
     });
@@ -798,30 +800,84 @@
   }
 
   function registerReaderMenu() {
-    if (!Zotero.Reader?.registerEventListener || readerMenuHandler) return;
-    readerMenuHandler = (event) => {
-      try {
-        const { reader, append } = event;
-        if (!reader?.itemID) return;
-        append({
-          label: "🧠 Taxonomy PDF Triage: Analyze PDF…",
-          onCommand: async () => {
+    if (!Zotero.Reader?.registerEventListener) return;
+    if (!readerMenuHandler) {
+      readerMenuHandler = (event) => {
+        try {
+          const { reader, append } = event;
+          if (!reader?.itemID) return;
+          append({
+            label: "🧠 Taxonomy PDF Triage: Analyze PDF…",
+            onCommand: async () => {
+              const att = await Zotero.Items.getAsync(reader.itemID);
+              if (att) runInteractive(att).catch(logError);
+            },
+          });
+          append({
+            label: "🧹 Clear [AI] First-Pass Highlights on This PDF",
+            onCommand: async () => {
+              const att = await Zotero.Items.getAsync(reader.itemID);
+              if (att) runInteractiveClear(att).catch(logError);
+            },
+          });
+        } catch (e) {
+          logError(e);
+        }
+      };
+      Zotero.Reader.registerEventListener("createViewContextMenu", readerMenuHandler, addonID);
+    }
+
+    if (!readerAnnMenuHandler) {
+      readerAnnMenuHandler = (event) => {
+        try {
+          const { reader, append } = event;
+          if (!reader?.itemID) return;
+          append({
+            label: "🧠 Taxonomy PDF Triage: Analyze PDF…",
+            onCommand: async () => {
+              const att = await Zotero.Items.getAsync(reader.itemID);
+              if (att) runInteractive(att).catch(logError);
+            },
+          });
+          append({
+            label: "🧹 Clear [AI] First-Pass Highlights on This PDF",
+            onCommand: async () => {
+              const att = await Zotero.Items.getAsync(reader.itemID);
+              if (att) runInteractiveClear(att).catch(logError);
+            },
+          });
+        } catch (e) {
+          logError(e);
+        }
+      };
+      Zotero.Reader.registerEventListener("createAnnotationContextMenu", readerAnnMenuHandler, addonID);
+    }
+
+    if (!readerToolbarHandler) {
+      readerToolbarHandler = (event) => {
+        try {
+          if (!getPref("toolbar.button", true)) return;
+          const { reader, doc, append } = event;
+          if (!reader?.itemID || !doc || typeof append !== "function") return;
+          const btn = doc.createElement("button");
+          btn.type = "button";
+          btn.className = "toolbar-button tpt-reader-analyze-btn";
+          btn.textContent = "🧠";
+          btn.title = "Taxonomy PDF Triage: Analyze PDF…";
+          btn.setAttribute("aria-label", btn.title);
+          btn.addEventListener("click", async (e) => {
+            e.preventDefault();
+            e.stopPropagation();
             const att = await Zotero.Items.getAsync(reader.itemID);
             if (att) runInteractive(att).catch(logError);
-          },
-        });
-        append({
-          label: "🧹 Clear [AI] First-Pass Highlights on This PDF",
-          onCommand: async () => {
-            const att = await Zotero.Items.getAsync(reader.itemID);
-            if (att) runInteractiveClear(att).catch(logError);
-          },
-        });
-      } catch (e) {
-        logError(e);
-      }
-    };
-    Zotero.Reader.registerEventListener("createViewContextMenu", readerMenuHandler, addonID);
+          });
+          append(btn);
+        } catch (e) {
+          logError(e);
+        }
+      };
+      Zotero.Reader.registerEventListener("renderToolbar", readerToolbarHandler, addonID);
+    }
   }
 
   async function registerPrefPane() {
@@ -878,6 +934,22 @@
             /* ignore */
           }
           readerMenuHandler = null;
+        }
+        if (readerAnnMenuHandler && Zotero.Reader?.unregisterEventListener) {
+          try {
+            Zotero.Reader.unregisterEventListener("createAnnotationContextMenu", readerAnnMenuHandler);
+          } catch (_) {
+            /* ignore */
+          }
+          readerAnnMenuHandler = null;
+        }
+        if (readerToolbarHandler && Zotero.Reader?.unregisterEventListener) {
+          try {
+            Zotero.Reader.unregisterEventListener("renderToolbar", readerToolbarHandler);
+          } catch (_) {
+            /* ignore */
+          }
+          readerToolbarHandler = null;
         }
         if (prefPaneID && Zotero.PreferencePanes?.unregister) {
           try {

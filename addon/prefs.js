@@ -55,3 +55,4 @@ pref("extensions.taxonomy-triage.comment.prefix", true);
 // "auto" | "pageData" | "textContent"
 pref("extensions.taxonomy-triage.engine", "auto");
 pref("extensions.taxonomy-triage.closeReaderAfter", true);
+pref("extensions.taxonomy-triage.toolbar.button", true);

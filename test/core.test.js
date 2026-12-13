@@ -383,6 +383,9 @@ describe("triage-core", () => {
     assert.deepEqual(ann.tags, [{ tag: "#ai-first-pass" }]);
 
     assert.equal(core.libPrefixFor("999", "999"), "users/999");
+    assert.equal(core.libPrefixFor("1", "999"), "users/999");
+    assert.equal(core.libPrefixFor("0", "999"), "users/999");
+    assert.equal(core.libPrefixFor("", "999"), "users/999");
     assert.equal(core.libPrefixFor("777", "999"), "groups/777");
 
     const calls = [];
@@ -418,5 +421,61 @@ describe("triage-core", () => {
     assert.equal(delCalls.length, 2);
     assert.equal(delCalls[0].headers["If-Unmodified-Since-Version"], "42");
     assert.equal(delCalls[1].headers["If-Unmodified-Since-Version"], "43");
+  });
+
+  it("handles Gemini thought parts, reasoning <think> blocks, colored Zotero <blockquote> boxes, and ZotLit indexedKeys", () => {
+    const gemReq = core.buildGeminiRequest({ apiKey: "k", model: "gemini-2.5-flash" }, { system: "s", user: "u", schema: { type: "OBJECT" } });
+    assert.equal(JSON.parse(gemReq.body).generationConfig.maxOutputTokens, 8192);
+
+    const gemText = core.extractGeminiText({
+      candidates: [
+        {
+          content: {
+            parts: [
+              { thought: true, text: "Internal reasoning about the paper..." },
+              { text: "{\"highlights\":[],\"takeaways\":[]}" },
+            ],
+          },
+        },
+      ],
+    });
+    assert.equal(gemText, "{\"highlights\":[],\"takeaways\":[]}");
+
+    const stripped = core.parseLLMJson("<think>reasoning here</think>\n{\"highlights\":[],\"takeaways\":[]}");
+    assert.deepEqual(stripped, { highlights: [], takeaways: [] });
+
+    assert.deepEqual(core.parseZotLitIndexedKey("ART2FULL"), { key: "ART2FULL", groupID: null });
+    assert.deepEqual(core.parseZotLitIndexedKey("art2fullg4488267"), { key: "ART2FULL", groupID: "4488267" });
+    assert.equal(core.parseZotLitIndexedKey("invalid"), null);
+
+    const tax = core.resolveTaxonomy();
+    const html = core.formatZoteroSummaryHTML(
+      {
+        pagesScanned: 1,
+        chunks: 1,
+        highlights: [
+          { id: "c0_h1", pageIndex: 0, pageLabel: "1", slot: "4", text: "Empirical claim verified on page one.", reason: "Key finding" },
+        ],
+        skipped: [],
+        takeaways: [{ slot: "4", text: "Confirmed result.", highlightIds: ["c0_h1"] }],
+      },
+      tax,
+      { title: "Test", provider: "openai", model: "qwen2.5:7b", dateISO: "2026-12-13" }
+    );
+    assert.ok(html.includes('<blockquote><h2><span style="background-color: #5fb23630"><span style="color: #5FB236">'));
+    assert.ok(html.includes("</ul></blockquote>"));
+
+    const ollamaOpts = core.effectiveChunkOpts(
+      { provider: "openai", baseURL: "http://localhost:11434/v1" },
+      { pagesPerChunk: 8, overlapPages: 1, maxCharsPerChunk: 60000, maxPerPage: 2 }
+    );
+    assert.equal(ollamaOpts.pagesPerChunk, 3);
+    assert.equal(ollamaOpts.maxCharsPerChunk, 10000);
+    const geminiOpts = core.effectiveChunkOpts(
+      { provider: "gemini" },
+      { pagesPerChunk: 8, overlapPages: 1, maxCharsPerChunk: 60000, maxPerPage: 2 }
+    );
+    assert.equal(geminiOpts.pagesPerChunk, 8);
+    assert.equal(geminiOpts.maxCharsPerChunk, 60000);
   });
 });
