@@ -139,6 +139,51 @@ html, body, #tpt-preview-root {
   color: #e2e4ea;
 }
 
+#tpt-objectives-panel {
+  border-top: 1px solid #353d4b;
+  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tpt-obj-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tpt-obj-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.tpt-mini-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  border-radius: 4px;
+  border: 1px solid #424b5c;
+  background: #2c3340;
+  color: #e2e4ea;
+  cursor: pointer;
+}
+
+#tpt-objectives-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tpt-obj-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
 #tpt-actions-row {
   display: flex;
   flex-wrap: wrap;

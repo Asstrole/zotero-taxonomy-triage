@@ -1577,13 +1577,41 @@
     return { rect: cardRect, height: spec.height, pal };
   }
 
+  function resolveObjectivePalette(projectConnections, themeObj) {
+    const customHex = validHex(projectConnections && projectConnections.color, "");
+    if (!customHex) return themeObj.objective;
+    const sp = computeSlotPalette(customHex, themeObj.theme);
+    return {
+      border: sp.border,
+      cardBg: sp.cardBg,
+      headerBg: sp.headerBg,
+      headerText: sp.headerText,
+      bodyText: sp.bodyText,
+      quoteBg: sp.quoteBg,
+      quoteBorder: sp.quoteBorder,
+      pillBg: sp.pillBg,
+      pillText: sp.pillText,
+      rawHex: customHex,
+    };
+  }
+
+  function getProjectConnectionsList(input) {
+    if (Array.isArray(input && input.projectConnectionsList) && input.projectConnectionsList.length) {
+      return input.projectConnectionsList.filter((p) => p && Array.isArray(p.items) && p.items.length);
+    }
+    if (input && input.projectConnections && Array.isArray(input.projectConnections.items) && input.projectConnections.items.length) {
+      return [input.projectConnections];
+    }
+    return [];
+  }
+
   function buildProjectConnectionsCard(builder, projectConnections, x, y, width) {
     const items = Array.isArray(projectConnections?.items)
       ? projectConnections.items.filter((it) => it && String(it.text || "").trim())
       : [];
     if (!items.length) return null;
 
-    const pal = builder.theme.objective;
+    const pal = resolveObjectivePalette(projectConnections, builder.theme);
     const gid = builder.ids.id("grp");
     const padLeft = 28;
     const padRight = 24;
@@ -1839,8 +1867,8 @@
       curY = Math.max(colY[0], colY[1]);
     }
 
-    if (input.projectConnections) {
-      const obj = buildProjectConnectionsCard(builder, input.projectConnections, 0, curY, W);
+    for (const pc of getProjectConnectionsList(input)) {
+      const obj = buildProjectConnectionsCard(builder, pc, 0, curY, W);
       if (obj) curY += obj.height + G;
     }
 
@@ -1941,8 +1969,8 @@
     }
 
     let curY = bandH + 40;
-    if (input.projectConnections) {
-      const obj = buildProjectConnectionsCard(builder, input.projectConnections, 0, curY, totalW);
+    for (const pc of getProjectConnectionsList(input)) {
+      const obj = buildProjectConnectionsCard(builder, pc, 0, curY, totalW);
       if (obj) curY += obj.height + 32;
     }
     const footer = buildFooterCard(builder, input, 0, curY, totalW);
@@ -2009,8 +2037,8 @@
 
     curY = groups.length ? maxLaneBottom + 4 : curY;
 
-    if (input.projectConnections) {
-      const obj = buildProjectConnectionsCard(builder, input.projectConnections, 0, curY, totalW);
+    for (const pc of getProjectConnectionsList(input)) {
+      const obj = buildProjectConnectionsCard(builder, pc, 0, curY, totalW);
       if (obj) curY += obj.height + G;
     }
 
@@ -2915,6 +2943,7 @@
     linkFor = null,
     diagram = null,
     projectConnections = null,
+    projectConnectionsList = null,
     includeSlots = null,
   } = {}) {
     const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [];
@@ -2955,9 +2984,18 @@
       });
     }
 
-    let resolvedConnections = null;
-    const srcConn = projectConnections || plan?.projectConnections || null;
-    if (srcConn && Array.isArray(srcConn.items) && srcConn.items.length) {
+    const rawSrcList =
+      Array.isArray(projectConnectionsList) && projectConnectionsList.length
+        ? projectConnectionsList
+        : Array.isArray(plan?.projectConnectionsList) && plan.projectConnectionsList.length
+        ? plan.projectConnectionsList
+        : projectConnections || plan?.projectConnections
+        ? [projectConnections || plan?.projectConnections]
+        : [];
+
+    const resolvedConnectionsList = [];
+    for (const srcConn of rawSrcList) {
+      if (!srcConn || !Array.isArray(srcConn.items) || !srcConn.items.length) continue;
       const items = srcConn.items
         .map((it) => {
           const validIds = (Array.isArray(it.highlightIds) ? it.highlightIds : []).filter((id) => byId.has(id));
@@ -2977,12 +3015,16 @@
         })
         .filter(Boolean);
       if (items.length) {
-        resolvedConnections = {
+        const entry = {
+          profileId: srcConn.profileId || "",
           projectTitle: srcConn.projectTitle || "Research Objectives",
           items,
         };
+        if (srcConn.color) entry.color = validHex(srcConn.color, "");
+        resolvedConnectionsList.push(entry);
       }
     }
+    const resolvedConnections = resolvedConnectionsList[0] || null;
 
     return {
       title,
@@ -3005,6 +3047,7 @@
       groups,
       diagram: diagram || plan?.diagram || null,
       projectConnections: resolvedConnections,
+      projectConnectionsList: resolvedConnectionsList,
     };
   }
 

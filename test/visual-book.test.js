@@ -663,4 +663,104 @@ describe("pure-JS vector SVG & self-contained PDF 1.4 Visual Book renderers", ()
       });
     }
   }
+
+  it("synthesizes and renders multiple custom-colored Research Objectives across Notes, Excalidraw, SVG, and PDF with zero overlaps", () => {
+    const tax = core.resolveTaxonomy();
+    const plan = {
+      pagesScanned: 6,
+      chunks: 1,
+      highlights: [
+        { id: "c0_h1", pageIndex: 0, pageLabel: "101", slot: "4", text: "Weekly participation raised neighbor reliability.", reason: "Main finding" },
+        { id: "c0_h2", pageIndex: 2, pageLabel: "103", slot: "5", text: "Online coordination tools supplemented in-person workdays.", reason: "Hybrid mechanism" },
+      ],
+      skipped: [],
+      takeaways: [{ slot: "4", text: "Participation builds trust.", highlightIds: ["c0_h1"] }],
+    };
+
+    const profiles = core.normalizeResearchProfiles([
+      {
+        id: "obj_gov",
+        name: "Governance Lens",
+        color: "#FFD400",
+        enabled: true,
+        objective: "Institutional durability",
+        lenses: ["Institutional: Rules and charters"],
+      },
+      {
+        id: "obj_dig",
+        name: "Digital Mediation",
+        color: "#38BDF8",
+        enabled: true,
+        objective: "Hybrid digital-physical coordination",
+        lenses: ["Civic-Digital: Online/offline synergy"],
+      },
+    ]);
+
+    const synPrompt = core.buildSynthesisPrompt({
+      title: "Hybrid Commons Study",
+      highlights: plan.highlights,
+      takeaways: plan.takeaways,
+      taxonomy: tax,
+      activeProfiles: profiles,
+    });
+    assert.ok(synPrompt.schema.properties.objectiveBlocks);
+    assert.ok(synPrompt.system.includes("Governance Lens"));
+    assert.ok(synPrompt.system.includes("Digital Mediation"));
+
+    const synRaw = JSON.stringify({
+      thesis: "Shared physical routines paired with light digital coordination reinforce trust.",
+      diagramTitle: "Hybrid Trust Loop",
+      nodes: [
+        { id: "n1", label: "Workdays", sublabel: "Physical care", slot: "4" },
+        { id: "n2", label: "Digital Tools", sublabel: "Async scheduling", slot: "5" },
+      ],
+      edges: [{ from: "n2", to: "n1", label: "coordinates" }],
+      objectiveBlocks: [
+        { profileId: "obj_gov", items: [{ lens: "Institutional", text: "Weekly cadence anchors governance norms.", highlightIds: ["c0_h1"] }] },
+        { profileId: "obj_dig", items: [{ lens: "Civic-Digital", text: "Online scheduling supplements face-to-face reciprocity.", highlightIds: ["c0_h2"] }] },
+      ],
+    });
+    const syn = core.parseAndValidateSynthesis(synRaw, {
+      highlights: plan.highlights,
+      taxonomy: tax,
+      activeProfiles: profiles,
+    });
+    assert.equal(syn.projectConnectionsList.length, 2);
+    assert.equal(syn.projectConnectionsList[0].color, "#FFD400");
+    assert.equal(syn.projectConnectionsList[1].color, "#38BDF8");
+
+    const md = core.formatObsidianSummary(plan, tax, {
+      title: "Hybrid Commons Study",
+      projectConnectionsList: syn.projectConnectionsList,
+    });
+    assert.ok(md.includes("> [!tnt-objective]+ 🎯 Why It Matters — Governance Lens"));
+    assert.ok(md.includes("> [!tnt-objective-2]+ 🎯 Why It Matters — Digital Mediation"));
+
+    const html = core.formatZoteroSummaryHTML(plan, tax, {
+      title: "Hybrid Commons Study",
+      projectConnectionsList: syn.projectConnectionsList,
+    });
+    assert.ok(html.includes('style="color: #FFD400">🎯 Why It Matters — Governance Lens'));
+    assert.ok(html.includes('style="color: #38BDF8">🎯 Why It Matters — Digital Mediation'));
+
+    const vbInput = vb.buildVisualBookFromPlan({
+      plan,
+      taxonomy: tax,
+      title: "Hybrid Commons Study",
+      thesis: syn.thesis,
+      diagram: syn.diagram,
+      projectConnectionsList: syn.projectConnectionsList,
+      linkFor: (h) => `zotero://open-pdf/library/items/ATT1?page=${h.pageIndex + 1}`,
+    });
+    for (const layout of ["bento", "radial", "flow"]) {
+      const rendered = vb.renderVisualBookFile(vbInput, { layout, theme: "dark" });
+      const objCards = rendered.topLevelCards.filter((c) => c.kind === "project-connections");
+      assert.equal(objCards.length, 2, `${layout}: expected 2 separate objective cards`);
+      assert.ok(!rectsOverlap(objCards[0], objCards[1]), `${layout}: objective cards must not overlap`);
+      const svgRes = vb.renderVisualBoardSVG(vbInput, { layout, theme: "dark" });
+      assert.ok(svgRes.svg.includes("Governance Lens") && svgRes.svg.includes("Digital Mediation"));
+      const pdfRes = vb.renderVisualBookPDF(vbInput, { layout, theme: "dark" });
+      assert.ok(pdfRes.bytes instanceof Uint8Array && pdfRes.bytes.length > 1000);
+    }
+  });
 });

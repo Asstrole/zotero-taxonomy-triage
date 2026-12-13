@@ -8,6 +8,54 @@
 
   const HEX_RE = /^#[0-9a-f]{6}$/i;
   const MIN_KEY_LEN = 20;
+  const DEFAULT_OBJECTIVE_COLOR = "#FFD400";
+  const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+  const DEFAULT_ANTHROPIC_MODEL = "claude-sonnet-5-5";
+
+  const GEMINI_MODEL_PRESETS = [
+    { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (Recommended — fast & thorough)" },
+    { id: "gemini-4-hydrogen", label: "Gemini 4 Hydrogen (Next-gen fast)" },
+    { id: "gemini-4-neon", label: "Gemini 4 Neon (High-depth research)" },
+    { id: "gemini-4-carbon", label: "Gemini 4 Carbon (Maximum reasoning)" },
+    { id: "gemini-3.5-flash-lite", label: "Gemini 3.5 Flash-Lite (Ultra-low-cost)" },
+    { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash (Legacy)" },
+  ];
+
+  const ANTHROPIC_MODEL_PRESETS = [
+    { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5 (Recommended)" },
+    { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (Fast & economical)" },
+    { id: "claude-opus-5-5", label: "Claude Opus 5.5 (Deep synthesis)" },
+  ];
+
+  const OPENAI_ENDPOINT_PRESETS = [
+    { id: "ollama", label: "Local Ollama", baseURL: "http://localhost:11434/v1", model: "qwen2.5:7b", needsKey: false },
+    { id: "lmstudio", label: "LM Studio (Local)", baseURL: "http://localhost:1234/v1", model: "local-model", needsKey: false },
+    { id: "openai", label: "OpenAI", baseURL: "https://api.openai.com/v1", model: "gpt-4o-mini", needsKey: true },
+    { id: "openrouter", label: "OpenRouter", baseURL: "https://openrouter.ai/api/v1", model: "anthropic/claude-sonnet-4", needsKey: true },
+    { id: "groq", label: "Groq", baseURL: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile", needsKey: true },
+  ];
+
+  const RESEARCH_OBJECTIVES_GUIDE = {
+    title: "How Research Objectives & Project Lenses Work",
+    sections: [
+      {
+        heading: "1. Verbatim Quotes vs. Conceptual Connections (Two-Pass Grounding)",
+        body: "Taxonomy PDF Triage separates evidence extraction from interpretive synthesis so you get rich conceptual analysis without fabricated quotes:\n• Pass 1 (Verbatim Highlighting): Every highlighted passage in the PDF must appear character-for-character in the PDF text layer so coordinates stay accurate and zero quotes are invented. Active Research Objectives act as a soft reading-priority cue so relevant passages are captured.\n• Pass 2 (Conceptual Synthesis — Why It Matters): Your theoretical frameworks, research questions, and novel working constructs do NOT need to appear verbatim in the target article. The AI bridges the article's verified findings, mechanisms, and gaps to each of your lenses, anchoring every insight to real verified highlight page links.",
+      },
+      {
+        heading: "2. Priming With Reference Articles, Notes & Novel Working Constructs",
+        body: "Writing a bare term (especially a novel or working construct) is rarely enough on its own. For deep, accurate synthesis:\n• Attach 1 or more foundational reference items or concept notes from your library/vault as Context Sources.\n• Click 'Distill Sources into Framework Brief' once to build a concise, editable ~300-word primer stored on the profile (fast & cheap on every future triage).\n• Define each lens using 'Lens Name: clear definition or what to look for' (one per line) so even brand-new working constructs are applied faithfully.",
+      },
+      {
+        heading: "3. Multiple Objectives & Per-Objective Colors",
+        body: "Assign a distinct color to each Research Objective (for example, warm yellow #FFD400 for your core theoretical framework and cyan #2EA8E5 for a methods/grant lens) and check all objectives you want evaluated together. Each active objective renders as its own color-coded 'Why It Matters' block in Summary Notes, Excalidraw canvases, SVG Visual Boards, and Shareable PDF Visual Books.",
+      },
+      {
+        heading: "Example Research Objective Setup",
+        body: "Name: Urban Commons Governance Framework\nColor: #FFD400 (Yellow)\nObjective: Evaluate how empirical community-stewardship studies inform institutional durability, social trust, and hybrid digital coordination.\nContext Sources: [Attached: Ostrom (1990) Governing the Commons] + [Attached Note: Working Construct — Civic-Digital Stewardship]\nLenses (one per line, Name: definition):\n  Institutional: Rules, lease tenure, municipal charters, and sanctioning structures\n  Relational: Face-to-face reciprocity, neighbor reliability, and shared maintenance rituals\n  Civic-Digital (Working Construct): Hybrid coordination where online platforms mediate physical commons participation without eroding offline trust",
+      },
+    ],
+  };
 
   const DEFAULT_SLOTS = [
     { num: "1", id: "yellow",  emoji: "🟡", hex: "#FFD400", name: "Yellow",         label: "Noteworthy, Emphasis, Important, Directives",               mark: "hl-yellow" },
@@ -104,6 +152,78 @@
     return out;
   }
 
+  function parseLensLines(raw) {
+    let entries = [];
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (!item) continue;
+        if (typeof item === "object") {
+          const name = String(item.name || item.lens || "").trim();
+          const description = String(item.description || item.desc || "").trim();
+          if (name) entries.push({ name, description });
+        } else {
+          const s = String(item).trim();
+          if (!s) continue;
+          const sep = /^([^:\n—–]{1,60}?)\s*(?::|—|–)\s+(.+)$/.exec(s);
+          if (sep && !/^https?$/i.test(sep[1].trim())) {
+            entries.push({ name: sep[1].trim(), description: sep[2].trim() });
+          } else {
+            entries.push({ name: s, description: "" });
+          }
+        }
+      }
+    } else if (typeof raw === "string") {
+      const str = raw.replace(/\r\n?/g, "\n").trim();
+      if (!str) return [];
+      const useLines = str.includes("\n") || /[^:\n]{1,60}:\s+\S/.test(str);
+      const parts = useLines ? str.split("\n") : str.split(",");
+      for (const part of parts) {
+        const s = part.replace(/^[\s•\-\*▸★]+/, "").trim();
+        if (!s) continue;
+        const sep = /^([^:\n—–]{1,60}?)\s*(?::|—|–)\s+(.+)$/.exec(s);
+        if (sep && !/^https?$/i.test(sep[1].trim())) {
+          entries.push({ name: sep[1].trim(), description: sep[2].trim() });
+        } else {
+          entries.push({ name: s, description: "" });
+        }
+      }
+    }
+    const seen = new Set();
+    return entries.filter((e) => {
+      const k = e.name.toLowerCase();
+      if (!k || seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }
+
+  function formatLensLines(lensEntries) {
+    const list = parseLensLines(lensEntries);
+    return list
+      .map((l) => (l.description ? `${l.name}: ${l.description}` : l.name))
+      .join("\n");
+  }
+
+  function normalizeProfileSources(raw) {
+    const list = Array.isArray(raw) ? raw : [];
+    const out = [];
+    const seen = new Set();
+    for (const src of list) {
+      if (!src || typeof src !== "object") continue;
+      const kind = String(src.kind || (src.path ? "obsidian-note" : "zotero-item")).trim();
+      const key = String(src.key || "").trim();
+      const path = String(src.path || "").trim();
+      const title = String(src.title || path || key || "").trim();
+      const excerpt = String(src.excerpt || "").trim().slice(0, 4000);
+      if (!title && !key && !path) continue;
+      const dedupeKey = `${kind}:${(key || path || title).toLowerCase()}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      out.push({ kind, key, path, title, excerpt });
+    }
+    return out;
+  }
+
   function normalizeResearchProfiles(raw) {
     const list = Array.isArray(raw) ? raw : [];
     const out = [];
@@ -115,16 +235,85 @@
       if (seen.has(id)) continue;
       seen.add(id);
       const name = String(p.name || "").trim() || `Project ${out.length + 1}`;
+      const enabled = p.enabled !== false;
+      const color = validHex(p.color, DEFAULT_OBJECTIVE_COLOR);
       const objective = String(p.objective || "").trim();
-      const rawLenses = Array.isArray(p.lenses)
-        ? p.lenses
-        : typeof p.lenses === "string"
-        ? p.lenses.split(/[\n,]+/)
-        : [];
-      const lenses = rawLenses.map((x) => String(x || "").trim()).filter(Boolean);
-      out.push({ id, name, objective, lenses });
+      const contextBrief = String(p.contextBrief || "").trim();
+      const sources = normalizeProfileSources(p.sources);
+      const lensEntries = parseLensLines(
+        Array.isArray(p.lensEntries) && p.lensEntries.length ? p.lensEntries : p.lenses
+      );
+      const lenses = lensEntries.map((l) => l.name);
+      out.push({ id, name, enabled, color, objective, contextBrief, sources, lensEntries, lenses });
     }
     return out;
+  }
+
+  function buildFrameworkPrimerPrompt(profile, sourceBlocks = []) {
+    const pName = String((profile && profile.name) || "Research Objective").trim();
+    const pObj = String((profile && profile.objective) || "").trim();
+    const existingLenses = parseLensLines(profile && (profile.lensEntries || profile.lenses));
+    const chunks = [];
+    for (const src of Array.isArray(sourceBlocks) ? sourceBlocks : []) {
+      if (!src) continue;
+      const title = String(src.title || src.path || src.key || "Reference Source").trim();
+      const text = String(src.text || src.excerpt || "").trim().slice(0, 8000);
+      if (!text) continue;
+      chunks.push(`### Source: ${title}\n${text}`);
+    }
+    const system = [
+      "You are a scholarly research assistant distilling reference material into a compact, high-precision theoretical framework brief.",
+      "Rely ONLY on the supplied reference sources, notes, and user objective below. Do NOT invent citations or claims.",
+      "Produce strictly valid JSON containing:",
+      "1. `contextBrief`: A dense, clear 180-350 word scholarly summary defining the core framework, its constructs/dimensions, operational criteria, and any working or novel constructs described in the sources, so an analyst can apply this framework accurately when evaluating future papers.",
+      "2. `suggestedLenses`: An array of 2 to 6 structured analytical lenses (`{ name, description }`) extracted from the framework and user objective (each `description` 12-35 words defining what mechanisms, evidence, or tensions to look for in target articles).",
+    ].join("\n");
+
+    const userParts = [`Research Profile: ${pName}`];
+    if (pObj) userParts.push(`User Objective / Goal: ${pObj}`);
+    if (existingLenses.length) {
+      userParts.push(`Existing Lenses:\n${formatLensLines(existingLenses)}`);
+    }
+    userParts.push("", "Attached Reference Sources & Notes:", chunks.join("\n\n") || "(No source text provided — summarize strictly from the user objective and lenses above.)");
+
+    const schema = {
+      type: "OBJECT",
+      properties: {
+        contextBrief: { type: "STRING" },
+        suggestedLenses: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              name: { type: "STRING" },
+              description: { type: "STRING" },
+            },
+            required: ["name", "description"],
+          },
+        },
+      },
+      required: ["contextBrief", "suggestedLenses"],
+    };
+
+    const jsonExample =
+      'Respond ONLY with a single valid JSON object: {"contextBrief":"...","suggestedLenses":[{"name":"Dimension","description":"What to examine in target articles"}]}.';
+
+    return { system, user: userParts.join("\n"), schema, jsonExample };
+  }
+
+  function parseFrameworkPrimerResponse(rawText) {
+    let s = String(rawText || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(s);
+    if (fence) s = fence[1].trim();
+    const first = s.indexOf("{");
+    const last = s.lastIndexOf("}");
+    if (first === -1 || last === -1 || last < first) {
+      throw new Error("No JSON object found in framework primer response");
+    }
+    const obj = JSON.parse(s.slice(first, last + 1));
+    const contextBrief = String(obj.contextBrief || "").replace(/\r\n?/g, "\n").trim().slice(0, 3000);
+    const suggestedLenses = parseLensLines(Array.isArray(obj.suggestedLenses) ? obj.suggestedLenses : []);
+    return { contextBrief, suggestedLenses };
   }
 
   function buildPaletteJSON(slots, { researchProfiles = null } = {}) {
@@ -332,13 +521,51 @@
     return lines;
   }
 
+  function linePlainText(items, idxs) {
+    let out = "";
+    for (let i = 0; i < idxs.length; i++) {
+      const it = items[idxs[i]];
+      if (!it) continue;
+      out += it.str || "";
+      if (i < idxs.length - 1 && it.sep) out += it.sep === "\n" ? " " : it.sep;
+    }
+    return out.replace(/\s+/g, " ").trim();
+  }
+
+  function isRunningHeaderOrFooterLine(ln, items, page, viewBottom, viewTop, totalLines) {
+    if (totalLines < 5) return false;
+    const viewH = Math.max(100, viewTop - viewBottom);
+    const inTopBand = ln.y1 >= viewTop - 0.075 * viewH;
+    const inBottomBand = ln.y2 <= viewBottom + 0.065 * viewH;
+    if (!inTopBand && !inBottomBand) return false;
+    const txt = linePlainText(items, ln.idxs);
+    if (!txt) return true;
+    const lbl = String((page && page.label) || "").trim();
+    if (/^\d{1,4}$/.test(txt) || (lbl && txt === lbl) || /^[ivxlcdm]{1,6}$/i.test(txt)) {
+      return true;
+    }
+    if (txt.length <= 72 && !/[.?!]$/.test(txt)) {
+      return true;
+    }
+    if (txt.length <= 55 && /\bet\s+al\./i.test(txt)) {
+      return true;
+    }
+    return false;
+  }
+
   function splitColumnLines(page) {
     const items = page && Array.isArray(page.items) ? page.items : [];
     const lines = groupIntoLines(items);
-    if (!lines.length) return { left: [], right: [], fullAbove: [], fullBelow: [], hasColumns: false };
+    if (!lines.length) {
+      return { left: [], right: [], fullAbove: [], fullBelow: [], headersFooters: [], hasColumns: false };
+    }
+
+    const hasView = Array.isArray(page.view) && page.view.length >= 4 && page.view[2] > page.view[0];
+    const viewBottom = hasView ? Number(page.view[1]) : Math.min(...lines.map((l) => l.y1));
+    const viewTop = hasView ? Number(page.view[3]) : Math.max(...lines.map((l) => l.y2));
 
     let mid;
-    if (Array.isArray(page.view) && page.view.length >= 4 && page.view[2] > page.view[0]) {
+    if (hasView) {
       mid = (page.view[0] + page.view[2]) / 2;
     } else {
       const minX = Math.min(...lines.map((l) => l.x1));
@@ -346,10 +573,20 @@
       mid = (minX + maxX) / 2;
     }
 
+    const headersFooters = [];
+    const bodyLines = [];
+    for (const ln of lines) {
+      if (isRunningHeaderOrFooterLine(ln, items, page, viewBottom, viewTop, lines.length)) {
+        headersFooters.push(ln);
+      } else {
+        bodyLines.push(ln);
+      }
+    }
+
     const left = [];
     const right = [];
     const full = [];
-    for (const ln of lines) {
+    for (const ln of bodyLines) {
       if (ln.x2 <= mid + 5) left.push(ln);
       else if (ln.x1 >= mid - 5) right.push(ln);
       else full.push(ln);
@@ -371,19 +608,20 @@
     left.sort(byTopDesc);
     right.sort(byTopDesc);
     fullBelow.sort(byTopDesc);
+    headersFooters.sort(byTopDesc);
 
     const leftRange = left.length ? [Math.min(...left.map((l) => l.y1)), Math.max(...left.map((l) => l.y2))] : null;
     const rightRange = right.length ? [Math.min(...right.map((l) => l.y1)), Math.max(...right.map((l) => l.y2))] : null;
     const verticalOverlap = leftRange && rightRange && Math.min(leftRange[1], rightRange[1]) > Math.max(leftRange[0], rightRange[0]);
     const hasColumns = left.length >= 2 && right.length >= 2 && !!verticalOverlap;
 
-    return { left, right, fullAbove, fullBelow, hasColumns };
+    return { left, right, fullAbove, fullBelow, headersFooters, hasColumns };
   }
 
   function columnOrder(page) {
-    const { left, right, fullAbove, fullBelow } = splitColumnLines(page);
+    const { left, right, fullAbove, fullBelow, headersFooters } = splitColumnLines(page);
     const out = [];
-    for (const grp of [fullAbove, left, right, fullBelow]) {
+    for (const grp of [fullAbove, left, right, fullBelow, headersFooters]) {
       for (const ln of grp) {
         for (const idx of ln.idxs) out.push(idx);
       }
@@ -479,6 +717,8 @@
       .replace(/([A-Za-z\u00C0-\u024F])[\-\u00AD]\n([a-z\u00DF-\u00F6\u00F8-\u00FF])/g, "$1$2")
       .replace(/\u00AD\n/g, "")
       .replace(/\s+/g, " ")
+      .replace(/\s+([,.;:?!)}\]])(?=\s|$|[,.;:?!)}\]])/g, "$1")
+      .replace(/([(\[{])\s+/g, "$1")
       .trim();
   }
 
@@ -498,47 +738,88 @@
     const items = page && Array.isArray(page.items) ? page.items : [];
     if (!items.length) return "";
     const split = splitColumnLines(page);
-    if (split.hasColumns) {
+    if (split.hasColumns || split.headersFooters.length) {
       const order = [];
       for (const grp of [split.fullAbove, split.left, split.right, split.fullBelow]) {
         for (const ln of grp) {
           for (const idx of ln.idxs) order.push(idx);
         }
       }
-      return textForItems(items, order);
+      if (order.length) return textForItems(items, order);
     }
     return textForItems(items, items.map((_, i) => i));
   }
 
+  function isBibliographyPageText(text, { pageIndex = 0, totalPages = 1, seenReferences = false } = {}) {
+    const s = String(text || "").trim();
+    if (!s || totalPages < 3) return false;
+    if (pageIndex < Math.floor(totalPages * 0.4)) return false;
+
+    const startsWithRefs = /^(?:references|bibliography|works\s+cited|literature\s+cited)\b/i.test(s.slice(0, 120));
+    const yearCiteCount = (s.match(/\(\s*(?:19|20)\d{2}[a-z]?\s*\)/g) || []).length;
+    const doiOrUrlCount = (s.match(/(?:https?:\/\/|doi\.org|10\.\d{4,9}\/)/gi) || []).length;
+    const authorInitCount = (s.match(/\b[A-Z][a-zA-Z'\u2019-]+,\s+[A-Z]\./g) || []).length;
+
+    if (startsWithRefs && (yearCiteCount >= 4 || authorInitCount >= 4 || doiOrUrlCount >= 2)) {
+      return true;
+    }
+    if (seenReferences && (yearCiteCount >= 6 || authorInitCount >= 6 || (yearCiteCount >= 4 && doiOrUrlCount >= 2))) {
+      // Check that the page doesn't have a long non-reference narrative section before citations
+      const hasAppendixProse = /\b(?:appendix|table\s+\d+|supplementary)\b/i.test(s.slice(0, 120));
+      if (!hasAppendixProse) return true;
+    }
+    return false;
+  }
+
+  function hasReferencesHeadingInText(text) {
+    const s = String(text || "");
+    return /(?:^|\n|\s)(?:References|Bibliography|Works\s+Cited|Literature\s+Cited)\s+[A-Z][a-zA-Z'\u2019-]+,\s+[A-Z]\./.test(s) ||
+      /(?:^|\n)\s*(?:References|Bibliography|Works\s+Cited|Literature\s+Cited)\s*(?:\n|$)/i.test(s);
+  }
+
   function effectiveChunkOpts(cfg, opts = {}) {
-    const ppc = Math.max(1, Number(opts.pagesPerChunk) || 8);
+    const ppc = Math.max(1, Number(opts.pagesPerChunk) || 4);
     const ov = Math.max(0, opts.overlapPages != null ? Number(opts.overlapPages) : Number(opts.overlap ?? 1));
-    const maxC = Math.max(500, Number(opts.maxCharsPerChunk != null ? opts.maxCharsPerChunk : opts.maxChars) || 60000);
-    const maxPerPage = Math.max(1, Number(opts.maxPerPage) || 2);
+    const maxC = Math.max(500, Number(opts.maxCharsPerChunk != null ? opts.maxCharsPerChunk : opts.maxChars) || 24000);
+    const maxPerPage = Math.max(1, Number(opts.maxPerPage) || 3);
+    const skipReferences = opts.skipReferences !== false;
     const isLocalOllama =
       cfg &&
       cfg.provider === "openai" &&
       /(?:localhost|127\.0\.0\.1|\[::1\]):11434\b/i.test(String(cfg.baseURL || ""));
     if (!isLocalOllama) {
-      return { pagesPerChunk: ppc, overlapPages: ov, maxCharsPerChunk: maxC, maxPerPage };
+      return { pagesPerChunk: ppc, overlapPages: ov, maxCharsPerChunk: maxC, maxPerPage, skipReferences };
     }
     const safePpc = Math.min(ppc, 3);
     const safeMaxC = Math.min(maxC, 10000);
     const safeOv = Math.min(ov, Math.max(0, safePpc - 1));
-    return { pagesPerChunk: safePpc, overlapPages: safeOv, maxCharsPerChunk: safeMaxC, maxPerPage };
+    return { pagesPerChunk: safePpc, overlapPages: safeOv, maxCharsPerChunk: safeMaxC, maxPerPage, skipReferences };
   }
 
-  function chunkPages(pages, { pagesPerChunk = 8, overlap = 1, maxChars = 60000 } = {}) {
+  function chunkPages(pages, { pagesPerChunk = 4, overlap = 1, maxChars = 24000, skipReferences = true } = {}) {
     const list = Array.isArray(pages) ? pages : [];
     if (!list.length) return [];
     const ppc = Math.max(1, Math.floor(pagesPerChunk));
     const ov = Math.max(0, Math.min(ppc - 1, Math.floor(overlap)));
     const budget = Math.max(500, Math.floor(maxChars));
 
-    const prepared = list.map((p) => ({
-      page: p,
-      display: pageDisplayText(p),
-    }));
+    let seenReferences = false;
+    const prepared = [];
+    for (let idx = 0; idx < list.length; idx++) {
+      const p = list[idx];
+      const display = pageDisplayText(p);
+      if (skipReferences && isBibliographyPageText(display, { pageIndex: idx, totalPages: list.length, seenReferences })) {
+        seenReferences = true;
+        continue;
+      }
+      if (hasReferencesHeadingInText(display)) {
+        seenReferences = true;
+      }
+      prepared.push({ page: p, display });
+    }
+    if (!prepared.length) {
+      for (const p of list) prepared.push({ page: p, display: pageDisplayText(p) });
+    }
 
     const chunks = [];
     let i = 0;
@@ -567,26 +848,55 @@
 
   // ── Prompt & Schema Builder ───────────────────────────────────────────────
 
-  function buildPrompt(chunk, taxonomy, { maxPerPage = 2 } = {}) {
+  function buildPrompt(chunk, taxonomy, { maxPerPage = 3, activeProfiles = null } = {}) {
     const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [])
       .filter((s) => s.enabled !== false);
     if (!activeSlots.length) {
       throw new Error("At least one taxonomy slot must be enabled");
     }
 
+    const pages = chunk && Array.isArray(chunk.pages) ? chunk.pages : [];
+    const texts = chunk && Array.isArray(chunk.texts) ? chunk.texts : pages.map(pageDisplayText);
+    const cap = Math.max(1, Number(maxPerPage) || 3);
+    const nPages = Math.max(1, pages.length);
+    const minTarget = Math.min(nPages * cap, Math.max(3, nPages));
+    const maxTarget = nPages * cap;
+
     const slotIds = activeSlots.map((s) => s.num);
     const catLines = activeSlots
       .map((s) => `- Slot "${s.num}" | ${s.name || "Slot " + s.num} | ${s.label || s.name}`)
       .join("\n");
 
+    const focusProfiles = normalizeResearchProfiles(activeProfiles).filter(
+      (p) => p.enabled !== false && (p.objective || p.contextBrief || p.lensEntries.length)
+    );
+    const focusLines = [];
+    if (focusProfiles.length) {
+      focusLines.push(
+        "",
+        "Researcher Reading Focus (optional priority cue — quotes MUST still be strictly verbatim from the page text and assigned to the best-fitting taxonomy slot above):"
+      );
+      for (const fp of focusProfiles.slice(0, 4)) {
+        const lensTxt = fp.lensEntries
+          .slice(0, 6)
+          .map((l) => (l.description ? `${l.name} (${l.description.slice(0, 90)})` : l.name))
+          .join("; ");
+        const briefSnippet = (fp.contextBrief || fp.objective || "").replace(/\s+/g, " ").slice(0, 260);
+        focusLines.push(
+          `- ${fp.name}: ${briefSnippet}${lensTxt ? ` | Lenses: ${lensTxt}` : ""}`
+        );
+      }
+    }
+
     const system = [
-      "You are an academic reading assistant performing an optional first-pass triage on PDF page text.",
-      "Classify key passages using ONLY the user's active semantic taxonomy categories listed below:",
+      "You are an academic reading assistant performing a thorough first-pass scholarly triage on PDF page text.",
+      "Classify high-signal passages across the entire chunk using ONLY the user's active semantic taxonomy categories listed below:",
       catLines,
+      ...focusLines,
       "",
       "Strict rules:",
-      "1. Copy quotes character-for-character verbatim from a single page's text below (1 to 3 sentences, 8 to 60 words). Do not use ellipses, do not paraphrase, and do not merge text across pages.",
-      `2. Select at most ${Math.max(1, Number(maxPerPage) || 2)} highlights per page across all categories.`,
+      "1. Copy quotes character-for-character verbatim from a single page's text below (1 to 3 sentences, 8 to 65 words). Do not use ellipses, do not paraphrase, and do not merge text across pages.",
+      `2. Scan EVERY substantive body page in this chunk from first to last (skip pure bibliography/reference lists, ORCID/funding boilerplate, and author disclosures). Do NOT stop after the first page or two: aim for 1 to ${cap} highlights on EVERY substantive page (typically ${minTarget} to ${maxTarget} highlights across this ${nPages}-page chunk when substantive text is present), distributing across ALL applicable taxonomy categories — including Purpose/Methods, Theoretical Frameworks, Empirical Findings, Limitations/Tensions, and Knowledge Gaps / Future Directions whenever present.`,
       `3. Use ONLY these exact slot IDs: ${slotIds.map((id) => `"${id}"`).join(", ")}.`,
       "4. Provide a concise reason (25 words or fewer) explaining why the quote fits that slot.",
       "5. Provide 1 to 3 synthesized takeaways per slot that actually has highlights, listing the exact `highlightIds` supporting each takeaway.",
@@ -594,8 +904,6 @@
       "7. Return strictly valid JSON matching the requested schema.",
     ].join("\n");
 
-    const pages = chunk && Array.isArray(chunk.pages) ? chunk.pages : [];
-    const texts = chunk && Array.isArray(chunk.texts) ? chunk.texts : pages.map(pageDisplayText);
     const userParts = [];
     for (let i = 0; i < pages.length; i++) {
       const p = pages[i];
@@ -652,7 +960,7 @@
   }
 
   function buildGeminiRequest(cfg, prompt) {
-    const model = encodeURIComponent(String(cfg.model || "gemini-3.5-flash-lite").trim() || "gemini-3.5-flash-lite");
+    const model = encodeURIComponent(String(cfg.model || DEFAULT_GEMINI_MODEL).trim() || DEFAULT_GEMINI_MODEL);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
     const headers = {
       "Content-Type": "application/json",
@@ -684,6 +992,39 @@
     const nonThought = parts.filter((p) => p && !p.thought && typeof p.text === "string");
     const chosen = nonThought.length ? nonThought : parts.filter((p) => p && typeof p.text === "string");
     return chosen.map((p) => p.text).join("").trim();
+  }
+
+  function buildAnthropicRequest(cfg, prompt) {
+    const base = String(cfg.baseURL || "https://api.anthropic.com").trim().replace(/\/+$/, "");
+    const url = /\/v1\/messages$/i.test(base) ? base : `${base}/v1/messages`;
+    const headers = {
+      "Content-Type": "application/json",
+      "x-api-key": String(cfg.apiKey || ""),
+      "anthropic-version": "2023-06-01",
+      "anthropic-dangerous-direct-browser-access": "true",
+    };
+    const jsonExample =
+      (prompt && typeof prompt.jsonExample === "string" && prompt.jsonExample.trim()) ||
+      'Respond ONLY with a single valid JSON object in this exact shape: {"highlights":[{"id":"h1","page":1,"slot":"1","quote":"verbatim sentence from page","reason":"brief explanation"}],"takeaways":[{"slot":"1","text":"synthesized takeaway","highlightIds":["h1"]}]}.';
+    const bodyObj = {
+      model: String(cfg.model || DEFAULT_ANTHROPIC_MODEL).trim() || DEFAULT_ANTHROPIC_MODEL,
+      max_tokens: 8192,
+      temperature: 0.2,
+      system: prompt.system + "\n\n" + jsonExample,
+      messages: [
+        { role: "user", content: prompt.user },
+      ],
+    };
+    return { url, method: "POST", headers, body: JSON.stringify(bodyObj) };
+  }
+
+  function extractAnthropicText(json) {
+    const blocks = json && Array.isArray(json.content) ? json.content : [];
+    return blocks
+      .filter((b) => b && b.type === "text" && typeof b.text === "string")
+      .map((b) => b.text)
+      .join("")
+      .trim();
   }
 
   function buildOpenAIRequest(cfg, prompt) {
@@ -719,12 +1060,89 @@
     return msg && typeof msg.content === "string" ? msg.content.trim() : "";
   }
 
+  async function listProviderModels(cfg, http) {
+    if (typeof http !== "function") throw new Error("http adapter is required");
+    const provider = String((cfg && cfg.provider) || "gemini").toLowerCase();
+    const apiKey = String((cfg && cfg.apiKey) || "").trim();
+    let req;
+    if (provider === "gemini") {
+      if (!apiKey) throw new Error("Enter a Gemini API key first.");
+      req = {
+        url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100",
+        method: "GET",
+        headers: { "x-goog-api-key": apiKey },
+        responseType: "text",
+      };
+    } else if (provider === "anthropic") {
+      if (!apiKey) throw new Error("Enter an Anthropic API key first.");
+      const base = String((cfg && cfg.baseURL) || "https://api.anthropic.com").trim().replace(/\/+$/, "");
+      req = {
+        url: `${base}/v1/models`,
+        method: "GET",
+        headers: {
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true",
+        },
+        responseType: "text",
+      };
+    } else {
+      const base = String((cfg && cfg.baseURL) || "http://localhost:11434/v1").trim().replace(/\/+$/, "");
+      const headers = {};
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+      req = { url: `${base}/models`, method: "GET", headers, responseType: "text" };
+    }
+
+    const res = await http(req);
+    const status = res && typeof res.status === "number" ? res.status : 0;
+    let parsed = res && res.json ? res.json : null;
+    if (!parsed && res && typeof res.text === "string") {
+      try { parsed = JSON.parse(res.text); } catch (_) { parsed = null; }
+    }
+    if (status < 200 || status >= 300) {
+      const msg = (parsed && parsed.error && (parsed.error.message || JSON.stringify(parsed.error))) || `HTTP ${status}`;
+      throw new Error(redactKey(msg, apiKey));
+    }
+
+    if (provider === "gemini") {
+      const models = Array.isArray(parsed && parsed.models) ? parsed.models : [];
+      return models
+        .filter((m) => {
+          const methods = Array.isArray(m && m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+          if (!methods.includes("generateContent")) return false;
+          const id = String(m.name || "").replace(/^models\//, "");
+          if (/(?:tts|image|embedding|lyria|transcribe|computer-use|aqa|robotics|veo|imagen)/i.test(id)) return false;
+          return /^gemini-/i.test(id);
+        })
+        .map((m) => ({
+          id: String(m.name || "").replace(/^models\//, ""),
+          label: String(m.displayName || m.name || "").replace(/^models\//, ""),
+        }));
+    }
+
+    const list = Array.isArray(parsed && parsed.data)
+      ? parsed.data
+      : Array.isArray(parsed && parsed.models)
+      ? parsed.models
+      : [];
+    return list
+      .map((m) => {
+        const id = String((m && (m.id || m.name)) || "").trim();
+        const label = String((m && (m.display_name || m.displayName || m.id || m.name)) || id).trim();
+        return id ? { id, label } : null;
+      })
+      .filter(Boolean);
+  }
+
   async function callLLM(cfg, prompt, http) {
     if (typeof http !== "function") throw new Error("http adapter is required");
     const provider = String(cfg && cfg.provider ? cfg.provider : "gemini").toLowerCase();
-    const req = provider === "openai"
-      ? buildOpenAIRequest(cfg, prompt)
-      : buildGeminiRequest(cfg, prompt);
+    const req =
+      provider === "openai"
+        ? buildOpenAIRequest(cfg, prompt)
+        : provider === "anthropic"
+        ? buildAnthropicRequest(cfg, prompt)
+        : buildGeminiRequest(cfg, prompt);
 
     let res;
     try {
@@ -752,9 +1170,12 @@
       throw new Error(`LLM request failed (${status}): ${redactKey(errMsg, cfg && cfg.apiKey)}`);
     }
 
-    const outText = provider === "openai"
-      ? extractOpenAIText(parsedJson)
-      : extractGeminiText(parsedJson);
+    const outText =
+      provider === "openai"
+        ? extractOpenAIText(parsedJson)
+        : provider === "anthropic"
+        ? extractAnthropicText(parsedJson)
+        : extractGeminiText(parsedJson);
     if (!outText) {
       throw new Error("LLM returned an empty response");
     }
@@ -795,6 +1216,7 @@
       pagesPerChunk: opts.pagesPerChunk,
       overlap: opts.overlapPages != null ? opts.overlapPages : opts.overlap,
       maxChars: opts.maxCharsPerChunk != null ? opts.maxCharsPerChunk : opts.maxChars,
+      skipReferences: opts.skipReferences !== false,
     });
 
     const pageByNum = new Map();
@@ -817,7 +1239,10 @@
         onProgress({ chunkIndex: k, totalChunks: chunks.length, pagesScanned: pageList.length });
       }
       const chunk = chunks[k];
-      const prompt = buildPrompt(chunk, taxonomy, { maxPerPage: opts.maxPerPage });
+      const prompt = buildPrompt(chunk, taxonomy, {
+        maxPerPage: opts.maxPerPage,
+        activeProfiles: opts.activeProfiles || null,
+      });
       const raw = await llm(prompt, chunk);
       const parsed = parseLLMJson(raw);
 
@@ -967,9 +1392,20 @@
     };
   }
 
-  // ── Conceptual Synthesis & Project Lens Grounding ─────────────────────────
+  // ── Conceptual Synthesis & Multi-Objective Project Lens Grounding ─────────
 
-  function buildSynthesisPrompt({ title = "Document", highlights = [], takeaways = [], taxonomy = null, activeProfile = null } = {}) {
+  function resolveActiveProfilesArg(activeProfile, activeProfiles) {
+    const rawList = Array.isArray(activeProfiles) && activeProfiles.length
+      ? activeProfiles
+      : activeProfile
+      ? [activeProfile]
+      : [];
+    return normalizeResearchProfiles(rawList).filter(
+      (p) => p.enabled !== false && (p.objective || p.contextBrief || p.lensEntries.length || p.sources.length)
+    );
+  }
+
+  function buildSynthesisPrompt({ title = "Document", highlights = [], takeaways = [], taxonomy = null, activeProfile = null, activeProfiles = null } = {}) {
     const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [])
       .filter((s) => s.enabled !== false);
     const slotIds = activeSlots.length ? activeSlots.map((s) => String(s.num)) : ["1"];
@@ -977,15 +1413,13 @@
       .map((s) => `- Slot "${s.num}": ${s.name}${s.label ? " — " + s.label : ""}`)
       .join("\n");
 
-    const hasProfile = !!(
-      activeProfile &&
-      typeof activeProfile === "object" &&
-      (String(activeProfile.objective || "").trim() || (Array.isArray(activeProfile.lenses) && activeProfile.lenses.length))
-    );
+    const profiles = resolveActiveProfilesArg(activeProfile, activeProfiles);
+    const hasProfiles = profiles.length > 0;
+    const isMultiProfile = profiles.length > 1;
 
     const sysLines = [
-      "You are an academic synthesis assistant building a compact conceptual overview from ALREADY-VERIFIED paper highlights.",
-      "Do NOT invent claims or quotes. Rely ONLY on the verified highlights and takeaways provided below.",
+      "You are an academic synthesis assistant building a conceptual overview from ALREADY-VERIFIED paper highlights.",
+      "Never fabricate claims or quotes about what the target article says. Anchor every claim in the verified highlights and takeaways provided below.",
       "",
       "Active taxonomy slots:",
       slotDesc || '- Slot "1": General',
@@ -997,25 +1431,46 @@
       "4. `edges`: 2 to 6 directed relationships between node IDs ({ from, to, label (<= 22 chars) }).",
     ];
 
-    if (hasProfile) {
-      const pName = String(activeProfile.name || "Research Project").trim();
-      const pObj = String(activeProfile.objective || "").trim();
-      const pLenses = Array.isArray(activeProfile.lenses) ? activeProfile.lenses.filter(Boolean) : [];
+    if (hasProfiles) {
       sysLines.push(
-        `5. \`projectConnections\`: Map ONLY genuine, evidence-backed connections to the user's research profile "${pName}":`
+        isMultiProfile
+          ? "5. `objectiveBlocks`: Perform deep conceptual bridging for EACH of the user's active Research Objectives below."
+          : `5. \`projectConnections\`: Perform deep conceptual bridging for the user's active Research Objective "${profiles[0].name}":`,
+        "   - IMPORTANT: The user's theoretical framework terms, external citation names, or novel working constructs do NOT need to appear verbatim in the target article!",
+        "   - Your job is scholarly interpretive synthesis: examine how the verified findings, psychological/social mechanisms, tensions, methods, or gaps in THIS article inform, support, challenge, parallel, or contextualize each lens.",
+        isMultiProfile
+          ? "   - Return one entry in `objectiveBlocks` per active objective (`{ profileId, items: [{ lens, text, highlightIds }] }`)."
+          : "   - Return an array of `{ lens, text, highlightIds }` items inside `projectConnections`.",
+        "   - For every lens that connects substantively, write a crisp, insightful 1-2 sentence synthesis in `text` explaining the concrete conceptual link, and cite 1 or more exact `highlightIds` from the verified list below as empirical anchor. Only omit a lens if no verified highlight has any meaningful connection."
       );
-      if (pObj) sysLines.push(`   - Overarching Objective: ${pObj}`);
-      if (pLenses.length) sysLines.push(`   - Analytical Lenses: ${pLenses.join(", ")}`);
-      sysLines.push(
-        "   - Every item in `projectConnections` MUST cite 1 or more exact `highlightIds` from the verified list below. Omit any lens that has no real textual support; return [] if nothing genuinely connects."
-      );
+      for (const prof of profiles) {
+        sysLines.push("", `   === Research Objective [profileId="${prof.id}"]: ${prof.name} ===`);
+        if (prof.objective) sysLines.push(`   Overarching Goal / Framework: ${prof.objective}`);
+        const sourceExcerpts = !prof.contextBrief && prof.sources.length
+          ? prof.sources
+              .map((s) => `[${s.title}] ${s.excerpt || ""}`.trim())
+              .filter(Boolean)
+              .join(" | ")
+              .slice(0, 1400)
+          : "";
+        const primer = prof.contextBrief || sourceExcerpts;
+        if (primer) {
+          sysLines.push(`   Primed Theoretical Context: ${primer.slice(0, 2200)}`);
+        }
+        if (prof.lensEntries.length) {
+          sysLines.push(`   Analytical Lenses (${prof.lenses.join(", ")}):`);
+          for (const l of prof.lensEntries) {
+            sysLines.push(l.description ? `     - ${l.name}: ${l.description}` : `     - ${l.name}`);
+          }
+        }
+      }
     }
 
-    const hlLines = (Array.isArray(highlights) ? highlights : []).slice(0, 40).map((h) => {
-      const snippet = String(h.text || "").slice(0, 320);
+    const hlLines = (Array.isArray(highlights) ? highlights : []).slice(0, 50).map((h) => {
+      const snippet = String(h.text || "").slice(0, 340);
       return `- [${h.id}] (slot "${h.slot}", p. ${h.pageLabel || "?"}): "${snippet}"${h.reason ? ` — Note: ${h.reason}` : ""}`;
     });
-    const twLines = (Array.isArray(takeaways) ? takeaways : []).slice(0, 20).map((t) => {
+    const twLines = (Array.isArray(takeaways) ? takeaways : []).slice(0, 24).map((t) => {
       const refs = Array.isArray(t.highlightIds) ? t.highlightIds.join(", ") : "";
       return `- (slot "${t.slot}", refs: ${refs}): ${t.text}`;
     });
@@ -1056,25 +1511,43 @@
     };
     const required = ["thesis", "diagramTitle", "nodes", "edges"];
 
-    if (hasProfile) {
-      properties.projectConnections = {
-        type: "ARRAY",
-        items: {
-          type: "OBJECT",
-          properties: {
-            lens: { type: "STRING" },
-            text: { type: "STRING" },
-            highlightIds: { type: "ARRAY", items: { type: "STRING" } },
-          },
-          required: ["lens", "text", "highlightIds"],
+    if (hasProfiles) {
+      const connItemSchema = {
+        type: "OBJECT",
+        properties: {
+          lens: { type: "STRING" },
+          text: { type: "STRING" },
+          highlightIds: { type: "ARRAY", items: { type: "STRING" } },
         },
+        required: ["lens", "text", "highlightIds"],
       };
-      required.push("projectConnections");
+      if (isMultiProfile) {
+        properties.objectiveBlocks = {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              profileId: { type: "STRING" },
+              items: { type: "ARRAY", items: connItemSchema },
+            },
+            required: ["profileId", "items"],
+          },
+        };
+        required.push("objectiveBlocks");
+      } else {
+        properties.projectConnections = {
+          type: "ARRAY",
+          items: connItemSchema,
+        };
+        required.push("projectConnections");
+      }
     }
 
-    const jsonExample = hasProfile
-      ? 'Respond ONLY with a single valid JSON object: {"thesis":"...","diagramTitle":"...","nodes":[{"id":"n1","label":"Concept","sublabel":"detail","slot":"1"}],"edges":[{"from":"n1","to":"n2","label":"shapes"}],"projectConnections":[{"lens":"Methodology","text":"Grounded connection","highlightIds":["c0_h1"]}]}.'
-      : 'Respond ONLY with a single valid JSON object: {"thesis":"...","diagramTitle":"...","nodes":[{"id":"n1","label":"Concept","sublabel":"detail","slot":"1"}],"edges":[{"from":"n1","to":"n2","label":"shapes"}]}.';
+    const jsonExample = !hasProfiles
+      ? 'Respond ONLY with a single valid JSON object: {"thesis":"...","diagramTitle":"...","nodes":[{"id":"n1","label":"Concept","sublabel":"detail","slot":"1"}],"edges":[{"from":"n1","to":"n2","label":"shapes"}]}.'
+      : isMultiProfile
+      ? `Respond ONLY with a single valid JSON object: {"thesis":"...","diagramTitle":"...","nodes":[{"id":"n1","label":"Concept","sublabel":"detail","slot":"1"}],"edges":[{"from":"n1","to":"n2","label":"shapes"}],"objectiveBlocks":[{"profileId":"${profiles[0].id}","items":[{"lens":"Lens","text":"Grounded conceptual connection","highlightIds":["c0_h1"]}]}]}.`
+      : 'Respond ONLY with a single valid JSON object: {"thesis":"...","diagramTitle":"...","nodes":[{"id":"n1","label":"Concept","sublabel":"detail","slot":"1"}],"edges":[{"from":"n1","to":"n2","label":"shapes"}],"projectConnections":[{"lens":"Lens","text":"Grounded conceptual connection","highlightIds":["c0_h1"]}]}.';
 
     return {
       system: sysLines.join("\n"),
@@ -1084,7 +1557,7 @@
     };
   }
 
-  function parseAndValidateSynthesis(rawText, { highlights = [], taxonomy = null, activeProfile = null } = {}) {
+  function parseAndValidateSynthesis(rawText, { highlights = [], taxonomy = null, activeProfile = null, activeProfiles = null } = {}) {
     let s = String(rawText || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
     const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(s);
     if (fence) s = fence[1].trim();
@@ -1132,22 +1605,18 @@
 
     const diagram = nodes.length >= 2 ? { title: diagramTitle, nodes, edges } : null;
 
-    const hasProfile = !!(
-      activeProfile &&
-      typeof activeProfile === "object" &&
-      (String(activeProfile.objective || "").trim() || (Array.isArray(activeProfile.lenses) && activeProfile.lenses.length))
-    );
-
+    const profiles = resolveActiveProfilesArg(activeProfile, activeProfiles);
     const verifiedIdSet = new Set((Array.isArray(highlights) ? highlights : []).map((h) => String(h.id)));
-    const validConns = [];
     let droppedConnections = 0;
 
-    if (hasProfile && Array.isArray(obj.projectConnections)) {
-      for (const item of obj.projectConnections) {
+    const validateItems = (rawItems) => {
+      const valid = [];
+      let dropped = 0;
+      for (const item of Array.isArray(rawItems) ? rawItems : []) {
         if (!item || typeof item !== "object") continue;
         const text = String(item.text || "").replace(/\s+/g, " ").trim();
         if (!text) {
-          droppedConnections++;
+          dropped++;
           continue;
         }
         const refs = Array.isArray(item.highlightIds) ? item.highlightIds : [];
@@ -1159,20 +1628,64 @@
           }
         }
         if (!validIds.length) {
-          droppedConnections++;
+          dropped++;
           continue;
         }
-        const lens = String(item.lens || "Project Lens").replace(/\s+/g, " ").trim().slice(0, 48) || "Project Lens";
-        validConns.push({ lens, text, highlightIds: validIds });
+        const lens = String(item.lens || "Project Lens").replace(/\s+/g, " ").trim().slice(0, 64) || "Project Lens";
+        valid.push({ lens, text, highlightIds: validIds });
+      }
+      droppedConnections += dropped;
+      return { valid, dropped };
+    };
+
+    const projectConnectionsList = [];
+    const objectiveDiagnostics = [];
+
+    if (profiles.length) {
+      const rawBlocks = Array.isArray(obj.objectiveBlocks) ? obj.objectiveBlocks : [];
+      const legacyItems = Array.isArray(obj.projectConnections) ? obj.projectConnections : [];
+
+      for (let idx = 0; idx < profiles.length; idx++) {
+        const prof = profiles[idx];
+        let matchedBlock = rawBlocks.find(
+          (b) => b && String(b.profileId || "").trim() === prof.id
+        );
+        if (!matchedBlock && rawBlocks.length === profiles.length && rawBlocks[idx]) {
+          matchedBlock = rawBlocks[idx];
+        }
+        const rawItems = matchedBlock && Array.isArray(matchedBlock.items)
+          ? matchedBlock.items
+          : idx === 0 && legacyItems.length
+          ? legacyItems
+          : [];
+        const { valid, dropped } = validateItems(rawItems);
+        objectiveDiagnostics.push({
+          profileId: prof.id,
+          projectTitle: prof.name,
+          color: prof.color,
+          kept: valid.length,
+          dropped,
+        });
+        if (valid.length) {
+          projectConnectionsList.push({
+            profileId: prof.id,
+            projectTitle: prof.name,
+            color: prof.color,
+            items: valid,
+          });
+        }
       }
     }
 
-    const projectConnections =
-      hasProfile && validConns.length
-        ? { projectTitle: String(activeProfile.name || "Research Project").trim() || "Research Project", items: validConns }
-        : null;
-
-    return { thesis, diagram, projectConnections, droppedConnections };
+    const projectConnections = projectConnectionsList[0] || null;
+    return {
+      thesis,
+      diagram,
+      projectConnections,
+      projectConnectionsList,
+      droppedConnections,
+      objectiveDiagnostics,
+    };
   }
 
   // ── Formatters & Utilities ────────────────────────────────────────────────
@@ -1218,7 +1731,7 @@
     return s ? `${block}\n\n${s}` : `${block}\n`;
   }
 
-  function formatObsidianSummary(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, visualLinks = null } = {}) {
+  function formatObsidianSummary(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, projectConnectionsList = null, visualLinks = null } = {}) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -1304,8 +1817,18 @@
       blocks.push(lines.join("\n"));
     }
 
-    const projConn = projectConnections || (plan && plan.projectConnections) || null;
-    if (projConn && Array.isArray(projConn.items) && projConn.items.length) {
+    const rawObjList =
+      Array.isArray(projectConnectionsList) && projectConnectionsList.length
+        ? projectConnectionsList
+        : Array.isArray(plan && plan.projectConnectionsList) && plan.projectConnectionsList.length
+        ? plan.projectConnectionsList
+        : projectConnections || (plan && plan.projectConnections)
+        ? [projectConnections || (plan && plan.projectConnections)]
+        : [];
+
+    for (let oIdx = 0; oIdx < rawObjList.length; oIdx++) {
+      const projConn = rawObjList[oIdx];
+      if (!projConn || !Array.isArray(projConn.items) || !projConn.items.length) continue;
       const validItems = projConn.items
         .map((it) => {
           const validLinks = (Array.isArray(it.highlightIds) ? it.highlightIds : [])
@@ -1318,7 +1841,8 @@
         .filter(Boolean);
       if (validItems.length) {
         const pTitle = String(projConn.projectTitle || "Research Objectives").trim();
-        const objLines = [`> [!tnt-objective]+ 🎯 Why It Matters — ${pTitle}`];
+        const calloutType = oIdx === 0 ? "tnt-objective" : `tnt-objective-${oIdx + 1}`;
+        const objLines = [`> [!${calloutType}]+ 🎯 Why It Matters — ${pTitle}`];
         for (const item of validItems) {
           objLines.push(`> - **${item.lens}:** ${item.text} (${item.links.join(", ")})`);
         }
@@ -1340,7 +1864,7 @@
     return s.slice(0, startIdx) + block + s.slice(endIdx + SUMMARY_END.length);
   }
 
-  function formatZoteroSummaryHTML(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, visualLinks = null } = {}) {
+  function formatZoteroSummaryHTML(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, projectConnectionsList = null, visualLinks = null } = {}) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -1423,8 +1947,17 @@
       parts.push("</ul></blockquote>");
     }
 
-    const projConn = projectConnections || (plan && plan.projectConnections) || null;
-    if (projConn && Array.isArray(projConn.items) && projConn.items.length) {
+    const rawObjList =
+      Array.isArray(projectConnectionsList) && projectConnectionsList.length
+        ? projectConnectionsList
+        : Array.isArray(plan && plan.projectConnectionsList) && plan.projectConnectionsList.length
+        ? plan.projectConnectionsList
+        : projectConnections || (plan && plan.projectConnections)
+        ? [projectConnections || (plan && plan.projectConnections)]
+        : [];
+
+    for (const projConn of rawObjList) {
+      if (!projConn || !Array.isArray(projConn.items) || !projConn.items.length) continue;
       const validItems = projConn.items
         .map((it) => {
           const refLinks = (Array.isArray(it.highlightIds) ? it.highlightIds : [])
@@ -1441,8 +1974,11 @@
         .filter(Boolean);
       if (validItems.length) {
         const pTitle = String(projConn.projectTitle || "Research Objectives").trim();
+        const objHex = validHex(projConn.color, DEFAULT_OBJECTIVE_COLOR);
+        const objLower = objHex.toLowerCase();
+        const objBg = `${objLower === "#ffffff" ? "#999999" : objLower}30`;
         parts.push(
-          `<blockquote><h2><span style="background-color: #eab30830"><span style="color: #D97706">🎯 Why It Matters — ${escapeHtml(pTitle)}</span></span></h2><ul>`
+          `<blockquote><h2><span style="background-color: ${escapeHtml(objBg)}"><span style="color: ${escapeHtml(objHex)}">🎯 Why It Matters — ${escapeHtml(pTitle)}</span></span></h2><ul>`
         );
         for (const item of validItems) {
           parts.push(
@@ -1724,6 +2260,13 @@
 
   return {
     DEFAULT_SLOTS,
+    DEFAULT_OBJECTIVE_COLOR,
+    DEFAULT_GEMINI_MODEL,
+    DEFAULT_ANTHROPIC_MODEL,
+    GEMINI_MODEL_PRESETS,
+    ANTHROPIC_MODEL_PRESETS,
+    OPENAI_ENDPOINT_PRESETS,
+    RESEARCH_OBJECTIVES_GUIDE,
     MIN_KEY_LEN,
     validHex,
     hexToRgb,
@@ -1731,7 +2274,12 @@
     resolveTaxonomy,
     parsePaletteJSON,
     buildPaletteJSON,
+    parseLensLines,
+    formatLensLines,
+    normalizeProfileSources,
     normalizeResearchProfiles,
+    buildFrameworkPrimerPrompt,
+    parseFrameworkPrimerResponse,
     buildObjectivesJSON,
     parseObjectivesJSON,
     itemsFromTextContent,
@@ -1744,6 +2292,8 @@
     textForItems,
     sortIndexFor,
     pageDisplayText,
+    isBibliographyPageText,
+    hasReferencesHeadingInText,
     effectiveChunkOpts,
     chunkPages,
     buildPrompt,
@@ -1751,8 +2301,11 @@
     parseAndValidateSynthesis,
     buildGeminiRequest,
     extractGeminiText,
+    buildAnthropicRequest,
+    extractAnthropicText,
     buildOpenAIRequest,
     extractOpenAIText,
+    listProviderModels,
     callLLM,
     parseLLMJson,
     runTriage,

@@ -107,8 +107,9 @@ window.TaxonomyTriagePreview = {
     const chkSvg = document.getElementById("tpt-chk-svg");
     const selLayout = document.getElementById("tpt-sel-layout");
     const selTheme = document.getElementById("tpt-sel-theme");
-    const profWrap = document.getElementById("tpt-profile-wrap");
-    const selProfile = document.getElementById("tpt-sel-profile");
+    const objPanel = document.getElementById("tpt-objectives-panel");
+    const objList = document.getElementById("tpt-objectives-list");
+    const btnObjGuide = document.getElementById("tpt-btn-obj-guide");
     const btnObsidian = document.getElementById("tpt-btn-obsidian");
 
     const vbOpts = io.visualOpts || {};
@@ -118,21 +119,47 @@ window.TaxonomyTriagePreview = {
     if (selTheme && vbOpts.theme) selTheme.value = vbOpts.theme;
 
     const profiles = Array.isArray(io.researchProfiles) ? io.researchProfiles : [];
-    if (profWrap && selProfile && profiles.length) {
-      profWrap.hidden = false;
-      while (selProfile.firstChild) selProfile.removeChild(selProfile.firstChild);
-      const optNone = document.createElementNS(NS, "option");
-      optNone.value = "";
-      optNone.textContent = "None — General Reading";
-      selProfile.appendChild(optNone);
+    const selectedProfileIds = new Set(
+      profiles.filter((p) => p && p.enabled !== false).map((p) => String(p.id || ""))
+    );
+    if (!selectedProfileIds.size && io.activeResearchProfileId && profiles.some((p) => p.id === io.activeResearchProfileId)) {
+      selectedProfileIds.add(String(io.activeResearchProfileId));
+    }
+
+    if (objPanel && objList && profiles.length) {
+      objPanel.hidden = false;
+      while (objList.firstChild) objList.removeChild(objList.firstChild);
       for (const p of profiles) {
-        const opt = document.createElementNS(NS, "option");
-        opt.value = String(p.id || "");
-        opt.textContent = String(p.name || p.id || "Profile");
-        selProfile.appendChild(opt);
+        const lbl = document.createElementNS(NS, "label");
+        lbl.className = "tpt-obj-item";
+        const cb = document.createElementNS(NS, "input");
+        cb.type = "checkbox";
+        cb.checked = selectedProfileIds.has(String(p.id || ""));
+        cb.addEventListener("change", () => {
+          if (cb.checked) selectedProfileIds.add(String(p.id || ""));
+          else selectedProfileIds.delete(String(p.id || ""));
+        });
+        lbl.appendChild(cb);
+
+        const sw = document.createElementNS(NS, "span");
+        sw.className = "tpt-swatch";
+        sw.style.backgroundColor = p.color || "#FFD400";
+        lbl.appendChild(sw);
+
+        const metaBits = [];
+        const lensCount = Array.isArray(p.lensEntries) ? p.lensEntries.length : (Array.isArray(p.lenses) ? p.lenses.length : 0);
+        if (lensCount) metaBits.push(`${lensCount} lens${lensCount === 1 ? "" : "es"}`);
+        if (Array.isArray(p.sources) && p.sources.length) metaBits.push(`${p.sources.length} src`);
+        if (p.contextBrief) metaBits.push("primed");
+        const suffix = metaBits.length ? ` (${metaBits.join(", ")})` : "";
+        const txt = document.createElementNS(NS, "span");
+        txt.textContent = `${p.name || p.id || "Objective"}${suffix}`;
+        lbl.appendChild(txt);
+
+        objList.appendChild(lbl);
       }
-      if (io.activeResearchProfileId && profiles.some((p) => p.id === io.activeResearchProfileId)) {
-        selProfile.value = io.activeResearchProfileId;
+      if (btnObjGuide && typeof io.onShowGuide === "function") {
+        btnObjGuide.addEventListener("click", () => io.onShowGuide(window));
       }
     }
 
@@ -145,6 +172,7 @@ window.TaxonomyTriagePreview = {
     }
 
     const closeWith = (action) => {
+      const chosenIds = [...selectedProfileIds].filter(Boolean);
       io.result = {
         action,
         slots: [...selected],
@@ -152,7 +180,8 @@ window.TaxonomyTriagePreview = {
         attachSvg: chkSvg ? chkSvg.checked : false,
         layout: selLayout ? selLayout.value : "bento",
         theme: selTheme ? selTheme.value : "dark",
-        profileId: selProfile && !profWrap?.hidden ? selProfile.value : "",
+        profileId: chosenIds[0] || "",
+        profileIds: chosenIds,
       };
       window.close();
     };

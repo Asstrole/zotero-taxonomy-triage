@@ -19,10 +19,10 @@ Optional, **verbatim-grounded AI first-pass PDF auto-highlighter**, **colored vi
 |---|---|
 | **Zero External Dependencies** | Pure JavaScript using Zotero's built-in PDF.js text layer (`getPageData` primary + `getTextContent` fallback) and `Zotero.HTTP.request`. Zero Python, zero native binaries; works identically on Windows, macOS, and Linux. |
 | **Dynamic Taxonomy Discovery** | Automatically inherits your live custom hex colors, slot names, and semantic meanings from [Taxonomy Note-Taker](https://github.com/Asstrole/zotero-taxonomy-notetaker) when installed (blank slots omitted), or uses the built-in 9-slot scholarly palette with full `{ version: 1, slots: { ... } }` Palette JSON import/export. |
-| **Hard Verbatim Grounding** | Normalizes ligatures (`fi`/`fl`), curly quotes, soft hyphens, and line-wrap hyphens, then matches each LLM quote against the PDF's actual text layer with two-column reading-order fallback. Mis-paged quotes are relocated automatically; any unverified or fabricated quote is dropped. |
+| **Hard Verbatim Grounding & High-Recall Chunking** | Strips top/bottom running headers & page numbers from two-column PDFs, normalizes ligatures (`fi`/`fl`), curly quotes, soft hyphens, and line-wrap hyphens, skips pure References/Bibliography tail pages automatically, and matches each LLM quote against the PDF's actual text layer. Mis-paged quotes are relocated automatically; any unverified or fabricated quote is dropped. |
 | **Standalone Visual Boards (`.svg`) & Shareable PDF Visual Books (`.pdf`)** | Zero Obsidian required! Attach crisp, zero-overlap pure-vector **Shareable PDF Visual Books (`.pdf`, `#ai-visual-board-pdf`)** — opening natively inside Zotero's built-in PDF viewer and shareable anywhere — and/or **SVG Visual Boards (`.svg`, `#ai-visual-board`)** directly to parent items in 3 topologies (**Scholarly Bento**, **Concept Hub**, **Research Flow**) × 2 themes (**Dark** / **Light**), replacing prior boards idempotently. |
 | **100% Offline Visual Boards (Zero AI)** | Click the **`🎨`** PDF Reader toolbar button or right-click any PDF/item → **🎨 Build Offline Visual Book (PDF / SVG) from Existing Annotations** to generate standalone PDF/SVG Visual Books from your manual PDF annotations with zero LLM calls. |
-| **Research Objectives / Project Lenses** | Opt-in project profiles (empty by default, JSON syncable with Obsidian) generate a grounded **🎯 Why It Matters** panel inside both `📊 AI Taxonomy Summary` child notes and Visual Boards/PDFs — strictly dropping any lens without surviving verified highlights. |
+| **Source-Primed, Multi-Color Research Objectives** | Define one or more frameworks or novel working constructs, assign a **custom block color** per objective (default warm yellow `#FFD400`), attach **Zotero library articles or notes** (`+ Attach Selected Zotero Item`, `+ Search Zotero Item / Note…`, or `🔎 Auto-Find Matches`), and click **✨ Distill Sources into Framework Brief** to prime conceptual synthesis. Each active objective renders as its own color-coded **🎯 Why It Matters** block in Summary Notes and Visual Books — anchored to surviving verified highlights (with an in-UI **? Guide & Example** dialog). |
 | **1-Click Obsidian Excalidraw Bridge** | Automatically detects your configured Obsidian vault (with fallback to Taxonomy Note-Taker's vault setting) to offer **🎨 Open Visual Book in Obsidian** (when linked) or **🎨 Generate Excalidraw Visual Book in Obsidian…** via `obsidian://taxonomy-triage`. |
 | **3 Convenient Entrypoints** | Launch AI triage or offline Visual Boards from the **Library item right-click menu**, the **PDF Reader right-click / annotation context menu**, or the **`🧠` (AI Triage)** and **`🎨` (Offline Visual Book)** PDF Reader toolbar buttons. |
 | **Preview-First Dialog** | Inspect verified highlights grouped by color, check dropped/unverified counts, toggle individual categories, pick a Research Objective profile, choose **`.pdf` / `.svg` Visual Board layout & theme**, and click **Apply Highlights + Build Summary**, **Build Summary Only**, or **🎨 Visual Book Only**. |
@@ -36,9 +36,10 @@ Optional, **verbatim-grounded AI first-pass PDF auto-highlighter**, **colored vi
 ## Bring Your Own Key (BYOK) & Privacy
 
 - **Explicit Trigger Only:** PDF text is sent to your chosen endpoint **only** when you click **Analyze PDF…**. Nothing runs automatically in the background.
-- **Two Provider Modes:**
-  1. **Google Gemini API** (e.g., `gemini-3.5-flash-lite`) — structured JSON schema output (`responseMimeType: "application/json"`, thinking-part safe).
-  2. **OpenAI-Compatible / 100% Local Private LLM** — works with OpenAI, OpenRouter, Groq, or **local Ollama (`http://localhost:11434/v1`) / LM Studio** with zero API key so PDFs never leave your computer.
+- **Three Provider Modes (+ Live `↻ Fetch Models`):**
+  1. **Google Gemini API** (default `gemini-3.8-flash`, with Gemini 4 Hydrogen / Neon / Carbon & `gemini-3.5-flash-lite` presets) — structured JSON schema output (`responseMimeType: "application/json"`, thinking-part safe).
+  2. **Anthropic Claude API** (`claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5-5`) — native Messages API (`x-api-key`).
+  3. **OpenAI-Compatible / 100% Local Private LLM** — 1-click presets for **Local Ollama (`http://localhost:11434/v1`)**, **LM Studio**, **OpenAI**, **OpenRouter**, and **Groq** (leave API key blank for local Ollama/LM Studio so PDFs never leave your computer).
 - **Credential Storage:** Zotero stores extension preferences (including cloud API keys) in plain text inside your profile's `prefs.js`. Choose local Ollama or LM Studio if you prefer not to store cloud API keys.
 - **Reader Tab Behavior:** Running **Analyze PDF…** from the library tree briefly opens the PDF in a reader tab to extract exact coordinates via PDF.js and closes it automatically afterward while restoring your previous tab (configurable in Settings).
 - **Scanned PDFs:** PDFs without an embedded text layer yield zero verifiable highlights; run OCR before analyzing.
@@ -68,13 +69,10 @@ Optional, **verbatim-grounded AI first-pass PDF auto-highlighter**, **colored vi
    - Click **Test connection** to verify.
 3. Open any PDF and click the **`🧠`** button in the Reader toolbar (or right-click an item → **🧠 Taxonomy PDF Triage: Analyze PDF…**).
 
-### Option 2 — Google Gemini API (Fast Cloud Triage)
-1. Generate a Gemini API key in Google AI Studio.
+### Option 2 — Google Gemini API or Anthropic Claude API
+1. Generate a Google AI Studio key (`AIza...` or `AQ....`) or Anthropic API key (`sk-ant-...`).
 2. In Zotero **Settings → Taxonomy PDF Triage**:
-   - **AI provider:** `Google Gemini API`
-   - **Gemini API key:** paste your Google AI Studio key (`AIza...` or `AQ....`)
-   - **Gemini model:** `gemini-3.5-flash-lite`
-   - Click **Test connection**.
+   - Choose **Google Gemini API** (`gemini-3.8-flash`, or pick a Gemini 4 tier / click **↻ Fetch Models**) or **Anthropic Claude API** (`claude-sonnet-5-5`), paste your key, and click **Test connection**.
 
 ### Inspect, Attach Visual Books, or Roll Back
 1. Review verified quotes & dropped proposals in the **Preview** dialog.

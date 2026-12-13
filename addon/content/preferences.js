@@ -7,6 +7,7 @@ window.TaxonomyTriagePrefs = {
 
   init() {
     try {
+      this.initProviderControls();
       this.renderTaxonomyTable();
       this.renderProfilesSection();
 
@@ -19,18 +20,20 @@ window.TaxonomyTriagePrefs = {
       };
 
       bindBtn("tpt-test-conn", this.testConnection);
+      bindBtn("tpt-fetch-models", this.fetchModels);
       bindBtn("tpt-export-palette", this.exportPalette);
       bindBtn("tpt-import-palette", this.importPalette);
       bindBtn("tpt-reset-palette", this.resetPalette);
+      bindBtn("tpt-objectives-guide", this.showObjectivesGuide);
       bindBtn("tpt-add-profile", this.addProfile);
       bindBtn("tpt-export-objectives", this.exportObjectives);
       bindBtn("tpt-import-objectives", this.importObjectives);
 
-      const activeSel = document.getElementById("tpt-active-profile-select");
-      if (activeSel && !activeSel._tptBound) {
-        activeSel._tptBound = true;
-        activeSel.addEventListener("change", () => {
-          Zotero.Prefs.set(this.PREF + "objectives.activeId", activeSel.value || "", true);
+      const provMenu = document.getElementById("tpt-provider-select");
+      if (provMenu && !provMenu._tptBound) {
+        provMenu._tptBound = true;
+        provMenu.addEventListener("command", () => {
+          setTimeout(() => this.syncProviderBlocks(), 20);
         });
       }
 
@@ -44,6 +47,124 @@ window.TaxonomyTriagePrefs = {
     } catch (e) {
       Zotero.logError(e);
     }
+  },
+
+  initProviderControls() {
+    const NS = "http://www.w3.org/1999/xhtml";
+    const core = Zotero.TaxonomyTriage?.api?.TriageCore;
+    if (!core) return;
+
+    const fillSelect = (selId, presets, prefKey, inputId) => {
+      const sel = document.getElementById(selId);
+      if (!sel) return;
+      while (sel.firstChild) sel.removeChild(sel.firstChild);
+      const cur = String(Zotero.Prefs.get(this.PREF + prefKey, true) || "");
+      let matched = false;
+      for (const m of presets || []) {
+        const opt = document.createElementNS(NS, "option");
+        opt.value = m.id;
+        opt.textContent = m.label || m.id;
+        if (m.id === cur) matched = true;
+        sel.appendChild(opt);
+      }
+      if (cur && !matched) {
+        const cust = document.createElementNS(NS, "option");
+        cust.value = cur;
+        cust.textContent = `Custom (${cur})`;
+        sel.appendChild(cust);
+      }
+      sel.value = cur || (presets && presets[0] ? presets[0].id : "");
+      if (!sel._tptBound) {
+        sel._tptBound = true;
+        sel.addEventListener("change", () => {
+          if (!sel.value) return;
+          Zotero.Prefs.set(this.PREF + prefKey, sel.value, true);
+          const inp = document.getElementById(inputId);
+          if (inp) inp.value = sel.value;
+        });
+      }
+    };
+
+    fillSelect("tpt-gemini-preset", core.GEMINI_MODEL_PRESETS, "gemini.model", "tpt-gemini-model");
+    fillSelect("tpt-anthropic-preset", core.ANTHROPIC_MODEL_PRESETS, "anthropic.model", "tpt-anthropic-model");
+
+    const oaiWrap = document.getElementById("tpt-openai-presets");
+    if (oaiWrap) {
+      while (oaiWrap.firstChild) oaiWrap.removeChild(oaiWrap.firstChild);
+      const lbl = document.createElementNS(NS, "span");
+      lbl.className = "tpt-profile-sublabel";
+      lbl.textContent = "Quick presets:";
+      oaiWrap.appendChild(lbl);
+      for (const ep of core.OPENAI_ENDPOINT_PRESETS || []) {
+        const btn = document.createElementNS(NS, "button");
+        btn.type = "button";
+        btn.textContent = ep.label;
+        btn.addEventListener("click", () => {
+          Zotero.Prefs.set(this.PREF + "openai.baseURL", ep.baseURL, true);
+          Zotero.Prefs.set(this.PREF + "openai.model", ep.model, true);
+          const bInp = document.getElementById("tpt-openai-baseurl");
+          const mInp = document.getElementById("tpt-openai-model");
+          if (bInp) bInp.value = ep.baseURL;
+          if (mInp) mInp.value = ep.model;
+          this.setStatus("tpt-conn-status", `Applied ${ep.label} preset (${ep.baseURL}).`);
+        });
+        oaiWrap.appendChild(btn);
+      }
+    }
+
+    this.syncProviderBlocks();
+  },
+
+  syncProviderBlocks() {
+    const prov = String(Zotero.Prefs.get(this.PREF + "provider", true) || "gemini").toLowerCase();
+    const g = document.getElementById("tpt-block-gemini");
+    const a = document.getElementById("tpt-block-anthropic");
+    const o = document.getElementById("tpt-block-openai");
+    if (g) g.hidden = prov !== "gemini";
+    if (a) a.hidden = prov !== "anthropic";
+    if (o) o.hidden = prov !== "openai";
+  },
+
+  async fetchModels() {
+    this.setStatus("tpt-conn-status", "Fetching available models from endpoint…");
+    try {
+      const api = Zotero.TaxonomyTriage?.api;
+      if (!api?.listProviderModels) return;
+      const list = await api.listProviderModels();
+      if (!list.length) {
+        this.setStatus("tpt-conn-status", "No compatible text models returned by endpoint.");
+        return;
+      }
+      const labels = list.map((m) => (m.label && m.label !== m.id ? `${m.id} — ${m.label}` : m.id));
+      const picked = { value: 0 };
+      const ok = Services.prompt.select(
+        window,
+        "Select Live Model",
+        `Found ${list.length} available model(s). Choose one to activate:`,
+        labels,
+        picked
+      );
+      if (!ok) {
+        this.setStatus("tpt-conn-status", `Fetched ${list.length} model(s).`);
+        return;
+      }
+      const chosen = list[picked.value];
+      if (!chosen) return;
+      const prov = String(Zotero.Prefs.get(this.PREF + "provider", true) || "gemini").toLowerCase();
+      const prefKey = prov === "anthropic" ? "anthropic.model" : prov === "openai" ? "openai.model" : "gemini.model";
+      const inpId = prov === "anthropic" ? "tpt-anthropic-model" : prov === "openai" ? "tpt-openai-model" : "tpt-gemini-model";
+      Zotero.Prefs.set(this.PREF + prefKey, chosen.id, true);
+      const inp = document.getElementById(inpId);
+      if (inp) inp.value = chosen.id;
+      this.initProviderControls();
+      this.setStatus("tpt-conn-status", `Selected model: ${chosen.id}`);
+    } catch (e) {
+      this.setStatus("tpt-conn-status", `Fetch models failed: ${e.message || e}`);
+    }
+  },
+
+  showObjectivesGuide() {
+    Zotero.TaxonomyTriage?.api?.showObjectivesGuide?.(window);
   },
 
   setStatus(id, msg) {
@@ -213,28 +334,14 @@ window.TaxonomyTriagePrefs = {
 
   renderProfilesSection() {
     const api = Zotero.TaxonomyTriage?.api;
-    const sel = document.getElementById("tpt-active-profile-select");
+    const core = api?.TriageCore;
     const wrap = document.getElementById("tpt-profiles-container");
-    if (!sel || !wrap || !api?.getResearchProfiles) return;
+    if (!wrap || !api?.getResearchProfiles || !core) return;
 
     const NS = "http://www.w3.org/1999/xhtml";
     const profiles = api.getResearchProfiles();
-    const activeId = String(Zotero.Prefs.get(this.PREF + "objectives.activeId", true) || "");
-
-    while (sel.firstChild) sel.removeChild(sel.firstChild);
-    const noneOpt = document.createElementNS(NS, "option");
-    noneOpt.value = "";
-    noneOpt.textContent = "None — General Reading";
-    sel.appendChild(noneOpt);
-    for (const p of profiles) {
-      const opt = document.createElementNS(NS, "option");
-      opt.value = p.id;
-      opt.textContent = p.name;
-      sel.appendChild(opt);
-    }
-    sel.value = profiles.some((p) => p.id === activeId) ? activeId : "";
-
     while (wrap.firstChild) wrap.removeChild(wrap.firstChild);
+
     profiles.forEach((prof, idx) => {
       const card = document.createElementNS(NS, "div");
       card.className = "tpt-profile-card";
@@ -242,14 +349,33 @@ window.TaxonomyTriagePrefs = {
       const head = document.createElementNS(NS, "div");
       head.className = "tpt-profile-head";
 
+      const enCb = document.createElementNS(NS, "input");
+      enCb.type = "checkbox";
+      enCb.checked = prof.enabled !== false;
+      enCb.title = "Include this objective during triage & synthesis";
+      enCb.addEventListener("change", () => {
+        profiles[idx].enabled = enCb.checked;
+        api.setResearchProfiles(profiles);
+      });
+      head.appendChild(enCb);
+
+      const colInp = document.createElementNS(NS, "input");
+      colInp.type = "color";
+      colInp.value = core.validHex(prof.color, core.DEFAULT_OBJECTIVE_COLOR);
+      colInp.title = "Block accent color in Summary Notes & Visual Books";
+      colInp.addEventListener("change", () => {
+        profiles[idx].color = colInp.value.toUpperCase();
+        api.setResearchProfiles(profiles);
+      });
+      head.appendChild(colInp);
+
       const nameInp = document.createElementNS(NS, "input");
       nameInp.type = "text";
-      nameInp.placeholder = "Profile name (e.g., Literature Review, Grant Proposal)";
+      nameInp.placeholder = "Objective name (e.g., Theoretical Framework, Grant Proposal)";
       nameInp.value = prof.name || "";
       nameInp.addEventListener("change", () => {
         profiles[idx].name = nameInp.value.trim() || `Project ${idx + 1}`;
         api.setResearchProfiles(profiles);
-        this.renderProfilesSection();
       });
       head.appendChild(nameInp);
 
@@ -258,12 +384,16 @@ window.TaxonomyTriagePrefs = {
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", () => {
         profiles.splice(idx, 1);
-        const nextAct = activeId === prof.id ? "" : activeId;
-        api.setResearchProfiles(profiles, nextAct);
+        api.setResearchProfiles(profiles);
         this.renderProfilesSection();
       });
       head.appendChild(delBtn);
       card.appendChild(head);
+
+      const lblObj = document.createElementNS(NS, "div");
+      lblObj.className = "tpt-profile-sublabel";
+      lblObj.textContent = "Research goal / overarching framework:";
+      card.appendChild(lblObj);
 
       const objArea = document.createElementNS(NS, "textarea");
       objArea.placeholder = "Overarching research goal, core question, or conceptual framework…";
@@ -274,19 +404,191 @@ window.TaxonomyTriagePrefs = {
       });
       card.appendChild(objArea);
 
-      const lensInp = document.createElementNS(NS, "input");
-      lensInp.type = "text";
-      lensInp.className = "tpt-profile-lenses";
-      lensInp.placeholder = "Analytical lenses (comma-separated, e.g., Historical, Values, Methodology)";
-      lensInp.value = Array.isArray(prof.lenses) ? prof.lenses.join(", ") : "";
-      lensInp.addEventListener("change", () => {
-        profiles[idx].lenses = lensInp.value
-          .split(/[\n,]+/)
-          .map((x) => x.trim())
-          .filter(Boolean);
+      const lblLens = document.createElementNS(NS, "div");
+      lblLens.className = "tpt-profile-sublabel";
+      lblLens.textContent = "Analytical lenses & working construct definitions (one per line: Lens Name: what to investigate):";
+      card.appendChild(lblLens);
+
+      const lensArea = document.createElementNS(NS, "textarea");
+      lensArea.placeholder = "Historical: Origin, provenance, and creator connection\nCategorical: Conformity to expected genre or type\nWorking Construct: Clear definition of your novel lens…";
+      lensArea.value = core.formatLensLines(
+        Array.isArray(prof.lensEntries) && prof.lensEntries.length ? prof.lensEntries : prof.lenses
+      );
+      lensArea.addEventListener("change", () => {
+        const parsed = core.parseLensLines(lensArea.value);
+        profiles[idx].lensEntries = parsed;
+        profiles[idx].lenses = parsed.map((l) => l.name);
         api.setResearchProfiles(profiles);
       });
-      card.appendChild(lensInp);
+      card.appendChild(lensArea);
+
+      const lblSrc = document.createElementNS(NS, "div");
+      lblSrc.className = "tpt-profile-sublabel";
+      lblSrc.textContent = "Context sources (attach Zotero articles or notes to prime conceptual synthesis):";
+      card.appendChild(lblSrc);
+
+      const srcWrap = document.createElementNS(NS, "div");
+      srcWrap.className = "tpt-profile-sources";
+      const sources = Array.isArray(prof.sources) ? prof.sources : [];
+      if (!sources.length) {
+        const noneSpan = document.createElementNS(NS, "span");
+        noneSpan.className = "tpt-hint";
+        noneSpan.textContent = "No Zotero items or notes attached yet.";
+        srcWrap.appendChild(noneSpan);
+      } else {
+        sources.forEach((src, sIdx) => {
+          const chip = document.createElementNS(NS, "span");
+          chip.className = "tpt-source-chip";
+          const icon = src.kind === "zotero-note" ? "📝" : "📚";
+          const txt = document.createElementNS(NS, "span");
+          txt.textContent = `${icon} ${src.title || src.key}`;
+          chip.appendChild(txt);
+          const rm = document.createElementNS(NS, "button");
+          rm.type = "button";
+          rm.textContent = "×";
+          rm.title = "Remove context source";
+          rm.addEventListener("click", () => {
+            profiles[idx].sources.splice(sIdx, 1);
+            api.setResearchProfiles(profiles);
+            this.renderProfilesSection();
+          });
+          chip.appendChild(rm);
+          srcWrap.appendChild(chip);
+        });
+      }
+      card.appendChild(srcWrap);
+
+      const actRow = document.createElementNS(NS, "div");
+      actRow.className = "tpt-profile-actions";
+
+      const btnSel = document.createElementNS(NS, "button");
+      btnSel.type = "button";
+      btnSel.textContent = "+ Attach Selected Zotero Item";
+      btnSel.addEventListener("click", async () => {
+        try {
+          const sel = Zotero.getMainWindow()?.ZoteroPane?.getSelectedItems?.() || [];
+          if (!sel.length) {
+            this.setStatus("tpt-objectives-status", "Select an article or note in Zotero's main library pane first.");
+            return;
+          }
+          const ctx = await api.extractZoteroItemContext(sel[0]);
+          if (!ctx) return;
+          const list = Array.isArray(profiles[idx].sources) ? profiles[idx].sources : (profiles[idx].sources = []);
+          const existing = list.find((s) => s.key === ctx.key);
+          if (existing) Object.assign(existing, ctx);
+          else list.push(ctx);
+          api.setResearchProfiles(profiles);
+          this.renderProfilesSection();
+          this.setStatus("tpt-objectives-status", `Attached "${ctx.title}" to "${profiles[idx].name}".`);
+        } catch (e) {
+          this.setStatus("tpt-objectives-status", `Attach failed: ${e.message || e}`);
+        }
+      });
+      actRow.appendChild(btnSel);
+
+      const btnSearch = document.createElementNS(NS, "button");
+      btnSearch.type = "button";
+      btnSearch.textContent = "+ Search Zotero Item / Note…";
+      btnSearch.addEventListener("click", async () => {
+        try {
+          const qObj = { value: "" };
+          const ok = Services.prompt.prompt(
+            window,
+            "Attach Zotero Article or Note",
+            "Enter author, title, year, or keyword (leave blank to browse selected & recent items):",
+            qObj,
+            null,
+            {}
+          );
+          if (!ok) return;
+          const hits = await api.searchLibrarySources(qObj.value.trim(), { limit: 30 });
+          if (!hits.length) {
+            this.setStatus("tpt-objectives-status", `No Zotero items or notes matched "${qObj.value.trim()}".`);
+            return;
+          }
+          const picked = { value: 0 };
+          const selOk = Services.prompt.select(
+            window,
+            "Select Zotero Context Source",
+            "Choose an article or note to attach as framework context:",
+            hits.map((h) => h.label),
+            picked
+          );
+          if (!selOk || !hits[picked.value]) return;
+          const ctx = await api.extractZoteroItemContext(hits[picked.value].key);
+          if (!ctx) return;
+          const list = Array.isArray(profiles[idx].sources) ? profiles[idx].sources : (profiles[idx].sources = []);
+          const existing = list.find((s) => s.key === ctx.key);
+          if (existing) Object.assign(existing, ctx);
+          else list.push(ctx);
+          api.setResearchProfiles(profiles);
+          this.renderProfilesSection();
+          this.setStatus("tpt-objectives-status", `Attached "${ctx.title}" to "${profiles[idx].name}".`);
+        } catch (e) {
+          this.setStatus("tpt-objectives-status", `Search failed: ${e.message || e}`);
+        }
+      });
+      actRow.appendChild(btnSearch);
+
+      const btnAuto = document.createElementNS(NS, "button");
+      btnAuto.type = "button";
+      btnAuto.textContent = "🔎 Auto-Find Matches";
+      btnAuto.addEventListener("click", async () => {
+        try {
+          btnAuto.disabled = true;
+          this.setStatus("tpt-objectives-status", `Searching library for matches to "${profiles[idx].name}"…`);
+          const found = await api.autoFindLibrarySourcesForProfile(profiles[idx], { maxAttach: 3 });
+          if (!found.length) {
+            this.setStatus("tpt-objectives-status", "No additional library items or notes matched this objective's keywords.");
+            return;
+          }
+          const list = Array.isArray(profiles[idx].sources) ? profiles[idx].sources : (profiles[idx].sources = []);
+          for (const ctx of found) {
+            if (!list.some((s) => s.key === ctx.key)) list.push(ctx);
+          }
+          api.setResearchProfiles(profiles);
+          this.renderProfilesSection();
+          this.setStatus("tpt-objectives-status", `Auto-attached ${found.length} matching Zotero source(s) to "${profiles[idx].name}".`);
+        } catch (e) {
+          this.setStatus("tpt-objectives-status", `Auto-find failed: ${e.message || e}`);
+        } finally {
+          btnAuto.disabled = false;
+        }
+      });
+      actRow.appendChild(btnAuto);
+
+      const btnDistill = document.createElementNS(NS, "button");
+      btnDistill.type = "button";
+      btnDistill.textContent = "✨ Distill Sources into Framework Brief";
+      btnDistill.addEventListener("click", async () => {
+        try {
+          btnDistill.disabled = true;
+          this.setStatus("tpt-objectives-status", `Distilling Framework Brief for "${profiles[idx].name}"…`);
+          await api.distillProfileFrameworkBrief(profiles[idx].id);
+          this.renderProfilesSection();
+          this.setStatus("tpt-objectives-status", `Updated Primed Framework Brief for "${profiles[idx].name}".`);
+        } catch (e) {
+          this.setStatus("tpt-objectives-status", `Distillation failed: ${e.message || e}`);
+        } finally {
+          btnDistill.disabled = false;
+        }
+      });
+      actRow.appendChild(btnDistill);
+      card.appendChild(actRow);
+
+      const lblBrief = document.createElementNS(NS, "div");
+      lblBrief.className = "tpt-profile-sublabel";
+      lblBrief.textContent = "Primed Framework Brief (editable — sent directly to synthesis on every triage):";
+      card.appendChild(lblBrief);
+
+      const briefArea = document.createElementNS(NS, "textarea");
+      briefArea.placeholder = "Attach source articles/notes and click '✨ Distill Sources into Framework Brief', or write a concise 200-350 word definition of your framework & working constructs here…";
+      briefArea.value = prof.contextBrief || "";
+      briefArea.addEventListener("change", () => {
+        profiles[idx].contextBrief = briefArea.value.trim();
+        api.setResearchProfiles(profiles);
+      });
+      card.appendChild(briefArea);
 
       wrap.appendChild(card);
     });
@@ -296,15 +598,20 @@ window.TaxonomyTriagePrefs = {
     const api = Zotero.TaxonomyTriage?.api;
     if (!api?.getResearchProfiles) return;
     const profiles = api.getResearchProfiles();
+    const palette = ["#FFD400", "#2EA8E5", "#E56EEE", "#5FB236", "#F19837", "#FF6666"];
     const id = `prof_${Date.now().toString(36)}`;
     profiles.push({
       id,
-      name: `Research Project ${profiles.length + 1}`,
+      name: `Research Objective ${profiles.length + 1}`,
+      enabled: true,
+      color: palette[profiles.length % palette.length],
       objective: "",
+      contextBrief: "",
+      sources: [],
+      lensEntries: [],
       lenses: [],
     });
-    const cur = String(Zotero.Prefs.get(this.PREF + "objectives.activeId", true) || "");
-    api.setResearchProfiles(profiles, cur || id);
+    api.setResearchProfiles(profiles, id);
     this.renderProfilesSection();
   },
 

@@ -127,10 +127,275 @@
     if (!id) return null;
     const found = getResearchProfiles().find((p) => p.id === id);
     if (!found) return null;
-    if (!String(found.objective || "").trim() && (!Array.isArray(found.lenses) || !found.lenses.length)) {
+    if (!found.objective && !found.contextBrief && !found.lensEntries.length && !found.sources.length) {
       return null;
     }
     return found;
+  }
+
+  function getActiveResearchProfiles(selectedIds = null) {
+    const list = getResearchProfiles();
+    const idSet = Array.isArray(selectedIds) ? new Set(selectedIds.map(String)) : null;
+    return list.filter((p) => {
+      const active = idSet ? idSet.has(p.id) : p.enabled !== false;
+      return active && (p.objective || p.contextBrief || p.lensEntries.length || p.sources.length);
+    });
+  }
+
+  function stripHtmlToPlain(html) {
+    return String(html || "")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(?:p|div|li|h[1-6]|blockquote)>/gi, "\n")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/[ \t]+/g, " ")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+
+  function formatZoteroItemShortLabel(item) {
+    if (!item) return "";
+    if (item.isNote?.()) {
+      const plain = stripHtmlToPlain(item.getNote?.() || "").replace(/\s+/g, " ");
+      return `Note: ${plain.slice(0, 72) || item.key}`;
+    }
+    const title = String(item.getField?.("title") || item.key || "Item").trim();
+    let auth = "";
+    try {
+      const c = item.getCreators?.() || [];
+      if (c.length) {
+        auth = String(c[0].lastName || c[0].name || "").trim();
+        if (c.length === 2) auth += ` & ${c[1].lastName || c[1].name || ""}`;
+        else if (c.length > 2) auth += " et al.";
+      }
+    } catch (_) {}
+    let yr = "";
+    try {
+      const ym = /\b(19|20)\d{2}\b/.exec(String(item.getField?.("date") || ""));
+      if (ym) yr = ym[0];
+    } catch (_) {}
+    const prefix = auth ? `${auth}${yr ? " (" + yr + ")" : ""} — ` : "";
+    return `${prefix}${title}`.slice(0, 110);
+  }
+
+  async function extractZoteroItemContext(itemOrKey, { maxChars = 4000 } = {}) {
+    let item = itemOrKey;
+    if (typeof itemOrKey === "string") {
+      const key = itemOrKey.trim().toUpperCase();
+      if (!key) return null;
+      item = await Zotero.Items.getByLibraryAndKeyAsync(Zotero.Libraries.userLibraryID, key);
+    }
+    if (!item) return null;
+    if (item.isAttachment?.() && item.parentID) {
+      const parent = await Zotero.Items.getAsync(item.parentID);
+      if (parent) item = parent;
+    }
+
+    const parts = [];
+    const label = formatZoteroItemShortLabel(item);
+    const kind = item.isNote?.() ? "zotero-note" : "zotero-item";
+
+    if (item.isNote?.()) {
+      const txt = stripHtmlToPlain(item.getNote?.() || "");
+      if (txt) parts.push(txt);
+    } else if (item.isRegularItem?.()) {
+      const title = String(item.getField?.("title") || "").trim();
+      const abs = String(item.getField?.("abstractNote") || "").trim();
+      if (title) parts.push(`Title: ${title}`);
+      if (abs) parts.push(`Abstract: ${abs}`);
+
+      try {
+        const noteIDs = item.getNotes?.() || [];
+        for (const nid of noteIDs.slice(0, 6)) {
+          const n = await Zotero.Items.getAsync(nid);
+          if (!n) continue;
+          const plain = stripHtmlToPlain(n.getNote?.() || "");
+          if (plain && !plain.startsWith("📊 AI Taxonomy Summary")) {
+            parts.push(`Child Note: ${plain.slice(0, 1400)}`);
+          }
+        }
+      } catch (_) {}
+
+      try {
+        const attIDs = item.getAttachments?.() || [];
+        const hlBits = [];
+        for (const aid of attIDs) {
+          const a = await Zotero.Items.getAsync(aid);
+          if (!a || !a.isPDFAttachment?.()) continue;
+          const anns = a.getAnnotations?.() || [];
+          for (const ann of anns.slice(0, 20)) {
+            const t = String(ann.annotationText || "").replace(/\s+/g, " ").trim();
+            const c = String(ann.annotationComment || "").replace(/\s+/g, " ").trim();
+            if (t) hlBits.push(c ? `"${t}" (${c})` : `"${t}"`);
+            else if (c) hlBits.push(c);
+          }
+          if (hlBits.length >= 20) break;
+        }
+        if (hlBits.length) {
+          parts.push(`Key PDF Highlights:\n${hlBits.slice(0, 15).join("\n")}`);
+        }
+      } catch (_) {}
+    }
+
+    return {
+      kind,
+      key: String(item.key || ""),
+      path: "",
+      title: label || String(item.key || "Zotero Item"),
+      excerpt: parts.join("\n\n").slice(0, maxChars),
+    };
+  }
+
+  async function searchLibrarySources(query = "", { limit = 30 } = {}) {
+    const q = String(query || "").trim();
+    const results = [];
+    const seenKeys = new Set();
+
+    // Always surface currently selected library item(s) first when browsing or blank query
+    if (!q) {
+      for (const sel of getSelectedItemsFallback()) {
+        if (!sel || sel.isAnnotation?.()) continue;
+        let target = sel;
+        if (sel.isAttachment?.() && sel.parentID) {
+          const p = await Zotero.Items.getAsync(sel.parentID);
+          if (p) target = p;
+        }
+        if (!target || (!target.isRegularItem?.() && !target.isNote?.()) || seenKeys.has(target.key)) continue;
+        seenKeys.add(target.key);
+        results.push({
+          key: target.key,
+          kind: target.isNote?.() ? "zotero-note" : "zotero-item",
+          label: `★ [Selected] ${formatZoteroItemShortLabel(target)}`,
+          title: formatZoteroItemShortLabel(target),
+        });
+      }
+    }
+
+    try {
+      const s = new Zotero.Search();
+      s.libraryID = Zotero.Libraries.userLibraryID;
+      s.addCondition("itemType", "isNot", "attachment");
+      s.addCondition("itemType", "isNot", "annotation");
+      if (q) {
+        s.addCondition("quicksearch-everything", "contains", q);
+      }
+      const ids = await s.search();
+      const items = await Zotero.Items.getAsync(ids.slice(0, Math.max(limit * 2, 60)));
+      items.sort((a, b) => String(b.dateModified || "").localeCompare(String(a.dateModified || "")));
+      for (const it of items) {
+        if (!it || seenKeys.has(it.key)) continue;
+        if (!it.isRegularItem?.() && !it.isNote?.()) continue;
+        if (it.isNote?.() && String(it.getNote?.() || "").includes("<h1>📊 AI Taxonomy Summary")) continue;
+        seenKeys.add(it.key);
+        const lbl = formatZoteroItemShortLabel(it);
+        results.push({
+          key: it.key,
+          kind: it.isNote?.() ? "zotero-note" : "zotero-item",
+          label: `${it.isNote?.() ? "📝" : "📚"} ${lbl}`,
+          title: lbl,
+        });
+        if (results.length >= limit) break;
+      }
+    } catch (e) {
+      logError(e);
+    }
+    return results;
+  }
+
+  async function autoFindLibrarySourcesForProfile(profile, { maxAttach = 3 } = {}) {
+    const raw = [
+      profile?.name || "",
+      profile?.objective || "",
+      ...(Array.isArray(profile?.lenses) ? profile.lenses : []),
+    ].join(" ");
+    const stop = new Set([
+      "about", "across", "their", "these", "those", "framework", "research", "project",
+      "objective", "study", "paper", "article", "using", "through", "within", "between",
+      "evaluate", "examine", "explore", "working", "construct", "lenses", "theory",
+    ]);
+    const tokens = [...new Set((raw.match(/[A-Za-z0-9]{4,}/g) || []).map((t) => t.toLowerCase()))]
+      .filter((t) => !stop.has(t));
+    // Also detect explicit Author (Year) phrases like "Newman's (2019)" or "Ostrom (1990)"
+    const citeQueries = [];
+    const citeRe = /\b([A-Z][a-zA-Z-]{2,})(?:'s|’s)?\s*\(?((?:19|20)\d{2})\)?/g;
+    let cm;
+    while ((cm = citeRe.exec(raw)) !== null) {
+      citeQueries.push(`${cm[1]} ${cm[2]}`);
+    }
+    const queries = [...citeQueries, ...tokens.slice(0, 4)];
+    const existingKeys = new Set((profile?.sources || []).map((s) => s.key).filter(Boolean));
+    const candidates = new Map();
+
+    for (const q of queries.slice(0, 5)) {
+      const found = await searchLibrarySources(q, { limit: 6 });
+      for (const hit of found) {
+        if (!hit.key || existingKeys.has(hit.key)) continue;
+        const prev = candidates.get(hit.key);
+        if (prev) prev.score++;
+        else candidates.set(hit.key, { hit, score: citeQueries.includes(q) ? 3 : 1 });
+      }
+    }
+
+    const ranked = [...candidates.values()].sort((a, b) => b.score - a.score).slice(0, maxAttach);
+    const attached = [];
+    for (const entry of ranked) {
+      const ctx = await extractZoteroItemContext(entry.hit.key);
+      if (ctx) attached.push(ctx);
+    }
+    return attached;
+  }
+
+  async function distillProfileFrameworkBrief(profileIdOrObj) {
+    const cfg = getLlmConfig();
+    if (cfg.provider === "gemini" && !cfg.apiKey) throw new Error("Enter your Gemini API key first.");
+    if (cfg.provider === "anthropic" && !cfg.apiKey) throw new Error("Enter your Anthropic API key first.");
+    if (cfg.provider === "openai" && !cfg.baseURL) throw new Error("Enter an OpenAI-compatible Base URL first.");
+
+    const profiles = getResearchProfiles();
+    const targetId = typeof profileIdOrObj === "string" ? profileIdOrObj : profileIdOrObj?.id;
+    const idx = profiles.findIndex((p) => p.id === targetId);
+    const prof = idx >= 0 ? profiles[idx] : TriageCore.normalizeResearchProfiles([profileIdOrObj])[0];
+    if (!prof) throw new Error("Research objective profile not found.");
+
+    const sourceBlocks = [];
+    for (const src of prof.sources || []) {
+      let text = src.excerpt || "";
+      if (src.key) {
+        const fresh = await extractZoteroItemContext(src.key, { maxChars: 7500 });
+        if (fresh && fresh.excerpt) {
+          text = fresh.excerpt;
+          src.excerpt = fresh.excerpt.slice(0, 3800);
+          src.title = fresh.title || src.title;
+        }
+      }
+      sourceBlocks.push({ title: src.title || src.key, text });
+    }
+
+    const prompt = TriageCore.buildFrameworkPrimerPrompt(prof, sourceBlocks);
+    const raw = await TriageCore.callLLM(cfg, prompt, httpZotero);
+    const res = TriageCore.parseFrameworkPrimerResponse(raw);
+    if (res.contextBrief) prof.contextBrief = res.contextBrief;
+    if ((!prof.lensEntries || !prof.lensEntries.length) && res.suggestedLenses.length) {
+      prof.lensEntries = res.suggestedLenses;
+      prof.lenses = res.suggestedLenses.map((l) => l.name);
+    }
+    if (idx >= 0) {
+      profiles[idx] = prof;
+      setResearchProfiles(profiles);
+    }
+    return { profile: prof, result: res };
+  }
+
+  function showObjectivesGuide(parentWin = null) {
+    const win = parentWin || Zotero.getMainWindow();
+    const g = TriageCore.RESEARCH_OBJECTIVES_GUIDE;
+    const body = (g.sections || []).map((s) => `${s.heading}\n${s.body}`).join("\n\n");
+    Services.prompt.alert(win, g.title, body);
   }
 
   function exportObjectivesJSON() {
@@ -248,15 +513,27 @@
         provider: "openai",
         baseURL: String(getPref("openai.baseURL", "http://localhost:11434/v1") || "http://localhost:11434/v1").trim(),
         apiKey: String(getPref("openai.apiKey", "") || "").trim(),
-        model: String(getPref("openai.model", "llama3.1") || "llama3.1").trim(),
+        model: String(getPref("openai.model", "qwen2.5:7b") || "qwen2.5:7b").trim(),
         jsonMode: !!getPref("openai.jsonMode", true),
+      };
+    }
+    if (provider === "anthropic") {
+      return {
+        provider: "anthropic",
+        apiKey: String(getPref("anthropic.apiKey", "") || "").trim(),
+        model: String(getPref("anthropic.model", TriageCore.DEFAULT_ANTHROPIC_MODEL) || TriageCore.DEFAULT_ANTHROPIC_MODEL).trim(),
       };
     }
     return {
       provider: "gemini",
       apiKey: String(getPref("gemini.apiKey", "") || "").trim(),
-      model: String(getPref("gemini.model", "gemini-3.5-flash-lite") || "gemini-3.5-flash-lite").trim(),
+      model: String(getPref("gemini.model", TriageCore.DEFAULT_GEMINI_MODEL) || TriageCore.DEFAULT_GEMINI_MODEL).trim(),
     };
+  }
+
+  async function listProviderModels() {
+    const cfg = getLlmConfig();
+    return TriageCore.listProviderModels(cfg, httpZotero);
   }
 
   async function httpZotero({ url, method = "GET", headers = {}, body = undefined, responseType = "text" }) {
@@ -291,6 +568,12 @@
     const cfg = getLlmConfig();
     if (cfg.provider === "gemini" && !cfg.apiKey) {
       throw new Error("Enter your Gemini API key first.");
+    }
+    if (cfg.provider === "anthropic" && !cfg.apiKey) {
+      throw new Error("Enter your Anthropic API key first.");
+    }
+    if (cfg.provider === "openai" && !cfg.baseURL) {
+      throw new Error("Enter an OpenAI-compatible Base URL first.");
     }
     const prompt = {
       system: "Return valid JSON only.",
@@ -594,21 +877,26 @@
 
   // ── Analysis, Apply, Rollback & Preview ───────────────────────────────────
 
-  async function analyze(att, { llmOverride = null, onProgress = null, engine = null, isCancelled = null } = {}) {
+  async function analyze(att, { llmOverride = null, onProgress = null, engine = null, isCancelled = null, activeProfiles = null } = {}) {
     const taxonomy = resolveTaxonomy();
     const pages = await extractPages(att, { engine });
     const cfg = getLlmConfig();
     const llm = llmOverride || ((prompt) => TriageCore.callLLM(cfg, prompt, httpZotero));
+    const effProfiles = Array.isArray(activeProfiles) ? activeProfiles : getActiveResearchProfiles();
     return TriageCore.runTriage({
       pages,
       taxonomy,
       llm,
-      opts: TriageCore.effectiveChunkOpts(cfg, {
-        pagesPerChunk: Number(getPref("chunk.pages", 8)) || 8,
-        overlapPages: Number(getPref("chunk.overlap", 1)) || 1,
-        maxCharsPerChunk: Number(getPref("chunk.maxChars", 60000)) || 60000,
-        maxPerPage: Number(getPref("maxPerPage", 2)) || 2,
-      }),
+      opts: Object.assign(
+        TriageCore.effectiveChunkOpts(cfg, {
+          pagesPerChunk: Number(getPref("chunk.pages", 4)) || 4,
+          overlapPages: Number(getPref("chunk.overlap", 1)) || 1,
+          maxCharsPerChunk: Number(getPref("chunk.maxChars", 24000)) || 24000,
+          maxPerPage: Number(getPref("maxPerPage", 3)) || 3,
+          skipReferences: getPref("chunk.skipReferences", true) !== false,
+        }),
+        { activeProfiles: effProfiles }
+      ),
       onProgress,
       isCancelled,
     });
@@ -670,10 +958,12 @@
     };
   }
 
-  async function runOptionalSynthesis({ title, plan, taxonomy, slots, activeProfile, llmOverride = null }) {
+  async function runOptionalSynthesis({ title, plan, taxonomy, slots, activeProfile = null, activeProfiles = null, llmOverride = null }) {
     const includeSet = Array.isArray(slots) ? new Set(slots.map(String)) : null;
     const filteredHl = (plan?.highlights || []).filter((h) => !includeSet || includeSet.has(String(h.slot)));
-    if (!filteredHl.length) return { thesis: "", diagram: null, projectConnections: null };
+    if (!filteredHl.length) {
+      return { thesis: "", diagram: null, projectConnections: null, projectConnectionsList: [], objectiveDiagnostics: [] };
+    }
     const filteredTw = (plan?.takeaways || []).filter((t) => !includeSet || includeSet.has(String(t.slot)));
 
     try {
@@ -683,6 +973,7 @@
         takeaways: filteredTw,
         taxonomy,
         activeProfile,
+        activeProfiles,
       });
       const cfg = getLlmConfig();
       const raw = llmOverride
@@ -692,10 +983,18 @@
         highlights: filteredHl,
         taxonomy,
         activeProfile,
+        activeProfiles,
       });
     } catch (e) {
       log(`optional synthesis skipped: ${e.message || e}`);
-      return { thesis: "", diagram: null, projectConnections: null };
+      return {
+        thesis: "",
+        diagram: null,
+        projectConnections: null,
+        projectConnectionsList: [],
+        objectiveDiagnostics: [],
+        synthesisError: e.message || String(e),
+      };
     }
   }
 
@@ -773,6 +1072,7 @@
       layout = null,
       theme = null,
       profileId = null,
+      profileIds = null,
       generateDiagram = null,
       synthesisOverride = null,
       llmOverride = null,
@@ -838,13 +1138,20 @@
     const zPrefix = zoteroLibraryLinkPrefix(att.libraryID);
     const cfg = getLlmConfig();
 
-    const effProfileId = profileId !== null ? profileId : String(getPref("objectives.activeId", "") || "");
-    const activeProfile = getResearchProfileById(effProfileId);
+    let activeProfiles = [];
+    if (Array.isArray(profileIds)) {
+      activeProfiles = getActiveResearchProfiles(profileIds);
+    } else if (profileId !== null) {
+      const one = getResearchProfileById(profileId);
+      if (one) activeProfiles = [one];
+    } else {
+      activeProfiles = getActiveResearchProfiles();
+    }
     const wantDiagram = generateDiagram !== null ? !!generateDiagram : !!getPref("visualBoard.generateDiagram", true);
     const wantAnyVisual = Boolean(attachSvg || attachPdf);
 
-    let synthesis = synthesisOverride || { thesis: "", diagram: null, projectConnections: null };
-    if (!synthesisOverride && ((wantAnyVisual && wantDiagram) || activeProfile)) {
+    let synthesis = synthesisOverride || { thesis: "", diagram: null, projectConnections: null, projectConnectionsList: [], objectiveDiagnostics: [] };
+    if (!synthesisOverride && ((wantAnyVisual && wantDiagram) || activeProfiles.length > 0)) {
       const canCallLlm = Boolean(llmOverride) || (cfg.provider === "openai" ? !!cfg.baseURL : !!cfg.apiKey);
       if (canCallLlm) {
         synthesis = await runOptionalSynthesis({
@@ -852,7 +1159,7 @@
           plan,
           taxonomy,
           slots,
-          activeProfile,
+          activeProfiles,
           llmOverride,
         });
       }
@@ -886,6 +1193,7 @@
         dateISO: new Date().toISOString().slice(0, 10),
         diagram: wantDiagram ? synthesis.diagram : null,
         projectConnections: synthesis.projectConnections || null,
+        projectConnectionsList: synthesis.projectConnectionsList || null,
         includeSlots: slots,
         linkFor,
       });
@@ -948,6 +1256,7 @@
       model: cfg.model,
       includeSlots: slots,
       projectConnections: synthesis.projectConnections || null,
+      projectConnectionsList: synthesis.projectConnectionsList || null,
       visualLinks,
       linkFor,
     });
@@ -986,6 +1295,9 @@
       pdfAttachmentKey: pdfAtt ? pdfAtt.key : null,
       visualLinks,
       projectConnections: synthesis.projectConnections || null,
+      projectConnectionsList: synthesis.projectConnectionsList || [],
+      objectiveDiagnostics: synthesis.objectiveDiagnostics || [],
+      synthesisError: synthesis.synthesisError || "",
     };
   }
 
@@ -1163,10 +1475,11 @@
       },
       researchProfiles: getResearchProfiles(),
       activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
+      onShowGuide: (parentWin) => showObjectivesGuide(parentWin),
       obsidianUri: att ? buildObsidianVisualBookUri(att, { mode: "ai" }) : "",
       result: null,
     };
-    const features = "chrome,dialog,centerscreen,resizable,width=720,height=680" + (modal ? ",modal" : "");
+    const features = "chrome,dialog,centerscreen,resizable,width=760,height=720" + (modal ? ",modal" : "");
     const dlg = win.openDialog("chrome://taxonomy-triage/content/preview.xhtml", "tpt-preview", features, io);
     return modal ? io : { io, window: dlg };
   }
@@ -1189,6 +1502,13 @@
     const cfg = getLlmConfig();
     if (cfg.provider === "gemini" && !cfg.apiKey) {
       Services.prompt.alert(win, "Taxonomy PDF Triage", "Please configure your Gemini API key in Settings first.");
+      if (prefPaneID && Zotero.Utilities?.Internal?.openPreferences) {
+        Zotero.Utilities.Internal.openPreferences(prefPaneID);
+      }
+      return;
+    }
+    if (cfg.provider === "anthropic" && !cfg.apiKey) {
+      Services.prompt.alert(win, "Taxonomy PDF Triage", "Please configure your Anthropic API key in Settings first.");
       if (prefPaneID && Zotero.Utilities?.Internal?.openPreferences) {
         Zotero.Utilities.Internal.openPreferences(prefPaneID);
       }
@@ -1237,7 +1557,7 @@
         attachPdf: !!io.result.attachPdf,
         layout: io.result.layout,
         theme: io.result.theme,
-        profileId: io.result.profileId != null ? io.result.profileId : "",
+        profileIds: Array.isArray(io.result.profileIds) ? io.result.profileIds : [],
       });
       const lines = [
         `Created ${res.createdAnnotations} highlight(s) (${res.skippedExisting} already present).`,
@@ -1245,6 +1565,14 @@
       ];
       if (res.pdfAttachmentKey) lines.push("Attached 📄 Shareable Visual Book (.pdf).");
       if (res.svgAttachmentKey) lines.push("Attached 🎨 Visual Taxonomy Board (.svg).");
+      if (res.synthesisError) {
+        lines.push(`Synthesis note: ${res.synthesisError}`);
+      } else {
+        const emptyObjs = (res.objectiveDiagnostics || []).filter((d) => d.kept === 0);
+        if (emptyObjs.length) {
+          lines.push(`0 grounded connections for: ${emptyObjs.map((d) => d.projectTitle).join(", ")} (try priming with a Framework Brief).`);
+        }
+      }
       showProgressNote("Taxonomy PDF Triage Complete", lines);
     } catch (e) {
       try {
@@ -1589,8 +1917,15 @@
       importPaletteJSON,
       getResearchProfiles,
       setResearchProfiles,
+      getActiveResearchProfiles,
       exportObjectivesJSON,
       importObjectivesJSON,
+      searchLibrarySources,
+      extractZoteroItemContext,
+      autoFindLibrarySourcesForProfile,
+      distillProfileFrameworkBrief,
+      showObjectivesGuide,
+      listProviderModels,
       getObsidianVaultName,
       findObsidianVisualBookLinkSync,
       buildObsidianVisualBookUri,

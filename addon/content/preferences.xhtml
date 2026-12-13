@@ -13,17 +13,23 @@
     #tpt-prefpane input.tpt-name { width: 10em; }
     #tpt-prefpane input.tpt-label { width: 26em; }
     #tpt-prefpane input.tpt-key { width: 24em; }
-    #tpt-prefpane .tpt-profile-card { margin-block: 6px; padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(128, 128, 128, 0.35); background: rgba(128, 128, 128, 0.06); }
+    #tpt-prefpane .tpt-profile-card { margin-block: 8px; padding: 10px 12px; border-radius: 6px; border: 1px solid rgba(128, 128, 128, 0.35); background: rgba(128, 128, 128, 0.06); }
     #tpt-prefpane .tpt-profile-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
-    #tpt-prefpane .tpt-profile-head input { flex: 1; font-weight: 600; }
-    #tpt-prefpane .tpt-profile-card textarea { width: 100%; min-height: 52px; margin-bottom: 6px; box-sizing: border-box; }
-    #tpt-prefpane .tpt-profile-card input.tpt-profile-lenses { width: 100%; box-sizing: border-box; }
+    #tpt-prefpane .tpt-profile-head input[type="text"] { flex: 1; font-weight: 600; }
+    #tpt-prefpane .tpt-profile-card textarea { width: 100%; min-height: 56px; margin-bottom: 6px; box-sizing: border-box; font-size: 0.94em; }
+    #tpt-prefpane .tpt-profile-sublabel { font-size: 0.86em; font-weight: 600; opacity: 0.82; margin: 4px 0 2px 0; }
+    #tpt-prefpane .tpt-profile-sources { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px 0; }
+    #tpt-prefpane .tpt-source-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 0.86em; border: 1px solid rgba(128, 128, 128, 0.45); background: rgba(128, 128, 128, 0.12); }
+    #tpt-prefpane .tpt-source-chip button { border: none; background: transparent; cursor: pointer; font-weight: 700; padding: 0 2px; color: inherit; }
+    #tpt-prefpane .tpt-profile-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px 0; }
+    #tpt-prefpane .tpt-preset-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-block: 4px; }
+    #tpt-prefpane .tpt-provider-block { margin-block: 4px; padding: 6px 8px; border-radius: 5px; border: 1px solid rgba(128, 128, 128, 0.25); }
   </html:style>
 
   <groupbox>
     <label><html:h2>Privacy &amp; Bring-Your-Own-Key (BYOK) Provider</html:h2></label>
     <html:div class="tpt-privacy">
-      PDF text is sent to your chosen endpoint <html:strong>only</html:strong> when you explicitly click Analyze PDF. Nothing runs automatically in the background. To keep documents 100% local, choose OpenAI-Compatible and point Base URL to Ollama (<html:code>http://localhost:11434/v1</html:code>) or LM Studio. Zotero stores extension preferences (including API keys) in your profile's <html:code>prefs.js</html:code> file.
+      PDF text is sent to your chosen endpoint <html:strong>only</html:strong> when you explicitly click Analyze PDF (or Distill Framework Brief). Nothing runs automatically in the background. To keep documents 100% local, choose OpenAI-Compatible and click the <html:strong>Local Ollama</html:strong> or <html:strong>LM Studio</html:strong> preset. Zotero stores extension preferences (including API keys) in your profile's <html:code>prefs.js</html:code> file.
     </html:div>
 
     <html:div class="tpt-row">
@@ -31,29 +37,53 @@
       <menulist id="tpt-provider-select" preference="extensions.taxonomy-triage.provider" native="true">
         <menupopup>
           <menuitem value="gemini" label="Google Gemini API"/>
-          <menuitem value="openai" label="OpenAI-compatible / Local Ollama / LM Studio"/>
+          <menuitem value="anthropic" label="Anthropic Claude API"/>
+          <menuitem value="openai" label="OpenAI-compatible / Local Ollama / LM Studio / OpenRouter / Groq"/>
         </menupopup>
       </menulist>
+      <button id="tpt-fetch-models" label="↻ Fetch Models"/>
       <button id="tpt-test-conn" label="Test connection"/>
     </html:div>
 
-    <html:div class="tpt-row">
-      <label value="Gemini API key:"/>
-      <html:input type="password" class="tpt-key" placeholder="AIza... or AQ...." preference="extensions.taxonomy-triage.gemini.apiKey"/>
-      <label value="Gemini model:"/>
-      <html:input type="text" style="width: 14em" preference="extensions.taxonomy-triage.gemini.model"/>
+    <html:div id="tpt-block-gemini" class="tpt-provider-block">
+      <html:div class="tpt-row">
+        <label value="Gemini API key:"/>
+        <html:input type="password" class="tpt-key" placeholder="AIza... or AQ...." preference="extensions.taxonomy-triage.gemini.apiKey"/>
+      </html:div>
+      <html:div class="tpt-row">
+        <label value="Gemini preset:"/>
+        <html:select id="tpt-gemini-preset"></html:select>
+        <label value="Model ID:"/>
+        <html:input id="tpt-gemini-model" type="text" style="width: 15em" preference="extensions.taxonomy-triage.gemini.model"/>
+      </html:div>
     </html:div>
 
-    <html:div class="tpt-row">
-      <label value="OpenAI-compatible Base URL:"/>
-      <html:input type="text" style="width: 18em" preference="extensions.taxonomy-triage.openai.baseURL"/>
-      <label value="Model:"/>
-      <html:input type="text" style="width: 12em" preference="extensions.taxonomy-triage.openai.model"/>
+    <html:div id="tpt-block-anthropic" class="tpt-provider-block">
+      <html:div class="tpt-row">
+        <label value="Anthropic API key:"/>
+        <html:input type="password" class="tpt-key" placeholder="sk-ant-..." preference="extensions.taxonomy-triage.anthropic.apiKey"/>
+      </html:div>
+      <html:div class="tpt-row">
+        <label value="Claude preset:"/>
+        <html:select id="tpt-anthropic-preset"></html:select>
+        <label value="Model ID:"/>
+        <html:input id="tpt-anthropic-model" type="text" style="width: 15em" preference="extensions.taxonomy-triage.anthropic.model"/>
+      </html:div>
     </html:div>
-    <html:div class="tpt-row">
-      <label value="OpenAI-compatible API key (optional for Ollama):"/>
-      <html:input type="password" class="tpt-key" placeholder="Leave empty for local Ollama" preference="extensions.taxonomy-triage.openai.apiKey"/>
-      <checkbox label="Send response_format: json_object" preference="extensions.taxonomy-triage.openai.jsonMode" native="true"/>
+
+    <html:div id="tpt-block-openai" class="tpt-provider-block">
+      <html:div id="tpt-openai-presets" class="tpt-preset-bar"></html:div>
+      <html:div class="tpt-row">
+        <label value="OpenAI-compatible Base URL:"/>
+        <html:input id="tpt-openai-baseurl" type="text" style="width: 20em" preference="extensions.taxonomy-triage.openai.baseURL"/>
+        <label value="Model:"/>
+        <html:input id="tpt-openai-model" type="text" style="width: 14em" preference="extensions.taxonomy-triage.openai.model"/>
+      </html:div>
+      <html:div class="tpt-row">
+        <label value="API key (optional for Ollama / LM Studio):"/>
+        <html:input type="password" class="tpt-key" placeholder="Leave empty for local Ollama" preference="extensions.taxonomy-triage.openai.apiKey"/>
+        <checkbox label="Send response_format: json_object" preference="extensions.taxonomy-triage.openai.jsonMode" native="true"/>
+      </html:div>
     </html:div>
     <html:div id="tpt-conn-status" class="tpt-status" hidden="true"></html:div>
   </groupbox>
@@ -113,6 +143,7 @@
         </menupopup>
       </menulist>
     </html:div>
+    <checkbox label="Skip pure References / Bibliography tail pages automatically" preference="extensions.taxonomy-triage.chunk.skipReferences" native="true"/>
     <checkbox label="Prefix annotation comments with [AI]" preference="extensions.taxonomy-triage.comment.prefix" native="true"/>
     <checkbox label="Close background reader tab automatically after extraction" preference="extensions.taxonomy-triage.closeReaderAfter" native="true"/>
     <checkbox label="Show 🧠 Analyze PDF &amp; 🎨 Visual Board buttons in PDF Reader toolbar" preference="extensions.taxonomy-triage.toolbar.button" native="true"/>
@@ -150,14 +181,13 @@
   </groupbox>
 
   <groupbox>
-    <label><html:h2>Research Objectives / Project Lenses (Optional)</html:h2></label>
+    <label><html:h2>Research Objectives / Project Lenses (Optional — Source-Primed &amp; Multi-Color)</html:h2></label>
     <html:div class="tpt-hint">
-      Define one or more research project profiles. When active, synthesis maps ONLY verbatim-verified highlights onto your stated objectives and lenses inside a dedicated 🎯 Why It Matters section in both summary notes and Visual Books (empty by default).
+      Define one or more research frameworks or working constructs. Pass 1 captures verbatim PDF highlights; Pass 2 performs conceptual synthesis bridging the paper's verified evidence to each checked objective in its own color-coded 🎯 Why It Matters block (your framework terms do NOT need to appear verbatim in the target PDF). Attach Zotero articles or notes to prime each objective accurately.
     </html:div>
     <html:div class="tpt-row">
-      <label value="Active research profile:"/>
-      <html:select id="tpt-active-profile-select"></html:select>
-      <button id="tpt-add-profile" label="+ Add Profile"/>
+      <button id="tpt-objectives-guide" label="? Guide &amp; Example"/>
+      <button id="tpt-add-profile" label="+ Add Objective"/>
       <button id="tpt-export-objectives" label="Copy Objectives JSON"/>
       <button id="tpt-import-objectives" label="Import Objectives JSON…"/>
     </html:div>

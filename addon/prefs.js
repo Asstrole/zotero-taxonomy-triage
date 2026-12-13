@@ -1,14 +1,17 @@
 // Default preferences for Taxonomy PDF Triage (extensions.taxonomy-triage.*)
 
 // ── AI Provider (Bring Your Own Key) ────────────────────────────────────────
-// "gemini" | "openai"
+// "gemini" | "anthropic" | "openai"
 pref("extensions.taxonomy-triage.provider", "gemini");
 pref("extensions.taxonomy-triage.gemini.apiKey", "");
-pref("extensions.taxonomy-triage.gemini.model", "gemini-3.5-flash-lite");
+pref("extensions.taxonomy-triage.gemini.model", "gemini-3.8-flash");
+
+pref("extensions.taxonomy-triage.anthropic.apiKey", "");
+pref("extensions.taxonomy-triage.anthropic.model", "claude-sonnet-5-5");
 
 pref("extensions.taxonomy-triage.openai.baseURL", "http://localhost:11434/v1");
 pref("extensions.taxonomy-triage.openai.apiKey", "");
-pref("extensions.taxonomy-triage.openai.model", "llama3.1");
+pref("extensions.taxonomy-triage.openai.model", "qwen2.5:7b");
 pref("extensions.taxonomy-triage.openai.jsonMode", true);
 
 // ── Semantic Taxonomy ───────────────────────────────────────────────────────
@@ -45,10 +48,11 @@ pref("extensions.taxonomy-triage.color.9.name", "Pure White");
 pref("extensions.taxonomy-triage.color.9.label", "Crisp White Standout Emphasis");
 
 // ── Chunking & Highlight Behavior ───────────────────────────────────────────
-pref("extensions.taxonomy-triage.chunk.pages", 8);
+pref("extensions.taxonomy-triage.chunk.pages", 4);
 pref("extensions.taxonomy-triage.chunk.overlap", 1);
-pref("extensions.taxonomy-triage.chunk.maxChars", 60000);
-pref("extensions.taxonomy-triage.maxPerPage", 2);
+pref("extensions.taxonomy-triage.chunk.maxChars", 24000);
+pref("extensions.taxonomy-triage.chunk.skipReferences", true);
+pref("extensions.taxonomy-triage.maxPerPage", 3);
 
 pref("extensions.taxonomy-triage.tag", "#ai-first-pass");
 pref("extensions.taxonomy-triage.comment.prefix", true);

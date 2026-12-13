@@ -478,4 +478,122 @@ describe("triage-core", () => {
     assert.equal(geminiOpts.pagesPerChunk, 8);
     assert.equal(geminiOpts.maxCharsPerChunk, 60000);
   });
+
+  it("strips top-margin running page numbers from two-column flow, cleans punctuation spacing, and skips reference pages", () => {
+    const tc = {
+      items: [
+        { str: "Author et al.", transform: [9, 0, 0, 9, 60, 748], width: 55, height: 9, hasEOL: true },
+        { str: "Left col top sentence opens the section cleanly.", transform: [10, 0, 0, 10, 60, 700], width: 220, height: 10, hasEOL: true },
+        { str: "Left col second line continues right down here.", transform: [10, 0, 0, 10, 60, 686], width: 220, height: 10, hasEOL: true },
+        { str: "The current review mainly focuses on cognitive", transform: [10, 0, 0, 10, 60, 64], width: 220, height: 10, hasEOL: true },
+        { str: "181", transform: [9, 0, 0, 9, 545, 748], width: 15, height: 9, hasEOL: true },
+        { str: "factors influencing general trust across domains.", transform: [10, 0, 0, 10, 320, 700], width: 220, height: 10, hasEOL: true },
+        { str: "Trust , in this broad sense , promotes cooperation .", transform: [10, 0, 0, 10, 320, 686], width: 220, height: 10, hasEOL: true },
+      ],
+    };
+    const page = {
+      pageIndex: 1,
+      label: "181",
+      view: [0, 0, 603, 783],
+      items: core.itemsFromTextContent(tc),
+    };
+    const disp = core.pageDisplayText(page);
+    assert.ok(!disp.includes("cognitive 181 factors"), "running page number should not interleave mid-sentence");
+    assert.ok(disp.includes("cognitive factors influencing general trust"));
+    assert.ok(disp.includes("Trust, in this broad sense, promotes cooperation."));
+
+    const m = core.matchQuote(page, "The current review mainly focuses on cognitive factors influencing general trust across domains.");
+    assert.ok(m, "cross-column quote should match cleanly without stray header token");
+    assert.equal(m.order, "columns");
+
+    // Bibliography auto-skip test
+    const bodyPage = (i) =>
+      makeLinePage(i, String(i + 1), [
+        { str: `Substantive empirical discussion on page ${i + 1} evaluating governance norms and trust.`, x: 54, y: 700 },
+      ]);
+    const refHeadPage = makeLinePage(4, "5", [
+      { str: "Discussion and Future Directions examine ecological validity across urban communities.", x: 54, y: 700 },
+      { str: "References", x: 54, y: 650 },
+      { str: "Adams, R. (2021). Community trust. Journal of Ecology, 12(1), 1-14.", x: 54, y: 635 },
+    ]);
+    const pureRefPage = makeLinePage(5, "6", [
+      { str: "Baker, T. (2019). Civic norms. https://doi.org/10.1000/a1", x: 54, y: 700 },
+      { str: "Chen, L. (2020). Urban plots. https://doi.org/10.1000/a2", x: 54, y: 685 },
+      { str: "Diaz, M. (2021). Shared gardens. https://doi.org/10.1000/a3", x: 54, y: 670 },
+      { str: "Evans, K. (2022). Local rules. https://doi.org/10.1000/a4", x: 54, y: 655 },
+      { str: "Foster, P. (2023). Trust scales. https://doi.org/10.1000/a5", x: 54, y: 640 },
+      { str: "Gomez, S. (2024). Public parks. https://doi.org/10.1000/a6", x: 54, y: 625 },
+    ]);
+    const chunksSkip = core.chunkPages([bodyPage(0), bodyPage(1), bodyPage(2), bodyPage(3), refHeadPage, pureRefPage], {
+      pagesPerChunk: 4,
+      overlap: 1,
+      maxChars: 24000,
+      skipReferences: true,
+    });
+    const coveredIdxs = new Set(chunksSkip.flatMap((c) => c.pages.map((p) => p.pageIndex)));
+    assert.ok(coveredIdxs.has(4), "page with prose before References heading must be kept");
+    assert.ok(!coveredIdxs.has(5), "pure bibliography tail page must be skipped");
+  });
+
+  it("supports Anthropic Claude requests, live model listing, rich lens definitions, and framework primer prompts", async () => {
+    const anthReq = core.buildAnthropicRequest(
+      { apiKey: "sk-ant-secret", model: "claude-sonnet-5-5" },
+      { system: "Sys", user: "Usr", jsonExample: '{"ok":true}' }
+    );
+    assert.equal(anthReq.url, "https://api.anthropic.com/v1/messages");
+    assert.equal(anthReq.headers["x-api-key"], "sk-ant-secret");
+    assert.equal(anthReq.headers["anthropic-version"], "2023-06-01");
+    assert.equal(core.extractAnthropicText({ content: [{ type: "text", text: '{"ok":true}' }] }), '{"ok":true}');
+
+    const gemModels = await core.listProviderModels(
+      { provider: "gemini", apiKey: "k" },
+      async () => ({
+        status: 200,
+        json: {
+          models: [
+            { name: "models/gemini-3.8-flash", displayName: "Gemini 3.8 Flash", supportedGenerationMethods: ["generateContent"] },
+            { name: "models/gemini-3.8-flash-tts", displayName: "TTS", supportedGenerationMethods: ["generateContent"] },
+          ],
+        },
+      })
+    );
+    assert.equal(gemModels.length, 1);
+    assert.equal(gemModels[0].id, "gemini-3.8-flash");
+
+    const oaiModels = await core.listProviderModels(
+      { provider: "openai", baseURL: "http://localhost:11434/v1" },
+      async () => ({ status: 200, json: { data: [{ id: "qwen2.5:7b" }, { id: "llama3.1" }] } })
+    );
+    assert.deepEqual(oaiModels.map((m) => m.id), ["qwen2.5:7b", "llama3.1"]);
+
+    const profiles = core.normalizeResearchProfiles([
+      {
+        id: "p1",
+        name: "Commons Governance",
+        color: "#38bdf8",
+        enabled: true,
+        objective: "Evaluate institutional durability",
+        contextBrief: "Ostrom's polycentric governance highlights nested local rules.",
+        sources: [{ kind: "zotero-item", key: "ITEM0001", title: "Ostrom (1990)", excerpt: "Design principles..." }],
+        lenses: "Institutional: Local rules and leases\nHybrid-Digital: Mediated participation without losing offline trust",
+      },
+    ]);
+    assert.equal(profiles[0].color, "#38BDF8");
+    assert.equal(profiles[0].lensEntries.length, 2);
+    assert.equal(profiles[0].lensEntries[1].name, "Hybrid-Digital");
+    assert.ok(profiles[0].lensEntries[1].description.includes("offline trust"));
+    assert.deepEqual(profiles[0].lenses, ["Institutional", "Hybrid-Digital"]);
+    assert.ok(core.formatLensLines(profiles[0].lensEntries).includes("Hybrid-Digital: Mediated"));
+
+    const primerPrompt = core.buildFrameworkPrimerPrompt(profiles[0], [{ title: "Ostrom (1990)", text: "Long-enduring commons share eight design principles." }]);
+    assert.ok(primerPrompt.user.includes("Ostrom (1990)"));
+    const primerParsed = core.parseFrameworkPrimerResponse(
+      JSON.stringify({
+        contextBrief: "Polycentric governance relies on clear boundaries and local sanctioning.",
+        suggestedLenses: [{ name: "Boundaries", description: "Clear resource membership and lease scope" }],
+      })
+    );
+    assert.ok(primerParsed.contextBrief.includes("Polycentric"));
+    assert.equal(primerParsed.suggestedLenses[0].name, "Boundaries");
+  });
 });
