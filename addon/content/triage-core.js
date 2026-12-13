@@ -777,6 +777,30 @@
       /(?:^|\n)\s*(?:References|Bibliography|Works\s+Cited|Literature\s+Cited)\s*(?:\n|$)/i.test(s);
   }
 
+  function isLocalLLM(cfg) {
+    if (!cfg || String(cfg.provider || "").toLowerCase() !== "openai") return false;
+    return /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?(?:\/|$)/i.test(String(cfg.baseURL || "").trim());
+  }
+
+  function hasExtractableText(pages, { minChars = 40 } = {}) {
+    const list = Array.isArray(pages) ? pages : [];
+    let totalChars = 0;
+    let nonEmptyPages = 0;
+    for (const p of list) {
+      const txt = pageDisplayText(p).replace(/\s+/g, " ").trim();
+      const nonSpace = txt.replace(/\s+/g, "").length;
+      totalChars += txt.length;
+      if (nonSpace >= 10) nonEmptyPages++;
+    }
+    const threshold = Math.max(1, Number(minChars) || 40);
+    return {
+      hasText: totalChars >= threshold,
+      totalChars,
+      nonEmptyPages,
+      pageCount: list.length,
+    };
+  }
+
   function effectiveChunkOpts(cfg, opts = {}) {
     const ppc = Math.max(1, Number(opts.pagesPerChunk) || 4);
     const ov = Math.max(0, opts.overlapPages != null ? Number(opts.overlapPages) : Number(opts.overlap ?? 1));
@@ -1134,7 +1158,49 @@
       .filter(Boolean);
   }
 
-  async function callLLM(cfg, prompt, http) {
+  const RETRYABLE_HTTP_STATUS = new Set([429, 500, 502, 503, 504, 529]);
+  const RETRYABLE_ERR_RE = /timeout|timed out|network|econnreset|socket|temporar|failed to fetch|ns_error_net|rate.?limit|overloaded/i;
+
+  function parseRetryAfterMs(headers, maxDelayMs) {
+    const raw = headerValue(headers, "Retry-After").trim();
+    if (!raw) return null;
+    if (/^\d+(?:\.\d+)?$/.test(raw)) {
+      return Math.min(maxDelayMs, Math.max(0, Math.round(Number(raw) * 1000)));
+    }
+    const ts = Date.parse(raw);
+    if (Number.isFinite(ts)) {
+      return Math.min(maxDelayMs, Math.max(0, ts - Date.now()));
+    }
+    return null;
+  }
+
+  async function sleepCancelable(ms, isCancelled, customSleep) {
+    const wait = Math.max(0, Number(ms) || 0);
+    if (typeof isCancelled === "function" && isCancelled()) {
+      throw new Error("Triage cancelled");
+    }
+    if (wait <= 0) return;
+    if (typeof customSleep === "function") {
+      await customSleep(wait);
+      if (typeof isCancelled === "function" && isCancelled()) {
+        throw new Error("Triage cancelled");
+      }
+      return;
+    }
+    const deadline = Date.now() + wait;
+    while (Date.now() < deadline) {
+      if (typeof isCancelled === "function" && isCancelled()) {
+        throw new Error("Triage cancelled");
+      }
+      const slice = Math.min(150, Math.max(1, deadline - Date.now()));
+      await new Promise((r) => setTimeout(r, slice));
+    }
+    if (typeof isCancelled === "function" && isCancelled()) {
+      throw new Error("Triage cancelled");
+    }
+  }
+
+  async function callLLM(cfg, prompt, http, opts = {}) {
     if (typeof http !== "function") throw new Error("http adapter is required");
     const provider = String(cfg && cfg.provider ? cfg.provider : "gemini").toLowerCase();
     const req =
@@ -1144,42 +1210,89 @@
         ? buildAnthropicRequest(cfg, prompt)
         : buildGeminiRequest(cfg, prompt);
 
-    let res;
-    try {
-      res = await http({
-        url: req.url,
-        method: req.method,
-        headers: req.headers,
-        body: req.body,
-        responseType: "text",
-      });
-    } catch (e) {
-      throw new Error(redactKey(e && e.message ? e.message : String(e), cfg && cfg.apiKey));
-    }
+    const maxRetriesRaw =
+      opts && opts.maxRetries != null
+        ? opts.maxRetries
+        : cfg && cfg.maxRetries != null
+        ? cfg.maxRetries
+        : 2;
+    const maxRetries = Math.max(0, Math.min(6, Math.floor(Number(maxRetriesRaw) || 0)));
+    const baseDelayMs = opts && opts.baseDelayMs != null ? Math.max(0, Number(opts.baseDelayMs)) : 1500;
+    const maxDelayMs = opts && opts.maxDelayMs != null ? Math.max(baseDelayMs, Number(opts.maxDelayMs)) : 30000;
+    const isCancelled = opts && typeof opts.isCancelled === "function" ? opts.isCancelled : null;
+    const onRetry = opts && typeof opts.onRetry === "function" ? opts.onRetry : null;
+    const customSleep = opts && typeof opts.sleep === "function" ? opts.sleep : null;
 
-    const status = res && typeof res.status === "number" ? res.status : 0;
-    let parsedJson = res && res.json ? res.json : null;
-    if (!parsedJson && res && typeof res.text === "string") {
-      try { parsedJson = JSON.parse(res.text); } catch (_) { parsedJson = null; }
-    }
+    for (let attempt = 0; ; attempt++) {
+      if (isCancelled && isCancelled()) {
+        throw new Error("Triage cancelled");
+      }
+      let res = null;
+      let transportErr = null;
+      try {
+        res = await http({
+          url: req.url,
+          method: req.method,
+          headers: req.headers,
+          body: req.body,
+          responseType: "text",
+        });
+      } catch (e) {
+        transportErr = new Error(redactKey(e && e.message ? e.message : String(e), cfg && cfg.apiKey));
+      }
 
-    if (status < 200 || status >= 300) {
-      const errMsg = (parsedJson && parsedJson.error && (parsedJson.error.message || JSON.stringify(parsedJson.error)))
-        || (res && res.text ? res.text.slice(0, 300) : "")
-        || `HTTP ${status}`;
-      throw new Error(`LLM request failed (${status}): ${redactKey(errMsg, cfg && cfg.apiKey)}`);
-    }
+      if (transportErr) {
+        const retryable = attempt < maxRetries && RETRYABLE_ERR_RE.test(transportErr.message);
+        if (!retryable) throw transportErr;
+        const delayMs =
+          baseDelayMs === 0
+            ? 0
+            : Math.min(maxDelayMs, Math.round(baseDelayMs * Math.pow(2, attempt) + Math.random() * Math.min(350, baseDelayMs * 0.2)));
+        if (onRetry) {
+          onRetry({ attempt: attempt + 1, maxRetries, delayMs, status: 0, reason: transportErr.message });
+        }
+        await sleepCancelable(delayMs, isCancelled, customSleep);
+        continue;
+      }
 
-    const outText =
-      provider === "openai"
-        ? extractOpenAIText(parsedJson)
-        : provider === "anthropic"
-        ? extractAnthropicText(parsedJson)
-        : extractGeminiText(parsedJson);
-    if (!outText) {
-      throw new Error("LLM returned an empty response");
+      const status = res && typeof res.status === "number" ? res.status : 0;
+      let parsedJson = res && res.json ? res.json : null;
+      if (!parsedJson && res && typeof res.text === "string") {
+        try { parsedJson = JSON.parse(res.text); } catch (_) { parsedJson = null; }
+      }
+
+      if (status < 200 || status >= 300) {
+        const errMsg = (parsedJson && parsedJson.error && (parsedJson.error.message || JSON.stringify(parsedJson.error)))
+          || (res && res.text ? res.text.slice(0, 300) : "")
+          || `HTTP ${status}`;
+        const safeMsg = redactKey(errMsg, cfg && cfg.apiKey);
+        if (attempt < maxRetries && (RETRYABLE_HTTP_STATUS.has(status) || status === 0)) {
+          const retryAfter = parseRetryAfterMs(res && res.headers, maxDelayMs);
+          const backoff =
+            baseDelayMs === 0
+              ? 0
+              : Math.min(maxDelayMs, Math.round(baseDelayMs * Math.pow(2, attempt) + Math.random() * Math.min(350, baseDelayMs * 0.2)));
+          const delayMs = retryAfter != null ? retryAfter : backoff;
+          if (onRetry) {
+            onRetry({ attempt: attempt + 1, maxRetries, delayMs, status, reason: safeMsg });
+          }
+          await sleepCancelable(delayMs, isCancelled, customSleep);
+          continue;
+        }
+        throw new Error(`LLM request failed (${status}): ${safeMsg}`);
+      }
+
+      const outText =
+        provider === "openai"
+          ? extractOpenAIText(parsedJson)
+          : provider === "anthropic"
+          ? extractAnthropicText(parsedJson)
+          : extractGeminiText(parsedJson);
+      if (!outText) {
+        throw new Error("LLM returned an empty response");
+      }
+      return outText;
     }
-    return outText;
   }
 
   function parseLLMJson(text) {
@@ -2029,6 +2142,12 @@
 
   function headerValue(headers, name) {
     if (!headers || typeof headers !== "object") return "";
+    if (typeof headers.get === "function") {
+      try {
+        const v = headers.get(name) || headers.get(String(name).toLowerCase());
+        if (v != null && String(v) !== "") return String(v);
+      } catch (_) {}
+    }
     const target = String(name).toLowerCase();
     for (const k of Object.keys(headers)) {
       if (String(k).toLowerCase() === target) return String(headers[k]);
@@ -2294,6 +2413,8 @@
     pageDisplayText,
     isBibliographyPageText,
     hasReferencesHeadingInText,
+    isLocalLLM,
+    hasExtractableText,
     effectiveChunkOpts,
     chunkPages,
     buildPrompt,

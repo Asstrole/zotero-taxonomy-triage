@@ -13,6 +13,9 @@
   const OBSIDIAN_OPEN_ID = "tpt-obsidian-open";
   const OBSIDIAN_GEN_ID = "tpt-obsidian-gen";
   const CLEAR_ID = "tpt-clear";
+  const COL_SEP_ID = "tpt-col-sep";
+  const COL_ANALYZE_ID = "tpt-col-analyze";
+  const COL_OFFLINE_ID = "tpt-col-offline";
   const SVG_BOARD_TAG = "#ai-visual-board";
   const PDF_BOOK_TAG = "#ai-visual-board-pdf";
 
@@ -593,20 +596,54 @@
     return Zotero.getMainWindow()?.ZoteroPane?.getSelectedItems?.() || [];
   }
 
+  function isSourcePDFAttachment(item) {
+    if (!item || !item.isPDFAttachment?.()) return false;
+    try {
+      if (item.hasTag?.(PDF_BOOK_TAG)) return false;
+    } catch (_) {}
+    return true;
+  }
+
   function findPdfAttachmentSync(items) {
     const list = Array.isArray(items) && items.length ? items : getSelectedItemsFallback();
     if (!list.length) return null;
     const item = list[0];
     if (!item) return null;
-    if (item.isPDFAttachment?.()) return item;
+    if (isSourcePDFAttachment(item)) return item;
     if (item.isRegularItem?.()) {
       const attIDs = item.getAttachments?.() || [];
       for (const id of attIDs) {
         const att = Zotero.Items.get(id);
-        if (att && att.isPDFAttachment?.()) return att;
+        if (isSourcePDFAttachment(att)) return att;
       }
     }
     return null;
+  }
+
+  function findAllPdfAttachmentsSync(items) {
+    const list = Array.isArray(items) && items.length ? items : getSelectedItemsFallback();
+    const seen = new Set();
+    const out = [];
+    for (const item of list) {
+      if (!item) continue;
+      if (isSourcePDFAttachment(item)) {
+        if (!seen.has(item.id)) {
+          seen.add(item.id);
+          out.push(item);
+        }
+      } else if (item.isRegularItem?.()) {
+        const attIDs = item.getAttachments?.() || [];
+        for (const id of attIDs) {
+          const att = Zotero.Items.get(id);
+          if (isSourcePDFAttachment(att) && !seen.has(att.id)) {
+            seen.add(att.id);
+            out.push(att);
+            break;
+          }
+        }
+      }
+    }
+    return out;
   }
 
   async function getTargetPDF(items) {
@@ -614,13 +651,119 @@
     if (!list.length) return null;
     const item = list[0];
     if (!item) return null;
-    if (item.isPDFAttachment?.()) return item;
+    if (isSourcePDFAttachment(item)) return item;
     if (item.isRegularItem?.()) {
       const best = await item.getBestAttachment?.();
-      if (best && best.isPDFAttachment?.()) return best;
+      if (isSourcePDFAttachment(best)) return best;
       return findPdfAttachmentSync([item]);
     }
     return null;
+  }
+
+  async function inspectAttachmentTriageState(att, parent) {
+    const tag = String(getPref("tag", "#ai-first-pass") || "#ai-first-pass").trim();
+    const anns = (att && typeof att.getAnnotations === "function" ? att.getAnnotations() : []) || [];
+    let aiHighlightCount = 0;
+    for (const a of anns) {
+      try {
+        if (tag && a.hasTag?.(tag)) aiHighlightCount++;
+      } catch (_) {}
+    }
+    let hasSummaryNote = false;
+    let hasPdfVisualBook = false;
+    let hasSvgVisualBoard = false;
+    if (parent && typeof parent.getNotes === "function") {
+      for (const nId of parent.getNotes()) {
+        try {
+          const n = await Zotero.Items.getAsync(nId);
+          if (n && String(n.getNote() || "").includes("<h1>📊 AI Taxonomy Summary — ")) {
+            hasSummaryNote = true;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+    if (parent && typeof parent.getAttachments === "function") {
+      for (const aId of parent.getAttachments()) {
+        try {
+          const a = await Zotero.Items.getAsync(aId);
+          if (!a || !a.isAttachment?.()) continue;
+          if (a.hasTag?.(PDF_BOOK_TAG)) hasPdfVisualBook = true;
+          if (a.hasTag?.(SVG_BOARD_TAG)) hasSvgVisualBoard = true;
+        } catch (_) {}
+      }
+    }
+    return {
+      aiHighlightCount,
+      totalAnnotationCount: anns.length,
+      hasSummaryNote,
+      hasPdfVisualBook,
+      hasSvgVisualBoard,
+      alreadyTriaged: aiHighlightCount > 0 || hasSummaryNote,
+    };
+  }
+
+  async function resolveTargetPDFs(items) {
+    const list = Array.isArray(items) ? items : getSelectedItemsFallback();
+    const seen = new Set();
+    const targets = [];
+    for (const item of list) {
+      if (!item) continue;
+      let att = null;
+      let parent = null;
+      if (isSourcePDFAttachment(item)) {
+        att = item;
+        parent = att.parentID ? await Zotero.Items.getAsync(att.parentID) : null;
+      } else if (item.isRegularItem?.()) {
+        parent = item;
+        try {
+          const best = await item.getBestAttachment?.();
+          if (isSourcePDFAttachment(best)) att = best;
+        } catch (_) {}
+        if (!att) {
+          const attIDs = item.getAttachments?.() || [];
+          for (const id of attIDs) {
+            const cand = await Zotero.Items.getAsync(id);
+            if (isSourcePDFAttachment(cand)) {
+              att = cand;
+              break;
+            }
+          }
+        }
+      }
+      if (!att || seen.has(att.id)) continue;
+      seen.add(att.id);
+      const meta = extractItemMetadata(parent, att);
+      const state = await inspectAttachmentTriageState(att, parent);
+      targets.push(
+        Object.assign(
+          {
+            att,
+            parent,
+            attID: att.id,
+            attKey: att.key,
+            parentID: parent ? parent.id : null,
+            parentKey: parent ? parent.key : "",
+            title: meta.title,
+            subtitle: meta.subtitle,
+          },
+          state
+        )
+      );
+    }
+    return targets;
+  }
+
+  async function getCollectionPDFs(collection = null) {
+    const col = collection || Zotero.getMainWindow()?.ZoteroPane?.getSelectedCollection?.() || null;
+    if (!col) return { collectionName: "", collectionID: null, targets: [] };
+    const items = typeof col.getChildItems === "function" ? col.getChildItems(false) : [];
+    const targets = await resolveTargetPDFs(items);
+    return {
+      collectionName: String(col.name || "Collection"),
+      collectionID: col.id,
+      targets,
+    };
   }
 
   // ── PDF Extraction via Zotero Reader PDF.js ───────────────────────────────
@@ -877,12 +1020,34 @@
 
   // ── Analysis, Apply, Rollback & Preview ───────────────────────────────────
 
-  async function analyze(att, { llmOverride = null, onProgress = null, engine = null, isCancelled = null, activeProfiles = null } = {}) {
+  async function analyze(
+    att,
+    {
+      llmOverride = null,
+      onProgress = null,
+      onRetry = null,
+      onStage = null,
+      engine = null,
+      isCancelled = null,
+      activeProfiles = null,
+      skipEmptyText = false,
+    } = {}
+  ) {
     const taxonomy = resolveTaxonomy();
+    if (typeof onStage === "function") onStage("extracting");
     const pages = await extractPages(att, { engine });
+    if (skipEmptyText) {
+      const textCheck = TriageCore.hasExtractableText(pages);
+      if (!textCheck.hasText) {
+        const err = new Error("No extractable text layer (scanned/image-only PDF — run OCR first).");
+        err.code = "NO_TEXT_LAYER";
+        throw err;
+      }
+    }
     const cfg = getLlmConfig();
-    const llm = llmOverride || ((prompt) => TriageCore.callLLM(cfg, prompt, httpZotero));
+    const llm = llmOverride || ((prompt) => TriageCore.callLLM(cfg, prompt, httpZotero, { isCancelled, onRetry }));
     const effProfiles = Array.isArray(activeProfiles) ? activeProfiles : getActiveResearchProfiles();
+    if (typeof onStage === "function") onStage("analyzing");
     return TriageCore.runTriage({
       pages,
       taxonomy,
@@ -958,7 +1123,17 @@
     };
   }
 
-  async function runOptionalSynthesis({ title, plan, taxonomy, slots, activeProfile = null, activeProfiles = null, llmOverride = null }) {
+  async function runOptionalSynthesis({
+    title,
+    plan,
+    taxonomy,
+    slots,
+    activeProfile = null,
+    activeProfiles = null,
+    llmOverride = null,
+    isCancelled = null,
+    onRetry = null,
+  }) {
     const includeSet = Array.isArray(slots) ? new Set(slots.map(String)) : null;
     const filteredHl = (plan?.highlights || []).filter((h) => !includeSet || includeSet.has(String(h.slot)));
     if (!filteredHl.length) {
@@ -978,7 +1153,7 @@
       const cfg = getLlmConfig();
       const raw = llmOverride
         ? await llmOverride(prompt)
-        : await TriageCore.callLLM(cfg, prompt, httpZotero);
+        : await TriageCore.callLLM(cfg, prompt, httpZotero, { isCancelled, onRetry });
       return TriageCore.parseAndValidateSynthesis(raw, {
         highlights: filteredHl,
         taxonomy,
@@ -986,6 +1161,7 @@
         activeProfiles,
       });
     } catch (e) {
+      if (isCancelled && isCancelled()) throw e;
       log(`optional synthesis skipped: ${e.message || e}`);
       return {
         thesis: "",
@@ -1076,6 +1252,9 @@
       generateDiagram = null,
       synthesisOverride = null,
       llmOverride = null,
+      onStatus = null,
+      isCancelled = null,
+      onRetry = null,
     } = {}
   ) {
     const taxonomy = resolveTaxonomy();
@@ -1101,6 +1280,7 @@
     let skippedExisting = 0;
 
     if (mode === "highlights+summary") {
+      if (typeof onStatus === "function") onStatus("Writing verified PDF highlights…", 20);
       for (const h of plan.highlights || []) {
         if (includeSet && !includeSet.has(String(h.slot))) continue;
         const sig = `${h.pageIndex}::${String(h.text || "").trim()}`;
@@ -1154,6 +1334,7 @@
     if (!synthesisOverride && ((wantAnyVisual && wantDiagram) || activeProfiles.length > 0)) {
       const canCallLlm = Boolean(llmOverride) || (cfg.provider === "openai" ? !!cfg.baseURL : !!cfg.apiKey);
       if (canCallLlm) {
+        if (typeof onStatus === "function") onStatus("Synthesizing thesis & research objectives…", 50);
         synthesis = await runOptionalSynthesis({
           title,
           plan,
@@ -1161,6 +1342,8 @@
           slots,
           activeProfiles,
           llmOverride,
+          isCancelled,
+          onRetry,
         });
       }
     }
@@ -1177,6 +1360,7 @@
     let pdfAtt = null;
     const visualLinks = [];
     if (wantAnyVisual && typeof VisualBookCore !== "undefined") {
+      if (typeof onStatus === "function") onStatus("Generating Visual Book attachments…", 75);
       const effLayout = layout || String(getPref("visualBoard.layout", "bento") || "bento");
       const effTheme = theme || String(getPref("visualBoard.theme", "dark") || "dark");
       const vbInput = VisualBookCore.buildVisualBookFromPlan({
@@ -1250,44 +1434,48 @@
       });
     }
 
-    const html = TriageCore.formatZoteroSummaryHTML(plan, taxonomy, {
-      title,
-      provider: cfg.provider,
-      model: cfg.model,
-      includeSlots: slots,
-      projectConnections: synthesis.projectConnections || null,
-      projectConnectionsList: synthesis.projectConnectionsList || null,
-      visualLinks,
-      linkFor,
-    });
-
     let targetNote = null;
-    if (parent && typeof parent.getNotes === "function") {
-      for (const nId of parent.getNotes()) {
-        const n = await Zotero.Items.getAsync(nId);
-        if (n && String(n.getNote() || "").includes("<h1>📊 AI Taxonomy Summary — ")) {
-          targetNote = n;
-          break;
+    let noteUpdated = false;
+    if (mode !== "visuals") {
+      if (typeof onStatus === "function") onStatus("Saving AI Taxonomy Summary note…", 92);
+      const html = TriageCore.formatZoteroSummaryHTML(plan, taxonomy, {
+        title,
+        provider: cfg.provider,
+        model: cfg.model,
+        includeSlots: slots,
+        projectConnections: synthesis.projectConnections || null,
+        projectConnectionsList: synthesis.projectConnectionsList || null,
+        visualLinks,
+        linkFor,
+      });
+
+      if (parent && typeof parent.getNotes === "function") {
+        for (const nId of parent.getNotes()) {
+          const n = await Zotero.Items.getAsync(nId);
+          if (n && String(n.getNote() || "").includes("<h1>📊 AI Taxonomy Summary — ")) {
+            targetNote = n;
+            break;
+          }
         }
       }
+
+      if (!targetNote) {
+        targetNote = new Zotero.Item("note");
+        targetNote.libraryID = att.libraryID;
+        if (parent) targetNote.parentID = parent.id;
+      } else {
+        noteUpdated = true;
+      }
+      targetNote.setNote(html);
+      await targetNote.saveTx();
     }
 
-    let noteUpdated = false;
-    if (!targetNote) {
-      targetNote = new Zotero.Item("note");
-      targetNote.libraryID = att.libraryID;
-      if (parent) targetNote.parentID = parent.id;
-    } else {
-      noteUpdated = true;
-    }
-    targetNote.setNote(html);
-    await targetNote.saveTx();
-
+    if (typeof onStatus === "function") onStatus("Done", 100);
     return {
       createdAnnotations,
       skippedExisting,
-      noteID: targetNote.id,
-      noteKey: targetNote.key,
+      noteID: targetNote ? targetNote.id : null,
+      noteKey: targetNote ? targetNote.key : null,
       noteUpdated,
       svgAttachmentID: svgAtt ? svgAtt.id : null,
       svgAttachmentKey: svgAtt ? svgAtt.key : null,
@@ -1497,25 +1685,228 @@
     }
   }
 
-  async function runInteractive(att) {
-    const win = Zotero.getMainWindow();
+  function validateLlmConfig() {
     const cfg = getLlmConfig();
     if (cfg.provider === "gemini" && !cfg.apiKey) {
-      Services.prompt.alert(win, "Taxonomy PDF Triage", "Please configure your Gemini API key in Settings first.");
-      if (prefPaneID && Zotero.Utilities?.Internal?.openPreferences) {
-        Zotero.Utilities.Internal.openPreferences(prefPaneID);
-      }
-      return;
+      return "Please configure your Gemini API key in Settings first.";
     }
     if (cfg.provider === "anthropic" && !cfg.apiKey) {
-      Services.prompt.alert(win, "Taxonomy PDF Triage", "Please configure your Anthropic API key in Settings first.");
+      return "Please configure your Anthropic API key in Settings first.";
+    }
+    if (cfg.provider === "openai" && !cfg.baseURL) {
+      return "Please configure an OpenAI-compatible Base URL in Settings first.";
+    }
+    return "";
+  }
+
+  function openBatchDialog({
+    title = "",
+    subtitle = "",
+    targets = [],
+    modeHint = "highlights+summary",
+    modal = false,
+    llmOverride = null,
+    synthesisOverride = null,
+    skipTriagedDefault = true,
+  } = {}) {
+    const win = Zotero.getMainWindow();
+    const cfg = getLlmConfig();
+    const taxonomy = resolveTaxonomy();
+    const defaultDelayMs = TriageCore.isLocalLLM(cfg) ? 0 : 2000;
+    const io = {
+      title: title || `🧠 Batch Taxonomy PDF Triage (${targets.length} PDF${targets.length === 1 ? "" : "s"})`,
+      subtitle,
+      targets,
+      taxonomy,
+      modeHint,
+      skipTriagedDefault,
+      defaultDelayMs,
+      modelLabel: `${cfg.provider} · ${cfg.model}`,
+      visualOpts: {
+        svgDefault: !!getPref("visualBoard.svgDefault", false),
+        pdfDefault: getPref("visualBoard.pdfDefault", true) !== false,
+        layout: String(getPref("visualBoard.layout", "bento") || "bento"),
+        theme: String(getPref("visualBoard.theme", "dark") || "dark"),
+      },
+      researchProfiles: getResearchProfiles(),
+      activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
+      onShowGuide: (parentWin) => showObjectivesGuide(parentWin),
+      validateLlm: () => (llmOverride ? "" : validateLlmConfig()),
+      onConfigError: (parentWin, msg) => {
+        Services.prompt.alert(parentWin || win, "Taxonomy PDF Triage", msg);
+        if (prefPaneID && Zotero.Utilities?.Internal?.openPreferences) {
+          Zotero.Utilities.Internal.openPreferences(prefPaneID);
+        }
+      },
+      processItem: async (target, runOpts) => {
+        const {
+          mode,
+          slots,
+          attachPdf,
+          attachSvg,
+          layout,
+          theme,
+          profileIds,
+          isCancelled,
+          onProgress,
+        } = runOpts;
+
+        if (typeof attachSvg === "boolean") setPref("visualBoard.svgDefault", attachSvg);
+        if (typeof attachPdf === "boolean") setPref("visualBoard.pdfDefault", attachPdf);
+        if (layout) setPref("visualBoard.layout", layout);
+        if (theme) setPref("visualBoard.theme", theme);
+
+        if (mode === "offline-visuals") {
+          onProgress?.({ phase: "offline", status: "🔄 Mapping annotations…", detail: "Reading existing highlights", pct: 40 });
+          const anns = (target.att && typeof target.att.getAnnotations === "function" ? target.att.getAnnotations() : []) || [];
+          if (!anns.length) {
+            return { skipped: true, reason: "No existing annotations on PDF" };
+          }
+          const res = await buildOfflineVisualBoard(target.att, {
+            attachSvg,
+            attachPdf,
+            layout,
+            theme,
+          });
+          onProgress?.({ phase: "done", status: "✅ Done", detail: `${res.passages} annotations`, pct: 100 });
+          return res;
+        }
+
+        const activeProfs = Array.isArray(profileIds) ? getActiveResearchProfiles(profileIds) : [];
+        const plan = await analyze(target.att, {
+          llmOverride,
+          activeProfiles: activeProfs,
+          skipEmptyText: true,
+          isCancelled,
+          onStage: (stage) => {
+            if (stage === "extracting") {
+              onProgress?.({ phase: "extract", status: "🔄 Extracting…", detail: "Extracting PDF text layer", pct: 10 });
+            }
+          },
+          onRetry: ({ attempt, maxRetries, delayMs, status }) => {
+            const sec = Math.max(1, Math.round((delayMs || 0) / 1000));
+            onProgress?.({
+              phase: "retry",
+              status: `⏳ Retry ${attempt}/${maxRetries}`,
+              detail: `HTTP ${status || "net"} — waiting ${sec}s`,
+              pct: 25,
+            });
+          },
+          onProgress: ({ chunkIndex, totalChunks }) => {
+            const pct = 15 + Math.round(((chunkIndex + 1) / Math.max(1, totalChunks)) * 45);
+            onProgress?.({
+              phase: "chunk",
+              status: `🔄 Chunk ${chunkIndex + 1}/${totalChunks}`,
+              detail: `Verifying verbatim quotes (chunk ${chunkIndex + 1}/${totalChunks})`,
+              pct,
+            });
+          },
+        });
+
+        if (!plan.highlights || !plan.highlights.length) {
+          return { skipped: true, reason: "0 passages passed verbatim verification" };
+        }
+
+        return apply(target.att, plan, {
+          mode,
+          slots,
+          attachSvg,
+          attachPdf,
+          layout,
+          theme,
+          profileIds,
+          llmOverride,
+          synthesisOverride,
+          isCancelled,
+          onRetry: ({ attempt, maxRetries, delayMs, status }) => {
+            const sec = Math.max(1, Math.round((delayMs || 0) / 1000));
+            onProgress?.({
+              phase: "retry",
+              status: `⏳ Synth retry ${attempt}/${maxRetries}`,
+              detail: `HTTP ${status || "net"} — waiting ${sec}s`,
+              pct: 70,
+            });
+          },
+          onStatus: (msg, subPct) => {
+            const mapped = 62 + Math.round((Math.max(0, Math.min(100, Number(subPct) || 0)) / 100) * 36);
+            onProgress?.({
+              phase: "apply",
+              status: "🔄 Applying…",
+              detail: msg,
+              pct: mapped,
+            });
+          },
+        });
+      },
+      summary: null,
+    };
+
+    const features = "chrome,dialog=no,centerscreen,resizable,width=880,height=740" + (modal ? ",modal" : "");
+    const dlg = win.openDialog("chrome://taxonomy-triage/content/batch.xhtml", "tpt-batch-queue", features, io);
+    try {
+      dlg?.focus?.();
+    } catch (_) {}
+    return modal ? io : { io, window: dlg };
+  }
+
+  async function runInteractiveBatchClear(targets) {
+    const win = Zotero.getMainWindow();
+    const list = Array.isArray(targets) ? targets : await resolveTargetPDFs();
+    if (!list.length) return;
+    const tag = String(getPref("tag", "#ai-first-pass") || "#ai-first-pass").trim();
+    let totalTagged = 0;
+    const withAi = [];
+    for (const t of list) {
+      const cnt = (t.att.getAnnotations() || []).filter((a) => a.hasTag(tag)).length;
+      if (cnt > 0) {
+        totalTagged += cnt;
+        withAi.push(t);
+      }
+    }
+    if (!totalTagged) {
+      showProgressNote("Taxonomy PDF Triage", [`No ${tag} highlights found across ${list.length} selected PDF(s).`]);
+      return;
+    }
+    const confirmed = Services.prompt.confirm(
+      win,
+      "Batch Clear [AI] First-Pass Highlights",
+      `Delete ${totalTagged} annotation(s) tagged ${tag} across ${withAi.length} PDF(s)? Manual highlights will remain untouched.`
+    );
+    if (!confirmed) return;
+
+    const pw = new Zotero.ProgressWindow({ closeOnClick: false });
+    pw.changeHeadline("Clearing [AI] Highlights");
+    const prog = new pw.ItemProgress(null, `Clearing 0/${withAi.length}…`);
+    pw.show();
+    let deleted = 0;
+    let kept = 0;
+    try {
+      for (let i = 0; i < withAi.length; i++) {
+        prog.setText(`Clearing ${i + 1}/${withAi.length}: ${withAi[i].title}`);
+        prog.setProgress(Math.round(((i + 1) / withAi.length) * 100));
+        const res = await clearAIHighlights(withAi[i].att);
+        deleted += res.deleted;
+        kept += res.kept;
+      }
+    } finally {
+      try {
+        pw.close();
+      } catch (_) {}
+    }
+    showProgressNote("Batch Clear Complete", [
+      `Deleted ${deleted} ${tag} highlight(s) across ${withAi.length} PDF(s).`,
+      `Preserved ${kept} manual annotation(s).`,
+    ]);
+  }
+
+  async function runInteractive(att) {
+    const win = Zotero.getMainWindow();
+    const cfgErr = validateLlmConfig();
+    if (cfgErr) {
+      Services.prompt.alert(win, "Taxonomy PDF Triage", cfgErr);
       if (prefPaneID && Zotero.Utilities?.Internal?.openPreferences) {
         Zotero.Utilities.Internal.openPreferences(prefPaneID);
       }
-      return;
-    }
-    if (cfg.provider === "openai" && !cfg.baseURL) {
-      Services.prompt.alert(win, "Taxonomy PDF Triage", "Please configure an OpenAI-compatible Base URL in Settings first.");
       return;
     }
 
@@ -1524,9 +1915,14 @@
     const itemProg = new pw.ItemProgress(null, "Extracting PDF text layer…");
     pw.show();
 
+    let pwApply = null;
     try {
       const taxonomy = resolveTaxonomy();
       const plan = await analyze(att, {
+        onRetry: ({ attempt, maxRetries, delayMs, status }) => {
+          const sec = Math.max(1, Math.round((delayMs || 0) / 1000));
+          itemProg.setText(`Rate limited (${status || "net"}) — retry ${attempt}/${maxRetries} in ${sec}s…`);
+        },
         onProgress: ({ chunkIndex, totalChunks }) => {
           itemProg.setText(`Analyzing chunk ${chunkIndex + 1} of ${totalChunks}…`);
           itemProg.setProgress(Math.round(((chunkIndex + 1) / Math.max(1, totalChunks)) * 90));
@@ -1549,6 +1945,11 @@
       if (io.result.layout) setPref("visualBoard.layout", io.result.layout);
       if (io.result.theme) setPref("visualBoard.theme", io.result.theme);
 
+      pwApply = new Zotero.ProgressWindow({ closeOnClick: false });
+      pwApply.changeHeadline("Taxonomy PDF Triage — Applying");
+      const applyProg = new pwApply.ItemProgress(null, "Applying highlights, synthesizing & building visuals…");
+      pwApply.show();
+
       const mode = io.result.action === "apply" ? "highlights+summary" : "summary";
       const res = await apply(att, plan, {
         mode,
@@ -1558,7 +1959,20 @@
         layout: io.result.layout,
         theme: io.result.theme,
         profileIds: Array.isArray(io.result.profileIds) ? io.result.profileIds : [],
+        onRetry: ({ attempt, maxRetries, delayMs, status }) => {
+          const sec = Math.max(1, Math.round((delayMs || 0) / 1000));
+          applyProg.setText(`Synthesis rate limited (${status || "net"}) — retry ${attempt}/${maxRetries} in ${sec}s…`);
+        },
+        onStatus: (msg, pct) => {
+          applyProg.setText(msg);
+          if (pct != null) applyProg.setProgress(pct);
+        },
       });
+      try {
+        pwApply.close();
+      } catch (_) {}
+      pwApply = null;
+
       const lines = [
         `Created ${res.createdAnnotations} highlight(s) (${res.skippedExisting} already present).`,
         `${res.noteUpdated ? "Updated" : "Created"} summary note 📊 AI Taxonomy Summary.`,
@@ -1579,6 +1993,11 @@
         pw.close();
       } catch (_) {
         /* ignore */
+      }
+      if (pwApply) {
+        try {
+          pwApply.close();
+        } catch (_) {}
       }
       logError(e);
       Services.prompt.alert(win, "Taxonomy PDF Triage Error", e.message || String(e));
@@ -1652,8 +2071,16 @@
             miAnalyze.className = MENU_CLASS;
             miAnalyze.setAttribute("label", "🧠 Taxonomy PDF Triage: Analyze PDF…");
             miAnalyze.addEventListener("command", async () => {
-              const att = await getTargetPDF();
-              if (att) runInteractive(att).catch(logError);
+              const targets = await resolveTargetPDFs();
+              if (targets.length > 1) {
+                openBatchDialog({
+                  title: `🧠 Batch Analyze ${targets.length} Selected PDFs`,
+                  targets,
+                  modeHint: "highlights+summary",
+                });
+              } else if (targets.length === 1) {
+                runInteractive(targets[0].att).catch(logError);
+              }
             });
             itemMenu.appendChild(miAnalyze);
           }
@@ -1663,8 +2090,17 @@
             miOffline.className = MENU_CLASS;
             miOffline.setAttribute("label", "🎨 Build Offline Visual Board / PDF (From Annotations)");
             miOffline.addEventListener("command", async () => {
-              const att = await getTargetPDF();
-              if (att) runInteractiveOfflineVisualBoard(att).catch(logError);
+              const targets = await resolveTargetPDFs();
+              if (targets.length > 1) {
+                openBatchDialog({
+                  title: `🎨 Batch Offline Visual Boards (${targets.length} PDFs)`,
+                  targets,
+                  modeHint: "offline-visuals",
+                  skipTriagedDefault: false,
+                });
+              } else if (targets.length === 1) {
+                runInteractiveOfflineVisualBoard(targets[0].att).catch(logError);
+              }
             });
             itemMenu.appendChild(miOffline);
           }
@@ -1702,25 +2138,50 @@
             miClear.className = MENU_CLASS;
             miClear.setAttribute("label", "🧹 Clear [AI] First-Pass Highlights on This PDF");
             miClear.addEventListener("command", async () => {
-              const att = await getTargetPDF();
-              if (att) runInteractiveClear(att).catch(logError);
+              const targets = await resolveTargetPDFs();
+              if (targets.length > 1) {
+                runInteractiveBatchClear(targets).catch(logError);
+              } else if (targets.length === 1) {
+                runInteractiveClear(targets[0].att).catch(logError);
+              }
             });
             itemMenu.appendChild(miClear);
           }
 
-          const pdfAtt = findPdfAttachmentSync();
-          const hasPdf = !!pdfAtt;
+          const pdfAtts = findAllPdfAttachmentsSync();
+          const pdfCount = pdfAtts.length;
+          const hasPdf = pdfCount > 0;
+          const isBatch = pdfCount > 1;
           const sel = getSelectedItemsFallback();
           const sel0 = sel[0] || null;
           const parentItem = sel0 && sel0.isAttachment?.() && sel0.parentID ? Zotero.Items.get(sel0.parentID) : sel0;
-          const hasExistingObs = !!findObsidianVisualBookLinkSync(parentItem);
+          const hasExistingObs = !isBatch && !!findObsidianVisualBookLinkSync(parentItem);
           const hasVault = !!getObsidianVaultName();
+
+          miAnalyze.setAttribute(
+            "label",
+            isBatch
+              ? `🧠 Taxonomy PDF Triage: Batch Analyze ${pdfCount} PDFs…`
+              : "🧠 Taxonomy PDF Triage: Analyze PDF…"
+          );
+          miOffline.setAttribute(
+            "label",
+            isBatch
+              ? `🎨 Batch Build Offline Visual Boards / PDFs (${pdfCount} PDFs)…`
+              : "🎨 Build Offline Visual Board / PDF (From Annotations)"
+          );
+          miClear.setAttribute(
+            "label",
+            isBatch
+              ? `🧹 Batch Clear [AI] Highlights (${pdfCount} PDFs)`
+              : "🧹 Clear [AI] First-Pass Highlights on This PDF"
+          );
 
           sep.hidden = !hasPdf && !hasExistingObs;
           miAnalyze.hidden = !hasPdf;
           miOffline.hidden = !hasPdf;
           miObsOpen.hidden = !hasExistingObs;
-          miObsGen.hidden = !hasPdf || !hasVault;
+          miObsGen.hidden = !hasPdf || isBatch || !hasVault;
           miClear.hidden = !hasPdf;
         } catch (e) {
           logError(e);
@@ -1728,6 +2189,79 @@
       };
       itemMenu.addEventListener("popupshowing", handler);
       itemMenuListeners.push({ doc, popup: itemMenu, handler });
+    }
+
+    // Collection context menu
+    const colMenu = doc.getElementById("zotero-collectionmenu");
+    if (colMenu && !colMenu._tptBound) {
+      colMenu._tptBound = true;
+      const colHandler = () => {
+        try {
+          if (!alive) return;
+          let cSep = doc.getElementById(COL_SEP_ID);
+          let cAnalyze = doc.getElementById(COL_ANALYZE_ID);
+          let cOffline = doc.getElementById(COL_OFFLINE_ID);
+
+          if (!cSep) {
+            cSep = doc.createXULElement("menuseparator");
+            cSep.id = COL_SEP_ID;
+            cSep.className = MENU_CLASS;
+            colMenu.appendChild(cSep);
+          }
+          if (!cAnalyze) {
+            cAnalyze = doc.createXULElement("menuitem");
+            cAnalyze.id = COL_ANALYZE_ID;
+            cAnalyze.className = MENU_CLASS;
+            cAnalyze.setAttribute("label", "🧠 Taxonomy PDF Triage: Batch Analyze Collection…");
+            cAnalyze.addEventListener("command", async () => {
+              const col = win.ZoteroPane?.getSelectedCollection?.();
+              if (!col) return;
+              const { collectionName, targets } = await getCollectionPDFs(col);
+              if (!targets.length) {
+                Services.prompt.alert(win, "Taxonomy PDF Triage", `No PDF attachments were found in collection “${collectionName}”.`);
+                return;
+              }
+              openBatchDialog({
+                title: `🧠 Batch Analyze Collection: ${collectionName} (${targets.length} PDF${targets.length === 1 ? "" : "s"})`,
+                targets,
+                modeHint: "highlights+summary",
+              });
+            });
+            colMenu.appendChild(cAnalyze);
+          }
+          if (!cOffline) {
+            cOffline = doc.createXULElement("menuitem");
+            cOffline.id = COL_OFFLINE_ID;
+            cOffline.className = MENU_CLASS;
+            cOffline.setAttribute("label", "🎨 Build Offline Visual Boards / PDFs for Collection…");
+            cOffline.addEventListener("command", async () => {
+              const col = win.ZoteroPane?.getSelectedCollection?.();
+              if (!col) return;
+              const { collectionName, targets } = await getCollectionPDFs(col);
+              if (!targets.length) {
+                Services.prompt.alert(win, "Taxonomy PDF Triage", `No PDF attachments were found in collection “${collectionName}”.`);
+                return;
+              }
+              openBatchDialog({
+                title: `🎨 Offline Visual Boards — ${collectionName} (${targets.length} PDF${targets.length === 1 ? "" : "s"})`,
+                targets,
+                modeHint: "offline-visuals",
+                skipTriagedDefault: false,
+              });
+            });
+            colMenu.appendChild(cOffline);
+          }
+
+          const hasCol = !!win.ZoteroPane?.getSelectedCollection?.();
+          cSep.hidden = !hasCol;
+          cAnalyze.hidden = !hasCol;
+          cOffline.hidden = !hasCol;
+        } catch (e) {
+          logError(e);
+        }
+      };
+      colMenu.addEventListener("popupshowing", colHandler);
+      itemMenuListeners.push({ doc, popup: colMenu, handler: colHandler });
     }
   }
 
@@ -1930,14 +2464,19 @@
       findObsidianVisualBookLinkSync,
       buildObsidianVisualBookUri,
       testConnection,
+      isSourcePDFAttachment,
       getTargetPDF,
+      resolveTargetPDFs,
+      getCollectionPDFs,
       extractPages,
       analyze,
       apply,
       buildOfflineVisualBoard,
       clearAIHighlights,
       openPreview,
+      openBatchDialog,
       runInteractive,
+      runInteractiveBatchClear,
       runInteractiveOfflineVisualBoard,
     },
     hooks: {

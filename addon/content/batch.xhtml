@@ -1,0 +1,115 @@
+<window id="tpt-batch-window"
+        title="Taxonomy PDF Triage — Batch Queue"
+        onload="window.TaxonomyTriageBatch &amp;&amp; window.TaxonomyTriageBatch.init()"
+        xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+        xmlns:html="http://www.w3.org/1999/xhtml">
+  <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/batch.css"/>
+  <html:div id="tpt-batch-root">
+    <html:div class="tpt-batch-header">
+      <html:div class="tpt-batch-title-wrap">
+        <html:h2 id="tpt-batch-heading">🧠 Batch Taxonomy PDF Triage</html:h2>
+        <html:div id="tpt-batch-subtitle" class="tpt-muted"></html:div>
+      </html:div>
+      <html:span id="tpt-batch-model" class="tpt-pill tpt-model-pill"></html:span>
+    </html:div>
+
+    <html:div id="tpt-batch-progress-panel">
+      <html:div class="tpt-prog-top">
+        <html:span id="tpt-batch-status-line">Ready</html:span>
+        <html:span id="tpt-batch-elapsed" class="tpt-muted">00:00</html:span>
+      </html:div>
+      <html:progress id="tpt-batch-progress" max="100" value="0"></html:progress>
+      <html:div id="tpt-batch-totals">
+        <html:span class="tpt-pill">Done: <html:strong id="tpt-tot-done">0/0</html:strong></html:span>
+        <html:span class="tpt-pill">Highlights: <html:strong id="tpt-tot-hl">0</html:strong></html:span>
+        <html:span class="tpt-pill">Notes: <html:strong id="tpt-tot-notes">0</html:strong></html:span>
+        <html:span class="tpt-pill">Visuals: <html:strong id="tpt-tot-vis">0</html:strong></html:span>
+        <html:span class="tpt-pill">Skipped: <html:strong id="tpt-tot-skip">0</html:strong></html:span>
+        <html:span class="tpt-pill">Errors: <html:strong id="tpt-tot-err">0</html:strong></html:span>
+      </html:div>
+    </html:div>
+
+    <html:div id="tpt-batch-config">
+      <html:div class="tpt-cfg-row">
+        <html:label class="tpt-cfg-field">Mode:
+          <html:select id="tpt-batch-mode">
+            <html:option value="highlights+summary">Highlights + Summary Note</html:option>
+            <html:option value="summary">Summary Note Only (No PDF Highlights)</html:option>
+            <html:option value="visuals">AI Visual Books Only (No Highlights/Note)</html:option>
+            <html:option value="offline-visuals">Offline Visual Boards / PDFs (Zero AI — Existing Annotations)</html:option>
+          </html:select>
+        </html:label>
+        <html:label class="tpt-cfg-field">Pacing:
+          <html:select id="tpt-batch-delay">
+            <html:option value="0">0s (Local / Ollama)</html:option>
+            <html:option value="1000">1s between PDFs</html:option>
+            <html:option value="2000">2s between PDFs (Cloud)</html:option>
+            <html:option value="4000">4s (Conservative)</html:option>
+          </html:select>
+        </html:label>
+        <html:label class="tpt-check-lbl">
+          <html:input id="tpt-batch-skip-triaged" type="checkbox" checked="checked"/> ⏭ Skip already-triaged items
+        </html:label>
+      </html:div>
+
+      <html:div class="tpt-cfg-row">
+        <html:label class="tpt-check-lbl">
+          <html:input id="tpt-batch-pdf" type="checkbox" checked="checked"/> 📄 Attach Visual Book (.pdf)
+        </html:label>
+        <html:label class="tpt-check-lbl">
+          <html:input id="tpt-batch-svg" type="checkbox"/> 🎨 Attach Visual Board (.svg)
+        </html:label>
+        <html:label class="tpt-cfg-field">Layout:
+          <html:select id="tpt-batch-layout">
+            <html:option value="bento">Scholarly Bento</html:option>
+            <html:option value="radial">Concept Hub</html:option>
+            <html:option value="flow">Research Flow</html:option>
+          </html:select>
+        </html:label>
+        <html:label class="tpt-cfg-field">Theme:
+          <html:select id="tpt-batch-theme">
+            <html:option value="dark">Dark</html:option>
+            <html:option value="light">Light</html:option>
+          </html:select>
+        </html:label>
+      </html:div>
+
+      <html:div id="tpt-batch-slots-wrap" class="tpt-cfg-sub">
+        <html:span class="tpt-sub-label">Active Taxonomy Categories:</html:span>
+        <html:div id="tpt-batch-slots" class="tpt-chip-list"></html:div>
+      </html:div>
+
+      <html:div id="tpt-batch-objectives-panel" class="tpt-cfg-sub" hidden="true">
+        <html:div class="tpt-obj-head">
+          <html:span class="tpt-sub-label">🎯 Research Objectives / Project Lenses:</html:span>
+          <html:button id="tpt-batch-obj-guide" type="button" class="tpt-mini-btn">? Guide</html:button>
+        </html:div>
+        <html:div id="tpt-batch-objectives" class="tpt-chip-list"></html:div>
+      </html:div>
+    </html:div>
+
+    <html:div class="tpt-queue-bar">
+      <html:span id="tpt-batch-queue-count" class="tpt-queue-title">Queue (0 PDFs)</html:span>
+      <html:div class="tpt-queue-btns">
+        <html:button id="tpt-batch-sel-all" type="button" class="tpt-mini-btn">Select All</html:button>
+        <html:button id="tpt-batch-sel-untriaged" type="button" class="tpt-mini-btn">Untriaged Only</html:button>
+        <html:button id="tpt-batch-sel-none" type="button" class="tpt-mini-btn">Select None</html:button>
+      </html:div>
+    </html:div>
+
+    <html:div id="tpt-batch-rows"></html:div>
+
+    <html:div id="tpt-batch-actions">
+      <html:div class="tpt-actions-left">
+        <html:button id="tpt-batch-pause" type="button" hidden="true">⏸ Pause</html:button>
+        <html:button id="tpt-batch-stop" type="button" class="tpt-danger" hidden="true">⏹ Stop</html:button>
+        <html:button id="tpt-batch-retry" type="button" hidden="true">↻ Retry Failed</html:button>
+      </html:div>
+      <html:div class="tpt-actions-right">
+        <html:button id="tpt-batch-close" type="button">Close</html:button>
+        <html:button id="tpt-batch-start" type="button" class="tpt-primary">▶ Start Batch</html:button>
+      </html:div>
+    </html:div>
+  </html:div>
+  <html:script src="chrome://taxonomy-triage/content/batch.js"></html:script>
+</window>

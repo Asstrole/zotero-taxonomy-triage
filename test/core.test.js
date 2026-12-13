@@ -596,4 +596,99 @@ describe("triage-core", () => {
     assert.ok(primerParsed.contextBrief.includes("Polycentric"));
     assert.equal(primerParsed.suggestedLenses[0].name, "Boundaries");
   });
+
+  it("retries transient HTTP 429/503 LLM errors with Retry-After, honors cancellation, and detects zero-text scanned PDFs", async () => {
+    const prompt = { system: "Sys", user: "Usr", schema: { type: "OBJECT" } };
+    const delays = [];
+    const retries = [];
+    let calls = 0;
+    const out = await core.callLLM(
+      { provider: "gemini", apiKey: "AIzaSecretRetryKey", model: "gemini-2.5-flash" },
+      prompt,
+      async () => {
+        calls++;
+        if (calls === 1) {
+          return {
+            status: 429,
+            headers: { get: (k) => (String(k).toLowerCase() === "retry-after" ? "3" : "") },
+            text: '{"error":{"message":"Quota exceeded"}}',
+          };
+        }
+        if (calls === 2) {
+          return { status: 503, headers: {}, text: '{"error":{"message":"Service temporarily unavailable"}}' };
+        }
+        return { status: 200, headers: {}, json: { candidates: [{ content: { parts: [{ text: '{"highlights":[],"takeaways":[]}' }] } }] } };
+      },
+      {
+        maxRetries: 2,
+        baseDelayMs: 50,
+        sleep: async (ms) => { delays.push(ms); },
+        onRetry: (info) => { retries.push(info); },
+      }
+    );
+    assert.equal(calls, 3);
+    assert.equal(out, '{"highlights":[],"takeaways":[]}');
+    assert.equal(retries.length, 2);
+    assert.equal(retries[0].status, 429);
+    assert.equal(delays[0], 3000, "Retry-After: 3 should schedule 3000ms wait");
+    assert.equal(retries[1].status, 503);
+    assert.ok(delays[1] >= 100, "Second attempt should apply exponential backoff");
+
+    // Non-retryable 400 fails immediately without retrying
+    let badCalls = 0;
+    await assert.rejects(
+      () =>
+        core.callLLM(
+          { provider: "gemini", apiKey: "AIzaSecretBadKey" },
+          prompt,
+          async () => {
+            badCalls++;
+            return { status: 400, headers: {}, text: '{"error":{"message":"Invalid key AIzaSecretBadKey"}}' };
+          },
+          { maxRetries: 2, baseDelayMs: 10, sleep: async () => {} }
+        ),
+      (err) => err.message.includes("400") && !err.message.includes("AIzaSecretBadKey")
+    );
+    assert.equal(badCalls, 1);
+
+    // Cancellation during retry backoff aborts cleanly
+    let cancelled = false;
+    await assert.rejects(
+      () =>
+        core.callLLM(
+          { provider: "gemini", apiKey: "k" },
+          prompt,
+          async () => ({ status: 429, headers: {}, text: "rate limited" }),
+          {
+            maxRetries: 2,
+            baseDelayMs: 100,
+            isCancelled: () => cancelled,
+            sleep: async () => { cancelled = true; },
+          }
+        ),
+      /Triage cancelled/
+    );
+
+    // Zero-text scanned PDF detection & local provider check
+    const emptyPages = [
+      { pageIndex: 0, label: "1", view: [0, 0, 612, 792], items: [] },
+      { pageIndex: 1, label: "2", view: [0, 0, 612, 792], items: [] },
+    ];
+    const scanCheck = core.hasExtractableText(emptyPages);
+    assert.equal(scanCheck.hasText, false);
+    assert.equal(scanCheck.totalChars, 0);
+    assert.equal(scanCheck.nonEmptyPages, 0);
+
+    const textPage = makeLinePage(0, "1", [
+      { str: "Substantive scholarly findings from a multi-year longitudinal evaluation of governance.", x: 54, y: 700 },
+    ]);
+    const okCheck = core.hasExtractableText([textPage]);
+    assert.equal(okCheck.hasText, true);
+    assert.equal(okCheck.nonEmptyPages, 1);
+
+    assert.equal(core.isLocalLLM({ provider: "openai", baseURL: "http://localhost:11434/v1" }), true);
+    assert.equal(core.isLocalLLM({ provider: "openai", baseURL: "http://127.0.0.1:1234/v1" }), true);
+    assert.equal(core.isLocalLLM({ provider: "openai", baseURL: "https://api.openai.com/v1" }), false);
+    assert.equal(core.isLocalLLM({ provider: "gemini" }), false);
+  });
 });

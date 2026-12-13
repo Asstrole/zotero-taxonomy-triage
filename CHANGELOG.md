@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.4.0 — 2026-12-13
+
+- **Stay-Open Batch Triage Queue (Multi-Select & Collection-Wide):** Added a dedicated non-modal stay-open Batch Queue window (`batch.xhtml`) with live OS titlebar progress (`[3/10 · 30%]`), overall & per-item progress bars, elapsed timer, live counters (`Done`, `Highlights`, `Notes`, `Visuals`, `Skipped`, `Errors`), pre-run queue checklist with `Triaged` badges, **Skip already-triaged items** (ON by default), Mode selector (`Highlights + Summary`, `Summary Only`, `AI Visual Books Only`, `Offline Visual Boards / PDFs`), Visual Book layout/theme & Multi-Color Research Objectives checklists, configurable pacing (`0s` local Ollama / `2s` cloud), and **Pause / Resume / Stop / Retry Failed** controls.
+- **Auto-Adapting Multi-Selection & Collection Context Menus:** Selecting `2+` PDFs in the library switches right-click actions cleanly to **🧠 Batch Analyze N PDFs…**, **🎨 Batch Build Offline Visual Boards / PDFs (N PDFs)…**, and **🧹 Batch Clear `[AI]` Highlights (N PDFs)**. Right-clicking any Zotero collection offers **🧠 Batch Analyze Collection…** and **🎨 Build Offline Visual Boards / PDFs for Collection…** (automatically ignoring generated `#ai-visual-board-pdf` attachments).
+- **Resilient LLM Retries, Scanned-PDF Guard & Single-Item Pass 2 Progress:** Added automatic exponential backoff retry honoring `Retry-After` on HTTP `429` / `503` / `529` errors (`triage-core.js`, byte-identical with Obsidian `1.4.0`), pre-flight zero-text scanned PDF skipping (`hasExtractableText`), and a live `Zotero.ProgressWindow` during single-item Pass 2 apply/synthesis/Visual Book generation.
+
 ## v1.3.0 — 2026-12-13
 
 - **High-Recall Triage, Two-Column Header Filtering & Auto-Skip References:** Upgraded default chunking to `4` pages / `24,000` chars with `maxPerPage: 3`, automatic detection/skipping of pure References/Bibliography tail pages (`chunk.skipReferences`, preserving prose before a `References` heading), full-coverage multi-category Pass 1 prompting (explicitly targeting Knowledge Gaps / Future Directions and active Research Objectives reading cues), top/bottom running header & page-number filtering in two-column PDFs, and punctuation spacing cleanup.
