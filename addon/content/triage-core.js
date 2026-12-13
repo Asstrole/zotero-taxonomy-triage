@@ -157,9 +157,13 @@
 
       if (out.length > 0) {
         const last = out[out.length - 1];
-        if (prevHasEOL || (prevF !== null && Math.abs(f - prevF) > 0.5 * Math.max(h, prevH || h))) {
+        const maxH = Math.max(h, prevH || h);
+        const gap = prevRight !== null ? (e - prevRight) : 0;
+        if (prevHasEOL || (prevF !== null && Math.abs(f - prevF) > 0.5 * maxH)) {
           last.sep = "\n";
-        } else if (prevRight !== null && (e - prevRight) > 0.15 * Math.max(h, prevH || h)) {
+        } else if (prevRight !== null && gap > 1.5 * maxH) {
+          last.sep = "\n";
+        } else if (prevRight !== null && gap > 0.15 * maxH) {
           if (!/\s$/.test(prevStr) && !/^\s/.test(str)) {
             last.sep = " ";
           }
@@ -182,10 +186,12 @@
         out[out.length - 1].sep = "\n";
       }
 
-      prevRight = e + width;
-      prevF = f;
-      prevH = h;
-      prevStr = str;
+      if (str.trim().length > 0) {
+        prevRight = e + width;
+        prevF = f;
+        prevH = h;
+        prevStr = str;
+      }
       prevHasEOL = hasEOL;
     }
     return out;

@@ -93,6 +93,31 @@ describe("triage-core", () => {
     assert.ok(rects.every((r) => r[2] < 306));
   });
 
+  it("treats wide same-baseline gaps with hasEOL:false as column breaks", () => {
+    const tc = {
+      items: [
+        { str: "Left line one starts cleanly", transform: [10, 0, 0, 10, 54, 700], width: 150, height: 10, hasEOL: false },
+        { str: " ", transform: [10, 0, 0, 10, 204, 700], width: 0, height: 10, hasEOL: false },
+        { str: "Right line one unrelated", transform: [10, 0, 0, 10, 318, 700], width: 150, height: 10, hasEOL: true },
+        { str: "and continues on line two.", transform: [10, 0, 0, 10, 54, 687], width: 140, height: 10, hasEOL: false },
+        { str: " ", transform: [10, 0, 0, 10, 194, 687], width: 0, height: 10, hasEOL: false },
+        { str: "Right line two unrelated.", transform: [10, 0, 0, 10, 318, 687], width: 150, height: 10, hasEOL: true },
+      ],
+    };
+    const page = {
+      pageIndex: 1,
+      label: "102",
+      view: [0, 0, 612, 792],
+      items: core.itemsFromTextContent(tc),
+    };
+    const m = core.matchQuote(page, "Left line one starts cleanly and continues on line two.");
+    assert.ok(m);
+    assert.equal(m.order, "columns");
+    const rects = core.rectsForItems(page.items, m.itemIdxs);
+    assert.equal(rects.length, 2);
+    assert.ok(rects.every((r) => r[2] < 306));
+  });
+
   it("returns null for fabricated or too-short quotes", () => {
     const page = makeLinePage(0, "1", [
       { str: "Observed participant trust increased across neighborhood plots.", x: 54, y: 700 },
