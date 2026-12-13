@@ -18,11 +18,15 @@ async function startup({ id, version, rootURI }, reason) {
   const coreCtx = { module: { exports: {} } };
   Services.scriptloader.loadSubScript(`${rootURI}content/triage-core.js`, coreCtx);
 
+  const vbCtx = { module: { exports: {} } };
+  Services.scriptloader.loadSubScript(`${rootURI}content/visual-book-core.js`, vbCtx);
+
   const ctx = {
     rootURI,
     addonID: id,
     addonVersion: version,
     TriageCore: coreCtx.module.exports,
+    VisualBookCore: vbCtx.module.exports,
   };
   Services.scriptloader.loadSubScript(`${rootURI}content/taxonomy-triage.js`, ctx);
   await Zotero.TaxonomyTriage?.hooks?.onStartup();

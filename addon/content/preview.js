@@ -103,8 +103,57 @@ window.TaxonomyTriagePreview = {
       }
     }
 
+    const chkPdf = document.getElementById("tpt-chk-pdf");
+    const chkSvg = document.getElementById("tpt-chk-svg");
+    const selLayout = document.getElementById("tpt-sel-layout");
+    const selTheme = document.getElementById("tpt-sel-theme");
+    const profWrap = document.getElementById("tpt-profile-wrap");
+    const selProfile = document.getElementById("tpt-sel-profile");
+    const btnObsidian = document.getElementById("tpt-btn-obsidian");
+
+    const vbOpts = io.visualOpts || {};
+    if (chkPdf) chkPdf.checked = vbOpts.pdfDefault !== false;
+    if (chkSvg) chkSvg.checked = Boolean(vbOpts.svgDefault);
+    if (selLayout && vbOpts.layout) selLayout.value = vbOpts.layout;
+    if (selTheme && vbOpts.theme) selTheme.value = vbOpts.theme;
+
+    const profiles = Array.isArray(io.researchProfiles) ? io.researchProfiles : [];
+    if (profWrap && selProfile && profiles.length) {
+      profWrap.hidden = false;
+      while (selProfile.firstChild) selProfile.removeChild(selProfile.firstChild);
+      const optNone = document.createElementNS(NS, "option");
+      optNone.value = "";
+      optNone.textContent = "None — General Reading";
+      selProfile.appendChild(optNone);
+      for (const p of profiles) {
+        const opt = document.createElementNS(NS, "option");
+        opt.value = String(p.id || "");
+        opt.textContent = String(p.name || p.id || "Profile");
+        selProfile.appendChild(opt);
+      }
+      if (io.activeResearchProfileId && profiles.some((p) => p.id === io.activeResearchProfileId)) {
+        selProfile.value = io.activeResearchProfileId;
+      }
+    }
+
+    if (btnObsidian && io.obsidianUri) {
+      btnObsidian.hidden = false;
+      btnObsidian.addEventListener("click", () => {
+        io.result = { action: "obsidian-excalidraw" };
+        window.close();
+      });
+    }
+
     const closeWith = (action) => {
-      io.result = { action, slots: [...selected] };
+      io.result = {
+        action,
+        slots: [...selected],
+        attachPdf: chkPdf ? chkPdf.checked : false,
+        attachSvg: chkSvg ? chkSvg.checked : false,
+        layout: selLayout ? selLayout.value : "bento",
+        theme: selTheme ? selTheme.value : "dark",
+        profileId: selProfile && !profWrap?.hidden ? selProfile.value : "",
+      };
       window.close();
     };
 

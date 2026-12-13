@@ -8,6 +8,7 @@ window.TaxonomyTriagePrefs = {
   init() {
     try {
       this.renderTaxonomyTable();
+      this.renderProfilesSection();
 
       const bindBtn = (id, fn) => {
         const el = document.getElementById(id);
@@ -21,6 +22,17 @@ window.TaxonomyTriagePrefs = {
       bindBtn("tpt-export-palette", this.exportPalette);
       bindBtn("tpt-import-palette", this.importPalette);
       bindBtn("tpt-reset-palette", this.resetPalette);
+      bindBtn("tpt-add-profile", this.addProfile);
+      bindBtn("tpt-export-objectives", this.exportObjectives);
+      bindBtn("tpt-import-objectives", this.importObjectives);
+
+      const activeSel = document.getElementById("tpt-active-profile-select");
+      if (activeSel && !activeSel._tptBound) {
+        activeSel._tptBound = true;
+        activeSel.addEventListener("change", () => {
+          Zotero.Prefs.set(this.PREF + "objectives.activeId", activeSel.value || "", true);
+        });
+      }
 
       const srcMenu = document.getElementById("tpt-palette-source");
       if (srcMenu && !srcMenu._tptBound) {
@@ -197,5 +209,141 @@ window.TaxonomyTriagePrefs = {
     Zotero.Prefs.clear(`${this.PREF}slots.enabled`, true);
     this.renderTaxonomyTable();
     this.setStatus("tpt-palette-status", "Reset built-in palette slots to defaults.");
+  },
+
+  renderProfilesSection() {
+    const api = Zotero.TaxonomyTriage?.api;
+    const sel = document.getElementById("tpt-active-profile-select");
+    const wrap = document.getElementById("tpt-profiles-container");
+    if (!sel || !wrap || !api?.getResearchProfiles) return;
+
+    const NS = "http://www.w3.org/1999/xhtml";
+    const profiles = api.getResearchProfiles();
+    const activeId = String(Zotero.Prefs.get(this.PREF + "objectives.activeId", true) || "");
+
+    while (sel.firstChild) sel.removeChild(sel.firstChild);
+    const noneOpt = document.createElementNS(NS, "option");
+    noneOpt.value = "";
+    noneOpt.textContent = "None — General Reading";
+    sel.appendChild(noneOpt);
+    for (const p of profiles) {
+      const opt = document.createElementNS(NS, "option");
+      opt.value = p.id;
+      opt.textContent = p.name;
+      sel.appendChild(opt);
+    }
+    sel.value = profiles.some((p) => p.id === activeId) ? activeId : "";
+
+    while (wrap.firstChild) wrap.removeChild(wrap.firstChild);
+    profiles.forEach((prof, idx) => {
+      const card = document.createElementNS(NS, "div");
+      card.className = "tpt-profile-card";
+
+      const head = document.createElementNS(NS, "div");
+      head.className = "tpt-profile-head";
+
+      const nameInp = document.createElementNS(NS, "input");
+      nameInp.type = "text";
+      nameInp.placeholder = "Profile name (e.g., Literature Review, Grant Proposal)";
+      nameInp.value = prof.name || "";
+      nameInp.addEventListener("change", () => {
+        profiles[idx].name = nameInp.value.trim() || `Project ${idx + 1}`;
+        api.setResearchProfiles(profiles);
+        this.renderProfilesSection();
+      });
+      head.appendChild(nameInp);
+
+      const delBtn = document.createElementNS(NS, "button");
+      delBtn.type = "button";
+      delBtn.textContent = "Delete";
+      delBtn.addEventListener("click", () => {
+        profiles.splice(idx, 1);
+        const nextAct = activeId === prof.id ? "" : activeId;
+        api.setResearchProfiles(profiles, nextAct);
+        this.renderProfilesSection();
+      });
+      head.appendChild(delBtn);
+      card.appendChild(head);
+
+      const objArea = document.createElementNS(NS, "textarea");
+      objArea.placeholder = "Overarching research goal, core question, or conceptual framework…";
+      objArea.value = prof.objective || "";
+      objArea.addEventListener("change", () => {
+        profiles[idx].objective = objArea.value.trim();
+        api.setResearchProfiles(profiles);
+      });
+      card.appendChild(objArea);
+
+      const lensInp = document.createElementNS(NS, "input");
+      lensInp.type = "text";
+      lensInp.className = "tpt-profile-lenses";
+      lensInp.placeholder = "Analytical lenses (comma-separated, e.g., Historical, Values, Methodology)";
+      lensInp.value = Array.isArray(prof.lenses) ? prof.lenses.join(", ") : "";
+      lensInp.addEventListener("change", () => {
+        profiles[idx].lenses = lensInp.value
+          .split(/[\n,]+/)
+          .map((x) => x.trim())
+          .filter(Boolean);
+        api.setResearchProfiles(profiles);
+      });
+      card.appendChild(lensInp);
+
+      wrap.appendChild(card);
+    });
+  },
+
+  addProfile() {
+    const api = Zotero.TaxonomyTriage?.api;
+    if (!api?.getResearchProfiles) return;
+    const profiles = api.getResearchProfiles();
+    const id = `prof_${Date.now().toString(36)}`;
+    profiles.push({
+      id,
+      name: `Research Project ${profiles.length + 1}`,
+      objective: "",
+      lenses: [],
+    });
+    const cur = String(Zotero.Prefs.get(this.PREF + "objectives.activeId", true) || "");
+    api.setResearchProfiles(profiles, cur || id);
+    this.renderProfilesSection();
+  },
+
+  exportObjectives() {
+    try {
+      const api = Zotero.TaxonomyTriage?.api;
+      if (!api?.exportObjectivesJSON) return;
+      const json = JSON.stringify(api.exportObjectivesJSON(), null, 2);
+      Components.classes["@mozilla.org/widget/clipboardhelper;1"]
+        .getService(Components.interfaces.nsIClipboardHelper)
+        .copyString(json);
+      this.setStatus("tpt-objectives-status", "Copied Research Objectives JSON to clipboard.");
+    } catch (e) {
+      Zotero.logError(e);
+      this.setStatus("tpt-objectives-status", `Export failed: ${e.message || e}`);
+    }
+  },
+
+  importObjectives() {
+    try {
+      const api = Zotero.TaxonomyTriage?.api;
+      if (!api?.importObjectivesJSON) return;
+      const input = { value: "" };
+      const ok = Services.prompt.prompt(
+        window,
+        "Import Research Objectives JSON",
+        "Paste a { version: 1, objectives: [ ... ] } JSON:",
+        input,
+        null,
+        {}
+      );
+      if (!ok || !input.value.trim()) return;
+      const parsed = JSON.parse(input.value.trim());
+      const res = api.importObjectivesJSON(parsed);
+      this.renderProfilesSection();
+      this.setStatus("tpt-objectives-status", `Imported ${res.length} research profile(s).`);
+    } catch (e) {
+      Zotero.logError(e);
+      this.setStatus("tpt-objectives-status", `Import failed: ${e.message || e}`);
+    }
   },
 };

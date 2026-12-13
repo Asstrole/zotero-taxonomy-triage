@@ -16,7 +16,32 @@
       <html:summary id="tpt-skipped-summary">Skipped / unverified proposals (0)</html:summary>
       <html:ul id="tpt-skipped-list"></html:ul>
     </html:details>
+    <html:div id="tpt-visual-panel">
+      <html:div class="tpt-visual-checks">
+        <html:label class="tpt-check-lbl"><html:input id="tpt-chk-pdf" type="checkbox"/> 📄 Attach Shareable Visual Book (.pdf)</html:label>
+        <html:label class="tpt-check-lbl"><html:input id="tpt-chk-svg" type="checkbox"/> 🎨 Attach Visual Taxonomy Board (.svg)</html:label>
+      </html:div>
+      <html:div class="tpt-visual-selects">
+        <html:label>Layout:
+          <html:select id="tpt-sel-layout">
+            <html:option value="bento">Scholarly Bento</html:option>
+            <html:option value="radial">Concept Hub</html:option>
+            <html:option value="flow">Research Flow</html:option>
+          </html:select>
+        </html:label>
+        <html:label>Theme:
+          <html:select id="tpt-sel-theme">
+            <html:option value="dark">Dark</html:option>
+            <html:option value="light">Light</html:option>
+          </html:select>
+        </html:label>
+        <html:label id="tpt-profile-wrap" hidden="true">Project Lens:
+          <html:select id="tpt-sel-profile"></html:select>
+        </html:label>
+      </html:div>
+    </html:div>
     <html:div id="tpt-actions-row">
+      <html:button id="tpt-btn-obsidian" type="button" hidden="true">🎨 Excalidraw in Obsidian…</html:button>
       <html:button id="tpt-btn-cancel" type="button">Cancel</html:button>
       <html:button id="tpt-btn-summary" type="button">Build Colored Summary Only (No PDF Highlights)</html:button>
       <html:button id="tpt-btn-apply" type="button" class="tpt-primary">Apply Highlights + Build Colored Summary</html:button>

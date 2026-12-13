@@ -104,7 +104,30 @@
     return out;
   }
 
-  function buildPaletteJSON(slots) {
+  function normalizeResearchProfiles(raw) {
+    const list = Array.isArray(raw) ? raw : [];
+    const out = [];
+    const seen = new Set();
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p || typeof p !== "object") continue;
+      const id = String(p.id || `profile_${i + 1}`).trim() || `profile_${i + 1}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const name = String(p.name || "").trim() || `Project ${out.length + 1}`;
+      const objective = String(p.objective || "").trim();
+      const rawLenses = Array.isArray(p.lenses)
+        ? p.lenses
+        : typeof p.lenses === "string"
+        ? p.lenses.split(/[\n,]+/)
+        : [];
+      const lenses = rawLenses.map((x) => String(x || "").trim()).filter(Boolean);
+      out.push({ id, name, objective, lenses });
+    }
+    return out;
+  }
+
+  function buildPaletteJSON(slots, { researchProfiles = null } = {}) {
     const map = {};
     const list = Array.isArray(slots) ? slots : DEFAULT_SLOTS;
     for (const s of list) {
@@ -117,7 +140,26 @@
         label: String(s.label || "").trim(),
       };
     }
-    return { version: 1, slots: map };
+    const payload = { version: 1, slots: map };
+    const normProfs = normalizeResearchProfiles(researchProfiles);
+    if (normProfs.length) {
+      payload.objectives = normProfs;
+    }
+    return payload;
+  }
+
+  function buildObjectivesJSON(researchProfiles) {
+    return {
+      version: 1,
+      objectives: normalizeResearchProfiles(researchProfiles),
+    };
+  }
+
+  function parseObjectivesJSON(obj) {
+    if (!obj || typeof obj !== "object") throw new Error("Expected a JSON object");
+    const raw = Array.isArray(obj) ? obj : Array.isArray(obj.objectives) ? obj.objectives : Array.isArray(obj.researchProfiles) ? obj.researchProfiles : null;
+    if (!raw) throw new Error("No objectives array found in JSON");
+    return normalizeResearchProfiles(raw);
   }
 
   // ── PDF Text Extraction Normalization ─────────────────────────────────────
@@ -655,6 +697,7 @@
       headers.Authorization = `Bearer ${apiKey}`;
     }
     const jsonExample =
+      (prompt && typeof prompt.jsonExample === "string" && prompt.jsonExample.trim()) ||
       'Respond ONLY with a single valid JSON object in this exact shape: {"highlights":[{"id":"h1","page":1,"slot":"1","quote":"verbatim sentence from page","reason":"brief explanation"}],"takeaways":[{"slot":"1","text":"synthesized takeaway","highlightIds":["h1"]}]}.';
     const bodyObj = {
       model: String(cfg.model || "llama3.1").trim() || "llama3.1",
@@ -924,6 +967,214 @@
     };
   }
 
+  // ── Conceptual Synthesis & Project Lens Grounding ─────────────────────────
+
+  function buildSynthesisPrompt({ title = "Document", highlights = [], takeaways = [], taxonomy = null, activeProfile = null } = {}) {
+    const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [])
+      .filter((s) => s.enabled !== false);
+    const slotIds = activeSlots.length ? activeSlots.map((s) => String(s.num)) : ["1"];
+    const slotDesc = activeSlots
+      .map((s) => `- Slot "${s.num}": ${s.name}${s.label ? " — " + s.label : ""}`)
+      .join("\n");
+
+    const hasProfile = !!(
+      activeProfile &&
+      typeof activeProfile === "object" &&
+      (String(activeProfile.objective || "").trim() || (Array.isArray(activeProfile.lenses) && activeProfile.lenses.length))
+    );
+
+    const sysLines = [
+      "You are an academic synthesis assistant building a compact conceptual overview from ALREADY-VERIFIED paper highlights.",
+      "Do NOT invent claims or quotes. Rely ONLY on the verified highlights and takeaways provided below.",
+      "",
+      "Active taxonomy slots:",
+      slotDesc || '- Slot "1": General',
+      "",
+      "Produce strictly valid JSON containing:",
+      "1. `thesis`: One crisp 1-2 sentence synthesis of the document's core argument.",
+      "2. `diagramTitle`: Short descriptive title (3-7 words) for a conceptual flow diagram.",
+      "3. `nodes`: 3 to 5 concise concept nodes ({ id, label (<= 32 chars), sublabel (<= 48 chars), slot (exact active slot ID) }).",
+      "4. `edges`: 2 to 6 directed relationships between node IDs ({ from, to, label (<= 22 chars) }).",
+    ];
+
+    if (hasProfile) {
+      const pName = String(activeProfile.name || "Research Project").trim();
+      const pObj = String(activeProfile.objective || "").trim();
+      const pLenses = Array.isArray(activeProfile.lenses) ? activeProfile.lenses.filter(Boolean) : [];
+      sysLines.push(
+        `5. \`projectConnections\`: Map ONLY genuine, evidence-backed connections to the user's research profile "${pName}":`
+      );
+      if (pObj) sysLines.push(`   - Overarching Objective: ${pObj}`);
+      if (pLenses.length) sysLines.push(`   - Analytical Lenses: ${pLenses.join(", ")}`);
+      sysLines.push(
+        "   - Every item in `projectConnections` MUST cite 1 or more exact `highlightIds` from the verified list below. Omit any lens that has no real textual support; return [] if nothing genuinely connects."
+      );
+    }
+
+    const hlLines = (Array.isArray(highlights) ? highlights : []).slice(0, 40).map((h) => {
+      const snippet = String(h.text || "").slice(0, 320);
+      return `- [${h.id}] (slot "${h.slot}", p. ${h.pageLabel || "?"}): "${snippet}"${h.reason ? ` — Note: ${h.reason}` : ""}`;
+    });
+    const twLines = (Array.isArray(takeaways) ? takeaways : []).slice(0, 20).map((t) => {
+      const refs = Array.isArray(t.highlightIds) ? t.highlightIds.join(", ") : "";
+      return `- (slot "${t.slot}", refs: ${refs}): ${t.text}`;
+    });
+
+    const userParts = [`Document: ${title}`, "", "Verified Highlights:", hlLines.join("\n") || "(none)"];
+    if (twLines.length) {
+      userParts.push("", "Takeaways:", twLines.join("\n"));
+    }
+
+    const properties = {
+      thesis: { type: "STRING" },
+      diagramTitle: { type: "STRING" },
+      nodes: {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: {
+            id: { type: "STRING" },
+            label: { type: "STRING" },
+            sublabel: { type: "STRING" },
+            slot: { type: "STRING", enum: slotIds },
+          },
+          required: ["id", "label", "slot"],
+        },
+      },
+      edges: {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: {
+            from: { type: "STRING" },
+            to: { type: "STRING" },
+            label: { type: "STRING" },
+          },
+          required: ["from", "to", "label"],
+        },
+      },
+    };
+    const required = ["thesis", "diagramTitle", "nodes", "edges"];
+
+    if (hasProfile) {
+      properties.projectConnections = {
+        type: "ARRAY",
+        items: {
+          type: "OBJECT",
+          properties: {
+            lens: { type: "STRING" },
+            text: { type: "STRING" },
+            highlightIds: { type: "ARRAY", items: { type: "STRING" } },
+          },
+          required: ["lens", "text", "highlightIds"],
+        },
+      };
+      required.push("projectConnections");
+    }
+
+    const jsonExample = hasProfile
+      ? 'Respond ONLY with a single valid JSON object: {"thesis":"...","diagramTitle":"...","nodes":[{"id":"n1","label":"Concept","sublabel":"detail","slot":"1"}],"edges":[{"from":"n1","to":"n2","label":"shapes"}],"projectConnections":[{"lens":"Methodology","text":"Grounded connection","highlightIds":["c0_h1"]}]}.'
+      : 'Respond ONLY with a single valid JSON object: {"thesis":"...","diagramTitle":"...","nodes":[{"id":"n1","label":"Concept","sublabel":"detail","slot":"1"}],"edges":[{"from":"n1","to":"n2","label":"shapes"}]}.';
+
+    return {
+      system: sysLines.join("\n"),
+      user: userParts.join("\n"),
+      schema: { type: "OBJECT", properties, required },
+      jsonExample,
+    };
+  }
+
+  function parseAndValidateSynthesis(rawText, { highlights = [], taxonomy = null, activeProfile = null } = {}) {
+    let s = String(rawText || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(s);
+    if (fence) s = fence[1].trim();
+    const first = s.indexOf("{");
+    const last = s.lastIndexOf("}");
+    if (first === -1 || last === -1 || last < first) {
+      throw new Error("No JSON object found in synthesis response");
+    }
+    const obj = JSON.parse(s.slice(first, last + 1));
+
+    const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [];
+    const activeSlotIds = new Set(slots.filter((sl) => sl.enabled !== false).map((sl) => String(sl.num)));
+    const fallbackSlot = slots[0] ? String(slots[0].num) : "1";
+
+    const thesis = String(obj.thesis || "").replace(/\s+/g, " ").trim().slice(0, 420);
+    const diagramTitle = String(obj.diagramTitle || "Conceptual Synthesis").replace(/\s+/g, " ").trim().slice(0, 80);
+
+    const rawNodes = Array.isArray(obj.nodes) ? obj.nodes : [];
+    const nodes = [];
+    const seenIds = new Set();
+    for (const n of rawNodes) {
+      if (!n || typeof n !== "object") continue;
+      const id = String(n.id || "").trim();
+      const label = String(n.label || "").replace(/\s+/g, " ").trim().slice(0, 60);
+      if (!id || !label || seenIds.has(id)) continue;
+      seenIds.add(id);
+      const rawSlot = String(n.slot || "").trim();
+      const slot = activeSlotIds.has(rawSlot) ? rawSlot : fallbackSlot;
+      const sublabel = String(n.sublabel || "").replace(/\s+/g, " ").trim().slice(0, 90);
+      nodes.push({ id, label, sublabel, slot });
+      if (nodes.length >= 6) break;
+    }
+
+    const rawEdges = Array.isArray(obj.edges) ? obj.edges : [];
+    const edges = [];
+    for (const e of rawEdges) {
+      if (!e || typeof e !== "object") continue;
+      const from = String(e.from || "").trim();
+      const to = String(e.to || "").trim();
+      if (!from || !to || from === to || !seenIds.has(from) || !seenIds.has(to)) continue;
+      const label = String(e.label || "").replace(/\s+/g, " ").trim().slice(0, 40);
+      edges.push({ from, to, label });
+      if (edges.length >= 8) break;
+    }
+
+    const diagram = nodes.length >= 2 ? { title: diagramTitle, nodes, edges } : null;
+
+    const hasProfile = !!(
+      activeProfile &&
+      typeof activeProfile === "object" &&
+      (String(activeProfile.objective || "").trim() || (Array.isArray(activeProfile.lenses) && activeProfile.lenses.length))
+    );
+
+    const verifiedIdSet = new Set((Array.isArray(highlights) ? highlights : []).map((h) => String(h.id)));
+    const validConns = [];
+    let droppedConnections = 0;
+
+    if (hasProfile && Array.isArray(obj.projectConnections)) {
+      for (const item of obj.projectConnections) {
+        if (!item || typeof item !== "object") continue;
+        const text = String(item.text || "").replace(/\s+/g, " ").trim();
+        if (!text) {
+          droppedConnections++;
+          continue;
+        }
+        const refs = Array.isArray(item.highlightIds) ? item.highlightIds : [];
+        const validIds = [];
+        for (const r of refs) {
+          const idStr = String(r || "").trim();
+          if (verifiedIdSet.has(idStr) && !validIds.includes(idStr)) {
+            validIds.push(idStr);
+          }
+        }
+        if (!validIds.length) {
+          droppedConnections++;
+          continue;
+        }
+        const lens = String(item.lens || "Project Lens").replace(/\s+/g, " ").trim().slice(0, 48) || "Project Lens";
+        validConns.push({ lens, text, highlightIds: validIds });
+      }
+    }
+
+    const projectConnections =
+      hasProfile && validConns.length
+        ? { projectTitle: String(activeProfile.name || "Research Project").trim() || "Research Project", items: validConns }
+        : null;
+
+    return { thesis, diagram, projectConnections, droppedConnections };
+  }
+
   // ── Formatters & Utilities ────────────────────────────────────────────────
 
   function escapeHtml(s) {
@@ -948,8 +1199,26 @@
 
   const SUMMARY_START = "<!-- TNT_AI_SUMMARY_START -->";
   const SUMMARY_END = "<!-- TNT_AI_SUMMARY_END -->";
+  const VISUAL_BOOK_LINK_START = "<!-- TNT_VISUAL_BOOK_LINK_START -->";
+  const VISUAL_BOOK_LINK_END = "<!-- TNT_VISUAL_BOOK_LINK_END -->";
 
-  function formatObsidianSummary(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null } = {}) {
+  function upsertVisualBookLinkBanner(doc, bannerContent) {
+    const s = String(doc || "");
+    const block = `${VISUAL_BOOK_LINK_START}\n${String(bannerContent || "").trim()}\n${VISUAL_BOOK_LINK_END}`;
+    const startIdx = s.indexOf(VISUAL_BOOK_LINK_START);
+    const endIdx = s.indexOf(VISUAL_BOOK_LINK_END);
+    if (startIdx !== -1 && endIdx !== -1 && endIdx >= startIdx) {
+      return s.slice(0, startIdx) + block + s.slice(endIdx + VISUAL_BOOK_LINK_END.length);
+    }
+    const fm = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(s);
+    if (fm) {
+      const rest = s.slice(fm[0].length).replace(/^\r?\n+/, "");
+      return `${fm[0]}\n${block}\n\n${rest}`;
+    }
+    return s ? `${block}\n\n${s}` : `${block}\n`;
+  }
+
+  function formatObsidianSummary(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, visualLinks = null } = {}) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -971,9 +1240,29 @@
     metaParts.push(`${(plan.skipped || []).length} skipped`);
     metaParts.push("AI first pass: verify before citing");
 
+    const validVisualLinks = (Array.isArray(visualLinks) ? visualLinks : [])
+      .map((v) => {
+        if (!v || typeof v !== "object") return "";
+        if (v.markdownLink && String(v.markdownLink).trim()) return String(v.markdownLink).trim();
+        if (v.url && String(v.url).trim()) {
+          const lbl = String(v.label || "Visual Output").trim();
+          return `[${lbl}](${String(v.url).trim()})`;
+        }
+        return "";
+      })
+      .filter(Boolean);
+
+    const headerLines = [
+      `> [!info] 📊 AI Taxonomy Summary — ${title}`,
+      `> ${metaParts.join(" · ")}`,
+    ];
+    if (validVisualLinks.length) {
+      headerLines.push(`> **Visual Outputs:** ${validVisualLinks.join(" · ")}`);
+    }
+
     const blocks = [
       SUMMARY_START,
-      `> [!info] 📊 AI Taxonomy Summary — ${title}\n> ${metaParts.join(" · ")}`,
+      headerLines.join("\n"),
     ];
 
     for (const s of slots) {
@@ -1015,6 +1304,28 @@
       blocks.push(lines.join("\n"));
     }
 
+    const projConn = projectConnections || (plan && plan.projectConnections) || null;
+    if (projConn && Array.isArray(projConn.items) && projConn.items.length) {
+      const validItems = projConn.items
+        .map((it) => {
+          const validLinks = (Array.isArray(it.highlightIds) ? it.highlightIds : [])
+            .map((id) => byId.get(id))
+            .filter(Boolean)
+            .map((h) => mkLink(h));
+          if (!validLinks.length) return null;
+          return { lens: it.lens || "Project Lens", text: it.text, links: validLinks };
+        })
+        .filter(Boolean);
+      if (validItems.length) {
+        const pTitle = String(projConn.projectTitle || "Research Objectives").trim();
+        const objLines = [`> [!tnt-objective]+ 🎯 Why It Matters — ${pTitle}`];
+        for (const item of validItems) {
+          objLines.push(`> - **${item.lens}:** ${item.text} (${item.links.join(", ")})`);
+        }
+        blocks.push(objLines.join("\n"));
+      }
+    }
+
     blocks.push(SUMMARY_END);
     return blocks.join("\n\n");
   }
@@ -1029,7 +1340,7 @@
     return s.slice(0, startIdx) + block + s.slice(endIdx + SUMMARY_END.length);
   }
 
-  function formatZoteroSummaryHTML(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null } = {}) {
+  function formatZoteroSummaryHTML(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, visualLinks = null } = {}) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -1053,6 +1364,17 @@
       `<h1>📊 AI Taxonomy Summary — ${escapeHtml(title)}</h1>`,
       `<p>${escapeHtml(metaParts.join(" · "))}</p>`,
     ];
+
+    const validVisualLinks = (Array.isArray(visualLinks) ? visualLinks : [])
+      .filter((v) => v && typeof v === "object" && (v.href || v.url))
+      .map((v) => {
+        const href = String(v.href || v.url).trim();
+        const label = String(v.label || "Visual Output").trim();
+        return `<a href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
+      });
+    if (validVisualLinks.length) {
+      parts.push(`<p><strong>🎨 Visual Outputs:</strong> ${validVisualLinks.join(" · ")}</p>`);
+    }
 
     for (const s of slots) {
       if (includeSet && !includeSet.has(String(s.num))) continue;
@@ -1099,6 +1421,36 @@
         parts.push(`<li><p>“${escapeHtml(h.text)}” ${pageTag}</p>${reasonBlock}</li>`);
       }
       parts.push("</ul></blockquote>");
+    }
+
+    const projConn = projectConnections || (plan && plan.projectConnections) || null;
+    if (projConn && Array.isArray(projConn.items) && projConn.items.length) {
+      const validItems = projConn.items
+        .map((it) => {
+          const refLinks = (Array.isArray(it.highlightIds) ? it.highlightIds : [])
+            .map((id) => byId.get(id))
+            .filter(Boolean)
+            .map((h) => {
+              const href = mkHref(h);
+              const lbl = `(p. ${escapeHtml(h.pageLabel)})`;
+              return href ? `<a href="${escapeHtml(href)}">${lbl}</a>` : lbl;
+            });
+          if (!refLinks.length) return null;
+          return { lens: it.lens || "Project Lens", text: it.text, refLinks };
+        })
+        .filter(Boolean);
+      if (validItems.length) {
+        const pTitle = String(projConn.projectTitle || "Research Objectives").trim();
+        parts.push(
+          `<blockquote><h2><span style="background-color: #eab30830"><span style="color: #D97706">🎯 Why It Matters — ${escapeHtml(pTitle)}</span></span></h2><ul>`
+        );
+        for (const item of validItems) {
+          parts.push(
+            `<li><p><strong>${escapeHtml(item.lens)}:</strong> ${escapeHtml(item.text)} ${item.refLinks.join(" ")}</p></li>`
+          );
+        }
+        parts.push("</ul></blockquote>");
+      }
     }
 
     parts.push("</div>");
@@ -1272,6 +1624,81 @@
     return { keys, version };
   }
 
+  function buildZoteroVisualBookAttachment({ parentKey, title, url, tag = "🎨 Visual Book" } = {}) {
+    const cleanTitle = String(title || "Visual Book").trim();
+    const fullTitle = /^🎨\s*Visual Book/i.test(cleanTitle)
+      ? cleanTitle
+      : `🎨 Visual Book (Excalidraw): ${cleanTitle}`;
+    return {
+      itemType: "attachment",
+      linkMode: "linked_url",
+      parentItem: String(parentKey || "").trim().toUpperCase(),
+      title: fullTitle,
+      url: String(url || "").trim(),
+      tags: tag ? [{ tag: String(tag).trim() }] : [],
+    };
+  }
+
+  async function zoteroGetItem(http, { apiKey, libPrefix, key }) {
+    const res = await zoteroRequest(http, {
+      url: `https://api.zotero.org/${libPrefix}/items/${encodeURIComponent(key)}`,
+      apiKey,
+    });
+    return res.json || JSON.parse(res.text || "{}");
+  }
+
+  async function zoteroUpsertVisualBookAttachment(http, { apiKey, libPrefix, parentKey, title, url, tag = "🎨 Visual Book" } = {}) {
+    const pKey = String(parentKey || "").trim().toUpperCase();
+    if (!pKey) throw new Error("Zotero parentItem key is required to attach Visual Book");
+    const payload = buildZoteroVisualBookAttachment({ parentKey: pKey, title, url, tag });
+
+    const chRes = await zoteroRequest(http, {
+      url: `https://api.zotero.org/${libPrefix}/items/${encodeURIComponent(pKey)}/children?itemType=attachment`,
+      apiKey,
+    });
+    const children = chRes.json || JSON.parse(chRes.text || "[]");
+    const list = Array.isArray(children) ? children : [];
+
+    const hasTargetTag = (d) =>
+      tag && Array.isArray(d.tags) && d.tags.some((t) => t && String(t.tag || "").trim() === String(tag).trim());
+
+    const linkedAtts = list.filter((c) => c && c.data && c.data.linkMode === "linked_url");
+    let existing =
+      linkedAtts.find((c) => String(c.data.url || "").trim() === payload.url) ||
+      linkedAtts.find((c) => String(c.data.title || "").trim() === payload.title) ||
+      linkedAtts.find((c) => hasTargetTag(c.data));
+
+    if (existing) {
+      const d = existing.data;
+      const alreadyHasTag = !tag || hasTargetTag(d);
+      if (String(d.url || "").trim() === payload.url && String(d.title || "").trim() === payload.title && alreadyHasTag) {
+        return { action: "unchanged", key: existing.key || d.key || "" };
+      }
+      const nextTags = Array.isArray(d.tags) ? d.tags.map((t) => Object.assign({}, t)) : [];
+      if (tag && !alreadyHasTag) nextTags.push({ tag: String(tag).trim() });
+      const ver = existing.version != null ? existing.version : d.version;
+      const headers = { "Content-Type": "application/json" };
+      if (ver !== undefined && ver !== null && String(ver) !== "") {
+        headers["If-Unmodified-Since-Version"] = String(ver);
+      }
+      await zoteroRequest(http, {
+        url: `https://api.zotero.org/${libPrefix}/items/${encodeURIComponent(existing.key || d.key)}`,
+        method: "PATCH",
+        apiKey,
+        headers,
+        body: JSON.stringify({
+          title: payload.title,
+          url: payload.url,
+          tags: nextTags,
+        }),
+      });
+      return { action: "updated", key: existing.key || d.key || "" };
+    }
+
+    const created = await zoteroCreateItems(http, { apiKey, libPrefix, items: [payload] });
+    return { action: "created", key: created[0] || "" };
+  }
+
   async function zoteroDeleteItems(http, { apiKey, libPrefix, keys, version }) {
     const list = Array.isArray(keys) ? keys : [];
     let currentVersion = version;
@@ -1304,6 +1731,9 @@
     resolveTaxonomy,
     parsePaletteJSON,
     buildPaletteJSON,
+    normalizeResearchProfiles,
+    buildObjectivesJSON,
+    parseObjectivesJSON,
     itemsFromTextContent,
     itemsFromZoteroPageData,
     normalizeKey,
@@ -1317,6 +1747,8 @@
     effectiveChunkOpts,
     chunkPages,
     buildPrompt,
+    buildSynthesisPrompt,
+    parseAndValidateSynthesis,
     buildGeminiRequest,
     extractGeminiText,
     buildOpenAIRequest,
@@ -1329,16 +1761,22 @@
     sanitizeFileName,
     SUMMARY_START,
     SUMMARY_END,
+    VISUAL_BOOK_LINK_START,
+    VISUAL_BOOK_LINK_END,
+    upsertVisualBookLinkBanner,
     formatObsidianSummary,
     upsertSummaryBlock,
     formatZoteroSummaryHTML,
     buildWebAnnotation,
+    buildZoteroVisualBookAttachment,
     parseZotLitIndexedKey,
     zoteroGetKeyInfo,
+    zoteroGetItem,
     libPrefixFor,
     zoteroFindPdfAttachment,
     zoteroDownloadFile,
     zoteroCreateItems,
+    zoteroUpsertVisualBookAttachment,
     zoteroListTaggedChildKeys,
     zoteroDeleteItems,
   };

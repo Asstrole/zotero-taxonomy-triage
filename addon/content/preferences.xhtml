@@ -13,6 +13,11 @@
     #tpt-prefpane input.tpt-name { width: 10em; }
     #tpt-prefpane input.tpt-label { width: 26em; }
     #tpt-prefpane input.tpt-key { width: 24em; }
+    #tpt-prefpane .tpt-profile-card { margin-block: 6px; padding: 8px 10px; border-radius: 6px; border: 1px solid rgba(128, 128, 128, 0.35); background: rgba(128, 128, 128, 0.06); }
+    #tpt-prefpane .tpt-profile-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+    #tpt-prefpane .tpt-profile-head input { flex: 1; font-weight: 600; }
+    #tpt-prefpane .tpt-profile-card textarea { width: 100%; min-height: 52px; margin-bottom: 6px; box-sizing: border-box; }
+    #tpt-prefpane .tpt-profile-card input.tpt-profile-lenses { width: 100%; box-sizing: border-box; }
   </html:style>
 
   <groupbox>
@@ -110,6 +115,53 @@
     </html:div>
     <checkbox label="Prefix annotation comments with [AI]" preference="extensions.taxonomy-triage.comment.prefix" native="true"/>
     <checkbox label="Close background reader tab automatically after extraction" preference="extensions.taxonomy-triage.closeReaderAfter" native="true"/>
-    <checkbox label="Show 🧠 Analyze PDF button in PDF Reader toolbar" preference="extensions.taxonomy-triage.toolbar.button" native="true"/>
+    <checkbox label="Show 🧠 Analyze PDF &amp; 🎨 Visual Board buttons in PDF Reader toolbar" preference="extensions.taxonomy-triage.toolbar.button" native="true"/>
+  </groupbox>
+
+  <groupbox>
+    <label><html:h2>Visual Boards, PDF Export &amp; Obsidian Bridge</html:h2></label>
+    <html:div class="tpt-hint">
+      Attach standalone pure-vector Visual Books (.pdf, opens natively in Zotero's PDF viewer) and/or Visual Taxonomy Boards (.svg) directly onto Zotero items with zero Obsidian required. When an Obsidian vault name is configured (here or in Taxonomy Note-Taker), 1-click Excalidraw Visual Book launching is also enabled.
+    </html:div>
+    <checkbox label="Attach Shareable Visual Book (.pdf) by default" preference="extensions.taxonomy-triage.visualBoard.pdfDefault" native="true"/>
+    <checkbox label="Attach Visual Taxonomy Board (.svg) by default" preference="extensions.taxonomy-triage.visualBoard.svgDefault" native="true"/>
+    <checkbox label="Generate AI Conceptual Synthesis mini-diagram (Core Thesis + concept flow)" preference="extensions.taxonomy-triage.visualBoard.generateDiagram" native="true"/>
+    <html:div class="tpt-row">
+      <label value="Default visual layout:"/>
+      <menulist preference="extensions.taxonomy-triage.visualBoard.layout" native="true">
+        <menupopup>
+          <menuitem value="bento" label="Scholarly Bento Dashboard"/>
+          <menuitem value="radial" label="Concept-Flow Hub (Mind-Map)"/>
+          <menuitem value="flow" label="Research Arc Storyboard (Horizontal Lanes)"/>
+        </menupopup>
+      </menulist>
+      <label value="Default theme:"/>
+      <menulist preference="extensions.taxonomy-triage.visualBoard.theme" native="true">
+        <menupopup>
+          <menuitem value="dark" label="Dark canvas"/>
+          <menuitem value="light" label="Light paper canvas"/>
+        </menupopup>
+      </menulist>
+    </html:div>
+    <html:div class="tpt-row">
+      <label value="Obsidian vault name (optional override):"/>
+      <html:input type="text" style="width: 18em" placeholder="Auto-detects from Taxonomy Note-Taker" preference="extensions.taxonomy-triage.obsidian.vault"/>
+    </html:div>
+  </groupbox>
+
+  <groupbox>
+    <label><html:h2>Research Objectives / Project Lenses (Optional)</html:h2></label>
+    <html:div class="tpt-hint">
+      Define one or more research project profiles. When active, synthesis maps ONLY verbatim-verified highlights onto your stated objectives and lenses inside a dedicated 🎯 Why It Matters section in both summary notes and Visual Books (empty by default).
+    </html:div>
+    <html:div class="tpt-row">
+      <label value="Active research profile:"/>
+      <html:select id="tpt-active-profile-select"></html:select>
+      <button id="tpt-add-profile" label="+ Add Profile"/>
+      <button id="tpt-export-objectives" label="Copy Objectives JSON"/>
+      <button id="tpt-import-objectives" label="Import Objectives JSON…"/>
+    </html:div>
+    <html:div id="tpt-profiles-container"></html:div>
+    <html:div id="tpt-objectives-status" class="tpt-status" hidden="true"></html:div>
   </groupbox>
 </vbox>

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.2.0 — 2026-12-13
+
+- **Standalone Pure-Vector SVG Visual Boards (`.svg`) & Shareable PDF Visual Books (`.pdf`):** Bundled shared byte-identical `visual-book-core.js` inside Zotero 7 (zero Obsidian required!). Attach infinitely sharp vector `.pdf` Visual Books (tagged `#ai-visual-board-pdf`, opens natively in Zotero's built-in PDF viewer) and/or `.svg` Visual Taxonomy Boards (tagged `#ai-visual-board`) across 3 topologies (**Scholarly Bento**, **Concept Hub**, **Research Flow**) and **Dark / Light** themes with idempotent re-run replacement.
+- **Visual Output Links Inside `📊 AI Taxonomy Summary` Notes:** Automatically inserts a clickable **🎨 Visual Outputs** link bar directly beneath the summary title linking to attached `.pdf` (`zotero://open-pdf/...`), `.svg` (`zotero://select/...`), and any existing Obsidian Excalidraw Visual Book (`obsidian://open?...`).
+- **Offline Annotation Visual Board / PDF Builder (Zero AI):** Added right-click and PDF Reader toolbar (`🎨`) actions to render existing PDF highlights & notes directly into a standalone `.pdf` / `.svg` Visual Book without calling any LLM.
+- **Research Objectives / Project Lenses:** Added opt-in Research Profiles settings (empty by default, 1-click Objectives JSON copy/import matching Obsidian `1.2.x`) mapping only verbatim-verified highlights into a dedicated **🎯 Why It Matters** panel.
+- **1-Click Zotero → Obsidian Excalidraw Bridge:** Auto-detects Obsidian vault name (own override or fallback to Taxonomy Note-Taker) and adds 1-click **🎨 Open Visual Book in Obsidian** / **🎨 Generate Excalidraw Visual Book in Obsidian…** (`obsidian://taxonomy-triage?action=visual-book&...`) across library menus, PDF Reader, and Preview dialog.
+
 ## v1.1.1 — 2026-12-13
 
 - **Updated Default Gemini Model (`gemini-3.5-flash-lite`):** Switched the default Gemini model ID from deprecated `gemini-2.5-flash` (which returns HTTP 404 for new Google AI Studio keys) to `gemini-3.5-flash-lite`, synced byte-identical `triage-core.js`, and updated the API key placeholder to reflect both `AIza...` and `AQ....` Google AI Studio keys.
