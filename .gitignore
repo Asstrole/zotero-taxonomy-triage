@@ -1,0 +1,5 @@
+*.xpi
+.pii-patterns
+__pycache__/
+*.bak
+.vscode/

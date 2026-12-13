@@ -1,0 +1,20 @@
+{
+  "manifest_version": 2,
+  "name": "Taxonomy PDF Triage",
+  "version": "1.0.0",
+  "description": "Optional, verbatim-grounded AI first-pass PDF highlighter and colored visual summary note builder with dynamic semantic taxonomy inheritance and 1-click rollback.",
+  "homepage_url": "https://github.com/Asstrole/zotero-taxonomy-triage",
+  "author": "Asstrole",
+  "icons": {
+    "48": "content/icons/icon.svg",
+    "96": "content/icons/icon.svg"
+  },
+  "applications": {
+    "zotero": {
+      "id": "zotero-taxonomy-triage@asstrole",
+      "update_url": "https://raw.githubusercontent.com/Asstrole/zotero-taxonomy-triage/main/update.json",
+      "strict_min_version": "6.999",
+      "strict_max_version": "10.*"
+    }
+  }
+}

@@ -118,6 +118,47 @@ describe("triage-core", () => {
     assert.ok(rects.every((r) => r[2] < 306));
   });
 
+  it("treats wide same-baseline spaceAfter gaps in Zotero pageData chars as column breaks", () => {
+    const mkRowChars = (leftStr, rightStr, y) => {
+      const chars = [];
+      for (let i = 0; i < leftStr.length; i++) {
+        const isLast = i === leftStr.length - 1;
+        chars.push({
+          u: leftStr[i],
+          rect: [54 + i * 5, y, 54 + (i + 1) * 5, y + 10],
+          spaceAfter: isLast,
+          lineBreakAfter: false,
+        });
+      }
+      for (let i = 0; i < rightStr.length; i++) {
+        const isLast = i === rightStr.length - 1;
+        chars.push({
+          u: rightStr[i],
+          rect: [318 + i * 5, y, 318 + (i + 1) * 5, y + 10],
+          spaceAfter: false,
+          lineBreakAfter: isLast,
+        });
+      }
+      return chars;
+    };
+    const chars = [
+      ...mkRowChars("Left column row one starts here", "Right column row one text", 700),
+      ...mkRowChars("and finishes cleanly on row two.", "Right column row two text.", 687),
+    ];
+    const page = {
+      pageIndex: 1,
+      label: "102",
+      view: [0, 0, 612, 792],
+      items: core.itemsFromZoteroPageData({ chars }),
+    };
+    const m = core.matchQuote(page, "Left column row one starts here and finishes cleanly on row two.");
+    assert.ok(m);
+    assert.equal(m.order, "columns");
+    const rects = core.rectsForItems(page.items, m.itemIdxs);
+    assert.equal(rects.length, 2);
+    assert.ok(rects.every((r) => r[2] < 306));
+  });
+
   it("returns null for fabricated or too-short quotes", () => {
     const page = makeLinePage(0, "1", [
       { str: "Observed participant trust increased across neighborhood plots.", x: 54, y: 700 },

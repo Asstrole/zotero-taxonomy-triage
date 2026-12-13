@@ -1,0 +1,114 @@
+<vbox id="tpt-prefpane" onload="window.TaxonomyTriagePrefs &amp;&amp; window.TaxonomyTriagePrefs.init()"
+      xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+      xmlns:html="http://www.w3.org/1999/xhtml">
+  <html:style>
+    #tpt-prefpane .tpt-privacy { margin-block: 4px 8px; padding: 8px 10px; border-radius: 5px; background: rgba(46, 168, 229, 0.10); font-size: 0.92em; line-height: 1.4; }
+    #tpt-prefpane .tpt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-block: 4px; }
+    #tpt-prefpane .tpt-hint { opacity: 0.78; font-size: 0.9em; margin-block: 2px 6px; }
+    #tpt-prefpane .tpt-status { margin-top: 6px; padding: 6px 8px; border-radius: 5px; background: rgba(95, 178, 54, 0.14); font-size: 0.92em; }
+    #tpt-prefpane table { border-collapse: collapse; margin-block: 6px; width: 100%; }
+    #tpt-prefpane th { text-align: start; font-weight: 600; padding: 4px 8px 4px 0; }
+    #tpt-prefpane td { padding: 3px 8px 3px 0; vertical-align: middle; }
+    #tpt-prefpane input[type="color"] { width: 38px; height: 24px; padding: 0; border: none; background: none; }
+    #tpt-prefpane input.tpt-name { width: 10em; }
+    #tpt-prefpane input.tpt-label { width: 26em; }
+    #tpt-prefpane input.tpt-key { width: 24em; }
+  </html:style>
+
+  <groupbox>
+    <label><html:h2>Privacy &amp; Bring-Your-Own-Key (BYOK) Provider</html:h2></label>
+    <html:div class="tpt-privacy">
+      PDF text is sent to your chosen endpoint <html:strong>only</html:strong> when you explicitly click Analyze PDF. Nothing runs automatically in the background. To keep documents 100% local, choose OpenAI-Compatible and point Base URL to Ollama (<html:code>http://localhost:11434/v1</html:code>) or LM Studio. Zotero stores extension preferences (including API keys) in your profile's <html:code>prefs.js</html:code> file.
+    </html:div>
+
+    <html:div class="tpt-row">
+      <label value="AI provider:"/>
+      <menulist id="tpt-provider-select" preference="extensions.taxonomy-triage.provider" native="true">
+        <menupopup>
+          <menuitem value="gemini" label="Google Gemini API"/>
+          <menuitem value="openai" label="OpenAI-compatible / Local Ollama / LM Studio"/>
+        </menupopup>
+      </menulist>
+      <button id="tpt-test-conn" label="Test connection"/>
+    </html:div>
+
+    <html:div class="tpt-row">
+      <label value="Gemini API key:"/>
+      <html:input type="password" class="tpt-key" placeholder="AIza..." preference="extensions.taxonomy-triage.gemini.apiKey"/>
+      <label value="Gemini model:"/>
+      <html:input type="text" style="width: 14em" preference="extensions.taxonomy-triage.gemini.model"/>
+    </html:div>
+
+    <html:div class="tpt-row">
+      <label value="OpenAI-compatible Base URL:"/>
+      <html:input type="text" style="width: 18em" preference="extensions.taxonomy-triage.openai.baseURL"/>
+      <label value="Model:"/>
+      <html:input type="text" style="width: 12em" preference="extensions.taxonomy-triage.openai.model"/>
+    </html:div>
+    <html:div class="tpt-row">
+      <label value="OpenAI-compatible API key (optional for Ollama):"/>
+      <html:input type="password" class="tpt-key" placeholder="Leave empty for local Ollama" preference="extensions.taxonomy-triage.openai.apiKey"/>
+      <checkbox label="Send response_format: json_object" preference="extensions.taxonomy-triage.openai.jsonMode" native="true"/>
+    </html:div>
+    <html:div id="tpt-conn-status" class="tpt-status" hidden="true"></html:div>
+  </groupbox>
+
+  <groupbox>
+    <label><html:h2>Semantic Taxonomy Palette</html:h2></label>
+    <html:div class="tpt-row">
+      <label value="Palette source:"/>
+      <menulist id="tpt-palette-source" preference="extensions.taxonomy-triage.palette.source" native="true">
+        <menupopup>
+          <menuitem value="auto" label="Auto-inherit from Taxonomy Note-Taker (fallback to built-in)"/>
+          <menuitem value="own" label="Use built-in / custom palette below"/>
+        </menupopup>
+      </menulist>
+      <button id="tpt-export-palette" label="Copy Palette JSON"/>
+      <button id="tpt-import-palette" label="Import Palette JSON…"/>
+      <button id="tpt-reset-palette" label="Reset Defaults"/>
+    </html:div>
+    <html:div id="tpt-palette-source-note" class="tpt-hint"></html:div>
+
+    <html:table>
+      <html:thead>
+        <html:tr>
+          <html:th>Use</html:th>
+          <html:th>Slot</html:th>
+          <html:th>Color</html:th>
+          <html:th>Name</html:th>
+          <html:th>Semantic meaning</html:th>
+        </html:tr>
+      </html:thead>
+      <html:tbody id="tpt-taxonomy-tbody"></html:tbody>
+    </html:table>
+    <html:div id="tpt-palette-status" class="tpt-status" hidden="true"></html:div>
+  </groupbox>
+
+  <groupbox>
+    <label><html:h2>Chunking, Extraction &amp; Highlight Isolation</html:h2></label>
+    <html:div class="tpt-row">
+      <label value="Pages per chunk:"/>
+      <html:input type="number" min="1" max="50" style="width: 4.5em" preference="extensions.taxonomy-triage.chunk.pages"/>
+      <label value="Overlap pages:"/>
+      <html:input type="number" min="0" max="10" style="width: 4.5em" preference="extensions.taxonomy-triage.chunk.overlap"/>
+      <label value="Max chars/chunk:"/>
+      <html:input type="number" min="1000" max="500000" style="width: 6.5em" preference="extensions.taxonomy-triage.chunk.maxChars"/>
+      <label value="Max highlights/page:"/>
+      <html:input type="number" min="1" max="10" style="width: 4.5em" preference="extensions.taxonomy-triage.maxPerPage"/>
+    </html:div>
+    <html:div class="tpt-row">
+      <label value="AI annotation tag:"/>
+      <html:input type="text" style="width: 11em" preference="extensions.taxonomy-triage.tag"/>
+      <label value="Coordinate engine:"/>
+      <menulist preference="extensions.taxonomy-triage.engine" native="true">
+        <menupopup>
+          <menuitem value="auto" label="Auto (Zotero pageData, fallback textContent)"/>
+          <menuitem value="pageData" label="Zotero pageData only"/>
+          <menuitem value="textContent" label="Standard PDF.js getTextContent"/>
+        </menupopup>
+      </menulist>
+    </html:div>
+    <checkbox label="Prefix annotation comments with [AI]" preference="extensions.taxonomy-triage.comment.prefix" native="true"/>
+    <checkbox label="Close background reader tab automatically after extraction" preference="extensions.taxonomy-triage.closeReaderAfter" native="true"/>
+  </groupbox>
+</vbox>

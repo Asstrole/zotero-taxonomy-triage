@@ -1,0 +1,19 @@
+{
+  "addons": {
+    "zotero-taxonomy-triage@asstrole": {
+      "updates": [
+        {
+          "version": "1.0.0",
+          "update_link": "https://github.com/Asstrole/zotero-taxonomy-triage/releases/download/v1.0.0/zotero-taxonomy-triage.xpi",
+          "update_hash": "sha512:288fe9d0d763e5474664cd048809b678e1f39e4638ccfc48011a986a2450d96de8e5b8017357915b13edf860d166dfbfd9ef8fbee0eb38a56ed5c0f036d0896c",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "6.999",
+              "strict_max_version": "10.*"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

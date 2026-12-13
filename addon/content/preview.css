@@ -1,0 +1,126 @@
+html, body, #tpt-preview-root {
+  margin: 0;
+  padding: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  color: #e2e4ea;
+  background: #1b1f27;
+}
+
+#tpt-preview-root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  height: 100vh;
+  box-sizing: border-box;
+}
+
+#tpt-preview-title {
+  margin: 0;
+  font-size: 16px;
+}
+
+#tpt-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tpt-pill {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #252b36;
+  border: 1px solid #353d4b;
+}
+
+#tpt-slots-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tpt-card {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #252b36;
+  border: 1px solid #353d4b;
+}
+
+.tpt-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+
+.tpt-swatch {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.tpt-card-label {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #a6adbb;
+}
+
+.tpt-quotes {
+  margin: 6px 0 0 18px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.tpt-quotes li {
+  margin-bottom: 4px;
+}
+
+.tpt-muted {
+  color: #a6adbb;
+}
+
+#tpt-skipped-details {
+  font-size: 12px;
+  color: #a6adbb;
+}
+
+#tpt-skipped-list {
+  max-height: 110px;
+  overflow-y: auto;
+  margin: 6px 0 0 16px;
+  padding: 0;
+}
+
+#tpt-actions-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid #353d4b;
+}
+
+#tpt-actions-row button {
+  padding: 6px 12px;
+  border-radius: 5px;
+  border: 1px solid #424b5c;
+  background: #2c3340;
+  color: #e2e4ea;
+  cursor: pointer;
+}
+
+#tpt-actions-row button.tpt-primary {
+  background: #2ea8e5;
+  border-color: #2ea8e5;
+  color: #0e141b;
+  font-weight: 600;
+}
+
+#tpt-actions-row button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

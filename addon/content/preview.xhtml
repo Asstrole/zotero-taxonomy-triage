@@ -1,0 +1,26 @@
+<window id="tpt-preview-window"
+        title="Taxonomy PDF Triage — Preview"
+        onload="window.TaxonomyTriagePreview &amp;&amp; window.TaxonomyTriagePreview.init()"
+        xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+        xmlns:html="http://www.w3.org/1999/xhtml">
+  <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/preview.css"/>
+  <html:div id="tpt-preview-root">
+    <html:h2 id="tpt-preview-title">Taxonomy PDF Triage — Preview</html:h2>
+    <html:div id="tpt-stats-row">
+      <html:span class="tpt-pill">Pages scanned: <html:strong id="tpt-stat-pages">0</html:strong></html:span>
+      <html:span class="tpt-pill">Verified: <html:strong id="tpt-stat-verified">0</html:strong></html:span>
+      <html:span class="tpt-pill">Skipped: <html:strong id="tpt-stat-skipped">0</html:strong></html:span>
+    </html:div>
+    <html:div id="tpt-slots-list"></html:div>
+    <html:details id="tpt-skipped-details">
+      <html:summary id="tpt-skipped-summary">Skipped / unverified proposals (0)</html:summary>
+      <html:ul id="tpt-skipped-list"></html:ul>
+    </html:details>
+    <html:div id="tpt-actions-row">
+      <html:button id="tpt-btn-cancel" type="button">Cancel</html:button>
+      <html:button id="tpt-btn-summary" type="button">Build Colored Summary Only (No PDF Highlights)</html:button>
+      <html:button id="tpt-btn-apply" type="button" class="tpt-primary">Apply Highlights + Build Colored Summary</html:button>
+    </html:div>
+  </html:div>
+  <html:script src="chrome://taxonomy-triage/content/preview.js"></html:script>
+</window>

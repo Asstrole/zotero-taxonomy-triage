@@ -216,6 +216,13 @@
       const r = Array.isArray(ch.rect) && ch.rect.length >= 4
         ? [Number(ch.rect[0]) || 0, Number(ch.rect[1]) || 0, Number(ch.rect[2]) || 0, Number(ch.rect[3]) || 0]
         : [0, 0, 0, 0];
+      if (out.length > 0 && raw.trim().length > 0) {
+        const prev = out[out.length - 1];
+        const h = Math.max(r[3] - r[1], prev.rect[3] - prev.rect[1]) || 10;
+        if (prev.sep !== "\n" && Math.abs(r[1] - prev.rect[1]) <= 0.5 * h && (r[0] - prev.rect[2]) > 1.5 * h) {
+          prev.sep = "\n";
+        }
+      }
       const item = { str: raw, rect: r, sep };
       if (typeof ch.offset === "number") item.offset = ch.offset;
       out.push(item);

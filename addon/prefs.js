@@ -1,0 +1,57 @@
+// Default preferences for Taxonomy PDF Triage (extensions.taxonomy-triage.*)
+
+// ── AI Provider (Bring Your Own Key) ────────────────────────────────────────
+// "gemini" | "openai"
+pref("extensions.taxonomy-triage.provider", "gemini");
+pref("extensions.taxonomy-triage.gemini.apiKey", "");
+pref("extensions.taxonomy-triage.gemini.model", "gemini-2.5-flash");
+
+pref("extensions.taxonomy-triage.openai.baseURL", "http://localhost:11434/v1");
+pref("extensions.taxonomy-triage.openai.apiKey", "");
+pref("extensions.taxonomy-triage.openai.model", "llama3.1");
+pref("extensions.taxonomy-triage.openai.jsonMode", true);
+
+// ── Semantic Taxonomy ───────────────────────────────────────────────────────
+// "auto" | "own"
+pref("extensions.taxonomy-triage.palette.source", "auto");
+pref("extensions.taxonomy-triage.slots.enabled", "1,2,3,4,5,6,7,8,9");
+
+pref("extensions.taxonomy-triage.color.1.hex", "#FFD400");
+pref("extensions.taxonomy-triage.color.1.name", "Yellow");
+pref("extensions.taxonomy-triage.color.1.label", "Noteworthy, Emphasis, Important, Directives");
+pref("extensions.taxonomy-triage.color.2.hex", "#F19837");
+pref("extensions.taxonomy-triage.color.2.name", "Orange");
+pref("extensions.taxonomy-triage.color.2.label", "Questions, Ethics, Conflict, Doubt, Ambiguity, Speculation");
+pref("extensions.taxonomy-triage.color.3.hex", "#FF6666");
+pref("extensions.taxonomy-triage.color.3.name", "Red");
+pref("extensions.taxonomy-triage.color.3.label", "Reserved, Consequential Emphasis, Imperatives");
+pref("extensions.taxonomy-triage.color.4.hex", "#5FB236");
+pref("extensions.taxonomy-triage.color.4.name", "Green");
+pref("extensions.taxonomy-triage.color.4.label", "Results, Findings, Assertions, Outcomes, Effects");
+pref("extensions.taxonomy-triage.color.5.hex", "#2EA8E5");
+pref("extensions.taxonomy-triage.color.5.name", "Blue");
+pref("extensions.taxonomy-triage.color.5.label", "Framework, Theories, Concepts, Variables, Terms");
+pref("extensions.taxonomy-triage.color.6.hex", "#9956BE");
+pref("extensions.taxonomy-triage.color.6.name", "Deep Violet");
+pref("extensions.taxonomy-triage.color.6.label", "Purpose, Methods, Procedures, Research Questions, Hypotheses");
+pref("extensions.taxonomy-triage.color.7.hex", "#E56EEE");
+pref("extensions.taxonomy-triage.color.7.name", "Bright Magenta");
+pref("extensions.taxonomy-triage.color.7.label", "Knowledge Gaps, Further Research");
+pref("extensions.taxonomy-triage.color.8.hex", "#7E8386");
+pref("extensions.taxonomy-triage.color.8.name", "Slate Gray");
+pref("extensions.taxonomy-triage.color.8.label", "Manavelins, Literature Abstracts, Archival Context");
+pref("extensions.taxonomy-triage.color.9.hex", "#FFFFFF");
+pref("extensions.taxonomy-triage.color.9.name", "Pure White");
+pref("extensions.taxonomy-triage.color.9.label", "Crisp White Standout Emphasis");
+
+// ── Chunking & Highlight Behavior ───────────────────────────────────────────
+pref("extensions.taxonomy-triage.chunk.pages", 8);
+pref("extensions.taxonomy-triage.chunk.overlap", 1);
+pref("extensions.taxonomy-triage.chunk.maxChars", 60000);
+pref("extensions.taxonomy-triage.maxPerPage", 2);
+
+pref("extensions.taxonomy-triage.tag", "#ai-first-pass");
+pref("extensions.taxonomy-triage.comment.prefix", true);
+// "auto" | "pageData" | "textContent"
+pref("extensions.taxonomy-triage.engine", "auto");
+pref("extensions.taxonomy-triage.closeReaderAfter", true);
