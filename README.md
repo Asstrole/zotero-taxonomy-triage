@@ -1,11 +1,13 @@
 <h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Zotero 7+</h1>
 
-Optional, **verbatim-grounded AI first-pass PDF auto-highlighter** and **colored visual summary note builder** for Zotero 7+. Reads your live custom color taxonomy from **[Taxonomy Note-Taker](https://github.com/Asstrole/zotero-taxonomy-notetaker)** (or falls back to a built-in 9-slot scholarly palette), verifies every proposed quote word-for-word against PDF.js text-layer coordinates, shows a **Preview-First** dialog before writing anything, tags AI highlights with `#ai-first-pass` for 1-click rollback, and builds colored `📊 AI Taxonomy Summary` child notes with clickable `zotero://open-pdf/...` page/annotation back-links.
+Optional, **verbatim-grounded AI first-pass PDF auto-highlighter**, **colored visual summary note builder**, and **standalone pure-vector Visual Board (`.svg`) & Shareable PDF Visual Book (`.pdf`) generator** for Zotero 7+ (zero Obsidian required). Reads your live custom color taxonomy from **[Taxonomy Note-Taker](https://github.com/Asstrole/zotero-taxonomy-notetaker)** (or falls back to a built-in 9-slot scholarly palette), verifies every proposed quote word-for-word against PDF.js text-layer coordinates, supports opt-in **Research Objectives / Project Lenses**, attaches crisp standalone `.pdf` and/or `.svg` Visual Books directly to your Zotero items, links all visual outputs inside `📊 AI Taxonomy Summary` child notes, builds **100% Offline Visual Boards from existing PDF annotations**, and optionally launches **1-click Obsidian Excalidraw Visual Books**.
 
 > **Companion Research Suite:**
-> - **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)** — keyboard-first semantic note palette, note fonts (`F`), colored summary box styling, and 1-click Obsidian launch.
-> - **[Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage)** — identical verbatim-grounded AI triage engine (`triage-core.js`) for Obsidian vault PDFs, ZotLit, and ZotFlow.
+> - **[Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker)** — keyboard-first semantic note palette with customizable truncated swatches & tools, note fonts (`F`), colored summary box styling, and 1-click Obsidian launch.
+> - **[Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage)** — identical verbatim-grounded AI triage & Visual Book engine (`triage-core.js` + `visual-book-core.js`) with native Excalidraw + Shareable PDF Visual Books.
 > - **[Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker)** & **[ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge)** — complete cross-app Zotero 7 ⇄ Obsidian research workflow.
+
+![Standalone Zotero 7 Visual Taxonomy Board](docs/visual-board-svg.svg)
 
 ![Verbatim-Grounded AI PDF Triage Pipeline](docs/workflow.svg)
 
@@ -18,10 +20,14 @@ Optional, **verbatim-grounded AI first-pass PDF auto-highlighter** and **colored
 | **Zero External Dependencies** | Pure JavaScript using Zotero's built-in PDF.js text layer (`getPageData` primary + `getTextContent` fallback) and `Zotero.HTTP.request`. Zero Python, zero native binaries; works identically on Windows, macOS, and Linux. |
 | **Dynamic Taxonomy Discovery** | Automatically inherits your live custom hex colors, slot names, and semantic meanings from [Taxonomy Note-Taker](https://github.com/Asstrole/zotero-taxonomy-notetaker) when installed (blank slots omitted), or uses the built-in 9-slot scholarly palette with full `{ version: 1, slots: { ... } }` Palette JSON import/export. |
 | **Hard Verbatim Grounding** | Normalizes ligatures (`fi`/`fl`), curly quotes, soft hyphens, and line-wrap hyphens, then matches each LLM quote against the PDF's actual text layer with two-column reading-order fallback. Mis-paged quotes are relocated automatically; any unverified or fabricated quote is dropped. |
-| **3 Convenient Entrypoints** | Launch from the **Library item right-click menu**, the **PDF Reader right-click / annotation context menu**, or the 1-click **`🧠` PDF Reader toolbar button** (right next to Taxonomy Note-Taker's `📊` button). |
-| **Preview-First Dialog** | Inspect verified highlights grouped by color, check dropped/unverified counts, toggle individual categories on or off, and choose **Apply Highlights + Build Colored Summary**, **Build Colored Summary Only (No Highlights)**, or **Cancel**. |
+| **Standalone Visual Boards (`.svg`) & Shareable PDF Visual Books (`.pdf`)** | Zero Obsidian required! Attach crisp, zero-overlap pure-vector **Shareable PDF Visual Books (`.pdf`, `#ai-visual-board-pdf`)** — opening natively inside Zotero's built-in PDF viewer and shareable anywhere — and/or **SVG Visual Boards (`.svg`, `#ai-visual-board`)** directly to parent items in 3 topologies (**Scholarly Bento**, **Concept Hub**, **Research Flow**) × 2 themes (**Dark** / **Light**), replacing prior boards idempotently. |
+| **100% Offline Visual Boards (Zero AI)** | Click the **`🎨`** PDF Reader toolbar button or right-click any PDF/item → **🎨 Build Offline Visual Book (PDF / SVG) from Existing Annotations** to generate standalone PDF/SVG Visual Books from your manual PDF annotations with zero LLM calls. |
+| **Research Objectives / Project Lenses** | Opt-in project profiles (empty by default, JSON syncable with Obsidian) generate a grounded **🎯 Why It Matters** panel inside both `📊 AI Taxonomy Summary` child notes and Visual Boards/PDFs — strictly dropping any lens without surviving verified highlights. |
+| **1-Click Obsidian Excalidraw Bridge** | Automatically detects your configured Obsidian vault (with fallback to Taxonomy Note-Taker's vault setting) to offer **🎨 Open Visual Book in Obsidian** (when linked) or **🎨 Generate Excalidraw Visual Book in Obsidian…** via `obsidian://taxonomy-triage`. |
+| **3 Convenient Entrypoints** | Launch AI triage or offline Visual Boards from the **Library item right-click menu**, the **PDF Reader right-click / annotation context menu**, or the **`🧠` (AI Triage)** and **`🎨` (Offline Visual Book)** PDF Reader toolbar buttons. |
+| **Preview-First Dialog** | Inspect verified highlights grouped by color, check dropped/unverified counts, toggle individual categories, pick a Research Objective profile, choose **`.pdf` / `.svg` Visual Board layout & theme**, and click **Apply Highlights + Build Summary**, **Build Summary Only**, or **🎨 Visual Book Only**. |
 | **Strict Isolation & 1-Click Rollback** | Every AI-created highlight carries `#ai-first-pass` (customizable) and an optional `[AI]` comment prefix. Click **🧹 Clear `[AI]` First-Pass Highlights on This PDF** anytime to delete only `#ai-first-pass` highlights while leaving all manual highlights untouched. |
-| **Colored Visual Summary Child Notes** | Creates or idempotently updates `📊 AI Taxonomy Summary — <Title>` using colored `<blockquote>` category banners (matching Taxonomy Note-Taker v1.3.0 styling), synthesized takeaways, verbatim quotes, `[AI]` rationales, and clickable `zotero://open-pdf/...&annotation=` links. |
+| **Colored Summary Child Notes + Visual Output Links** | Creates or idempotently updates `📊 AI Taxonomy Summary — <Title>` using colored `<blockquote>` category banners, synthesized takeaways, verbatim quotes, `[AI]` rationales, clickable `zotero://open-pdf/...&annotation=` links, AND a **`🎨 Visual Outputs:`** link bar pointing straight to attached `.pdf` / `.svg` Visual Books and any linked Obsidian Excalidraw Visual Book. |
 
 ![Taxonomy PDF Triage Preview Dialog](docs/preview-dialog.svg)
 
@@ -70,11 +76,12 @@ Optional, **verbatim-grounded AI first-pass PDF auto-highlighter** and **colored
    - **Gemini model:** `gemini-3.5-flash-lite`
    - Click **Test connection**.
 
-### Inspect, Apply, or Roll Back
+### Inspect, Attach Visual Books, or Roll Back
 1. Review verified quotes & dropped proposals in the **Preview** dialog.
-2. Uncheck any taxonomy categories you want to exclude.
-3. Click **Apply Highlights + Build Colored Summary** (or **Build Colored Summary Only** to leave the PDF completely clean).
-4. Want a clean slate later? Right-click the item or open PDF → **🧹 Clear `[AI]` First-Pass Highlights on This PDF**. Your own manual highlights are never touched.
+2. Uncheck any taxonomy categories you want to exclude, optionally choose a **Research Objectives / Project Lens**, and select **📄 Attach Shareable Visual Book (.pdf)** and/or **🎨 Attach Visual Taxonomy Board (.svg)** with your preferred topology (`Scholarly Bento`, `Concept Hub`, `Research Flow`) and theme (`Dark` / `Light`).
+3. Click **Apply Highlights + Build Colored Summary**, **Build Colored Summary Only**, or **🎨 Visual Book Only**. Attached `.pdf` / `.svg` Visual Books appear directly under the parent item and are cross-linked inside the `📊 AI Taxonomy Summary` note's `🎨 Visual Outputs:` bar.
+4. Want to build a Visual Board from **manual highlights with zero AI**? Click the **`🎨`** button in the PDF Reader toolbar (or right-click any PDF/item → **🎨 Build Offline Visual Book (PDF / SVG) from Existing Annotations**).
+5. Want a clean slate later? Right-click the item or open PDF → **🧹 Clear `[AI]` First-Pass Highlights on This PDF**. Your own manual highlights are never touched.
 
 ---
 
@@ -83,6 +90,7 @@ Optional, **verbatim-grounded AI first-pass PDF auto-highlighter** and **colored
 ```html
 <h1>📊 AI Taxonomy Summary — Urban Commons &amp; Neighborhood Trust</h1>
 <p><em>Verified highlights: 8 · Skipped: 1 · Pages scanned: 14 · Provider: openai (qwen2.5:7b)</em></p>
+<p><strong>🎨 Visual Outputs:</strong> <a href="zotero://open-pdf/library/items/VB_PDF_KEY">📄 PDF Visual Book</a> · <a href="zotero://select/library/items/VB_SVG_KEY">🎨 SVG Visual Board</a></p>
 <blockquote>
   <h2><span style="background-color: #5fb23630"><span style="color: #5FB236">🟢 Green — Results, Findings, Assertions, Outcomes, Effects (3)</span></span></h2>
   <ul>
