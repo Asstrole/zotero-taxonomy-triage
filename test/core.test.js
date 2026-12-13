@@ -1,0 +1,356 @@
+"use strict";
+
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const core = require("../addon/content/triage-core.js");
+
+function makeLinePage(pageIndex, label, lines, view = [0, 0, 612, 792]) {
+  const tcItems = [];
+  let y = 700;
+  for (const ln of lines) {
+    tcItems.push({
+      str: ln.str,
+      transform: [10, 0, 0, 10, ln.x ?? 54, ln.y ?? y],
+      width: ln.width ?? ln.str.length * 5,
+      height: 10,
+      hasEOL: true,
+    });
+    y -= 13;
+  }
+  return {
+    pageIndex,
+    label: label ?? String(pageIndex + 1),
+    view,
+    items: core.itemsFromTextContent({ items: tcItems }),
+  };
+}
+
+describe("triage-core", () => {
+  it("normalizes ligatures, curly quotes, soft hyphens, and dashes in key space", () => {
+    const k = core.normalizeKey("ﬁgure\u00ADs \u201Cself\u2013efficacy\u201D \u2018test\u2019 — flow");
+    assert.equal(k, 'figures"selfefficacy"\'test\'flow');
+  });
+
+  it("matches a line-wrap hyphenated quote and returns 2 line rects + de-hyphenated text", () => {
+    const page = makeLinePage(0, "101", [
+      { str: "They often anchor the social trans-", x: 54, y: 700, width: 175 },
+      { str: "formation of vacant urban lots into places.", x: 54, y: 687, width: 210 },
+    ]);
+    const m = core.matchQuote(page, "They often anchor the social transformation of vacant urban lots into places.");
+    assert.ok(m);
+    assert.equal(m.order, "native");
+    const rects = core.rectsForItems(page.items, m.itemIdxs);
+    assert.equal(rects.length, 2);
+    assert.ok(rects[0][3] > rects[1][3], "top rect has larger y in PDF coordinates");
+    const txt = core.textForItems(page.items, m.itemIdxs);
+    assert.equal(txt, "They often anchor the social transformation of vacant urban lots into places.");
+  });
+
+  it("computes proportional x bounds on a mid-item partial match", () => {
+    const full = "Alpha beta gamma delta epsilon zeta";
+    // length = 35; "Alpha beta " = 11 chars; "gamma delta epsilon zeta" = 24 chars (key len 21 >= 20)
+    const tc = {
+      items: [
+        { str: full, transform: [10, 0, 0, 10, 100, 700], width: 350, height: 10, hasEOL: true },
+      ],
+    };
+    const page = {
+      pageIndex: 0,
+      label: "1",
+      view: [0, 0, 612, 792],
+      items: core.itemsFromTextContent(tc),
+    };
+    const quote = "gamma delta epsilon zeta";
+    const m = core.matchQuote(page, quote);
+    assert.ok(m);
+    const rects = core.rectsForItems(page.items, m.itemIdxs);
+    assert.equal(rects.length, 1);
+    // starts at 100 + 350*(11/35) = 210; ends at 450
+    assert.ok(Math.abs(rects[0][0] - 210) < 0.01, `expected x1=210, got ${rects[0][0]}`);
+    assert.ok(Math.abs(rects[0][2] - 450) < 0.01, `expected x2=450, got ${rects[0][2]}`);
+  });
+
+  it("falls back to columnOrder when two-column lines are interleaved", () => {
+    const tc = {
+      items: [
+        { str: "Left column first sentence starts", transform: [10, 0, 0, 10, 54, 700], width: 180, height: 10, hasEOL: true },
+        { str: "Right column unrelated sentence one", transform: [10, 0, 0, 10, 318, 700], width: 180, height: 10, hasEOL: true },
+        { str: "right here and continues cleanly.", transform: [10, 0, 0, 10, 54, 687], width: 180, height: 10, hasEOL: true },
+        { str: "Right column continues over here.", transform: [10, 0, 0, 10, 318, 687], width: 180, height: 10, hasEOL: true },
+      ],
+    };
+    const page = {
+      pageIndex: 1,
+      label: "102",
+      view: [0, 0, 612, 792],
+      items: core.itemsFromTextContent(tc),
+    };
+    const m = core.matchQuote(page, "Left column first sentence starts right here and continues cleanly.");
+    assert.ok(m);
+    assert.equal(m.order, "columns");
+    const rects = core.rectsForItems(page.items, m.itemIdxs);
+    assert.equal(rects.length, 2);
+    assert.ok(rects.every((r) => r[2] < 306));
+  });
+
+  it("returns null for fabricated or too-short quotes", () => {
+    const page = makeLinePage(0, "1", [
+      { str: "Observed participant trust increased across neighborhood plots.", x: 54, y: 700 },
+    ]);
+    assert.equal(core.matchQuote(page, "Observed composting doubled vegetable yields everywhere."), null);
+    assert.equal(core.matchQuote(page, "trust increased"), null);
+  });
+
+  it("relocates quotes, drops duplicates, drops disabled slots, and drops orphaned takeaways in runTriage", async () => {
+    const p1 = makeLinePage(0, "101", [
+      { str: "Survey responses from 212 gardeners indicate weekly participation.", x: 54, y: 700 },
+    ]);
+    const p2 = makeLinePage(1, "102", [
+      { str: "Theoretical framing draws on the concept of third places today.", x: 54, y: 700 },
+      { str: "Gardeners named water access as the pressing practical constraint.", x: 54, y: 687 },
+    ]);
+    const taxonomy = core.resolveTaxonomy({ enabled: ["1", "4", "5"] });
+
+    const plan = await core.runTriage({
+      pages: [p1, p2],
+      taxonomy,
+      llm: async () => JSON.stringify({
+        highlights: [
+          { id: "h1", page: 1, slot: "4", quote: "Survey responses from 212 gardeners indicate weekly participation.", reason: "Main survey finding." },
+          { id: "h2", page: 1, slot: "5", quote: "Theoretical framing draws on the concept of third places today.", reason: "Core theoretical frame." },
+          { id: "h3", page: 1, slot: "4", quote: "Survey responses from 212 gardeners indicate weekly participation.", reason: "Duplicate quote." },
+          { id: "h4", page: 2, slot: "9", quote: "Gardeners named water access as the pressing practical constraint.", reason: "Disabled slot." },
+          { id: "h5", page: 2, slot: "1", quote: "short quote", reason: "Too short." },
+          { id: "h6", page: 2, slot: "4", quote: "Fabricated claim not present anywhere in the document text.", reason: "Hallucinated." },
+        ],
+        takeaways: [
+          { slot: "4", text: "Weekly participation shows measurable effect.", highlightIds: ["h1", "h6"] },
+          { slot: "1", text: "Orphaned takeaway with no verified highlights.", highlightIds: ["h5", "h6"] },
+        ],
+      }),
+    });
+
+    assert.equal(plan.stats.verified, 2);
+    assert.equal(plan.stats.skipped, 4);
+    assert.equal(plan.stats.droppedTakeaways, 1);
+    assert.equal(plan.takeaways.length, 1);
+    assert.deepEqual(plan.takeaways[0].highlightIds, ["c0_h1"]);
+
+    const h2 = plan.highlights.find((h) => h.slot === "5");
+    assert.equal(h2.pageIndex, 1);
+    assert.equal(h2.relocatedFrom, 1);
+
+    const reasons = plan.skipped.map((s) => s.reason);
+    assert.ok(reasons.includes("duplicate"));
+    assert.ok(reasons.includes("disabled-or-unknown-slot"));
+    assert.ok(reasons.includes("too-short"));
+    assert.ok(reasons.includes("not-verbatim"));
+  });
+
+  it("resolves taxonomy from external slots, filters blank slots, falls back to built-in, and filters enabled", () => {
+    const ext = [
+      { num: "1", hex: "#112233", name: "Custom One", label: "Meaning One" },
+      { num: "2", hex: "#445566", name: "", label: "" },
+      { num: "3", hex: "badhex", name: "Broken", label: "Broken" },
+    ];
+    const taxExt = core.resolveTaxonomy({ external: ext, enabled: ["1"] });
+    assert.equal(taxExt.source, "taxonomy-notetaker");
+    assert.equal(taxExt.slots.length, 1);
+    assert.equal(taxExt.slots[0].name, "Custom One");
+    assert.equal(taxExt.slots[0].enabled, true);
+
+    const taxBuiltin = core.resolveTaxonomy({ external: null, enabled: ["4", "5"] });
+    assert.equal(taxBuiltin.source, "built-in");
+    assert.equal(taxBuiltin.slots.length, 9);
+    assert.equal(taxBuiltin.slots.find((s) => s.num === "4").enabled, true);
+    assert.equal(taxBuiltin.slots.find((s) => s.num === "1").enabled, false);
+  });
+
+  it("round-trips full TNT Palette JSON schema cleanly", () => {
+    const tntFull = {
+      version: 1,
+      prose: { enabled: true, color: "#B0B4BC", boldColor: "#D0D4DC" },
+      backgroundAlpha: "80",
+      underlineThickness: "2px",
+      slots: {
+        "1": { hex: "#FFD400", name: "Gold", label: "Primary claim" },
+        "4": { hex: "#5FB236", name: "Emerald", label: "Empirical evidence" },
+        soft: { hex: "#B0B4BC", name: "Soft Gray", label: "Ignored here" },
+      },
+    };
+    const parsed = core.parsePaletteJSON(tntFull);
+    assert.equal(parsed["1"].name, "Gold");
+    assert.equal(parsed["4"].hex, "#5FB236");
+    assert.equal(parsed.soft, undefined);
+
+    const rebuilt = core.buildPaletteJSON([
+      { num: "1", hex: parsed["1"].hex, name: parsed["1"].name, label: parsed["1"].label },
+      { num: "4", hex: parsed["4"].hex, name: parsed["4"].name, label: parsed["4"].label },
+    ]);
+    assert.equal(rebuilt.version, 1);
+    assert.equal(rebuilt.slots["4"].name, "Emerald");
+  });
+
+  it("builds prompts using only active custom slot names without leaking built-in names", () => {
+    const tax = core.resolveTaxonomy({
+      external: [{ num: "1", hex: "#123456", name: "Rhetoric", label: "Persuasive devices" }],
+    });
+    const page = makeLinePage(0, "1", [{ str: "Sample sentence on page one for prompt checking.", x: 54, y: 700 }]);
+    const prompt = core.buildPrompt({ pages: [page], texts: [core.pageDisplayText(page)] }, tax);
+    assert.ok(prompt.system.includes("Rhetoric"));
+    assert.ok(prompt.system.includes("Persuasive devices"));
+    assert.ok(!prompt.system.includes("Deep Violet"));
+    assert.ok(prompt.user.includes("[[PAGE 1 | label 1]]"));
+  });
+
+  it("builds compliant Gemini and OpenAI-compatible requests and parses fenced JSON", () => {
+    const prompt = { system: "Sys", user: "Usr", schema: { type: "OBJECT", properties: {} } };
+    const gem = core.buildGeminiRequest({ apiKey: "AIzaSecretKey123", model: "gemini-2.5-flash" }, prompt);
+    assert.equal(gem.url, "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent");
+    assert.equal(gem.headers["x-goog-api-key"], "AIzaSecretKey123");
+    assert.ok(!gem.body.includes("AIzaSecretKey123"));
+    const gemBody = JSON.parse(gem.body);
+    assert.equal(gemBody.generationConfig.responseMimeType, "application/json");
+
+    const oaiNoKey = core.buildOpenAIRequest({ baseURL: "http://localhost:11434/v1/", model: "llama3.1", jsonMode: true }, prompt);
+    assert.equal(oaiNoKey.url, "http://localhost:11434/v1/chat/completions");
+    assert.equal(oaiNoKey.headers.Authorization, undefined);
+    assert.deepEqual(JSON.parse(oaiNoKey.body).response_format, { type: "json_object" });
+
+    const parsed = core.parseLLMJson("Here is JSON:\n```json\n{\"highlights\":[],\"takeaways\":[]}\n```");
+    assert.deepEqual(parsed, { highlights: [], takeaways: [] });
+  });
+
+  it("chunks 40 pages with expected overlap and maxChars budget", () => {
+    const pages = [];
+    for (let i = 0; i < 40; i++) {
+      pages.push(makeLinePage(i, String(i + 1), [{ str: `Page ${i + 1} `.repeat(20), x: 54, y: 700 }]));
+    }
+    const chunks = core.chunkPages(pages, { pagesPerChunk: 8, overlap: 1, maxChars: 60000 });
+    assert.equal(chunks.length, 6);
+    assert.equal(chunks[0].pages[chunks[0].pages.length - 1].pageIndex, chunks[1].pages[0].pageIndex);
+
+    const tight = core.chunkPages(pages, { pagesPerChunk: 8, overlap: 1, maxChars: 600 });
+    assert.ok(tight.length > 6);
+    assert.ok(tight.every((c) => c.pages.length >= 1));
+  });
+
+  it("formats sortIndex, Obsidian callouts with idempotent upsert, and escaped Zotero HTML", () => {
+    const sIdx = core.sortIndexFor(3, 42, [[54, 680, 200, 700]], [0, 0, 612, 792]);
+    assert.match(sIdx, /^\d{5}\|\d{6}\|\d{5}$/);
+    assert.equal(sIdx, "00003|000042|00092");
+
+    const tax = core.resolveTaxonomy();
+    const plan = {
+      pagesScanned: 2,
+      chunks: 1,
+      highlights: [
+        {
+          id: "c0_h1",
+          pageIndex: 0,
+          pageLabel: "101",
+          slot: "4",
+          text: "Weekly participation increased trust <greatly> & measurably.",
+          reason: "Direct empirical finding",
+          rects: [[54, 680, 200, 700]],
+          sortIndex: sIdx,
+        },
+      ],
+      skipped: [{ quote: "bad", page: 1, slot: "4", reason: "not-verbatim" }],
+      takeaways: [{ slot: "4", text: "Participation correlates with trust.", highlightIds: ["c0_h1"] }],
+    };
+
+    const md = core.formatObsidianSummary(plan, tax, {
+      title: "Garden Study",
+      linkFor: (h) => `[[study.pdf#page=${h.pageIndex + 1}|p. ${h.pageLabel}]]`,
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+      dateISO: "2026-12-13",
+    });
+    assert.ok(md.includes(core.SUMMARY_START));
+    assert.ok(md.includes(core.SUMMARY_END));
+    assert.ok(md.includes("> [!tnt-4]+ 🟢 Green — Results, Findings, Assertions, Outcomes, Effects (1)"));
+    assert.ok(md.includes("[[study.pdf#page=1|p. 101]]"));
+
+    const doc = "# Notes\n\n" + md + "\n\nTail";
+    const md2 = core.formatObsidianSummary(plan, tax, {
+      title: "Garden Study Updated",
+      linkFor: (h) => `[[study.pdf#page=${h.pageIndex + 1}|p. ${h.pageLabel}]]`,
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+      dateISO: "2026-12-13",
+    });
+    const upserted = core.upsertSummaryBlock(doc, md2);
+    assert.ok(upserted.includes("Garden Study Updated"));
+    assert.equal(upserted.split(core.SUMMARY_START).length - 1, 1);
+
+    const html = core.formatZoteroSummaryHTML(plan, tax, {
+      title: "Study <1>",
+      linkFor: (h) => `zotero://open-pdf/library/items/ATT1?page=${h.pageIndex + 1}`,
+      provider: "gemini",
+      model: "gemini-2.5-flash",
+      dateISO: "2026-12-13",
+    });
+    assert.ok(html.includes("Study &lt;1&gt;"));
+    assert.ok(html.includes("&lt;greatly&gt; &amp; measurably."));
+    assert.ok(html.includes("zotero://open-pdf/library/items/ATT1?page=1"));
+  });
+
+  it("builds Zotero Web API annotation payloads and batches requests cleanly", async () => {
+    const slot = core.DEFAULT_SLOTS[3];
+    const ann = core.buildWebAnnotation(
+      {
+        text: "Matched text",
+        reason: "Why it matters",
+        pageLabel: "101",
+        sortIndex: "00000|000010|00092",
+        pageIndex: 0,
+        rects: [[54, 690, 200, 700]],
+      },
+      slot,
+      { parentKey: "ATT12345", tag: "#ai-first-pass", commentPrefix: true }
+    );
+    assert.equal(ann.itemType, "annotation");
+    assert.equal(ann.parentItem, "ATT12345");
+    assert.equal(ann.annotationColor, "#5fb236");
+    assert.equal(ann.annotationComment, "[AI] Why it matters");
+    assert.deepEqual(ann.tags, [{ tag: "#ai-first-pass" }]);
+
+    assert.equal(core.libPrefixFor("999", "999"), "users/999");
+    assert.equal(core.libPrefixFor("777", "999"), "groups/777");
+
+    const calls = [];
+    const fakeHttp = async (req) => {
+      calls.push(req);
+      if (req.method === "POST") {
+        const arr = JSON.parse(req.body);
+        const successful = {};
+        arr.forEach((_, idx) => { successful[String(idx)] = { key: `K${calls.length}_${idx}` }; });
+        return { status: 200, headers: {}, json: { successful } };
+      }
+      if (req.method === "GET" && req.url.includes("format=keys")) {
+        return { status: 200, headers: { "last-modified-version": "42" }, text: "A1\nA2\n" };
+      }
+      if (req.method === "DELETE") {
+        return { status: 204, headers: { "last-modified-version": "43" }, text: "" };
+      }
+      return { status: 200, headers: {}, json: {} };
+    };
+
+    const many = Array.from({ length: 120 }, (_, i) => ({ idx: i }));
+    const created = await core.zoteroCreateItems(fakeHttp, { apiKey: "k", libPrefix: "users/1", items: many });
+    assert.equal(Object.keys(created).length, 120);
+    assert.equal(calls.filter((c) => c.method === "POST").length, 3);
+
+    const listed = await core.zoteroListTaggedChildKeys(fakeHttp, { apiKey: "k", libPrefix: "users/1", attKey: "ATT1" });
+    assert.deepEqual(listed, { keys: ["A1", "A2"], version: "42" });
+
+    const delKeys = Array.from({ length: 55 }, (_, i) => `D${i}`);
+    const deleted = await core.zoteroDeleteItems(fakeHttp, { apiKey: "k", libPrefix: "users/1", keys: delKeys, version: "42" });
+    assert.equal(deleted, 55);
+    const delCalls = calls.filter((c) => c.method === "DELETE");
+    assert.equal(delCalls.length, 2);
+    assert.equal(delCalls[0].headers["If-Unmodified-Since-Version"], "42");
+    assert.equal(delCalls[1].headers["If-Unmodified-Since-Version"], "43");
+  });
+});
