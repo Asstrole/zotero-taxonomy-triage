@@ -224,25 +224,82 @@ window.TaxonomyTriageBatch = (function () {
   function updateQueueHeader() {
     const countEl = el("tpt-batch-queue-count");
     const startBtn = el("tpt-batch-start");
+    const resynthBtn = el("tpt-batch-resynth");
     const mode = getMenuValue(el("tpt-batch-mode"), "highlights+summary");
-    const skipApplies = mode !== "offline-visuals" && mode !== "resynthesize-objectives";
+    const isOffline = mode === "offline-visuals";
+    const isResynth = mode === "resynthesize-objectives";
+    const skipApplies = !isOffline && !isResynth;
     const skipTriaged = skipApplies && !!el("tpt-batch-skip-triaged")?.checked;
     const checked = rows.filter((r) => r.checked);
     const triagedSelected = checked.filter((r) => r.target.alreadyTriaged).length;
+    const untriagedSelected = checked.length - triagedSelected;
+    const effectiveNormalCount = skipTriaged ? untriagedSelected : checked.length;
 
     if (countEl) {
-      const extra =
-        skipTriaged && triagedSelected > 0
-          ? ` (${triagedSelected} already triaged will be skipped)`
-          : mode === "resynthesize-objectives"
-          ? " (reusing existing highlights — Pass 2 synthesis only)"
-          : "";
+      const extra = isResynth
+        ? " (reusing existing highlights — Pass 2 synthesis only)"
+        : skipTriaged && triagedSelected > 0 && untriagedSelected === 0
+        ? ` (all ${triagedSelected} already triaged — click 🎯 Re-Synthesize below or uncheck Skip)`
+        : skipTriaged && triagedSelected > 0
+        ? ` (${untriagedSelected} untriaged · ${triagedSelected} triaged will be skipped)`
+        : "";
       countEl.textContent = `Queue: ${checked.length} of ${rows.length} PDF(s) selected${extra}`;
     }
-    if (startBtn && !running) {
-      startBtn.textContent = `▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`;
-      startBtn.disabled = checked.length === 0;
+
+    if (!running) {
+      if (isResynth) {
+        if (resynthBtn) resynthBtn.hidden = true;
+        if (startBtn) {
+          startBtn.className = "tpt-primary tpt-resynth-primary";
+          startBtn.textContent = `🎯 Re-Synthesize (${checked.length} PDF${checked.length === 1 ? "" : "s"})`;
+          startBtn.disabled = checked.length === 0;
+          startBtn.title = "Reuse existing verified highlights and re-run Pass 2 synthesis + Visual Books";
+        }
+      } else if (isOffline) {
+        if (resynthBtn) resynthBtn.hidden = true;
+        if (startBtn) {
+          startBtn.className = "tpt-primary";
+          startBtn.textContent = `🎨 Build Visuals (${checked.length} PDF${checked.length === 1 ? "" : "s"})`;
+          startBtn.disabled = checked.length === 0;
+          startBtn.title = "Build Visual Boards / PDFs directly from existing PDF annotations (zero AI)";
+        }
+      } else if (triagedSelected > 0) {
+        if (resynthBtn) {
+          resynthBtn.hidden = false;
+          resynthBtn.disabled = false;
+          resynthBtn.textContent = `🎯 Re-Synthesize (${triagedSelected} Triaged)`;
+          resynthBtn.title = `Reuse existing verified highlights on the ${triagedSelected} already-triaged PDF(s) and rebuild Summary Notes + Visual Books with your current Objectives & Model (no Pass 1 re-highlighting)`;
+        }
+        if (skipTriaged && effectiveNormalCount === 0) {
+          if (resynthBtn) resynthBtn.className = "tpt-primary tpt-resynth-primary";
+          if (startBtn) {
+            startBtn.className = "";
+            startBtn.textContent = "▶ Start Batch (0 untriaged)";
+            startBtn.disabled = true;
+            startBtn.title = "All selected PDFs are already triaged. Click 🎯 Re-Synthesize to reuse their highlights with updated Objectives/Model, or uncheck 'Skip already-triaged items' to re-run Pass 1.";
+          }
+        } else {
+          if (resynthBtn) resynthBtn.className = "tpt-resynth-btn";
+          if (startBtn) {
+            startBtn.className = "tpt-primary";
+            startBtn.textContent = skipTriaged
+              ? `▶ Start Batch (${effectiveNormalCount} Untriaged)`
+              : `▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`;
+            startBtn.disabled = effectiveNormalCount === 0;
+            startBtn.title = "";
+          }
+        }
+      } else {
+        if (resynthBtn) resynthBtn.hidden = true;
+        if (startBtn) {
+          startBtn.className = "tpt-primary";
+          startBtn.textContent = `▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`;
+          startBtn.disabled = checked.length === 0;
+          startBtn.title = "";
+        }
+      }
     }
+
     const clearBtn = el("tpt-batch-clear-all");
     if (clearBtn && !running) {
       clearBtn.disabled = checked.length === 0;
@@ -461,12 +518,14 @@ window.TaxonomyTriageBatch = (function () {
 
     setControlsDisabled(true);
     const btnStart = el("tpt-batch-start");
+    const btnResynth = el("tpt-batch-resynth");
     const btnPause = el("tpt-batch-pause");
     const btnStop = el("tpt-batch-stop");
     const btnRetry = el("tpt-batch-retry");
     const btnExportReport = el("tpt-batch-export-report");
     const progBar = el("tpt-batch-progress");
     if (btnStart) btnStart.disabled = true;
+    if (btnResynth) btnResynth.disabled = true;
     if (btnPause) {
       btnPause.hidden = false;
       btnPause.textContent = "⏸ Pause";
@@ -733,14 +792,15 @@ window.TaxonomyTriageBatch = (function () {
         taxonomy: io.taxonomy || { slots: [] },
         activeProfiles,
       };
-      if (btnExportReport && reportItems.length > 0) {
+      const processedCount = reportItems.filter((it) => it.status === "done" || it.status === "error").length;
+      if (btnExportReport && processedCount > 0) {
         btnExportReport.hidden = false;
       }
 
       let savedReportNoteInfo = null;
       if (
         saveReportNote &&
-        reportItems.length > 0 &&
+        processedCount > 0 &&
         typeof io.onSaveBatchReportNote === "function"
       ) {
         try {
@@ -1112,6 +1172,7 @@ window.TaxonomyTriageBatch = (function () {
     }
 
     const btnStart = el("tpt-batch-start");
+    const btnResynth = el("tpt-batch-resynth");
     const btnPause = el("tpt-batch-pause");
     const btnStop = el("tpt-batch-stop");
     const btnRetry = el("tpt-batch-retry");
@@ -1119,6 +1180,16 @@ window.TaxonomyTriageBatch = (function () {
     const btnClose = el("tpt-batch-close");
 
     if (btnStart) btnStart.addEventListener("click", () => { runBatch(); });
+    if (btnResynth) {
+      btnResynth.addEventListener("click", () => {
+        if (running) return;
+        const triagedRows = rows.filter((r) => r.checked && r.target.alreadyTriaged);
+        if (!triagedRows.length) return;
+        if (selMode) setMenuValue(selMode, "resynthesize-objectives");
+        syncModeUI();
+        runBatch(triagedRows);
+      });
+    }
     if (btnPause) {
       btnPause.addEventListener("click", () => {
         if (!running) return;
@@ -1184,9 +1255,13 @@ window.TaxonomyTriageBatch = (function () {
     const stLine = el("tpt-batch-status-line");
     if (stLine) {
       const triagedCount = targets.filter((t) => t.alreadyTriaged).length;
-      stLine.textContent = targets.length
-        ? `Ready — ${targets.length} PDF(s) found${triagedCount ? ` (${triagedCount} already triaged)` : ""}.`
-        : "No PDFs found.";
+      if (!targets.length) {
+        stLine.textContent = "No PDFs found.";
+      } else if (triagedCount === targets.length) {
+        stLine.textContent = `Ready — all ${targets.length} PDF(s) are already triaged. Click 🎯 Re-Synthesize to reuse highlights with new Objectives/Model, or uncheck Skip.`;
+      } else {
+        stLine.textContent = `Ready — ${targets.length} PDF(s) found${triagedCount ? ` (${triagedCount} already triaged)` : ""}.`;
+      }
     }
   }
 

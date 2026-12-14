@@ -406,6 +406,20 @@ window, html, body, #tpt-batch-root {
   font-weight: 600;
 }
 
+#tpt-batch-actions button.tpt-resynth-btn {
+  background: #332c14;
+  border-color: #d4a72c;
+  color: #fde68a;
+  font-weight: 600;
+}
+
+#tpt-batch-actions button.tpt-resynth-primary {
+  background: #eab308;
+  border-color: #facc15;
+  color: #111827;
+  font-weight: 700;
+}
+
 #tpt-batch-actions button.tpt-danger {
   background: #7f1d1d;
   border-color: #b91c1c;
