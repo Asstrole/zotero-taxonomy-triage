@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.5.0 — 2026-12-13
+
+- **1-Click Undo / Clear All Triage Assets (Single PDF, Multi-Select, Entire Collection & Inside Batch Queue):**
+  - Added **`🗑️ Undo / Clear All Triage Assets…`** across **single PDF right-click**, **multi-selected PDFs (`2+`)**, **entire Collection right-click (`zotero-collectionmenu`)**, **PDF Reader context menus**, and a **`🗑️ Clear Triage (Selected)`** button right inside the stay-open **Batch Queue** window.
+  - Displays an exact pre-deletion inventory before confirming (`#ai-first-pass` highlights, `📊 AI Taxonomy Summary` child notes, `📄 Visual Book (.pdf)` `#ai-visual-board-pdf` attachments, and `🎨 Visual Board (.svg)` `#ai-visual-board` attachments) while guaranteeing **100% preservation of all manual PDF annotations, manual notes, and source PDFs**.
+  - Clearing from inside the Batch Queue immediately removes `Triaged` badges and resets rows to `⏳ Queued` so you can tweak Research Objectives or palette settings and re-run the batch without even closing the window.
+  - Kept **`🧹 Clear [AI] First-Pass Highlights Only`** alongside full rollback for highlight-only cleanup.
+
 ## v1.4.3 — 2026-12-13
 
 - **Fixed Linux KDE/Wayland Batch Window Stacking (`dialog,dependent`):** Removed `dialog=no` from `openBatchDialog()` window features so Gecko/GTK3 registers the non-modal Batch Queue window as a genuine Wayland transient child (`xdg_toplevel.set_parent`) of Zotero's main window — keeping it visible in front of Zotero whenever temporary PDF reader tabs open/close during batch extraction.

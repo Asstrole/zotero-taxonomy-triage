@@ -13,9 +13,11 @@
   const OBSIDIAN_OPEN_ID = "tpt-obsidian-open";
   const OBSIDIAN_GEN_ID = "tpt-obsidian-gen";
   const CLEAR_ID = "tpt-clear";
+  const CLEAR_ALL_ID = "tpt-clear-all";
   const COL_SEP_ID = "tpt-col-sep";
   const COL_ANALYZE_ID = "tpt-col-analyze";
   const COL_OFFLINE_ID = "tpt-col-offline";
+  const COL_CLEAR_ALL_ID = "tpt-col-clear-all";
   const SVG_BOARD_TAG = "#ai-visual-board";
   const PDF_BOOK_TAG = "#ai-visual-board-pdf";
 
@@ -1650,6 +1652,196 @@
     return { deleted, kept };
   }
 
+  async function inspectTriageAssetsForTargets(targets) {
+    const list = Array.isArray(targets) ? targets : [];
+    const tag = String(getPref("tag", "#ai-first-pass") || "#ai-first-pass").trim();
+    const seenParents = new Set();
+    let aiHighlights = 0;
+    let manualHighlights = 0;
+    let summaryNotes = 0;
+    let pdfVisualBooks = 0;
+    let svgVisualBoards = 0;
+
+    for (const item of list) {
+      const att = item?.att || item;
+      if (!att || !att.isPDFAttachment?.()) continue;
+      for (const ann of att.getAnnotations() || []) {
+        if (tag && ann.hasTag?.(tag)) aiHighlights++;
+        else manualHighlights++;
+      }
+      const parent = item?.parent || (att.parentID ? await Zotero.Items.getAsync(att.parentID) : null);
+      if (parent && !seenParents.has(parent.id)) {
+        seenParents.add(parent.id);
+        for (const nId of parent.getNotes?.() || []) {
+          const n = await Zotero.Items.getAsync(nId);
+          if (n && String(n.getNote() || "").includes("📊 AI Taxonomy Summary")) summaryNotes++;
+        }
+        for (const aId of parent.getAttachments?.() || []) {
+          const a = await Zotero.Items.getAsync(aId);
+          if (!a || !a.isAttachment?.()) continue;
+          if (a.hasTag?.(PDF_BOOK_TAG)) pdfVisualBooks++;
+          if (a.hasTag?.(SVG_BOARD_TAG)) svgVisualBoards++;
+        }
+      }
+    }
+    const totalAssets = aiHighlights + summaryNotes + pdfVisualBooks + svgVisualBoards;
+    return {
+      aiHighlights,
+      manualHighlights,
+      summaryNotes,
+      pdfVisualBooks,
+      svgVisualBoards,
+      totalAssets,
+    };
+  }
+
+  async function clearAllTriageAssets(
+    attOrTarget,
+    { highlights = true, summaryNotes = true, visualBoards = true } = {}
+  ) {
+    const att = attOrTarget?.att || attOrTarget;
+    if (!att || !att.isPDFAttachment?.()) {
+      return {
+        deletedHighlights: 0,
+        keptManualHighlights: 0,
+        deletedNotes: 0,
+        deletedPdfVisuals: 0,
+        deletedSvgVisuals: 0,
+      };
+    }
+
+    let deletedHighlights = 0;
+    let keptManualHighlights = 0;
+    if (highlights) {
+      const hlRes = await clearAIHighlights(att);
+      deletedHighlights = hlRes.deleted;
+      keptManualHighlights = hlRes.kept;
+    } else {
+      const tag = String(getPref("tag", "#ai-first-pass") || "#ai-first-pass").trim();
+      keptManualHighlights = (att.getAnnotations() || []).filter((a) => !tag || !a.hasTag?.(tag)).length;
+    }
+
+    const parent = attOrTarget?.parent || (att.parentID ? await Zotero.Items.getAsync(att.parentID) : null);
+    let deletedNotes = 0;
+    let deletedPdfVisuals = 0;
+    let deletedSvgVisuals = 0;
+
+    if (parent && summaryNotes && typeof parent.getNotes === "function") {
+      for (const nId of [...parent.getNotes()]) {
+        const n = await Zotero.Items.getAsync(nId);
+        if (n && String(n.getNote() || "").includes("📊 AI Taxonomy Summary")) {
+          await n.eraseTx();
+          deletedNotes++;
+        }
+      }
+    }
+
+    if (parent && visualBoards && typeof parent.getAttachments === "function") {
+      for (const aId of [...parent.getAttachments()]) {
+        const a = await Zotero.Items.getAsync(aId);
+        if (!a || !a.isAttachment?.() || a.id === att.id) continue;
+        if (a.hasTag?.(PDF_BOOK_TAG)) {
+          await a.eraseTx();
+          deletedPdfVisuals++;
+        } else if (a.hasTag?.(SVG_BOARD_TAG)) {
+          await a.eraseTx();
+          deletedSvgVisuals++;
+        }
+      }
+    }
+
+    return {
+      deletedHighlights,
+      keptManualHighlights,
+      deletedNotes,
+      deletedPdfVisuals,
+      deletedSvgVisuals,
+    };
+  }
+
+  async function runInteractiveClearAllTriage(targetsOrAtt, { scopeLabel = "", parentWin = null } = {}) {
+    const win = parentWin || Zotero.getMainWindow();
+    const list = Array.isArray(targetsOrAtt)
+      ? targetsOrAtt
+      : targetsOrAtt
+      ? [targetsOrAtt]
+      : await resolveTargetPDFs();
+    if (!list.length) return { cancelled: true, deletedTotal: 0 };
+
+    const inv = await inspectTriageAssetsForTargets(list);
+    const label = scopeLabel || (list.length === 1 ? (list[0].title || "this PDF") : `${list.length} selected PDF(s)`);
+    if (inv.totalAssets === 0) {
+      showProgressNote("Undo / Clear All Triage", [`No AI triage assets found for ${label}.`]);
+      return { cancelled: false, deletedTotal: 0 };
+    }
+
+    const tag = String(getPref("tag", "#ai-first-pass") || "#ai-first-pass").trim();
+    const bullets = [];
+    if (inv.aiHighlights) bullets.push(`• ${inv.aiHighlights} [AI] first-pass highlight(s) (${tag})`);
+    if (inv.summaryNotes) bullets.push(`• ${inv.summaryNotes} 📊 AI Taxonomy Summary child note(s)`);
+    if (inv.pdfVisualBooks) bullets.push(`• ${inv.pdfVisualBooks} 📄 Visual Book (.pdf) attachment(s)`);
+    if (inv.svgVisualBoards) bullets.push(`• ${inv.svgVisualBoards} 🎨 Visual Board (.svg) attachment(s)`);
+
+    const msg = [
+      `Undo / delete all AI triage assets for ${label}?`,
+      "",
+      "Will delete:",
+      ...bullets,
+      "",
+      `Preserved untouched: ${inv.manualHighlights} manual annotation(s), all manual notes, and all source PDFs.`,
+    ].join("\n");
+
+    const confirmed = Services.prompt.confirm(win, "Undo / Clear All Triage Assets", msg);
+    if (!confirmed) return { cancelled: true, deletedTotal: 0 };
+
+    const pw = new Zotero.ProgressWindow({ closeOnClick: false });
+    pw.changeHeadline("Clearing All Triage Assets");
+    const prog = new pw.ItemProgress(null, `Clearing 0/${list.length}…`);
+    pw.show();
+
+    let deletedHighlights = 0;
+    let keptManualHighlights = 0;
+    let deletedNotes = 0;
+    let deletedPdfVisuals = 0;
+    let deletedSvgVisuals = 0;
+    try {
+      for (let i = 0; i < list.length; i++) {
+        const t = list[i];
+        prog.setText(`Clearing ${i + 1}/${list.length}: ${t.title || t.att?.getField?.("title") || "PDF"}`);
+        prog.setProgress(Math.round(((i + 1) / list.length) * 100));
+        const res = await clearAllTriageAssets(t);
+        deletedHighlights += res.deletedHighlights;
+        keptManualHighlights += res.keptManualHighlights;
+        deletedNotes += res.deletedNotes;
+        deletedPdfVisuals += res.deletedPdfVisuals;
+        deletedSvgVisuals += res.deletedSvgVisuals;
+      }
+    } finally {
+      try {
+        pw.close();
+      } catch (_) {}
+    }
+
+    const summaryLines = [];
+    if (deletedHighlights) summaryLines.push(`Deleted ${deletedHighlights} ${tag} highlight(s).`);
+    if (deletedNotes) summaryLines.push(`Deleted ${deletedNotes} 📊 AI Taxonomy Summary note(s).`);
+    if (deletedPdfVisuals || deletedSvgVisuals) {
+      summaryLines.push(`Deleted ${deletedPdfVisuals} PDF Visual Book(s) and ${deletedSvgVisuals} SVG Visual Board(s).`);
+    }
+    summaryLines.push(`Preserved ${keptManualHighlights} manual annotation(s) & all manual notes.`);
+    showProgressNote("All Triage Assets Cleared", summaryLines);
+
+    return {
+      cancelled: false,
+      deletedHighlights,
+      keptManualHighlights,
+      deletedNotes,
+      deletedPdfVisuals,
+      deletedSvgVisuals,
+      deletedTotal: deletedHighlights + deletedNotes + deletedPdfVisuals + deletedSvgVisuals,
+    };
+  }
+
   function openObjectivesDialog({ parentWin = null, modal = true, onDone = null } = {}) {
     const win = parentWin || Zotero.getMainWindow();
     const io = {
@@ -1683,6 +1875,11 @@
       activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
       onShowGuide: (parentWin) => showObjectivesGuide(parentWin),
       onManageObjectives: (parentWin) => openObjectivesDialog({ parentWin, modal: true }),
+      onClearSelectedTriage: async (parentWin, selectedTargets) =>
+        runInteractiveClearAllTriage(selectedTargets, {
+          scopeLabel: `${selectedTargets.length} selected queue PDF${selectedTargets.length === 1 ? "" : "s"}`,
+          parentWin,
+        }),
       onShowErrorDetails: (parentWin, itemTitle, reportText) => {
         const flags =
           Services.prompt.BUTTON_POS_0 * Services.prompt.BUTTON_TITLE_OK +
@@ -1774,6 +1971,11 @@
       activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
       onShowGuide: (parentWin) => showObjectivesGuide(parentWin),
       onManageObjectives: (parentWin) => openObjectivesDialog({ parentWin, modal: true }),
+      onClearSelectedTriage: async (parentWin, selectedTargets) =>
+        runInteractiveClearAllTriage(selectedTargets, {
+          scopeLabel: `${selectedTargets.length} selected queue PDF${selectedTargets.length === 1 ? "" : "s"}`,
+          parentWin,
+        }),
       onShowErrorDetails: (parentWin, itemTitle, reportText) => {
         const flags =
           Services.prompt.BUTTON_POS_0 * Services.prompt.BUTTON_TITLE_OK +
@@ -2131,6 +2333,7 @@
           let miObsOpen = doc.getElementById(OBSIDIAN_OPEN_ID);
           let miObsGen = doc.getElementById(OBSIDIAN_GEN_ID);
           let miClear = doc.getElementById(CLEAR_ID);
+          let miClearAll = doc.getElementById(CLEAR_ALL_ID);
 
           if (!sep) {
             sep = doc.createXULElement("menuseparator");
@@ -2220,6 +2423,19 @@
             });
             itemMenu.appendChild(miClear);
           }
+          if (!miClearAll) {
+            miClearAll = doc.createXULElement("menuitem");
+            miClearAll.id = CLEAR_ALL_ID;
+            miClearAll.className = MENU_CLASS;
+            miClearAll.setAttribute("label", "🗑️ Undo / Clear All Triage Assets on This PDF…");
+            miClearAll.addEventListener("command", async () => {
+              const targets = await resolveTargetPDFs();
+              if (targets.length) {
+                runInteractiveClearAllTriage(targets).catch(logError);
+              }
+            });
+            itemMenu.appendChild(miClearAll);
+          }
 
           const pdfAtts = findAllPdfAttachmentsSync();
           const pdfCount = pdfAtts.length;
@@ -2246,8 +2462,14 @@
           miClear.setAttribute(
             "label",
             isBatch
-              ? `🧹 Batch Clear [AI] Highlights (${pdfCount} PDFs)`
-              : "🧹 Clear [AI] First-Pass Highlights on This PDF"
+              ? `🧹 Batch Clear [AI] Highlights Only (${pdfCount} PDFs)`
+              : "🧹 Clear [AI] First-Pass Highlights Only on This PDF"
+          );
+          miClearAll.setAttribute(
+            "label",
+            isBatch
+              ? `🗑️ Batch Undo / Clear All Triage Assets (${pdfCount} PDFs)…`
+              : "🗑️ Undo / Clear All Triage Assets on This PDF…"
           );
 
           sep.hidden = !hasPdf && !hasExistingObs;
@@ -2256,6 +2478,7 @@
           miObsOpen.hidden = !hasExistingObs;
           miObsGen.hidden = !hasPdf || isBatch || !hasVault;
           miClear.hidden = !hasPdf;
+          miClearAll.hidden = !hasPdf;
         } catch (e) {
           logError(e);
         }
@@ -2274,6 +2497,7 @@
           let cSep = doc.getElementById(COL_SEP_ID);
           let cAnalyze = doc.getElementById(COL_ANALYZE_ID);
           let cOffline = doc.getElementById(COL_OFFLINE_ID);
+          let cClearAll = doc.getElementById(COL_CLEAR_ALL_ID);
 
           if (!cSep) {
             cSep = doc.createXULElement("menuseparator");
@@ -2324,11 +2548,31 @@
             });
             colMenu.appendChild(cOffline);
           }
+          if (!cClearAll) {
+            cClearAll = doc.createXULElement("menuitem");
+            cClearAll.id = COL_CLEAR_ALL_ID;
+            cClearAll.className = MENU_CLASS;
+            cClearAll.setAttribute("label", "🗑️ Undo / Clear All Triage Assets in Collection…");
+            cClearAll.addEventListener("command", async () => {
+              const col = win.ZoteroPane?.getSelectedCollection?.();
+              if (!col) return;
+              const { collectionName, targets } = await getCollectionPDFs(col);
+              if (!targets.length) {
+                Services.prompt.alert(win, "Taxonomy PDF Triage", `No PDF attachments were found in collection “${collectionName}”.`);
+                return;
+              }
+              runInteractiveClearAllTriage(targets, {
+                scopeLabel: `collection “${collectionName}” (${targets.length} PDF${targets.length === 1 ? "" : "s"})`,
+              }).catch(logError);
+            });
+            colMenu.appendChild(cClearAll);
+          }
 
           const hasCol = !!win.ZoteroPane?.getSelectedCollection?.();
           cSep.hidden = !hasCol;
           cAnalyze.hidden = !hasCol;
           cOffline.hidden = !hasCol;
+          cClearAll.hidden = !hasCol;
         } catch (e) {
           logError(e);
         }
@@ -2395,10 +2639,17 @@
             });
           }
           append({
-            label: "🧹 Clear [AI] First-Pass Highlights on This PDF",
+            label: "🧹 Clear [AI] First-Pass Highlights Only on This PDF",
             onCommand: async () => {
               const att = await Zotero.Items.getAsync(reader.itemID);
               if (att) runInteractiveClear(att).catch(logError);
+            },
+          });
+          append({
+            label: "🗑️ Undo / Clear All Triage Assets on This PDF…",
+            onCommand: async () => {
+              const att = await Zotero.Items.getAsync(reader.itemID);
+              if (att) runInteractiveClearAllTriage([att]).catch(logError);
             },
           });
         } catch (e) {
@@ -2446,10 +2697,17 @@
             });
           }
           append({
-            label: "🧹 Clear [AI] First-Pass Highlights on This PDF",
+            label: "🧹 Clear [AI] First-Pass Highlights Only on This PDF",
             onCommand: async () => {
               const att = await Zotero.Items.getAsync(reader.itemID);
               if (att) runInteractiveClear(att).catch(logError);
+            },
+          });
+          append({
+            label: "🗑️ Undo / Clear All Triage Assets on This PDF…",
+            onCommand: async () => {
+              const att = await Zotero.Items.getAsync(reader.itemID);
+              if (att) runInteractiveClearAllTriage([att]).catch(logError);
             },
           });
         } catch (e) {
@@ -2547,6 +2805,9 @@
       apply,
       buildOfflineVisualBoard,
       clearAIHighlights,
+      inspectTriageAssetsForTargets,
+      clearAllTriageAssets,
+      runInteractiveClearAllTriage,
       openPreview,
       openObjectivesDialog,
       openBatchDialog,

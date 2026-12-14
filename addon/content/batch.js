@@ -155,6 +155,10 @@ window.TaxonomyTriageBatch = (function () {
       startBtn.textContent = `▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`;
       startBtn.disabled = checked.length === 0;
     }
+    const clearBtn = el("tpt-batch-clear-all");
+    if (clearBtn && !running) {
+      clearBtn.disabled = checked.length === 0;
+    }
   }
 
   function setControlsDisabled(disabled) {
@@ -167,6 +171,7 @@ window.TaxonomyTriageBatch = (function () {
       "tpt-batch-layout",
       "tpt-batch-theme",
       "tpt-batch-obj-manage",
+      "tpt-batch-clear-all",
       "tpt-batch-sel-all",
       "tpt-batch-sel-untriaged",
       "tpt-batch-sel-none",
@@ -614,17 +619,18 @@ window.TaxonomyTriageBatch = (function () {
         }
         top.appendChild(meta);
 
+        let badgeEl = null;
         if (t.alreadyTriaged) {
-          const b = document.createElementNS(NS, "span");
-          b.className = "tpt-badge tpt-badge-triaged";
-          b.textContent = "Triaged";
-          b.title = `${t.aiHighlightCount || 0} [AI] highlight(s)${t.hasSummaryNote ? " + AI Summary note" : ""}`;
-          top.appendChild(b);
+          badgeEl = document.createElementNS(NS, "span");
+          badgeEl.className = "tpt-badge tpt-badge-triaged";
+          badgeEl.textContent = "Triaged";
+          badgeEl.title = `${t.aiHighlightCount || 0} [AI] highlight(s)${t.hasSummaryNote ? " + AI Summary note" : ""}`;
+          top.appendChild(badgeEl);
         } else if (t.totalAnnotationCount > 0) {
-          const b = document.createElementNS(NS, "span");
-          b.className = "tpt-badge";
-          b.textContent = `${t.totalAnnotationCount} ann`;
-          top.appendChild(b);
+          badgeEl = document.createElementNS(NS, "span");
+          badgeEl.className = "tpt-badge";
+          badgeEl.textContent = `${t.totalAnnotationCount} ann`;
+          top.appendChild(badgeEl);
         }
 
         const statusEl = document.createElementNS(NS, "span");
@@ -663,6 +669,7 @@ window.TaxonomyTriageBatch = (function () {
           errorInfo: null,
           rowEl,
           cbEl: cb,
+          badgeEl,
           statusEl,
           errBtnEl,
           progEl,
@@ -696,9 +703,45 @@ window.TaxonomyTriageBatch = (function () {
     }
     if (chkSkip) chkSkip.addEventListener("change", updateQueueHeader);
 
+    const btnClearAll = el("tpt-batch-clear-all");
     const btnAll = el("tpt-batch-sel-all");
     const btnUntriaged = el("tpt-batch-sel-untriaged");
     const btnNone = el("tpt-batch-sel-none");
+    if (btnClearAll && typeof io.onClearSelectedTriage === "function") {
+      btnClearAll.addEventListener("click", async () => {
+        if (running) return;
+        const checkedRows = rows.filter((r) => r.checked);
+        if (!checkedRows.length) return;
+        btnClearAll.disabled = true;
+        try {
+          const res = await io.onClearSelectedTriage(window, checkedRows.map((r) => r.target));
+          if (res && !res.cancelled) {
+            for (const r of checkedRows) {
+              r.target.alreadyTriaged = false;
+              r.target.aiHighlightCount = 0;
+              r.target.hasSummaryNote = false;
+              r.target.hasPdfVisualBook = false;
+              r.target.hasSvgVisualBoard = false;
+              if (r.badgeEl && r.badgeEl.classList.contains("tpt-badge-triaged")) {
+                r.badgeEl.remove();
+                r.badgeEl = null;
+              }
+              setRowState(r, "queued", "⏳ Queued", res.deletedTotal > 0 ? "Triage cleared — ready to re-run" : "", 0);
+            }
+            const stLine = el("tpt-batch-status-line");
+            if (stLine) {
+              stLine.textContent =
+                res.deletedTotal > 0
+                  ? `Cleared ${res.deletedTotal} AI triage asset(s) across ${checkedRows.length} PDF(s) — ready to re-run.`
+                  : `No AI triage assets found on ${checkedRows.length} selected PDF(s).`;
+            }
+            updateQueueHeader();
+          }
+        } finally {
+          if (!running) updateQueueHeader();
+        }
+      });
+    }
     if (btnAll) {
       btnAll.addEventListener("click", () => {
         for (const r of rows) {
