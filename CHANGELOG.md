@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.7.1 — 2026-12-14
+
+- **Audit Hardening (`triage-core.js`, byte-identical with Obsidian `1.7.1`):**
+  - Tightened Pass 1 Rule 3 to curb local-model Slot-7 (`Knowledge Gaps`) drift: explicitly instructs models to place hypotheses being tested, power/sample-size analyses, replications, and empirical p-value findings under **Methods** or **Results**, reserving `Knowledge Gaps` strictly for explicit unresolved gaps or future-study calls.
+  - Added ResearchGate cover-sheet (`See discussions, stats, and author profiles…`, `All content following this page was uploaded by…`) and publisher legal/data-restriction boilerplate filters to `sanitizePromptPageText()` and `isNoiseHighlight()`.
+  - Fixed `Elapsed:` formatting inside Full Batch Triage Reports (both Markdown & Zotero HTML) so `elapsedMs` renders cleanly as human-readable duration (e.g. `2m 14s`, `1h 18m 28s`).
+- **Onboarding — CC-BY 4.0 Try-It-Out Starter Pack & 60-Second Walkthrough:**
+  - Added a 100% open-access **CC-BY 4.0 Try-It-Out Starter Pack** (`Taxonomy-Triage-Starter-Pack.zip`: 3 verified peer-reviewed CC-BY 4.0 PDFs on Human-AI Trust + pre-primed dual-objective `Starter_Methodology_Pack.md`) and a **60-second walkthrough demo** (`walkthrough-demo.mp4` + auto-playing README GIF), linked directly from both the README and the in-app **`? Quick Start`** guide.
+
 ## v1.7.0 — 2026-12-14
 
 - **Reorganized Unified Triage Workspace (Single PDF, Multi-Select & Collections):**

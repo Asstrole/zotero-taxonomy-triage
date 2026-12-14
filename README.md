@@ -7,6 +7,12 @@ Optional, **verbatim-grounded AI first-pass PDF auto-highlighter**, **colored vi
 > - **[Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage)** — identical verbatim-grounded AI triage & Visual Book engine (`triage-core.js` + `visual-book-core.js`) with native Excalidraw + Shareable PDF Visual Books.
 > - **[Taxonomy Note-Taker for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker)** & **[ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge)** — complete cross-app Zotero 7 ⇄ Obsidian research workflow.
 
+![60-Second Walkthrough Preview](docs/walkthrough-preview.gif)
+
+> **Watch & Try It Out in 2 Minutes:**
+> - **🎬 [Download Full 1080p Walkthrough Video (`walkthrough-demo.mp4`)](https://github.com/Asstrole/zotero-taxonomy-triage/releases/latest/download/walkthrough-demo.mp4)** — 50-second end-to-end visual tour of Research Objectives, Layout Previews, Batch Self-Audit, and Vector Visual Books.
+> - **🎁 [Download Free CC-BY 4.0 Try-It-Out Starter Pack (`Taxonomy-Triage-Starter-Pack.zip`)](https://github.com/Asstrole/zotero-taxonomy-triage/releases/latest/download/Taxonomy-Triage-Starter-Pack.zip)** — 3 short open-access peer-reviewed PDFs + a ready-to-import dual-objective Methodology Pack so you can test every feature immediately.
+
 ![Standalone Zotero 7 Visual Taxonomy Board](docs/visual-board-svg.svg)
 
 ![Verbatim-Grounded AI PDF Triage Pipeline](docs/workflow.svg)
@@ -24,7 +30,7 @@ Optional, **verbatim-grounded AI first-pass PDF auto-highlighter**, **colored vi
 | **100% Offline Visual Boards (Zero AI)** | Click the **`🎨`** PDF Reader toolbar button or right-click any PDF/item → **🎨 Build Offline Visual Book (PDF / SVG) from Existing Annotations** to generate standalone PDF/SVG Visual Books from your manual PDF annotations with zero LLM calls. |
 | **Source-Primed, Multi-Color & Self-Documenting Research Objectives** | Define reusable frameworks or novel working constructs in a spacious expandable editor (`⤢ Expand / ⤡ Compact`, `📋 Duplicate`, `📦 Archive / ♻️ Restore`), assign a **custom block color** per objective, attach **Zotero library articles or notes**, and click **✨ Distill Sources into Framework Brief**. Save any objective as a reloadable **`.md` file** or **Zotero Note (`#research-objective`)**, export a full **Research Methodology Pack (`.md`)** (Taxonomy + Objectives), or import any `.md` / Zotero Note / Pack / JSON with selective scope (**Import Both**, **Objectives Only**, **Taxonomy Only**). |
 | **Full Batch Triage Reports & On-the-Fly Self-Audit** | Every batch run can auto-save a **Full Triage Run Report** note (`#triage-report`, `#methodology-pack`, default collection `📊 Triage Reports`) and/or export `.md` capturing timestamp, plugin version, LLM provider/model, elapsed time, per-PDF **Self-Audit** health badges (`✅ Healthy` / `⚠️ N checks` checking verbatim precision, body-page coverage, longest gap, slot skew, and lens grounding), 1-shot **Thin-Chunk Auto-Heal**, AND the complete reloadable Methodology Pack. |
-| **Stay-Open Batch Queue, Live Model Switcher & Re-Synthesize Mode** | Select `2+` PDFs or right-click any **Zotero Collection** → **🧠 Batch Analyze Collection…** to open a stay-open Batch Queue window with a **live Provider / Model Switcher** (`↻ Fetch Models`) in the header, **`🎯 Re-Synthesize Objectives & Visuals Only`** mode (reuses existing highlights to test new Research Objectives in seconds without clearing or re-running Pass 1), opt-in **Color Key** & **Objective Brief** cards in Visuals and Notes, live titlebar progress, and **Pause / Resume / Stop / Retry Failed**. |
+| **Unified Frosted-Glass Workspace, Layout Preview & Re-Synthesize** | Single PDFs, multi-selections, and entire Zotero collections all launch into one unified frosted-glass **Triage Workspace** featuring a **live Provider / Model Switcher** (`↻ Fetch Models` including auto-fetched local Ollama models), a **`? Quick Start`** button, a hover/click **3-Card SVG Layout Preview Popover** (`Scholarly Bento`, `Concept Hub`, `Research Flow`), an emerald **`✔ COMPLETE`** completion banner with green progress bars & clickable Self-Audit Health badges, a promoted gold **`🎯 Re-Synthesize`** button (reuses existing highlights to test new Research Objectives in seconds without clearing Pass 1), opt-in **Color Key** & **Objective Brief** cards, and **Pause / Resume / Stop / Retry Failed**. |
 | **1-Click Obsidian Excalidraw Bridge** | Automatically detects your configured Obsidian vault (with fallback to Taxonomy Note-Taker's vault setting) to offer **🎨 Open Visual Book in Obsidian** (when linked) or **🎨 Generate Excalidraw Visual Book in Obsidian…** via `obsidian://taxonomy-triage`. |
 | **3 Convenient Entrypoints** | Launch single-item or batch triage and offline Visual Boards from the **Library item menu** (`1` or `2+` PDFs), the **Collection right-click menu**, the **PDF Reader context menus**, or the **`🧠` (AI Triage)** and **`🎨` (Offline Visual Book)** PDF Reader toolbar buttons. |
 | **Preview-First Dialog** | Inspect verified highlights grouped by color, check dropped/unverified counts, toggle individual categories, pick a Research Objective profile, choose **`.pdf` / `.svg` Visual Board layout & theme**, and click **Apply Highlights + Build Summary**, **Build Summary Only**, or **🎨 Visual Book Only**. |
@@ -54,6 +60,23 @@ Optional, **verbatim-grounded AI first-pass PDF auto-highlighter**, **colored vi
    - **Firefox users:** Right-click the `.xpi` asset link and choose **Save Link As…** so Firefox does not attempt to install it as a browser add-on.
 2. In Zotero 7+, open **Tools → Plugins** (or **Add-ons**) → gear icon ⚙️ → **Install Plugin From File…**, and select `zotero-taxonomy-triage.xpi`.
 3. Open **Edit → Settings → Taxonomy PDF Triage** (macOS: **Zotero → Settings → Taxonomy PDF Triage**).
+
+---
+
+## 🎁 Try-It-Out Starter Pack (2-Minute CC-BY 4.0 Sandbox)
+
+New to Taxonomy PDF Triage or want to test your LLM setup (Gemini, Claude, OpenAI, or local Ollama) before running on your own library? Download the copyright-safe **[`Taxonomy-Triage-Starter-Pack.zip`](https://github.com/Asstrole/zotero-taxonomy-triage/releases/latest/download/Taxonomy-Triage-Starter-Pack.zip)** (3.3 MB):
+
+- **3 Open-Access CC-BY 4.0 Peer-Reviewed PDFs** (*Human-AI Trust & Decision-Making*):
+  1. `01_Framework_Li_et_al_2024_Trustworthy_AI.pdf` — *Frontiers in Psychology* (foundational framework paper)
+  2. `02_Target_Kozak_Fel_2024_Trust_AI.pdf` — *Scientific Reports* (empirical target paper)
+  3. `03_Target_Lacroux_2022_AI_Recruiting_Trust.pdf` — *Frontiers in Psychology* (empirical target paper)
+- **`methodology/Starter_Methodology_Pack.md`** — 1-click importable 9-color scholarly palette + **2 pre-primed, color-coded Research Objectives** (Gold *Trustworthy AI Triad* + Sky Blue *Decision Reliance, Bias & Governance*), plus standalone objective `.md` files and `START_HERE.md`.
+
+**3-Step Quick Test:**
+1. Create a temporary test collection in Zotero (`Triage Starter Pack`) and drag in the 3 PDFs from `pdfs/`.
+2. Right-click the collection → **🧠 Batch Analyze Collection…** → click **`⚙️ Manage / Create / Import Objectives…`** → **`📂 Import (.md / Note / Pack / JSON)…`** → pick `Starter_Methodology_Pack.md`.
+3. Hover the **👁 Layout Preview** icon to pick `Scholarly Bento`, `Concept Hub`, or `Research Flow`, check **Attach Visual Book (.pdf)** / **(.svg)**, and click **▶ Start Batch** — inspect verified highlights, dual-color `🎯 Why It Matters` blocks, Self-Audit Health badges, and the Full Batch Triage Report!
 
 ---
 

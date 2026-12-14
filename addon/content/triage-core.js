@@ -763,6 +763,11 @@
     /Informed\s+Consent\s+Statement:\s*Not\s+applicable\.?/gi,
     /Data\s+Availability\s+Statement:\s*(?:Not\s+applicable|No\s+new\s+data\s+were\s+created)[^.]*\.?/gi,
     /Publisher['’]s\s+Note:\s*MDPI\s+stays\s+neutral[^.]*\.?/gi,
+    /See\s+discussions,\s*stats,\s*and\s+author\s+profiles\s+for\s+this\s+publication\s+at:\s*\S+/gi,
+    /All\s+content\s+following\s+this\s+page\s+was\s+uploaded\s+by\s+[^.\n]{2,120}\.?/gi,
+    /https?\s*:\s*\/\s*\/\s*(?:www\.\s*)?researchgate\.\s*net\s*\/\s*publication\b[^\n]*/gi,
+    /(?:All\s+rights\s+reserved\.\s*No\s+part\s+of\s+this\s+(?:article|publication|document)|may\s+not\s+be\s+reproduced\s+or\s+transmitted\s+in\s+any\s+form)[^.]*\.?/gi,
+    /(?:legal\s+restrictions\s+on\s+the\s+use\s+of\s+(?:the\s+)?(?:research\s+)?data|for\s+personal\s+use\s+only;\s*commercial\s+use\s+is\s+prohibited)[^.]*\.?/gi,
   ];
 
   function sanitizePromptPageText(text) {
@@ -1052,7 +1057,7 @@
       "Strict rules:",
       "1. Copy quotes character-for-character verbatim from a single page's body prose (1 to 3 complete sentences, 8 to 65 words). Never use ellipses, never paraphrase, never merge text across pages, and never include article titles, author bylines, running headers/footers, publisher copyright notices, COI/funding disclosures, numerical tables, or bibliography entries.",
       `2. Scan EVERY substantive body page in this chunk from first to last. Do NOT stop after the first page or two: aim for 1 to ${cap} high-signal highlights on every substantive page (typically ${minTarget} to ${maxTarget} highlights across this ${nPages}-page chunk when substantive text is present).`,
-      `3. Match each quote STRICTLY to the single enabled slot whose label genuinely describes that passage's role. Use ONLY these exact slot IDs: ${slotIds.map((id) => `"${id}"`).join(", ")}. NEVER force a quote into a category just to use that slot (for example, ONLY assign Knowledge Gaps / Future Research when the text explicitly states an unresolved gap, limitation, or direction for future study — NEVER tag ordinary findings, methods, or background as Knowledge Gaps). Use ALL enabled slots naturally whenever passages fit (including Noteworthy/Emphasis, Context/Background, and Standout Emphasis when enabled).`,
+      `3. Match each quote STRICTLY to the single enabled slot whose label genuinely describes that passage's role. Use ONLY these exact slot IDs: ${slotIds.map((id) => `"${id}"`).join(", ")}. NEVER force a quote into a category just to use that slot (for example, ONLY assign Knowledge Gaps / Future Research when the authors explicitly state an unresolved gap, limitation, or call for future study — NEVER tag hypotheses being tested, experimental manipulations, replications, power/sample-size analyses, alternative model tests, or empirical p-value findings as Knowledge Gaps; classify study designs/tests under Methods and statistical outcomes under Results). Use ALL enabled slots naturally whenever passages fit (including Noteworthy/Emphasis, Context/Background, and Standout Emphasis when enabled).`,
       "4. Provide a concise reason (25 words or fewer) explaining why the quote fits that slot.",
       "5. Provide 1 to 3 synthesized takeaways per slot that actually has highlights, listing the exact `highlightIds` supporting each takeaway.",
       "6. Every highlight `id` must be a unique string (e.g. \"h1\", \"h2\").",
@@ -3285,9 +3290,25 @@
     throw new Error("Could not recognize a valid Methodology Pack, Research Objective, Triage Report, or Taxonomy Palette in the supplied text.");
   }
 
+  function formatReportElapsed(report = {}) {
+    if (report && typeof report.elapsed === "string" && report.elapsed.trim()) {
+      return report.elapsed.trim();
+    }
+    const ms = Number(report && report.elapsedMs);
+    if (!Number.isFinite(ms) || ms <= 0) return "—";
+    const totalSec = Math.round(ms / 1000);
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    if (hrs > 0) return `${hrs}h ${mins}m ${secs}s`;
+    if (mins > 0) return `${mins}m ${secs}s`;
+    return `${secs}s`;
+  }
+
   function formatBatchTriageReportMD(report = {}) {
     const dateStr = report.dateISO || new Date().toISOString().slice(0, 10);
-    const timeStr = report.timestamp || new Date().toISOString().replace("T", " ").slice(0, 19);
+    const timeStr = report.timestamp || report.timestampISO || new Date().toISOString().replace("T", " ").slice(0, 19);
+    const elapsedStr = formatReportElapsed(report);
     const scopeName = String(report.scopeName || "Batch Run").trim();
     const items = Array.isArray(report.items) ? report.items : [];
     const taxonomy = report.taxonomy || resolveTaxonomy();
@@ -3337,7 +3358,7 @@
       `| **Provider & Model** | \`${report.provider || "unknown"} · ${report.model || "unknown"}\` |`,
       `| **Mode** | ${report.mode || "highlights+summary"} |`,
       `| **Visual Layout / Theme** | ${report.layout || "bento"} / ${report.theme || "dark"} |`,
-      `| **Elapsed Time** | ${report.elapsed || "—"} |`,
+      `| **Elapsed Time** | ${elapsedStr} |`,
       `| **Totals** | ${items.length} PDFs · **${totVer}** verified / **${totSkip}** dropped (**${aggPrec}%** precision) · ${totNotes} notes · ${totVisuals} visuals · ${totErr} errors |`,
       "",
       "## 2. Per-PDF Self-Audit & Coverage Summary",
@@ -3416,7 +3437,7 @@
     const parts = [
       `<div data-schema-version="9">`,
       `<h1>📊 Full Triage Run Report — ${escapeHtml(scopeName)}</h1>`,
-      `<p><strong>Date:</strong> ${escapeHtml(report.timestamp || dateStr)} · <strong>Model:</strong> <code>${escapeHtml(report.provider || "")} · ${escapeHtml(report.model || "")}</code> · <strong>Version:</strong> ${escapeHtml(report.pluginVersion || "")} · <strong>Mode:</strong> ${escapeHtml(report.mode || "")} · <strong>Elapsed:</strong> ${escapeHtml(report.elapsed || "—")}</p>`,
+      `<p><strong>Date:</strong> ${escapeHtml(report.timestamp || report.timestampISO || dateStr)} · <strong>Model:</strong> <code>${escapeHtml(report.provider || "")} · ${escapeHtml(report.model || "")}</code> · <strong>Version:</strong> ${escapeHtml(report.pluginVersion || "")} · <strong>Mode:</strong> ${escapeHtml(report.mode || "")} · <strong>Elapsed:</strong> ${escapeHtml(formatReportElapsed(report))}</p>`,
       `<p><strong>Totals:</strong> ${items.length} PDFs · <strong>${totVer}</strong> verified / <strong>${totSkip}</strong> dropped (${aggPrec}% precision)</p>`,
       `<h2>Per-PDF Self-Audit &amp; Coverage</h2><ul>`,
     ];

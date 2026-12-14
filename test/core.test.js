@@ -978,4 +978,40 @@ describe("triage-core", () => {
     assert.equal(reFromRepHtml.kind, "methodology-pack");
     assert.equal(reFromRepHtml.palette.slots.length, 9);
   });
+
+  it("v1.7.1 audit fixes: ResearchGate & legal boilerplate guards, elapsedMs report formatting, and tighter Slot-7 Pass 1 rules", () => {
+    const rgText =
+      "See discussions, stats, and author profiles for this publication at: https://www.researchgate.net/publication/123456\nAll content following this page was uploaded by Jane Doe on 01 Jan 2024.\nThis empirical study examines calibration under uncertainty.";
+    assert.equal(core.isNoiseHighlight("See discussions, stats, and author profiles for this publication at: https://www.researchgate.net/publication/123456"), "boilerplate");
+    assert.equal(core.isNoiseHighlight("The legal restrictions on the use of the research data are strictly enforced by the archive."), "boilerplate");
+    const cleaned = core.sanitizePromptPageText(rgText);
+    assert.ok(!/researchgate\.net/i.test(cleaned), "ResearchGate banner must be stripped before prompting");
+    assert.ok(cleaned.includes("calibration under uncertainty"), "Substantive prose must remain intact");
+
+    const tax = core.resolveTaxonomy();
+    const pr = core.buildPrompt(
+      { pages: [{ pageIndex: 0, label: "1", view: [0, 0, 612, 792], items: [] }], texts: ["Sample prose."] },
+      tax
+    );
+    assert.ok(pr.system.includes("power/sample-size analyses"), "Pass 1 prompt must warn against tagging power analyses / methods as Knowledge Gaps");
+
+    const repHtmlMs = core.formatBatchTriageReportHTML({
+      scopeName: "Elapsed Test",
+      provider: "openai",
+      model: "qwen2.5:14b",
+      elapsedMs: 4708000,
+      taxonomy: tax,
+      items: [],
+    });
+    assert.ok(repHtmlMs.includes("1h 18m 28s"), "elapsedMs must format cleanly in HTML Triage Report");
+    const repMdMs = core.formatBatchTriageReportMD({
+      scopeName: "Elapsed Test",
+      provider: "gemini",
+      model: "gemini-3.8-flash",
+      elapsedMs: 134000,
+      taxonomy: tax,
+      items: [],
+    });
+    assert.ok(repMdMs.includes("2m 14s"), "elapsedMs must format cleanly in Markdown Triage Report");
+  });
 });

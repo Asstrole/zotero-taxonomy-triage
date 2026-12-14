@@ -2315,6 +2315,10 @@
       "",
       "4. REUSABLE RESEARCH OBJECTIVES & METHODOLOGY PACKS",
       "   • Click '⚙️ Manage / Create / Import Objectives…' to define custom frameworks, attach foundational Zotero articles, distill a Framework Brief, and save/share portable Markdown Methodology Packs.",
+      "",
+      "5. TRY-IT-OUT STARTER PACK & 60-SECOND WALKTHROUGH",
+      "   • Free CC-BY 4.0 Starter Pack (3 open-access PDFs + ready-to-import dual-objective Methodology Pack) & Walkthrough Video:",
+      "     https://github.com/Asstrole/zotero-taxonomy-triage/releases/latest",
     ].join("\n");
     Services.prompt.alert(win, "Taxonomy PDF Triage — Quick Start Guide", guide);
   }
