@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.5.1 — 2026-12-14
+
+- **Multi-Style Bibliography & Mid-Page Reference Trimming (`triage-core.js`):** Extended bibliography detection beyond APA `(YYYY)` / `Last, F.` formats to recognize **Chicago, MDPI, Taylor & Francis, and Economics/AER** (`Last, First. YYYY.`, `[CrossRef]`, `Available online:`) reference lists while preserving 100% of Law Review body pages containing dense footnote URLs. When a `References` / `Bibliography` heading starts mid-page, concluding body prose above the heading is preserved while trailing citations are trimmed.
+- **Boilerplate & Noise Highlight Guard (`triage-core.js`):** Strips APA side-margin copyright watermarks, ProQuest/Wolters Kluwer copyright disclaimers, and `No potential conflict of interest` / `Funding:` / `Data Availability` boilerplate before prompting, and rejects any leaked boilerplate, pure bibliography entries, pure numeric/CFA loading tables, or ultra-short `< 6`-word title fragments during verification while keeping genuine APA statistical prose intact.
+- **De-Biased Pass 1 Prompt & Stricter Pass 2 Concept Boundaries (`triage-core.js`):** Removed implicit 5-category quota bias in Pass 1 (preventing smaller local models like 7B Ollama models from forcing ordinary results/methods into `Knowledge Gaps / Future Research` while starving `Noteworthy/Emphasis`, `Context`, and `Standout`), and added explicit Pass 2 guardrails prohibiting models from attributing target-article concepts to the user's Research Objective framework or drifting from defined lens meanings.
+- **Diagram Edge-Label Readability (`visual-book-core.js`):** Added subtle background halo pills behind mini-diagram edge labels and slightly wider 2-row spacing so crossing arrows on 5–6 node diagrams never strike through edge label text.
+
 ## v1.5.0 — 2026-12-13
 
 - **1-Click Undo / Clear All Triage Assets (Single PDF, Multi-Select, Entire Collection & Inside Batch Queue):**

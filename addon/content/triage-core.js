@@ -750,31 +750,149 @@
     return textForItems(items, items.map((_, i) => i));
   }
 
+  const BOILERPLATE_PATTERNS = [
+    /This\s+document\s+is\s+copyrighted\s+by\s+the\s+American\s+Psychological\s+Association\s+or\s+one\s+of\s+its\s+allied\s+publishers\.?/gi,
+    /This\s+article\s+is\s+intended\s+solely\s+for\s+the\s+personal\s+use\s+of\s+the\s+individual\s+user\s+and\s+is\s+not\s+to\s+be\s+disseminated\s+broadly\.?/gi,
+    /Reproduced\s+with\s+permission\s+of\s+copyright\s+owner\.\s*Further\s+reproduction\s+prohibited\s+without\s+permission\.?/gi,
+    /Copyright\s+of\s+[^.]{3,140}\s+is\s+the\s+property\s+of\s+[^.]{3,280}\.(?:\s*However,\s*users\s+may\s+print[^.]*\.)?(?:\s*This\s+article\s+may\s+be\s+used[^.]*\.)?/gi,
+    /No\s+potential\s+confl?i?ct\s+of\s+interest\s+was\s+reported\s+by\s+the\s+author(?:\s*\(s\)|s)?\.?/gi,
+    /Conflicts?\s+of\s+Interest:\s*The\s+authors?\s+declares?\s+no\s+confl?i?ct\s+of\s+interest\.?/gi,
+    /Funding:\s*This\s+research\s+received\s+no\s+external\s+funding\.?/gi,
+    /Institutional\s+Review\s+Board\s+Statement:\s*Not\s+applicable\.?/gi,
+    /Informed\s+Consent\s+Statement:\s*Not\s+applicable\.?/gi,
+    /Data\s+Availability\s+Statement:\s*(?:Not\s+applicable|No\s+new\s+data\s+were\s+created)[^.]*\.?/gi,
+    /Publisher['’]s\s+Note:\s*MDPI\s+stays\s+neutral[^.]*\.?/gi,
+  ];
+
+  function sanitizePromptPageText(text) {
+    let s = String(text || "");
+    if (!s) return "";
+    for (const re of BOILERPLATE_PATTERNS) {
+      s = s.replace(re, " ");
+    }
+    return s.replace(/[ \t]{2,}/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  }
+
+  function findReferencesHeadingOffset(text) {
+    const s = String(text || "");
+    if (!s) return -1;
+    // Match Title-Case or ALL-CAPS bibliography headings either on their own line or directly preceding citation entries
+    const lineRe = /(?:^|\n)[ \t]*(?:References|REFERENCES|Bibliography|BIBLIOGRAPHY|Works\s+Cited|WORKS\s+CITED|Literature\s+Cited|LITERATURE\s+CITED)[ \t]*(?:\n|$)/g;
+    let m = lineRe.exec(s);
+    if (m) return m.index;
+
+    const inlineRe = /(?:^|[\n.!?]\s+|\d+\s+|[a-z0-9*)]\s+)(?:References|REFERENCES|Bibliography|BIBLIOGRAPHY|Works\s+Cited|WORKS\s+CITED|Literature\s+Cited|LITERATURE\s+CITED)\s+(?=[A-Z][a-zA-Z'\u2019-]+,\s*(?:[A-Z]\.|[A-Z][a-z]{2,})|\[?\d+\]?\s+[A-Z])/g;
+    m = inlineRe.exec(s);
+    if (m) {
+      const headPos = m[0].search(/(?:References|REFERENCES|Bibliography|BIBLIOGRAPHY|Works\s+Cited|WORKS\s+CITED|Literature\s+Cited|LITERATURE\s+CITED)/);
+      return m.index + Math.max(0, headPos);
+    }
+    return -1;
+  }
+
+  function hasReferencesHeadingInText(text) {
+    return findReferencesHeadingOffset(text) >= 0;
+  }
+
+  function trimReferencesTail(text, { pageIndex = 0, totalPages = 1 } = {}) {
+    const s = String(text || "");
+    if (!s || totalPages < 3) return { text: s, trimmed: false };
+    if (pageIndex < Math.floor(totalPages * 0.4)) return { text: s, trimmed: false };
+    const off = findReferencesHeadingOffset(s);
+    if (off < 0) return { text: s, trimmed: false };
+    // Verify text after heading actually looks bibliographic (protects against prose mentioning "References")
+    const tail = s.slice(off);
+    const tailYearParen = (tail.match(/\(\s*(?:18|19|20)\d{2}[a-z]?\s*\)/g) || []).length;
+    const tailAuthorYear = (tail.match(/\b[A-Z][a-zA-Z'\u2019-]+,\s*(?:[A-Z][a-zA-Z'\u2019-]+(?:\s+[A-Z]\.?)?|[A-Z]\.(?:\s*[A-Z]\.)?)\.?\s*(?:18|19|20)\d{2}[a-z]?\b/g) || []).length;
+    const tailAuthorComma = (tail.match(/\b[A-Z][a-zA-Z'\u2019-]+,\s*[A-Z][a-zA-Z'\u2019.-]+/g) || []).length;
+    const tailDoiUrl = (tail.match(/(?:https?:\/\/|doi\.org|doi:\s*10\.|\[CrossRef\]|Available\s+online:)/gi) || []).length;
+    const tailAuthorInit = (tail.match(/\b[A-Z][a-zA-Z'\u2019-]+,\s*[A-Z]\./g) || []).length;
+    if (tailYearParen >= 2 || tailAuthorYear >= 2 || tailAuthorInit >= 2 || tailDoiUrl >= 1 || tailAuthorComma >= 3 || tail.length < 300) {
+      return { text: s.slice(0, off).trim(), trimmed: true };
+    }
+    return { text: s, trimmed: false };
+  }
+
   function isBibliographyPageText(text, { pageIndex = 0, totalPages = 1, seenReferences = false } = {}) {
     const s = String(text || "").trim();
     if (!s || totalPages < 3) return false;
     if (pageIndex < Math.floor(totalPages * 0.4)) return false;
 
-    const startsWithRefs = /^(?:references|bibliography|works\s+cited|literature\s+cited)\b/i.test(s.slice(0, 120));
-    const yearCiteCount = (s.match(/\(\s*(?:19|20)\d{2}[a-z]?\s*\)/g) || []).length;
-    const doiOrUrlCount = (s.match(/(?:https?:\/\/|doi\.org|10\.\d{4,9}\/)/gi) || []).length;
-    const authorInitCount = (s.match(/\b[A-Z][a-zA-Z'\u2019-]+,\s+[A-Z]\./g) || []).length;
+    const head = s.slice(0, 180);
+    const startsWithRefs = /(?:^|\n|\s)(?:References|REFERENCES|Bibliography|BIBLIOGRAPHY|Works\s+Cited|WORKS\s+CITED|Literature\s+Cited|LITERATURE\s+CITED)\b/.test(head);
+    const yearCiteCount = (s.match(/\(\s*(?:18|19|20)\d{2}[a-z]?\s*\)/g) || []).length;
+    const doiOrUrlCount = (s.match(/(?:https?:\/\/|doi\.org|doi:\s*10\.|10\.\d{4,9}\/|\[CrossRef\]|Available\s+online:)/gi) || []).length;
+    const authorInitCount = (s.match(/\b[A-Z][a-zA-Z'\u2019-]+,\s*[A-Z]\./g) || []).length;
+    // Chicago / MDPI / Taylor & Francis / AER style: "Last, First. 2020." or "Last, First M. 1986." or "Last, A. N. 2019."
+    const authorYearEntryCount = (
+      s.match(/\b[A-Z][a-zA-Z'\u2019-]+,\s*(?:[A-Z][a-zA-Z'\u2019-]+(?:\s+[A-Z]\.?)?|[A-Z]\.(?:\s*[A-Z]\.)?)\.?\s*(?:18|19|20)\d{2}[a-z]?\b/g) || []
+    ).length;
+    // Strong bibliography-only markers (never bare https:// alone, which appears in law-review footnotes)
+    const bibOnlyMarkerCount = (
+      s.match(/(?:\[CrossRef\]|Available\s+online:|Accessed\s+on\s+\d|doi:\s*10\.|(?:Spring|Summer|Autumn|Fall|Winter)\s+(?:18|19|20)\d{2},\s*\d+\(\d+\))/gi) || []
+    ).length;
 
-    if (startsWithRefs && (yearCiteCount >= 4 || authorInitCount >= 4 || doiOrUrlCount >= 2)) {
+    const hasAppendixProse = /\b(?:appendix(?:\s+[a-z0-9])?|supplementary\s+material)\b/i.test(head);
+
+    if (
+      startsWithRefs &&
+      (yearCiteCount >= 4 || authorInitCount >= 4 || authorYearEntryCount >= 3 || doiOrUrlCount >= 2 || bibOnlyMarkerCount >= 2)
+    ) {
       return true;
     }
-    if (seenReferences && (yearCiteCount >= 6 || authorInitCount >= 6 || (yearCiteCount >= 4 && doiOrUrlCount >= 2))) {
-      // Check that the page doesn't have a long non-reference narrative section before citations
-      const hasAppendixProse = /\b(?:appendix|table\s+\d+|supplementary)\b/i.test(s.slice(0, 120));
-      if (!hasAppendixProse) return true;
+    if (
+      seenReferences &&
+      !hasAppendixProse &&
+      (yearCiteCount >= 5 ||
+        authorInitCount >= 5 ||
+        authorYearEntryCount >= 2 ||
+        (yearCiteCount >= 3 && doiOrUrlCount >= 2) ||
+        (bibOnlyMarkerCount >= 2 && (authorYearEntryCount >= 1 || authorInitCount >= 1 || doiOrUrlCount >= 2)) ||
+        (s.length < 1400 && (authorYearEntryCount >= 1 || authorInitCount >= 2) && (doiOrUrlCount >= 1 || /\b(?:18|19|20)\d{2}\b/.test(s))))
+    ) {
+      return true;
+    }
+    // Back-half pure bibliography pages even if heading lacked standard formatting (strictly requires structured Author, First. YYYY. entries so law-review footnotes never false-positive)
+    if (
+      !hasAppendixProse &&
+      pageIndex >= Math.floor(totalPages * 0.55) &&
+      (authorYearEntryCount >= 5 || (authorYearEntryCount >= 3 && bibOnlyMarkerCount >= 3))
+    ) {
+      return true;
     }
     return false;
   }
 
-  function hasReferencesHeadingInText(text) {
-    const s = String(text || "");
-    return /(?:^|\n|\s)(?:References|Bibliography|Works\s+Cited|Literature\s+Cited)\s+[A-Z][a-zA-Z'\u2019-]+,\s+[A-Z]\./.test(s) ||
-      /(?:^|\n)\s*(?:References|Bibliography|Works\s+Cited|Literature\s+Cited)\s*(?:\n|$)/i.test(s);
+  function isNoiseHighlight(text) {
+    const s = String(text || "").replace(/\s+/g, " ").trim();
+    if (!s) return "too-short";
+
+    // Reject ultra-short proper-noun / heading fragments (< 6 words)
+    const words = s.split(/\s+/).filter((w) => /[A-Za-z0-9\u00C0-\u024F]/.test(w));
+    if (words.length < 6) return "too-short";
+
+    // Reject publisher copyright watermarks, COI, funding, and ethics boilerplate
+    for (const re of BOILERPLATE_PATTERNS) {
+      re.lastIndex = 0;
+      if (re.test(s)) return "boilerplate";
+    }
+    if (/^\s*Copyright\s*(?:©|\(c\))?\s*(?:19|20)\d{2}\b/i.test(s)) return "boilerplate";
+
+    // Reject pure bibliography entries (MDPI / Chicago / APA / CrossRef / URL-only reference rows)
+    const hasBibMarker = /\[CrossRef\]|Available\s+online:\s*https?\s*:|doi:\s*10\.\d{4,9}\//i.test(s);
+    const startsLikeBibEntry =
+      /^(?:[A-Z][a-zA-Z]+\s+\d{4},\s*\d+,\s*\d+\s+\d+\s+of\s+\d+\s+)?[A-Z][a-zA-Z'\u2019-]+,\s+(?:[A-Z][a-zA-Z'\u2019-]+(?:\s+[A-Z]\.?)?|[A-Z]\.(?:\s*[A-Z]\.)?)\.?\s*(?:\(?\s*(?:18|19|20)\d{2}[a-z]?\s*\)?)\./.test(s);
+    if (startsLikeBibEntry || (hasBibMarker && /\b(?:18|19|20)\d{2}\b/.test(s))) {
+      return "bibliography-entry";
+    }
+
+    // Reject pure numerical tables / factor-loading dumps (e.g., CFA loading rows)
+    const numTokens = words.filter((w) => /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)[%.,;:)\]]*$/.test(w)).length;
+    if (numTokens >= 8 && numTokens / words.length >= 0.45) {
+      return "numeric-table";
+    }
+
+    return null;
   }
 
   function isLocalLLM(cfg) {
@@ -831,18 +949,30 @@
     const prepared = [];
     for (let idx = 0; idx < list.length; idx++) {
       const p = list[idx];
-      const display = pageDisplayText(p);
-      if (skipReferences && isBibliographyPageText(display, { pageIndex: idx, totalPages: list.length, seenReferences })) {
+      const rawDisplay = pageDisplayText(p);
+      let display = sanitizePromptPageText(rawDisplay);
+      if (skipReferences) {
+        // First trim any mid-page References tail so concluding prose above References is preserved!
+        const trimmed = trimReferencesTail(display, { pageIndex: idx, totalPages: list.length });
+        if (trimmed.trimmed) {
+          seenReferences = true;
+          display = trimmed.text;
+          if (display.length < 45) continue;
+        } else if (isBibliographyPageText(display, { pageIndex: idx, totalPages: list.length, seenReferences })) {
+          seenReferences = true;
+          continue;
+        }
+      } else if (hasReferencesHeadingInText(display)) {
         seenReferences = true;
-        continue;
       }
-      if (hasReferencesHeadingInText(display)) {
-        seenReferences = true;
+      // Skip pure publisher-copyright pages that become near-empty after boilerplate stripping
+      if (rawDisplay.length >= 80 && display.length < 60) {
+        continue;
       }
       prepared.push({ page: p, display });
     }
     if (!prepared.length) {
-      for (const p of list) prepared.push({ page: p, display: pageDisplayText(p) });
+      for (const p of list) prepared.push({ page: p, display: sanitizePromptPageText(pageDisplayText(p)) || pageDisplayText(p) });
     }
 
     const chunks = [];
@@ -919,9 +1049,9 @@
       ...focusLines,
       "",
       "Strict rules:",
-      "1. Copy quotes character-for-character verbatim from a single page's text below (1 to 3 sentences, 8 to 65 words). Do not use ellipses, do not paraphrase, and do not merge text across pages.",
-      `2. Scan EVERY substantive body page in this chunk from first to last (skip pure bibliography/reference lists, ORCID/funding boilerplate, and author disclosures). Do NOT stop after the first page or two: aim for 1 to ${cap} highlights on EVERY substantive page (typically ${minTarget} to ${maxTarget} highlights across this ${nPages}-page chunk when substantive text is present), distributing across ALL applicable taxonomy categories — including Purpose/Methods, Theoretical Frameworks, Empirical Findings, Limitations/Tensions, and Knowledge Gaps / Future Directions whenever present.`,
-      `3. Use ONLY these exact slot IDs: ${slotIds.map((id) => `"${id}"`).join(", ")}.`,
+      "1. Copy quotes character-for-character verbatim from a single page's body prose (1 to 3 complete sentences, 8 to 65 words). Never use ellipses, never paraphrase, never merge text across pages, and never include article titles, author bylines, running headers/footers, publisher copyright notices, COI/funding disclosures, numerical tables, or bibliography entries.",
+      `2. Scan EVERY substantive body page in this chunk from first to last. Do NOT stop after the first page or two: aim for 1 to ${cap} high-signal highlights on every substantive page (typically ${minTarget} to ${maxTarget} highlights across this ${nPages}-page chunk when substantive text is present).`,
+      `3. Match each quote STRICTLY to the single enabled slot whose label genuinely describes that passage's role. Use ONLY these exact slot IDs: ${slotIds.map((id) => `"${id}"`).join(", ")}. NEVER force a quote into a category just to use that slot (for example, ONLY assign Knowledge Gaps / Future Research when the text explicitly states an unresolved gap, limitation, or direction for future study — NEVER tag ordinary findings, methods, or background as Knowledge Gaps). Use ALL enabled slots naturally whenever passages fit (including Noteworthy/Emphasis, Context/Background, and Standout Emphasis when enabled).`,
       "4. Provide a concise reason (25 words or fewer) explaining why the quote fits that slot.",
       "5. Provide 1 to 3 synthesized takeaways per slot that actually has highlights, listing the exact `highlightIds` supporting each takeaway.",
       "6. Every highlight `id` must be a unique string (e.g. \"h1\", \"h2\").",
@@ -1464,6 +1594,11 @@
           skipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "too-short" });
           continue;
         }
+        const noiseReason = isNoiseHighlight(quote);
+        if (noiseReason) {
+          skipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: noiseReason });
+          continue;
+        }
 
         const searchOrder = [];
         const claimedPage = pageByNum.get(claimedPageNum);
@@ -1637,10 +1772,12 @@
           : `5. \`projectConnections\`: Perform deep conceptual bridging for the user's active Research Objective "${profiles[0].name}":`,
         "   - IMPORTANT: The user's theoretical framework terms, external citation names, or novel working constructs do NOT need to appear verbatim in the target article!",
         "   - Your job is scholarly interpretive synthesis: examine how the verified findings, psychological/social mechanisms, tensions, methods, or gaps in THIS article inform, support, challenge, parallel, or contextualize each lens.",
+        "   - STRICT CONCEPT BOUNDARY: Keep the user's Research Objective framework and the target article's concepts strictly distinct. NEVER attribute a concept, variable, model assumption, or statistical condition from the target article to the user's framework.",
+        "   - RESPECT LENS DEFINITIONS: Interpret each lens strictly according to its definition in the Research Objective / Primed Theoretical Context — NOT by generic everyday dictionary meanings of a single word (for example, do not conflate 'historical authenticity' [provenance/origin] with general history, or 'values authenticity' [moral/expressive integrity] with monetary price).",
         isMultiProfile
           ? "   - Return one entry in `objectiveBlocks` per active objective (`{ profileId, items: [{ lens, text, highlightIds }] }`)."
           : "   - Return an array of `{ lens, text, highlightIds }` items inside `projectConnections`.",
-        "   - For every lens that connects substantively, write a crisp, insightful 1-2 sentence synthesis in `text` explaining the concrete conceptual link, and cite 1 or more exact `highlightIds` from the verified list below as empirical anchor. Only omit a lens if no verified highlight has any meaningful connection."
+        "   - For every lens that connects substantively, write a crisp, insightful 1-2 sentence synthesis in `text` explaining the concrete conceptual link, and cite 1 or more exact `highlightIds` from the verified list below as empirical anchor. If a lens has NO genuine, substantive link to this article's verified evidence, OMIT that lens rather than forcing a strained or fabricated parallel."
       );
       for (const prof of profiles) {
         sysLines.push("", `   === Research Objective [profileId="${prof.id}"]: ${prof.name} ===`);
@@ -2497,8 +2634,12 @@
     textForItems,
     sortIndexFor,
     pageDisplayText,
+    sanitizePromptPageText,
+    findReferencesHeadingOffset,
+    trimReferencesTail,
     isBibliographyPageText,
     hasReferencesHeadingInText,
+    isNoiseHighlight,
     isLocalLLM,
     hasExtractableText,
     effectiveChunkOpts,

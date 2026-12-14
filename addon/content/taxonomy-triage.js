@@ -756,8 +756,17 @@
     return targets;
   }
 
+  function getActiveSelectedCollection(pane) {
+    if (!pane) return null;
+    if (typeof pane.getSelectedCollections === "function") {
+      const cols = pane.getSelectedCollections();
+      if (Array.isArray(cols) && cols.length) return cols[0];
+    }
+    return typeof pane.getSelectedCollection === "function" ? pane.getSelectedCollection() : null;
+  }
+
   async function getCollectionPDFs(collection = null) {
-    const col = collection || Zotero.getMainWindow()?.ZoteroPane?.getSelectedCollection?.() || null;
+    const col = collection || getActiveSelectedCollection(Zotero.getMainWindow()?.ZoteroPane) || null;
     if (!col) return { collectionName: "", collectionID: null, targets: [] };
     const items = typeof col.getChildItems === "function" ? col.getChildItems(false) : [];
     const targets = await resolveTargetPDFs(items);
@@ -2511,7 +2520,7 @@
             cAnalyze.className = MENU_CLASS;
             cAnalyze.setAttribute("label", "🧠 Taxonomy PDF Triage: Batch Analyze Collection…");
             cAnalyze.addEventListener("command", async () => {
-              const col = win.ZoteroPane?.getSelectedCollection?.();
+              const col = getActiveSelectedCollection(win.ZoteroPane);
               if (!col) return;
               const { collectionName, targets } = await getCollectionPDFs(col);
               if (!targets.length) {
@@ -2532,7 +2541,7 @@
             cOffline.className = MENU_CLASS;
             cOffline.setAttribute("label", "🎨 Build Offline Visual Boards / PDFs for Collection…");
             cOffline.addEventListener("command", async () => {
-              const col = win.ZoteroPane?.getSelectedCollection?.();
+              const col = getActiveSelectedCollection(win.ZoteroPane);
               if (!col) return;
               const { collectionName, targets } = await getCollectionPDFs(col);
               if (!targets.length) {
@@ -2554,7 +2563,7 @@
             cClearAll.className = MENU_CLASS;
             cClearAll.setAttribute("label", "🗑️ Undo / Clear All Triage Assets in Collection…");
             cClearAll.addEventListener("command", async () => {
-              const col = win.ZoteroPane?.getSelectedCollection?.();
+              const col = getActiveSelectedCollection(win.ZoteroPane);
               if (!col) return;
               const { collectionName, targets } = await getCollectionPDFs(col);
               if (!targets.length) {
@@ -2568,7 +2577,7 @@
             colMenu.appendChild(cClearAll);
           }
 
-          const hasCol = !!win.ZoteroPane?.getSelectedCollection?.();
+          const hasCol = !!getActiveSelectedCollection(win.ZoteroPane);
           cSep.hidden = !hasCol;
           cAnalyze.hidden = !hasCol;
           cOffline.hidden = !hasCol;

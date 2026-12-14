@@ -722,4 +722,83 @@ describe("triage-core", () => {
     assert.equal(jsonTries, 2);
     assert.equal(retryPlan.highlights.length, 1);
   });
+
+  it("v1.5.1 hardening: multi-style bibliography, mid-page trim, boilerplate & noise guards, law-review safety, and prompt rules", async () => {
+    // 1. Mid-page References trimming preserves concluding prose and drops trailing bibliography + subsequent MDPI/Chicago/AER pages
+    const mkPage = (idx, text) => makeLinePage(idx, String(idx + 1), [{ str: text, x: 54, y: 700 }]);
+    const mdpiPaper = [
+      mkPage(0, "Introduction to coastal stewardship governance across twenty municipalities."),
+      mkPage(1, "Methods included semi-structured interviews and longitudinal archival coding."),
+      mkPage(2, "Findings reveal strong reciprocity among community watershed councils."),
+      mkPage(3, "Discussion highlights how municipal bylaws shape civic durability. Future research should compare rural and urban cohorts.\nReferences\nGomez, Elena. 2020. Coastal Governance Today. Civic Press. Available online: https://example.org/a [CrossRef]\nPatel, Vikram. 2021. Water Commons Law. Harbor Review 14: 12-44."),
+      mkPage(4, "Journal 2023, 12, 44 5 of 6\nChen, Marcus. 2019. Urban Streams. Policy Press. Available online: https://example.org/b [CrossRef]\nSilva, Clara. 2022. Municipal Charters. Civic Law 8: 90-112. Available online: https://example.org/c [CrossRef]\nOkafor, David. 2018. Shared Rivers. Press. Available online: https://example.org/d [CrossRef]\nKwon, Min. 2020. Civic Trusts. Press. Available online: https://example.org/e [CrossRef]"),
+      mkPage(5, "Reproduced with permission of copyright owner. Further reproduction prohibited without permission."),
+    ];
+    const chunks = core.chunkPages(mdpiPaper, { pagesPerChunk: 2, overlap: 0, skipReferences: true });
+    const keptNums = chunks.flatMap((c) => c.pages.map((p) => p.pageIndex + 1));
+    assert.deepEqual(keptNums, [1, 2, 3, 4], "Should preserve p.4 conclusion above References and skip p.5 MDPI refs & p.6 copyright page");
+    const p4PromptText = chunks.find((c) => c.pages.some((p) => p.pageIndex === 3)).texts.slice(-1)[0];
+    assert.ok(p4PromptText.includes("Future research should compare rural and urban cohorts."), "Concluding body prose above References must stay intact");
+    assert.ok(!p4PromptText.includes("Gomez, Elena. 2020."), "Trailing References block on p.4 must be trimmed from prompt");
+
+    // 2. Law-review body pages with heavy footnote URLs MUST NOT false-positive as bibliography pages
+    const lawPages = Array.from({ length: 10 }, (_, idx) =>
+      mkPage(
+        idx,
+        `Substantive legal analysis on page ${idx + 1} evaluating municipal charter durability across jurisdictions. ` +
+          "1. See Civic Report (2022), https://example.org/fn1. 2. See Harbor Commission, https://example.org/fn2. " +
+          "3. See Municipal Review, https://example.org/fn3. 4. See Charter Archive, https://example.org/fn4. " +
+          "5. See Public Ledger, https://example.org/fn5. 6. See Policy Brief, https://example.org/fn6."
+      )
+    );
+    const lawChunks = core.chunkPages(lawPages, { pagesPerChunk: 4, overlap: 0, skipReferences: true });
+    assert.equal(lawChunks.flatMap((c) => c.pages).length, 10, "Law-review pages with footnote URLs must all be kept");
+
+    // 3. Boilerplate sanitization strips APA side-margin copyright, EBSCO/Wolters Kluwer disclaimer, and COI disclosures
+    const dirtyApa =
+      "This document is copyrighted by the American Psychological Association or one of its allied publishers. " +
+      "This article is intended solely for the personal use of the individual user and is not to be disseminated broadly. " +
+      "Empirical findings show that community trust rises with transparent budgeting. No potential conflict of interest was reported by the author(s).";
+    const cleanedApa = core.sanitizePromptPageText(dirtyApa);
+    assert.ok(!cleanedApa.includes("American Psychological Association"));
+    assert.ok(!cleanedApa.includes("conflict of interest"));
+    assert.ok(cleanedApa.includes("Empirical findings show that community trust rises"));
+
+    const copyrightOnly =
+      "Copyright of Municipal Law Journal is the property of Academic Legal Publishers and its content may not be copied or emailed. However, users may print, download, or email articles for individual use.";
+    assert.equal(core.sanitizePromptPageText(copyrightOnly), "");
+
+    // 4. Post-verification isNoiseHighlight blocks boilerplate, bib entries, numeric tables, and <6-word fragments while passing real APA stats
+    assert.equal(core.isNoiseHighlight("This article is intended solely for the personal use of the individual user and is not to be disseminated broadly."), "boilerplate");
+    assert.equal(core.isNoiseHighlight("No potential conflict of interest was reported by the author(s)."), "boilerplate");
+    assert.equal(core.isNoiseHighlight("Gomez, Elena. 2020. Coastal Governance Today. Civic Press. Available online: https://example.org/a [CrossRef]"), "bibliography-entry");
+    assert.equal(core.isNoiseHighlight("Condition Item CFA loading. 60. 73. 79. 50. 88. 90. 76. 74. 60. 98. 70. 82. 87. 79."), "numeric-table");
+    assert.equal(core.isNoiseHighlight("Harbor Civic Signature Gallery."), "too-short");
+    assert.equal(
+      core.isNoiseHighlight("A one-way ANOVA yielded a significant effect of format on perceived legitimacy (M = 5.67, SD = 1.26 vs. M = 4.64, SD = 1.82, F(1, 218) = 24.33, p < .001)."),
+      null,
+      "Real APA statistical findings prose must pass isNoiseHighlight cleanly"
+    );
+
+    // 5. Pass 1 & Pass 2 prompt guardrails against slot quota bias and framework-concept bleed
+    const tax = core.resolveTaxonomy();
+    const p1 = core.buildPrompt(chunks[0], tax, { maxPerPage: 3 });
+    assert.ok(p1.system.includes("NEVER force a quote into a category"), "Pass 1 prompt must forbid forced category quotas");
+    assert.ok(p1.system.includes("Noteworthy/Emphasis"), "Pass 1 prompt must remind model to use all enabled slots naturally");
+
+    const synPrompt = core.buildSynthesisPrompt({
+      title: "Coastal Governance",
+      highlights: [{ id: "c0_h1", slot: "4", pageLabel: "3", text: "Findings reveal strong reciprocity.", reason: "Main result" }],
+      taxonomy: tax,
+      activeProfile: {
+        id: "p1",
+        name: "Commons Lens",
+        objective: "Evaluate institutional durability",
+        lenses: ["Institutional", "Relational"],
+      },
+    });
+    assert.ok(synPrompt.system.includes("STRICT CONCEPT BOUNDARY"), "Pass 2 prompt must enforce concept boundary guardrail");
+    assert.ok(synPrompt.system.includes("RESPECT LENS DEFINITIONS"), "Pass 2 prompt must enforce anti-lexical-drift guardrail");
+    assert.ok(synPrompt.system.includes("OMIT that lens rather than forcing"), "Pass 2 prompt must instruct honest omission");
+  });
 });

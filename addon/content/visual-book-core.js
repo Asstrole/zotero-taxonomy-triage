@@ -991,7 +991,7 @@
     }
 
     const nodeGapX = width < 820 ? 72 : 84;
-    const nodeGapY = 96;
+    const nodeGapY = rows.length >= 2 ? 124 : 96;
     const maxCols = Math.max(...rows.map((r) => r.length));
     const pillW = Math.min(320, Math.max(170, Math.floor((innerW - (maxCols - 1) * nodeGapX) / maxCols)));
     const pillPadX = 14;
@@ -1192,7 +1192,12 @@
         ex = b.x + Math.floor(b.width / 2);
         ey = goingDown ? b.y - 4 : b.y + b.height + 4;
         const isDiagonal = fromInfo.col !== toInfo.col;
-        const t = !isDiagonal ? 0.5 : fromInfo.col < toInfo.col ? 0.28 : 0.72;
+        const diagAnchors = [0.28, 0.72, 0.42, 0.58];
+        const t = !isDiagonal
+          ? 0.5
+          : fromInfo.col < toInfo.col
+          ? diagAnchors[eIdx % 2 === 0 ? 0 : 2]
+          : diagAnchors[eIdx % 2 === 0 ? 1 : 3];
         lblX = Math.round(sx + (ex - sx) * t);
         lblY = Math.round(sy + (ey - sy) * t) - 8;
       }
@@ -1233,6 +1238,20 @@
           }
         }
         placedEdgeLabels.push({ x: lx, y: ly, w: lw, h: lh });
+
+        // Crisp background mask pill behind edge labels so crossing arrows never strike through text
+        builder.addRect({
+          x: lx - 4,
+          y: ly - 2,
+          width: lw + 8,
+          height: lh + 4,
+          strokeColor: "transparent",
+          backgroundColor: T.diagramBg,
+          strokeWidth: 0,
+          roundness: { type: 3 },
+          groupIds: [gid],
+          customData: { tptParentCardId: frameRect.id, tptEdgeLabelBg: true },
+        });
 
         builder.addText({
           x: lx,

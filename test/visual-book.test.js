@@ -762,5 +762,33 @@ describe("pure-JS vector SVG & self-contained PDF 1.4 Visual Book renderers", ()
       const pdfRes = vb.renderVisualBookPDF(vbInput, { layout, theme: "dark" });
       assert.ok(pdfRes.bytes instanceof Uint8Array && pdfRes.bytes.length > 1000);
     }
+
+    // 5-node 2-row diagram renders background mask pills behind edge labels so crossing arrows never strike through text
+    const fiveNodeInput = vb.buildVisualBookFromPlan({
+      plan,
+      taxonomy: tax,
+      title: "Five-Node Diagram Check",
+      thesis: "Core conceptual flow across five dimensions.",
+      diagram: {
+        title: "Five-Node Conceptual Flow",
+        nodes: [
+          { id: "n1", label: "Physical", sublabel: "Format", slot: "4" },
+          { id: "n2", label: "Digital", sublabel: "Format", slot: "4" },
+          { id: "n3", label: "Ownership", sublabel: "Finding", slot: "4" },
+          { id: "n4", label: "Mechanism", sublabel: "Framework", slot: "5" },
+          { id: "n5", label: "Routine", sublabel: "Method", slot: "6" },
+        ],
+        edges: [
+          { from: "n1", to: "n4", label: "shapes" },
+          { from: "n2", to: "n4", label: "contrasts" },
+          { from: "n3", to: "n4", label: "contributes" },
+          { from: "n1", to: "n5", label: "reinforces" },
+          { from: "n2", to: "n5", label: "alters" },
+        ],
+      },
+    });
+    const fiveRendered = vb.renderVisualBookFile(fiveNodeInput, { layout: "bento", theme: "dark" });
+    const labelBgs = fiveRendered.elements.filter((el) => el.customData && el.customData.tptEdgeLabelBg);
+    assert.equal(labelBgs.length, 5, "Each labeled diagram edge should have a backdrop mask pill");
   });
 });
