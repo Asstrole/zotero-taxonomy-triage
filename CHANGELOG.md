@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.6.0 — 2026-12-14
+
+- **Self-Documenting, Round-Trippable Research Objectives & Methodology Packs:**
+  - Upgraded the Research Objectives dialog (`objectives.xhtml`, `900×800`) and Settings pane with much taller `resize: vertical` textareas for Goal, Analytical Lenses, and Primed Framework Brief plus a per-card **`⤢ Expand` / `⤡ Compact`** toggle.
+  - Added a reusable **Saved Objectives Preset Library** with **`📋 Duplicate`**, **`📦 Archive` / `♻️ Restore`**, and **`Show Archived (N)`** so past objectives remain saved without cluttering active Batch Queue checkboxes.
+  - Added per-objective **`📄 Save Objective (.md)`**, **`📝 Save as Zotero Note`** (`#research-objective`), and **`📋 Copy Objective (.md)`**, plus **`📦 Export Methodology Pack (.md)`** (bundling your live Color Taxonomy + active Research Objectives into one shareable Markdown file) and a smart **`📂 Import (.md / Note / Pack / JSON)…`** loader (File / Saved Zotero Note / Paste) that auto-detects Objectives, Taxonomy, or Full Packs and lets you pick **Import Both**, **Objectives Only**, or **Taxonomy Only**.
+- **Full Batch Triage Run Report + Embedded Reloadable Methodology Pack:**
+  - Added opt-in **`📊 Save Full Triage Report Note`** in the Batch Queue (saves a standalone Zotero note tagged `#triage-report` + `#methodology-pack` inside a configurable collection, default `📊 Triage Reports`) plus a 1-click **`📄 Export Report (.md)`** button in the footer. Every report logs timestamp, plugin version, provider/model, mode, elapsed time, per-PDF Self-Audit table, aggregate slot distribution, AND the complete reloadable Methodology Pack (`tpt-methodology-pack-v1`).
+- **Live Model Switcher & Re-Synthesize Objectives Mode in Batch Queue:**
+  - Added a live **Provider & Model Switcher** (with `↻` Fetch Models) right inside the Batch Queue header — persists to Settings and automatically adjusts local (`0s`) vs. cloud (`2s`) pacing. Also added an inline Ollama hint when local Ollama returns `<= 1` pulled model.
+  - Added **`🎯 Re-Synthesize Objectives & Visuals Only (Reuse Existing Highlights)`** mode in Batch Queue so you can test a new Research Objective or regenerate Visual Books across already-triaged PDFs in seconds without clearing or re-running Pass 1.
+- **Opt-In Color Taxonomy Key & Research Objective Brief in Outputs:**
+  - Added opt-in **Color Taxonomy Key (Legend)** and **Research Objective Brief** placement (`Off` | `Top` | `Bottom`) inside `📊 AI Taxonomy Summary` notes, PLUS opt-in **Color Taxonomy Key** pill cards and **Research Objective Brief** context cards inside `.pdf` and `.svg` Visual Books across all 3 topologies (`Bento`, `Radial`, `Flow`).
+- **On-the-Fly Self-Audit & Thin-Chunk Auto-Heal (`triage-core.js`):**
+  - Added a millisecond deterministic self-auditor (`auditTriagePlan`) surfacing clickable health badges (`✅ Healthy` / `⚠️ N checks`) on every Batch Queue row and Preview dialog, checking verbatim precision, body-page coverage, longest unhighlighted gap, slot skew, gap-slot drift, Pass 2 lens grounding, and repeated anchor sets.
+  - Added 1-shot **Thin-Chunk Auto-Heal** inside `runTriage()` when a dense body chunk (`>= 1800` chars) yields `0` verified highlights due to paraphrasing/omission, plus automatic deduplication of repeated `(p. X) (p. X)` page anchors on takeaway and `Why It Matters` bullets.
+
 ## v1.5.1 — 2026-12-14
 
 - **Multi-Style Bibliography & Mid-Page Reference Trimming (`triage-core.js`):** Extended bibliography detection beyond APA `(YYYY)` / `Last, F.` formats to recognize **Chicago, MDPI, Taylor & Francis, and Economics/AER** (`Last, First. YYYY.`, `[CrossRef]`, `Available online:`) reference lists while preserving 100% of Law Review body pages containing dense footnote URLs. When a `References` / `Bibliography` heading starts mid-page, concluding body prose above the heading is preserved while trailing citations are trimmed.

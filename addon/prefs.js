@@ -69,7 +69,16 @@ pref("extensions.taxonomy-triage.visualBoard.layout", "bento");
 // "dark" | "light"
 pref("extensions.taxonomy-triage.visualBoard.theme", "dark");
 pref("extensions.taxonomy-triage.visualBoard.generateDiagram", true);
+pref("extensions.taxonomy-triage.visualBoard.includeTaxonomyKey", false);
+pref("extensions.taxonomy-triage.visualBoard.includeObjectiveBrief", false);
 pref("extensions.taxonomy-triage.obsidian.vault", "");
+
+// ── Output Documentation & Batch Triage Reports ─────────────────────────────
+// "off" | "top" | "bottom"
+pref("extensions.taxonomy-triage.note.includeTaxonomyKey", "off");
+pref("extensions.taxonomy-triage.note.includeObjectiveBrief", "off");
+pref("extensions.taxonomy-triage.batch.saveReportNote", true);
+pref("extensions.taxonomy-triage.batch.reportCollection", "📊 Triage Reports");
 
 // ── Research Objectives / Project Lenses (Opt-In, Empty By Default) ─────────
 pref("extensions.taxonomy-triage.objectives.json", "[]");

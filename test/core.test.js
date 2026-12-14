@@ -731,7 +731,7 @@ describe("triage-core", () => {
       mkPage(1, "Methods included semi-structured interviews and longitudinal archival coding."),
       mkPage(2, "Findings reveal strong reciprocity among community watershed councils."),
       mkPage(3, "Discussion highlights how municipal bylaws shape civic durability. Future research should compare rural and urban cohorts.\nReferences\nGomez, Elena. 2020. Coastal Governance Today. Civic Press. Available online: https://example.org/a [CrossRef]\nPatel, Vikram. 2021. Water Commons Law. Harbor Review 14: 12-44."),
-      mkPage(4, "Journal 2023, 12, 44 5 of 6\nChen, Marcus. 2019. Urban Streams. Policy Press. Available online: https://example.org/b [CrossRef]\nSilva, Clara. 2022. Municipal Charters. Civic Law 8: 90-112. Available online: https://example.org/c [CrossRef]\nOkafor, David. 2018. Shared Rivers. Press. Available online: https://example.org/d [CrossRef]\nKwon, Min. 2020. Civic Trusts. Press. Available online: https://example.org/e [CrossRef]"),
+      mkPage(4, "Journal 2023, 12, 44 5 of 6\nChen, Thomas. 2019. Urban Streams. Policy Press. Available online: https://example.org/b [CrossRef]\nSilva, Clara. 2022. Municipal Charters. Civic Law 8: 90-112. Available online: https://example.org/c [CrossRef]\nOkafor, David. 2018. Shared Rivers. Press. Available online: https://example.org/d [CrossRef]\nKwon, Min. 2020. Civic Trusts. Press. Available online: https://example.org/e [CrossRef]"),
       mkPage(5, "Reproduced with permission of copyright owner. Further reproduction prohibited without permission."),
     ];
     const chunks = core.chunkPages(mdpiPaper, { pagesPerChunk: 2, overlap: 0, skipReferences: true });
@@ -800,5 +800,182 @@ describe("triage-core", () => {
     assert.ok(synPrompt.system.includes("STRICT CONCEPT BOUNDARY"), "Pass 2 prompt must enforce concept boundary guardrail");
     assert.ok(synPrompt.system.includes("RESPECT LENS DEFINITIONS"), "Pass 2 prompt must enforce anti-lexical-drift guardrail");
     assert.ok(synPrompt.system.includes("OMIT that lens rather than forcing"), "Pass 2 prompt must instruct honest omission");
+  });
+
+  it("v1.6.0: auto-heal thin chunks, deterministic self-auditor, deduped page links, embedded key/brief, codebooks, methodology packs & batch reports", async () => {
+    const tax = core.resolveTaxonomy();
+    // 1. Thin-chunk 1-shot auto-heal on dense >= 1800 char chunk
+    const filler = "Empirical observations across coastal municipal cooperatives demonstrate durable stewardship norms and reciprocal accountability mechanisms across diverse socio-ecological settings. ".repeat(14);
+    const targetSentence = "Community governance councils consistently outperformed private contractors in long-term watershed preservation metrics.";
+    const densePage = makeLinePage(0, "1", [{ str: filler + " " + targetSentence, x: 54, y: 700 }]);
+    let healCalls = 0;
+    const healedPlan = await core.runTriage({
+      pages: [densePage],
+      taxonomy: tax,
+      llm: async () => {
+        healCalls++;
+        if (healCalls === 1) {
+          return JSON.stringify({
+            highlights: [
+              { id: "h1", page: 1, slot: "4", quote: "Paraphrased sentence one that is not verbatim in the text at all.", reason: "Paraphrased" },
+              { id: "h2", page: 1, slot: "5", quote: "Paraphrased sentence two that also fails exact verbatim matching.", reason: "Paraphrased" },
+            ],
+            takeaways: [],
+          });
+        }
+        return JSON.stringify({
+          highlights: [
+            { id: "h1", page: 1, slot: "4", quote: targetSentence, reason: "Key empirical outcome." },
+          ],
+          takeaways: [{ slot: "4", text: "Councils outperformed contractors.", highlightIds: ["h1"] }],
+        });
+      },
+    });
+    assert.equal(healCalls, 2, "Dense chunk with 0 verified + >=2 paraphrased candidates should trigger 1 auto-heal retry");
+    assert.equal(healedPlan.stats.autoHealedChunks, 1);
+    assert.equal(healedPlan.highlights.length, 1);
+
+    // 2. Deterministic self-auditor detects gaps, skew, gap-slot drift & identical lens anchors
+    const multiPages = Array.from({ length: 8 }, (_, idx) =>
+      makeLinePage(idx, String(idx + 1), [
+        { str: `Substantive empirical discussion on page ${idx + 1} `.repeat(15), x: 54, y: 700 },
+      ])
+    );
+    const skewedPlan = {
+      pagesScanned: 8,
+      highlights: [
+        { id: "h1", pageIndex: 0, pageLabel: "1", slot: "7", text: "ANOVA showed M = 5.4, SD = 1.1 across all experimental trials.", reason: "Result" },
+        { id: "h2", pageIndex: 0, pageLabel: "1", slot: "7", text: "Participants completed a twelve-item survey instrument online.", reason: "Method" },
+        { id: "h3", pageIndex: 0, pageLabel: "1", slot: "7", text: "Mean scores differed reliably between treatment groups.", reason: "Result" },
+        { id: "h4", pageIndex: 7, pageLabel: "8", slot: "4", text: "The concluding synthesis confirms durable civic trust effects.", reason: "Finding" },
+      ],
+      skipped: [{ reason: "not-verbatim" }, { reason: "not-verbatim" }, { reason: "not-verbatim" }, { reason: "not-verbatim" }],
+      stats: { verified: 4, skipped: 4, autoHealedChunks: 0 },
+    };
+    const profiles = core.normalizeResearchProfiles([
+      {
+        id: "obj_1",
+        name: "Civic Governance Lens",
+        enabled: true,
+        color: "#FFD400",
+        objective: "Examine institutional durability and trust in shared civic spaces.",
+        contextBrief: "Institutional durability combines rule clarity, local accountability, and participatory legitimacy across urban commons.",
+        lensEntries: [
+          { name: "Institutional", description: "Formal bylaws and sanctioning structures" },
+          { name: "Relational", description: "Neighbor reciprocity and social capital" },
+          { name: "Adaptive", description: "Feedback capacity under ecological stress" },
+        ],
+      },
+    ]);
+    const synIdentical = {
+      projectConnectionsList: [
+        {
+          profileId: "obj_1",
+          projectTitle: "Civic Governance Lens",
+          color: "#FFD400",
+          items: [
+            { lens: "Institutional", text: "Links to h1.", highlightIds: ["h1", "h2"] },
+            { lens: "Relational", text: "Links to h1.", highlightIds: ["h1", "h2"] },
+            { lens: "Adaptive", text: "Links to h1.", highlightIds: ["h1", "h2"] },
+          ],
+        },
+      ],
+    };
+    const audit = core.auditTriagePlan(skewedPlan, { pages: multiPages, taxonomy: tax, synthesis: synIdentical, activeProfiles: profiles });
+    assert.equal(audit.status, "warn");
+    const codes = audit.warnings.map((w) => w.code);
+    assert.ok(codes.includes("low-precision"), "Should warn on 50% precision");
+    assert.ok(codes.includes("low-coverage"), "Should warn on 2/8 page coverage");
+    assert.ok(codes.includes("page-gap"), "Should warn on 6-page gap pp.2-7");
+    assert.ok(codes.includes("gap-slot-drift"), "Should flag 3 non-gap quotes in Knowledge Gaps slot");
+    assert.ok(codes.includes("identical-lens-anchors"), "Should flag identical anchor set across 3 lenses");
+
+    // 3. Embedded Color Key + Objective Brief + deduplicated page links in Obsidian & Zotero summary notes
+    const mdSum = core.formatObsidianSummary(skewedPlan, tax, {
+      title: "Watershed Study",
+      provider: "gemini",
+      model: "gemini-3.8-flash",
+      projectConnectionsList: synIdentical.projectConnectionsList,
+      includeTaxonomyKey: "bottom",
+      includeObjectiveBrief: "top",
+      activeProfiles: profiles,
+      audit,
+    });
+    assert.ok(mdSum.includes("> [!tnt-objective]- 📋 Research Objective Brief — Civic Governance Lens"));
+    assert.ok(mdSum.includes("> [!info]- 🎨 Color Taxonomy Key"));
+    assert.ok(mdSum.includes("Institutional durability combines rule clarity"));
+    // Both h1 & h2 are on page 1 -> deduplicated to a single "p. 1" (not "p. 1, p. 1")!
+    assert.ok(mdSum.includes("(p. 1)"), "Should include p. 1 link");
+    assert.ok(!mdSum.includes("(p. 1, p. 1)"), "Duplicate page references on same bullet must be deduplicated");
+
+    const htmlSum = core.formatZoteroSummaryHTML(skewedPlan, tax, {
+      title: "Watershed Study",
+      projectConnectionsList: synIdentical.projectConnectionsList,
+      includeTaxonomyKey: "top",
+      includeObjectiveBrief: "bottom",
+      activeProfiles: profiles,
+      audit,
+    });
+    assert.ok(htmlSum.includes("🎨 Color Taxonomy Key"));
+    assert.ok(htmlSum.includes("📋 Research Objective Brief — Civic Governance Lens"));
+    assert.ok(!htmlSum.includes("(p. 1) (p. 1)"), "Duplicate HTML page links must be deduplicated");
+
+    // 4. Round-trip Taxonomy Codebook MD (both JSON block and table-only fallback)
+    const cbMd = core.formatTaxonomyCodebookMD(tax, { title: "Custom Codebook" });
+    const parsedCb = core.parseTaxonomyCodebookMD(cbMd);
+    assert.equal(parsedCb.slots.length, 9);
+    const tableOnlyMd = cbMd.split("<details>")[0];
+    const parsedTable = core.parseTaxonomyCodebookMD(tableOnlyMd);
+    assert.equal(parsedTable.slots.length, 9, "Markdown table fallback without JSON block must parse all 9 slots");
+
+    // 5. Round-trip Research Objective MD, HTML Note, and human-authored Markdown fallback
+    const objMd = core.formatResearchObjectiveMD(profiles[0]);
+    const reObjMd = core.parseResearchObjectiveMD(objMd);
+    assert.equal(reObjMd.length, 1);
+    assert.equal(reObjMd[0].name, "Civic Governance Lens");
+    assert.equal(reObjMd[0].lensEntries.length, 3);
+    assert.equal(reObjMd[0].color, "#FFD400");
+
+    const objHtml = core.formatResearchObjectiveHTML(profiles[0]);
+    const reObjHtml = core.parseResearchObjectiveMD(objHtml);
+    assert.equal(reObjHtml.length, 1);
+    assert.equal(reObjHtml[0].contextBrief, profiles[0].contextBrief);
+
+    const noJsonObjMd = objMd.split("<details>")[0];
+    const reHumanObj = core.parseResearchObjectiveMD(noJsonObjMd);
+    assert.equal(reHumanObj.length, 1);
+    assert.equal(reHumanObj[0].name, "Civic Governance Lens");
+    assert.equal(reHumanObj[0].lensEntries.length, 3);
+
+    // 6. Round-trip Unified Methodology Pack & Full Batch Triage Report (MD + HTML)
+    const packMd = core.formatMethodologyPackMD({ taxonomy: tax, profiles, title: "Study Pack" });
+    const parsedPack = core.parseMethodologyPack(packMd);
+    assert.equal(parsedPack.kind, "methodology-pack");
+    assert.equal(parsedPack.palette.slots.length, 9);
+    assert.equal(parsedPack.objectives.length, 1);
+
+    const reportInput = {
+      scopeName: "Coastal Governance Batch",
+      provider: "gemini",
+      model: "gemini-3.8-flash",
+      pluginVersion: "1.6.0",
+      mode: "highlights+summary",
+      layout: "bento",
+      theme: "dark",
+      elapsed: "02:14",
+      taxonomy: tax,
+      activeProfiles: profiles,
+      items: [{ title: "Watershed Study", pagesScanned: 8, verified: 4, skipped: 4, noteCreated: true, visualsCreated: 2, bySlot: { 4: 1, 7: 3 }, audit }],
+    };
+    const repMd = core.formatBatchTriageReportMD(reportInput);
+    const repHtml = core.formatBatchTriageReportHTML(reportInput);
+    assert.ok(repMd.includes("# 📊 Full Triage Run Report — Coastal Governance Batch"));
+    assert.ok(repHtml.includes("Full Triage Run Report — Coastal Governance Batch"));
+    const reFromRepMd = core.parseMethodologyPack(repMd);
+    assert.equal(reFromRepMd.kind, "methodology-pack");
+    assert.equal(reFromRepMd.objectives[0].name, "Civic Governance Lens");
+    const reFromRepHtml = core.parseMethodologyPack(repHtml);
+    assert.equal(reFromRepHtml.kind, "methodology-pack");
+    assert.equal(reFromRepHtml.palette.slots.length, 9);
   });
 });

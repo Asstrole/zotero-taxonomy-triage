@@ -34,6 +34,25 @@ window, html, body, #tpt-preview-root {
   border: 1px solid #353d4b;
 }
 
+.tpt-audit-pill {
+  cursor: pointer;
+  color: #e2e4ea;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tpt-audit-ok {
+  border-color: #365942;
+  background: #1f3327;
+  color: #86efac;
+}
+
+.tpt-audit-warn {
+  border-color: #92600a;
+  background: #332712;
+  color: #fde68a;
+}
+
 #tpt-slots-list {
   flex: 1 1 auto;
   overflow-y: auto;

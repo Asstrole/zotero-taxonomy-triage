@@ -21,11 +21,14 @@ window.TaxonomyTriagePrefs = {
 
       bindBtn("tpt-test-conn", this.testConnection);
       bindBtn("tpt-fetch-models", this.fetchModels);
+      bindBtn("tpt-export-codebook-md", this.exportPaletteCodebookMD);
       bindBtn("tpt-export-palette", this.exportPalette);
       bindBtn("tpt-import-palette", this.importPalette);
       bindBtn("tpt-reset-palette", this.resetPalette);
+      bindBtn("tpt-open-objectives-dlg", this.openObjectivesEditor);
       bindBtn("tpt-objectives-guide", this.showObjectivesGuide);
       bindBtn("tpt-add-profile", this.addProfile);
+      bindBtn("tpt-export-pack-md", this.exportMethodologyPack);
       bindBtn("tpt-export-objectives", this.exportObjectives);
       bindBtn("tpt-import-objectives", this.importObjectives);
 
@@ -150,8 +153,20 @@ window.TaxonomyTriagePrefs = {
       const api = Zotero.TaxonomyTriage?.api;
       if (!api?.listProviderModels) return;
       const list = await api.listProviderModels();
+      const prov = String(Zotero.Prefs.get(this.PREF + "provider", true) || "gemini").toLowerCase();
+      const isLocal =
+        prov === "openai" &&
+        api.TriageCore &&
+        api.TriageCore.isLocalLLM({
+          provider: "openai",
+          baseURL: String(Zotero.Prefs.get(this.PREF + "openai.baseURL", true) || ""),
+        });
+      const localHint =
+        isLocal && list.length <= 1
+          ? " Local Ollama only lists models pulled on this machine — run 'ollama pull qwen2.5:14b' (or another model) in terminal to add more."
+          : "";
       if (!list.length) {
-        this.setStatus("tpt-conn-status", "No compatible text models returned by endpoint.");
+        this.setStatus("tpt-conn-status", "No compatible text models returned by endpoint." + localHint);
         return;
       }
       const labels = list.map((m) => (m.label && m.label !== m.id ? `${m.id} — ${m.label}` : m.id));
@@ -159,24 +174,23 @@ window.TaxonomyTriagePrefs = {
       const ok = Services.prompt.select(
         window,
         "Select Live Model",
-        `Found ${list.length} available model(s). Choose one to activate:`,
+        `Found ${list.length} available model(s).${localHint ? "\n" + localHint : ""}\nChoose one to activate:`,
         labels,
         picked
       );
       if (!ok) {
-        this.setStatus("tpt-conn-status", `Fetched ${list.length} model(s).`);
+        this.setStatus("tpt-conn-status", `Fetched ${list.length} model(s).${localHint}`);
         return;
       }
       const chosen = list[picked.value];
       if (!chosen) return;
-      const prov = String(Zotero.Prefs.get(this.PREF + "provider", true) || "gemini").toLowerCase();
       const prefKey = prov === "anthropic" ? "anthropic.model" : prov === "openai" ? "openai.model" : "gemini.model";
       const inpId = prov === "anthropic" ? "tpt-anthropic-model" : prov === "openai" ? "tpt-openai-model" : "tpt-gemini-model";
       Zotero.Prefs.set(this.PREF + prefKey, chosen.id, true);
       const inp = document.getElementById(inpId);
       if (inp) inp.value = chosen.id;
       this.initProviderControls();
-      this.setStatus("tpt-conn-status", `Selected model: ${chosen.id}`);
+      this.setStatus("tpt-conn-status", `Selected model: ${chosen.id}.${localHint}`);
     } catch (e) {
       this.setStatus("tpt-conn-status", `Fetch models failed: ${e.message || e}`);
     }
@@ -301,6 +315,25 @@ window.TaxonomyTriagePrefs = {
     }
   },
 
+  async exportPaletteCodebookMD() {
+    try {
+      const api = Zotero.TaxonomyTriage?.api;
+      const core = api?.TriageCore;
+      if (!api || !core) return;
+      const tax = api.resolveTaxonomy();
+      const md = core.formatTaxonomyCodebookMD(tax.slots, { title: "Semantic Highlighting Taxonomy Codebook" });
+      const path = await api.saveTextFileViaPicker(window, "Taxonomy Codebook.md", md, {
+        title: "Save Taxonomy Codebook (.md)",
+      });
+      if (path) {
+        this.setStatus("tpt-palette-status", `Exported Taxonomy Codebook (.md) to ${path}`);
+      }
+    } catch (e) {
+      Zotero.logError(e);
+      this.setStatus("tpt-palette-status", `Export Codebook failed: ${e.message || e}`);
+    }
+  },
+
   exportPalette() {
     try {
       const api = Zotero.TaxonomyTriage?.api;
@@ -316,24 +349,44 @@ window.TaxonomyTriagePrefs = {
     }
   },
 
-  importPalette() {
+  async importPalette() {
     try {
       const api = Zotero.TaxonomyTriage?.api;
-      if (!api?.importPaletteJSON) return;
-      const input = { value: "" };
-      const ok = Services.prompt.prompt(
+      if (!api?.importFromMethodologyText) return;
+      const picked = { value: 0 };
+      const ok = Services.prompt.select(
         window,
-        "Import Taxonomy Palette JSON",
-        "Paste a { version: 1, slots: { ... } } Palette JSON:",
-        input,
-        null,
-        {}
+        "Import Taxonomy Palette (.md / Pack / JSON)",
+        "Choose how you want to import (accepts Taxonomy Codebook .md, Full Methodology Pack, Triage Report, or Palette JSON):",
+        ["📄 Load .md / .json File from Disk…", "📋 Paste Markdown or JSON Text…"],
+        picked
       );
-      if (!ok || !input.value.trim()) return;
-      const parsed = JSON.parse(input.value.trim());
-      api.importPaletteJSON(parsed);
+      if (!ok) return;
+      let rawText = "";
+      if (picked.value === 0) {
+        const f = await api.loadTextFileViaPicker(window, { title: "Import Taxonomy Codebook or Methodology Pack" });
+        if (!f) return;
+        rawText = f.text;
+      } else {
+        const input = { value: "" };
+        const pOk = Services.prompt.prompt(
+          window,
+          "Import Taxonomy Palette / Codebook / Pack",
+          "Paste Taxonomy Codebook Markdown, Full Methodology Pack, or Palette JSON:",
+          input,
+          null,
+          {}
+        );
+        if (!pOk || !input.value.trim()) return;
+        rawText = input.value.trim();
+      }
+      const res = api.importFromMethodologyText(rawText, { scope: "ask", parentWin: window });
       this.renderTaxonomyTable();
-      this.setStatus("tpt-palette-status", "Imported Palette JSON (switched palette source to built-in/custom).");
+      this.renderProfilesSection();
+      const parts = [];
+      if (res.importedSlots) parts.push(`${res.importedSlots} palette slot(s)`);
+      if (res.importedObjectives) parts.push(`${res.importedObjectives} research objective(s)`);
+      this.setStatus("tpt-palette-status", `Imported ${parts.join(" and ") || "0 items"} (source: ${res.kind}).`);
     } catch (e) {
       Zotero.logError(e);
       this.setStatus("tpt-palette-status", `Import failed: ${e.message || e}`);
@@ -429,6 +482,7 @@ window.TaxonomyTriagePrefs = {
       card.appendChild(lblLens);
 
       const lensArea = document.createElementNS(NS, "textarea");
+      lensArea.className = "tpt-ta-lenses";
       lensArea.placeholder = "Historical: Origin, provenance, and creator connection\nCategorical: Conformity to expected genre or type\nWorking Construct: Clear definition of your novel lens…";
       lensArea.value = core.formatLensLines(
         Array.isArray(prof.lensEntries) && prof.lensEntries.length ? prof.lensEntries : prof.lenses
@@ -601,6 +655,7 @@ window.TaxonomyTriagePrefs = {
       card.appendChild(lblBrief);
 
       const briefArea = document.createElementNS(NS, "textarea");
+      briefArea.className = "tpt-ta-brief";
       briefArea.placeholder = "Attach source articles/notes and click '✨ Distill Sources into Framework Brief', or write a concise 200-350 word definition of your framework & working constructs here…";
       briefArea.value = prof.contextBrief || "";
       briefArea.addEventListener("change", () => {
@@ -608,6 +663,55 @@ window.TaxonomyTriagePrefs = {
         api.setResearchProfiles(profiles);
       });
       card.appendChild(briefArea);
+
+      const docRow = document.createElementNS(NS, "div");
+      docRow.className = "tpt-profile-actions";
+
+      const btnSaveMd = document.createElementNS(NS, "button");
+      btnSaveMd.type = "button";
+      btnSaveMd.textContent = "📄 Save Objective (.md)";
+      btnSaveMd.addEventListener("click", async () => {
+        try {
+          const md = core.formatResearchObjectiveMD(profiles[idx]);
+          const path = await api.saveTextFileViaPicker(
+            window,
+            `Objective — ${profiles[idx].name || "Research Objective"}.md`,
+            md,
+            { title: "Save Research Objective (.md)" }
+          );
+          if (path) this.setStatus("tpt-objectives-status", `Saved "${profiles[idx].name}" to ${path}`);
+        } catch (e) {
+          this.setStatus("tpt-objectives-status", `Save (.md) failed: ${e.message || e}`);
+        }
+      });
+      docRow.appendChild(btnSaveMd);
+
+      const btnSaveNote = document.createElementNS(NS, "button");
+      btnSaveNote.type = "button";
+      btnSaveNote.textContent = "📝 Save Zotero Note";
+      btnSaveNote.addEventListener("click", async () => {
+        try {
+          const saved = await api.saveResearchObjectiveAsZoteroNote(profiles[idx]);
+          this.setStatus("tpt-objectives-status", `Saved "${saved.name}" as Zotero Note (${saved.noteKey}).`);
+        } catch (e) {
+          this.setStatus("tpt-objectives-status", `Save Zotero Note failed: ${e.message || e}`);
+        }
+      });
+      docRow.appendChild(btnSaveNote);
+
+      const btnArch = document.createElementNS(NS, "button");
+      btnArch.type = "button";
+      btnArch.textContent = prof.archived ? "♻️ Restore" : "📦 Archive";
+      btnArch.addEventListener("click", () => {
+        const nextArch = !prof.archived;
+        profiles[idx].archived = nextArch;
+        profiles[idx].enabled = !nextArch;
+        api.setResearchProfiles(profiles);
+        this.renderProfilesSection();
+        this.setStatus("tpt-objectives-status", nextArch ? `Archived "${prof.name}".` : `Restored "${prof.name}".`);
+      });
+      docRow.appendChild(btnArch);
+      card.appendChild(docRow);
 
       wrap.appendChild(card);
     });
@@ -634,6 +738,44 @@ window.TaxonomyTriagePrefs = {
     this.renderProfilesSection();
   },
 
+  openObjectivesEditor() {
+    try {
+      const api = Zotero.TaxonomyTriage?.api;
+      if (!api?.openObjectivesDialog) return;
+      api.openObjectivesDialog({ parentWin: window, modal: true });
+      this.renderProfilesSection();
+    } catch (e) {
+      Zotero.logError(e);
+    }
+  },
+
+  async exportMethodologyPack() {
+    try {
+      const api = Zotero.TaxonomyTriage?.api;
+      const core = api?.TriageCore;
+      if (!api || !core) return;
+      const tax = api.resolveTaxonomy();
+      const profiles = api.getResearchProfiles().filter((p) => !p.archived);
+      const md = core.formatMethodologyPackMD({
+        title: "Research Methodology Pack",
+        taxonomy: tax,
+        profiles,
+      });
+      const path = await api.saveTextFileViaPicker(
+        window,
+        `Methodology Pack (${new Date().toISOString().slice(0, 10)}).md`,
+        md,
+        { title: "Export Full Research Methodology Pack (.md)" }
+      );
+      if (path) {
+        this.setStatus("tpt-objectives-status", `Exported Full Methodology Pack (${tax.slots.length} slots + ${profiles.length} objectives) to ${path}`);
+      }
+    } catch (e) {
+      Zotero.logError(e);
+      this.setStatus("tpt-objectives-status", `Export Methodology Pack failed: ${e.message || e}`);
+    }
+  },
+
   exportObjectives() {
     try {
       const api = Zotero.TaxonomyTriage?.api;
@@ -649,24 +791,64 @@ window.TaxonomyTriagePrefs = {
     }
   },
 
-  importObjectives() {
+  async importObjectives() {
     try {
       const api = Zotero.TaxonomyTriage?.api;
-      if (!api?.importObjectivesJSON) return;
-      const input = { value: "" };
-      const ok = Services.prompt.prompt(
+      if (!api?.importFromMethodologyText) return;
+      const picked = { value: 0 };
+      const ok = Services.prompt.select(
         window,
-        "Import Research Objectives JSON",
-        "Paste a { version: 1, objectives: [ ... ] } JSON:",
-        input,
-        null,
-        {}
+        "Import Objective, Pack, or Report",
+        "Choose import source (supports Objective .md, Methodology Pack .md, Triage Report, Zotero Note, or JSON):",
+        [
+          "📄 Load .md or .json File from Disk…",
+          "📝 Load Saved Zotero Note (#research-objective / #triage-report)…",
+          "📋 Paste Markdown or JSON Text…",
+        ],
+        picked
       );
-      if (!ok || !input.value.trim()) return;
-      const parsed = JSON.parse(input.value.trim());
-      const res = api.importObjectivesJSON(parsed);
+      if (!ok) return;
+      let rawText = "";
+      if (picked.value === 0) {
+        const f = await api.loadTextFileViaPicker(window);
+        if (!f) return;
+        rawText = f.text;
+      } else if (picked.value === 1) {
+        const notes = await api.listSavedMethodologyNotes();
+        if (!notes.length) {
+          this.setStatus("tpt-objectives-status", "No saved Zotero notes tagged #research-objective, #triage-report, or #methodology-pack found.");
+          return;
+        }
+        const nPick = { value: 0 };
+        const nOk = Services.prompt.select(
+          window,
+          "Load Saved Methodology Note",
+          "Choose a saved Zotero Note:",
+          notes.map((n) => n.label),
+          nPick
+        );
+        if (!nOk || !notes[nPick.value]) return;
+        rawText = notes[nPick.value].html;
+      } else {
+        const input = { value: "" };
+        const pOk = Services.prompt.prompt(
+          window,
+          "Import Objectives / Pack / JSON",
+          "Paste Objective Markdown, Full Methodology Pack, or JSON:",
+          input,
+          null,
+          {}
+        );
+        if (!pOk || !input.value.trim()) return;
+        rawText = input.value.trim();
+      }
+      const res = api.importFromMethodologyText(rawText, { scope: "ask", parentWin: window });
+      this.renderTaxonomyTable();
       this.renderProfilesSection();
-      this.setStatus("tpt-objectives-status", `Imported ${res.length} research profile(s).`);
+      const parts = [];
+      if (res.importedObjectives) parts.push(`${res.importedObjectives} research objective(s)`);
+      if (res.importedSlots) parts.push(`${res.importedSlots} palette slot(s)`);
+      this.setStatus("tpt-objectives-status", `Imported ${parts.join(" and ") || "0 items"} (source: ${res.kind}).`);
     } catch (e) {
       Zotero.logError(e);
       this.setStatus("tpt-objectives-status", `Import failed: ${e.message || e}`);

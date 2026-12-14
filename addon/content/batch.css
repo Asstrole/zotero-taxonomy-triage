@@ -10,17 +10,17 @@ window, html, body, #tpt-batch-root {
 #tpt-batch-root {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: 9px;
+  padding: 13px 16px;
   height: 100vh;
   box-sizing: border-box;
 }
 
 .tpt-batch-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .tpt-batch-title-wrap {
@@ -28,6 +28,7 @@ window, html, body, #tpt-batch-root {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 #tpt-batch-heading {
@@ -36,6 +37,17 @@ window, html, body, #tpt-batch-root {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.tpt-provider-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tpt-model-menu {
+  max-width: 240px;
 }
 
 .tpt-muted {
@@ -92,7 +104,7 @@ window, html, body, #tpt-batch-root {
 #tpt-batch-config {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   padding: 10px 12px;
   border-radius: 7px;
   background: #222834;
@@ -103,8 +115,14 @@ window, html, body, #tpt-batch-root {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
   font-size: 12px;
+}
+
+.tpt-cfg-docs {
+  padding-top: 4px;
+  border-top: 1px solid #2d3544;
+  font-size: 11.5px;
 }
 
 .tpt-cfg-field {
@@ -215,6 +233,18 @@ window, html, body, #tpt-batch-root {
 .tpt-mini-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.tpt-audit-ok {
+  border-color: #365942;
+  background: #1f3327;
+  color: #86efac;
+}
+
+.tpt-audit-warn {
+  border-color: #92600a;
+  background: #332712;
+  color: #fde68a;
 }
 
 #tpt-batch-rows {

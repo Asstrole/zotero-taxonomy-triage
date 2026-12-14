@@ -11,6 +11,7 @@ window.TaxonomyTriagePreview = {
     const pagesEl = document.getElementById("tpt-stat-pages");
     const verEl = document.getElementById("tpt-stat-verified");
     const skipEl = document.getElementById("tpt-stat-skipped");
+    const auditBtn = document.getElementById("tpt-stat-audit");
     const slotsWrap = document.getElementById("tpt-slots-list");
     const skipDetails = document.getElementById("tpt-skipped-details");
     const skipSummary = document.getElementById("tpt-skipped-summary");
@@ -22,6 +23,30 @@ window.TaxonomyTriagePreview = {
     if (pagesEl) pagesEl.textContent = String(plan.pagesScanned || 0);
     if (verEl) verEl.textContent = String(verifiedCount);
     if (skipEl) skipEl.textContent = String(skippedCount);
+    const audit = io.audit || plan.audit || null;
+    if (auditBtn && audit) {
+      auditBtn.hidden = false;
+      auditBtn.textContent = audit.summaryBadge || (audit.ok ? "✅ Healthy" : "⚠️ Checks");
+      auditBtn.className = "tpt-pill tpt-audit-pill " + (audit.ok ? "tpt-audit-ok" : "tpt-audit-warn");
+      const lines = [
+        `Status: ${audit.summaryBadge || (audit.ok ? "✅ Healthy" : "⚠️ Checks flagged")}`,
+        `Verified: ${audit.verified || 0} · Skipped: ${audit.skipped || 0} · Precision: ${audit.precisionPct != null ? audit.precisionPct + "%" : "n/a"}`,
+        audit.bodyPages > 0 ? `Body Coverage: ${audit.coveredBodyPages || 0}/${audit.bodyPages} (${audit.coveragePct}%) · Max Gap: ${audit.longestGapPages || 0}p` : "",
+        audit.autoHealedChunks > 0 ? `Auto-Healed Thin Chunks: ${audit.autoHealedChunks}` : "",
+        ...(Array.isArray(audit.warnings) && audit.warnings.length
+          ? ["", "Flags:", ...audit.warnings.map((w) => `• [${w.severity || "warn"}] ${w.message}`)]
+          : ["", "All automated quality checks passed with zero flags."]),
+      ].filter((x) => x !== "");
+      const detailText = lines.join("\n");
+      auditBtn.title = detailText;
+      auditBtn.addEventListener("click", () => {
+        if (typeof io.onShowAuditDetails === "function") {
+          io.onShowAuditDetails(window, "Triage Plan", detailText);
+        } else {
+          try { window.alert(detailText); } catch (_) {}
+        }
+      });
+    }
 
     const NS = "http://www.w3.org/1999/xhtml";
     const selected = new Set((taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => String(s.num)));
@@ -105,6 +130,8 @@ window.TaxonomyTriagePreview = {
 
     const chkPdf = document.getElementById("tpt-chk-pdf");
     const chkSvg = document.getElementById("tpt-chk-svg");
+    const chkVisKey = document.getElementById("tpt-chk-vis-key");
+    const chkVisBrief = document.getElementById("tpt-chk-vis-brief");
     const selLayout = document.getElementById("tpt-sel-layout");
     const selTheme = document.getElementById("tpt-sel-theme");
     const objList = document.getElementById("tpt-objectives-list");
@@ -131,10 +158,12 @@ window.TaxonomyTriagePreview = {
     const vbOpts = io.visualOpts || {};
     if (chkPdf) chkPdf.checked = vbOpts.pdfDefault !== false;
     if (chkSvg) chkSvg.checked = Boolean(vbOpts.svgDefault);
+    if (chkVisKey) chkVisKey.checked = Boolean(vbOpts.includeTaxonomyKey);
+    if (chkVisBrief) chkVisBrief.checked = Boolean(vbOpts.includeObjectiveBrief);
     if (selLayout && vbOpts.layout) setMenuValue(selLayout, vbOpts.layout);
     if (selTheme && vbOpts.theme) setMenuValue(selTheme, vbOpts.theme);
 
-    let profiles = Array.isArray(io.researchProfiles) ? io.researchProfiles : [];
+    let profiles = (Array.isArray(io.researchProfiles) ? io.researchProfiles : []).filter((p) => p && !p.archived);
     const selectedProfileIds = new Set(
       profiles.filter((p) => p && p.enabled !== false).map((p) => String(p.id || ""))
     );
@@ -142,8 +171,9 @@ window.TaxonomyTriagePreview = {
       selectedProfileIds.add(String(io.activeResearchProfileId));
     }
 
-    const renderObjectives = (list, { autoSelectNew = false, prevIds = null } = {}) => {
+    const renderObjectives = (rawList, { autoSelectNew = false, prevIds = null } = {}) => {
       if (!objList) return;
+      const list = (Array.isArray(rawList) ? rawList : []).filter((p) => p && !p.archived);
       const validIds = new Set(list.map((p) => String(p.id || "")));
       for (const id of [...selectedProfileIds]) {
         if (!validIds.has(id)) selectedProfileIds.delete(id);
@@ -226,6 +256,8 @@ window.TaxonomyTriagePreview = {
         slots: [...selected],
         attachPdf: chkPdf ? chkPdf.checked : false,
         attachSvg: chkSvg ? chkSvg.checked : false,
+        includeVisualTaxonomyKey: chkVisKey ? chkVisKey.checked : false,
+        includeVisualObjectiveBrief: chkVisBrief ? chkVisBrief.checked : false,
         layout: (selLayout && (selLayout.value || selLayout.getAttribute?.("value"))) || "bento",
         theme: (selTheme && (selTheme.value || selTheme.getAttribute?.("value"))) || "dark",
         profileId: chosenIds[0] || "",

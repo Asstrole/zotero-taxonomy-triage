@@ -142,9 +142,227 @@
     const list = getResearchProfiles();
     const idSet = Array.isArray(selectedIds) ? new Set(selectedIds.map(String)) : null;
     return list.filter((p) => {
+      if (p.archived) return false;
       const active = idSet ? idSet.has(p.id) : p.enabled !== false;
       return active && (p.objective || p.contextBrief || p.lensEntries.length || p.sources.length);
     });
+  }
+
+  function getProviderSwitcherState() {
+    const cfg = getLlmConfig();
+    return {
+      provider: cfg.provider,
+      model: cfg.model,
+      baseURL: cfg.baseURL,
+      geminiModel: String(getPref("gemini.model", TriageCore.DEFAULT_GEMINI_MODEL) || TriageCore.DEFAULT_GEMINI_MODEL).trim(),
+      anthropicModel: String(getPref("anthropic.model", TriageCore.DEFAULT_ANTHROPIC_MODEL) || TriageCore.DEFAULT_ANTHROPIC_MODEL).trim(),
+      openaiModel: String(getPref("openai.model", "qwen2.5:7b") || "qwen2.5:7b").trim(),
+      openaiBaseURL: String(getPref("openai.baseURL", "http://localhost:11434/v1") || "http://localhost:11434/v1").trim(),
+      isLocal: TriageCore.isLocalLLM(cfg),
+      presets: {
+        gemini: TriageCore.GEMINI_MODEL_PRESETS || [],
+        anthropic: TriageCore.ANTHROPIC_MODEL_PRESETS || [],
+        openai: TriageCore.OPENAI_ENDPOINT_PRESETS || [],
+      },
+    };
+  }
+
+  function switchActiveProviderModel({ provider = null, model = null, baseURL = null } = {}) {
+    if (provider && ["gemini", "anthropic", "openai"].includes(String(provider).toLowerCase())) {
+      setPref("provider", String(provider).toLowerCase());
+    }
+    const prov = String(getPref("provider", "gemini") || "gemini").toLowerCase();
+    if (model != null && String(model).trim()) {
+      const m = String(model).trim();
+      if (prov === "gemini") setPref("gemini.model", m);
+      else if (prov === "anthropic") setPref("anthropic.model", m);
+      else setPref("openai.model", m);
+    }
+    if (prov === "openai" && baseURL != null && String(baseURL).trim()) {
+      setPref("openai.baseURL", String(baseURL).trim());
+    }
+    return getProviderSwitcherState();
+  }
+
+  async function saveTextFileViaPicker(win, defaultName, content, { title = "Save Markdown File", filterLabel = "Markdown Files (*.md)", filterMask = "*.md" } = {}) {
+    const w = win || Zotero.getMainWindow();
+    const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
+    fp.init(w.browsingContext || w, title, fp.modeSave);
+    const rawName = String(defaultName || "Export").trim();
+    const extMatch = /(\.[a-z0-9]{1,8})$/i.exec(rawName);
+    const ext = extMatch ? extMatch[1] : ".md";
+    const stem = extMatch ? rawName.slice(0, -ext.length) : rawName;
+    fp.defaultString = TriageCore.sanitizeFileName(stem || "Export") + ext;
+    fp.appendFilter(filterLabel, filterMask);
+    fp.appendFilters(fp.filterAll);
+    const rv = await new Promise((resolve) => fp.open(resolve));
+    if (rv !== fp.returnOK && rv !== fp.returnReplace) return null;
+    if (!fp.file || !fp.file.path) return null;
+    await IOUtils.writeUTF8(fp.file.path, String(content || ""));
+    return fp.file.path;
+  }
+
+  async function loadTextFileViaPicker(win, { title = "Import Methodology Pack, Objective, or Taxonomy (.md / .json)" } = {}) {
+    const w = win || Zotero.getMainWindow();
+    const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
+    fp.init(w.browsingContext || w, title, fp.modeOpen);
+    fp.appendFilter("Markdown & JSON (*.md; *.json; *.txt)", "*.md; *.json; *.txt");
+    fp.appendFilters(fp.filterAll);
+    const rv = await new Promise((resolve) => fp.open(resolve));
+    if (rv !== fp.returnOK) return null;
+    if (!fp.file || !fp.file.path) return null;
+    const text = await IOUtils.readUTF8(fp.file.path);
+    return { path: fp.file.path, text };
+  }
+
+  async function findOrCreateCollectionByName(libraryID, name) {
+    const targetName = String(name || "").trim();
+    if (!targetName) return null;
+    const libID = libraryID || Zotero.Libraries.userLibraryID;
+    const allCols = Zotero.Collections.getByLibrary(libID, false) || [];
+    const existing = allCols.find((c) => c && String(c.name || "").trim() === targetName);
+    if (existing) return existing;
+    const col = new Zotero.Collection();
+    col.libraryID = libID;
+    col.name = targetName;
+    await col.saveTx();
+    return col;
+  }
+
+  async function saveResearchObjectiveAsZoteroNote(profile, { libraryID = null, collectionName = "" } = {}) {
+    const norm = TriageCore.normalizeResearchProfiles([profile])[0];
+    if (!norm) throw new Error("Invalid research objective.");
+    const libID = libraryID || Zotero.Libraries.userLibraryID;
+    const html = TriageCore.formatResearchObjectiveHTML(norm);
+    const note = new Zotero.Item("note");
+    note.libraryID = libID;
+    note.setNote(html);
+    note.addTag("#research-objective");
+    note.addTag("#taxonomy-triage");
+    if (collectionName) {
+      const col = await findOrCreateCollectionByName(libID, collectionName);
+      if (col) note.addToCollection(col.id);
+    }
+    await note.saveTx();
+    return { noteID: note.id, noteKey: note.key, name: norm.name };
+  }
+
+  async function saveBatchTriageReportNote(reportData, { libraryID = null, collectionName = null } = {}) {
+    const libID = libraryID || Zotero.Libraries.userLibraryID;
+    const colName =
+      collectionName !== null
+        ? String(collectionName || "").trim()
+        : String(getPref("batch.reportCollection", "📊 Triage Reports") || "").trim();
+    const html = TriageCore.formatBatchTriageReportHTML(reportData);
+    const note = new Zotero.Item("note");
+    note.libraryID = libID;
+    note.setNote(html);
+    note.addTag("#triage-report");
+    note.addTag("#methodology-pack");
+    let collectionKey = "";
+    if (colName) {
+      const col = await findOrCreateCollectionByName(libID, colName);
+      if (col) {
+        note.addToCollection(col.id);
+        collectionKey = col.key;
+      }
+    }
+    await note.saveTx();
+    return { noteID: note.id, noteKey: note.key, collectionName: colName, collectionKey };
+  }
+
+  async function listSavedMethodologyNotes(libraryID = null) {
+    const libID = libraryID || Zotero.Libraries.userLibraryID;
+    const results = [];
+    const seen = new Set();
+    for (const tag of ["#research-objective", "#triage-report", "#methodology-pack"]) {
+      try {
+        const s = new Zotero.Search();
+        s.libraryID = libID;
+        s.addCondition("itemType", "is", "note");
+        s.addCondition("tag", "is", tag);
+        const ids = await s.search();
+        for (const id of ids.slice(0, 40)) {
+          const item = await Zotero.Items.getAsync(id);
+          if (!item || seen.has(item.key)) continue;
+          seen.add(item.key);
+          const firstLine = stripHtmlToPlain(item.getNote() || "").split("\n")[0].slice(0, 90);
+          results.push({
+            key: item.key,
+            id: item.id,
+            tag,
+            label: `[${tag}] ${firstLine || item.key}`,
+            html: item.getNote() || "",
+          });
+        }
+      } catch (_) {}
+    }
+    return results;
+  }
+
+  function importFromMethodologyText(rawText, { scope = "ask", parentWin = null } = {}) {
+    const parsed = TriageCore.parseMethodologyPack(rawText);
+    const hasPal = Boolean(parsed.palette && parsed.palette.slots && parsed.palette.slots.length);
+    const hasObj = Boolean(parsed.objectives && parsed.objectives.length);
+    let importPal = hasPal;
+    let importObj = hasObj;
+
+    if (hasPal && hasObj && scope === "ask") {
+      const w = parentWin || Zotero.getMainWindow();
+      const flags =
+        Services.prompt.BUTTON_POS_0 * Services.prompt.BUTTON_TITLE_IS_STRING +
+        Services.prompt.BUTTON_POS_1 * Services.prompt.BUTTON_TITLE_IS_STRING +
+        Services.prompt.BUTTON_POS_2 * Services.prompt.BUTTON_TITLE_IS_STRING;
+      const choice = Services.prompt.confirmEx(
+        w,
+        "Import Research Methodology Pack",
+        `Detected ${parsed.objectives.length} Research Objective(s) AND ${parsed.palette.slots.length} Taxonomy Color Slot(s).\nWhat would you like to import?`,
+        flags,
+        "Import Both (Full Pack)",
+        "Objectives Only",
+        "Taxonomy Only",
+        null,
+        {}
+      );
+      if (choice === 1) importPal = false;
+      else if (choice === 2) importObj = false;
+    } else if (scope === "objectives") {
+      importPal = false;
+    } else if (scope === "palette") {
+      importObj = false;
+    }
+
+    let importedObjectives = 0;
+    let importedSlots = 0;
+    if (importObj && hasObj) {
+      const existing = getResearchProfiles();
+      const byId = new Map(existing.map((p) => [p.id, p]));
+      const merged = existing.slice();
+      for (const inc of parsed.objectives) {
+        const clean = Object.assign({}, inc, { archived: false });
+        if (byId.has(clean.id)) {
+          const idx = merged.findIndex((p) => p.id === clean.id);
+          if (idx >= 0) merged[idx] = clean;
+        } else {
+          merged.push(clean);
+        }
+        importedObjectives++;
+      }
+      setResearchProfiles(merged, parsed.objectives[0]?.id || null);
+    }
+    if (importPal && hasPal) {
+      const palPayload = parsed.palette.raw && parsed.palette.raw.slots
+        ? parsed.palette.raw
+        : TriageCore.buildPaletteJSON(parsed.palette.slots);
+      importPaletteJSON(palPayload);
+      importedSlots = parsed.palette.slots.length;
+    }
+    return {
+      kind: parsed.kind,
+      importedObjectives,
+      importedSlots,
+      profiles: getResearchProfiles(),
+    };
   }
 
   function stripHtmlToPlain(html) {
@@ -1059,7 +1277,7 @@
     const llm = llmOverride || ((prompt) => TriageCore.callLLM(cfg, prompt, httpZotero, { isCancelled, onRetry }));
     const effProfiles = Array.isArray(activeProfiles) ? activeProfiles : getActiveResearchProfiles();
     if (typeof onStage === "function") onStage("analyzing");
-    return TriageCore.runTriage({
+    const plan = await TriageCore.runTriage({
       pages,
       taxonomy,
       llm,
@@ -1076,6 +1294,71 @@
       onProgress,
       isCancelled,
     });
+    plan.audit = TriageCore.auditTriagePlan(plan, { pages, taxonomy, activeProfiles: effProfiles });
+    return plan;
+  }
+
+  async function buildPlanFromExistingAnnotations(att, { taxonomy = null, preferAiTag = true } = {}) {
+    if (!att || !att.isPDFAttachment?.()) {
+      throw new Error("Target item is not a PDF attachment.");
+    }
+    const tax = taxonomy || resolveTaxonomy();
+    const slots = tax.slots || [];
+    const tag = String(getPref("tag", "#ai-first-pass") || "#ai-first-pass").trim();
+    const allAnns = (att.getAnnotations() || [])
+      .slice()
+      .sort((a, b) => String(a.annotationSortIndex || "").localeCompare(String(b.annotationSortIndex || "")));
+    const aiOnly = tag ? allAnns.filter((a) => a.hasTag?.(tag)) : [];
+    const chosen = preferAiTag && aiOnly.length ? aiOnly : allAnns;
+    const highlights = [];
+    let maxPageIdx = 0;
+
+    for (let i = 0; i < chosen.length; i++) {
+      const ann = chosen[i];
+      const text = String(ann.annotationText || "").replace(/\s+/g, " ").trim();
+      const rawComment = String(ann.annotationComment || "").replace(/\s+/g, " ").trim();
+      const reason = rawComment.replace(/^\[AI\]\s*/i, "").trim();
+      const finalText = text || reason;
+      if (!finalText) continue;
+      let pageIndex = 0;
+      let rects = [];
+      try {
+        const pos = JSON.parse(ann.annotationPosition || "{}");
+        if (Number.isInteger(pos.pageIndex) && pos.pageIndex >= 0) pageIndex = pos.pageIndex;
+        if (Array.isArray(pos.rects)) rects = pos.rects;
+      } catch (_) {}
+      if (pageIndex > maxPageIdx) maxPageIdx = pageIndex;
+      const pageLabel = String(ann.annotationPageLabel || "").trim() || String(pageIndex + 1);
+      const hex = VisualBookCore.parseColorHexLoose(ann.annotationColor || "") || "#FFD400";
+      const matchedSlot = VisualBookCore.matchHexToActiveSlot(hex, "", slots) || slots[0] || { num: "1" };
+      highlights.push({
+        id: `ex_${ann.key || i + 1}`,
+        existingAnnotationKey: ann.key || "",
+        pageIndex,
+        pageLabel,
+        slot: String(matchedSlot.num),
+        quote: finalText,
+        text: finalText,
+        rects,
+        sortIndex: String(ann.annotationSortIndex || ""),
+        reason: text ? reason : "",
+      });
+    }
+
+    const bySlot = {};
+    for (const h of highlights) bySlot[h.slot] = (bySlot[h.slot] || 0) + 1;
+    const plan = {
+      pagesScanned: highlights.length ? maxPageIdx + 1 : 0,
+      bodyPagesScanned: highlights.length ? maxPageIdx + 1 : 0,
+      chunks: 0,
+      highlights,
+      skipped: [],
+      takeaways: [],
+      reusedExisting: true,
+      stats: { verified: highlights.length, skipped: 0, bySlot, droppedTakeaways: 0, autoHealedChunks: 0 },
+    };
+    plan.audit = TriageCore.auditTriagePlan(plan, { taxonomy: tax });
+    return plan;
   }
 
   function zoteroLibraryLinkPrefix(libraryID) {
@@ -1261,6 +1544,10 @@
       profileId = null,
       profileIds = null,
       generateDiagram = null,
+      includeVisualTaxonomyKey = null,
+      includeVisualObjectiveBrief = null,
+      includeNoteTaxonomyKey = null,
+      includeNoteObjectiveBrief = null,
       synthesisOverride = null,
       llmOverride = null,
       onStatus = null,
@@ -1276,17 +1563,30 @@
 
     const existingAnns = att.getAnnotations() || [];
     const existingSet = new Set();
+    const existingKeyBySig = new Map();
     for (const ex of existingAnns) {
       try {
         const pos = JSON.parse(ex.annotationPosition || "{}");
         const txt = String(ex.annotationText || "").trim();
-        if (txt) existingSet.add(`${pos.pageIndex ?? 0}::${txt}`);
+        if (txt) {
+          const sig = `${pos.pageIndex ?? 0}::${txt}`;
+          existingSet.add(sig);
+          if (ex.key && !existingKeyBySig.has(sig)) existingKeyBySig.set(sig, ex.key);
+        }
       } catch (_) {
         /* ignore */
       }
     }
 
     const annKeyMap = new Map();
+    for (const h of plan.highlights || []) {
+      if (h && h.existingAnnotationKey) {
+        annKeyMap.set(h.id, h.existingAnnotationKey);
+      } else if (h) {
+        const sig = `${h.pageIndex}::${String(h.text || "").trim()}`;
+        if (existingKeyBySig.has(sig)) annKeyMap.set(h.id, existingKeyBySig.get(sig));
+      }
+    }
     let createdAnnotations = 0;
     let skippedExisting = 0;
 
@@ -1334,12 +1634,20 @@
       activeProfiles = getActiveResearchProfiles(profileIds);
     } else if (profileId !== null) {
       const one = getResearchProfileById(profileId);
-      if (one) activeProfiles = [one];
+      if (one && !one.archived) activeProfiles = [one];
     } else {
       activeProfiles = getActiveResearchProfiles();
     }
     const wantDiagram = generateDiagram !== null ? !!generateDiagram : !!getPref("visualBoard.generateDiagram", true);
     const wantAnyVisual = Boolean(attachSvg || attachPdf);
+    const visIncludeKey =
+      includeVisualTaxonomyKey !== null ? !!includeVisualTaxonomyKey : !!getPref("visualBoard.includeTaxonomyKey", false);
+    const visIncludeBrief =
+      includeVisualObjectiveBrief !== null ? !!includeVisualObjectiveBrief : !!getPref("visualBoard.includeObjectiveBrief", false);
+    const noteIncludeKey =
+      includeNoteTaxonomyKey !== null ? String(includeNoteTaxonomyKey) : String(getPref("note.includeTaxonomyKey", "off") || "off");
+    const noteIncludeBrief =
+      includeNoteObjectiveBrief !== null ? String(includeNoteObjectiveBrief) : String(getPref("note.includeObjectiveBrief", "off") || "off");
 
     let synthesis = synthesisOverride || { thesis: "", diagram: null, projectConnections: null, projectConnectionsList: [], objectiveDiagnostics: [] };
     if (!synthesisOverride && ((wantAnyVisual && wantDiagram) || activeProfiles.length > 0)) {
@@ -1359,8 +1667,14 @@
       }
     }
 
+    const finalAudit = TriageCore.auditTriagePlan(plan, {
+      taxonomy,
+      synthesis,
+      activeProfiles,
+    });
+
     const linkFor = (h) => {
-      const annKey = mode === "highlights+summary" ? annKeyMap.get(h.id) : null;
+      const annKey = annKeyMap.get(h.id) || null;
       return annKey
         ? `zotero://open-pdf/${zPrefix}/items/${att.key}?page=${h.pageIndex + 1}&annotation=${annKey}`
         : `zotero://open-pdf/${zPrefix}/items/${att.key}?page=${h.pageIndex + 1}`;
@@ -1390,6 +1704,9 @@
         projectConnections: synthesis.projectConnections || null,
         projectConnectionsList: synthesis.projectConnectionsList || null,
         includeSlots: slots,
+        activeProfiles,
+        includeTaxonomyKey: visIncludeKey,
+        includeObjectiveBrief: visIncludeBrief,
         linkFor,
       });
 
@@ -1397,6 +1714,8 @@
         const pdfRes = VisualBookCore.renderVisualBookPDF(vbInput, {
           layout: effLayout,
           theme: effTheme,
+          includeTaxonomyKey: visIncludeKey,
+          includeObjectiveBrief: visIncludeBrief,
         });
         pdfAtt = await upsertVisualAttachment({
           parent,
@@ -1412,6 +1731,8 @@
         const svgRes = VisualBookCore.renderVisualBoardSVG(vbInput, {
           layout: effLayout,
           theme: effTheme,
+          includeTaxonomyKey: visIncludeKey,
+          includeObjectiveBrief: visIncludeBrief,
         });
         svgAtt = await upsertVisualAttachment({
           parent,
@@ -1457,6 +1778,10 @@
         projectConnections: synthesis.projectConnections || null,
         projectConnectionsList: synthesis.projectConnectionsList || null,
         visualLinks,
+        includeTaxonomyKey: noteIncludeKey,
+        includeObjectiveBrief: noteIncludeBrief,
+        activeProfiles,
+        audit: finalAudit,
         linkFor,
       });
 
@@ -1485,6 +1810,11 @@
     return {
       createdAnnotations,
       skippedExisting,
+      verified: (plan.highlights || []).length,
+      skippedProposals: (plan.skipped || []).length,
+      pagesScanned: plan.pagesScanned || 0,
+      bySlot: (plan.stats && plan.stats.bySlot) || finalAudit.bySlot || {},
+      audit: finalAudit,
       noteID: targetNote ? targetNote.id : null,
       noteKey: targetNote ? targetNote.key : null,
       noteUpdated,
@@ -1502,7 +1832,7 @@
 
   async function buildOfflineVisualBoard(
     att,
-    { attachSvg = null, attachPdf = null, layout = null, theme = null } = {}
+    { attachSvg = null, attachPdf = null, layout = null, theme = null, includeTaxonomyKey = null } = {}
   ) {
     if (!att || !att.isPDFAttachment?.()) {
       throw new Error("Target item is not a PDF attachment.");
@@ -1571,6 +1901,8 @@
     let doSvg = attachSvg !== null ? !!attachSvg : !!getPref("visualBoard.svgDefault", false);
     let doPdf = attachPdf !== null ? !!attachPdf : !!getPref("visualBoard.pdfDefault", true);
     if (!doSvg && !doPdf) doPdf = true;
+    const visIncludeKey =
+      includeTaxonomyKey !== null ? !!includeTaxonomyKey : !!getPref("visualBoard.includeTaxonomyKey", false);
 
     const vbInput = {
       title: meta.title,
@@ -1584,12 +1916,18 @@
       dateISO: new Date().toISOString().slice(0, 10),
       stats: { verified: totalPassages, skipped: 0, pagesScanned: 0, mode: "offline" },
       groups,
+      taxonomyKeySlots: slots,
+      includeTaxonomyKey: visIncludeKey,
     };
 
     let pdfAtt = null;
     let svgAtt = null;
     if (doPdf) {
-      const pdfRes = VisualBookCore.renderVisualBookPDF(vbInput, { layout: effLayout, theme: effTheme });
+      const pdfRes = VisualBookCore.renderVisualBookPDF(vbInput, {
+        layout: effLayout,
+        theme: effTheme,
+        includeTaxonomyKey: visIncludeKey,
+      });
       pdfAtt = await upsertVisualAttachment({
         parent,
         att,
@@ -1601,7 +1939,11 @@
       });
     }
     if (doSvg) {
-      const svgRes = VisualBookCore.renderVisualBoardSVG(vbInput, { layout: effLayout, theme: effTheme });
+      const svgRes = VisualBookCore.renderVisualBoardSVG(vbInput, {
+        layout: effLayout,
+        theme: effTheme,
+        includeTaxonomyKey: visIncludeKey,
+      });
       svgAtt = await upsertVisualAttachment({
         parent,
         att,
@@ -1861,7 +2203,7 @@
       getSelectedItems: () => getSelectedItemsFallback(),
       onDone,
     };
-    const features = "chrome,dialog,dependent,centerscreen,resizable,width=720,height=720" + (modal ? ",modal" : "");
+    const features = "chrome,dialog,dependent,centerscreen,resizable,width=900,height=800" + (modal ? ",modal" : "");
     const dlg = win.openDialog("chrome://taxonomy-triage/content/objectives.xhtml", "tpt-objectives-editor", features, io);
     try {
       dlg?.focus?.();
@@ -1879,6 +2221,12 @@
         pdfDefault: getPref("visualBoard.pdfDefault", true) !== false,
         layout: String(getPref("visualBoard.layout", "bento") || "bento"),
         theme: String(getPref("visualBoard.theme", "dark") || "dark"),
+        includeTaxonomyKey: !!getPref("visualBoard.includeTaxonomyKey", false),
+        includeObjectiveBrief: !!getPref("visualBoard.includeObjectiveBrief", false),
+      },
+      audit: plan?.audit || null,
+      onShowAuditDetails: (parentWin, itemTitle, auditText) => {
+        Services.prompt.alert(parentWin || win, `Self-Audit Health — ${itemTitle}`, auditText);
       },
       researchProfiles: getResearchProfiles(),
       activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
@@ -1970,11 +2318,28 @@
       skipTriagedDefault,
       defaultDelayMs,
       modelLabel: `${cfg.provider} · ${cfg.model}`,
+      pluginVersion: addonVersion,
+      providerState: getProviderSwitcherState(),
+      onSwitchProviderModel: (next) => switchActiveProviderModel(next),
+      onFetchModels: async () => listProviderModels(),
       visualOpts: {
         svgDefault: !!getPref("visualBoard.svgDefault", false),
         pdfDefault: getPref("visualBoard.pdfDefault", true) !== false,
         layout: String(getPref("visualBoard.layout", "bento") || "bento"),
         theme: String(getPref("visualBoard.theme", "dark") || "dark"),
+        includeTaxonomyKey: !!getPref("visualBoard.includeTaxonomyKey", false),
+        includeObjectiveBrief: !!getPref("visualBoard.includeObjectiveBrief", false),
+      },
+      saveReportNoteDefault: getPref("batch.saveReportNote", true) !== false,
+      reportCollection: String(getPref("batch.reportCollection", "📊 Triage Reports") || "📊 Triage Reports"),
+      onSaveBatchReportNote: async (reportData) => saveBatchTriageReportNote(reportData),
+      onExportBatchReportMD: async (parentWin, reportData) => {
+        const md = TriageCore.formatBatchTriageReportMD(reportData);
+        const fname = `Triage Report — ${reportData.scopeName || "Batch"} (${reportData.dateISO || new Date().toISOString().slice(0, 10)}).md`;
+        return saveTextFileViaPicker(parentWin, fname, md, { title: "Save Full Triage Report (.md)" });
+      },
+      onShowAuditDetails: (parentWin, itemTitle, auditText) => {
+        Services.prompt.alert(parentWin || win, `Self-Audit Health — ${itemTitle}`, auditText);
       },
       researchProfiles: getResearchProfiles(),
       activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
@@ -2023,6 +2388,8 @@
           attachSvg,
           layout,
           theme,
+          includeVisualTaxonomyKey,
+          includeVisualObjectiveBrief,
           profileIds,
           isCancelled,
           onProgress,
@@ -2032,6 +2399,8 @@
         if (typeof attachPdf === "boolean") setPref("visualBoard.pdfDefault", attachPdf);
         if (layout) setPref("visualBoard.layout", layout);
         if (theme) setPref("visualBoard.theme", theme);
+        if (typeof includeVisualTaxonomyKey === "boolean") setPref("visualBoard.includeTaxonomyKey", includeVisualTaxonomyKey);
+        if (typeof includeVisualObjectiveBrief === "boolean") setPref("visualBoard.includeObjectiveBrief", includeVisualObjectiveBrief);
 
         if (mode === "offline-visuals") {
           onProgress?.({ phase: "offline", status: "🔄 Mapping annotations…", detail: "Reading existing highlights", pct: 40 });
@@ -2044,9 +2413,50 @@
             attachPdf,
             layout,
             theme,
+            includeTaxonomyKey: includeVisualTaxonomyKey,
           });
           onProgress?.({ phase: "done", status: "✅ Done", detail: `${res.passages} annotations`, pct: 100 });
           return res;
+        }
+
+        if (mode === "resynthesize-objectives") {
+          onProgress?.({ phase: "reuse", status: "🔄 Loading highlights…", detail: "Reusing existing verified PDF highlights", pct: 25 });
+          const existingPlan = await buildPlanFromExistingAnnotations(target.att, { preferAiTag: true });
+          if (!existingPlan.highlights.length) {
+            return { skipped: true, reason: "No existing highlights on PDF to re-synthesize" };
+          }
+          return apply(target.att, existingPlan, {
+            mode: "summary",
+            slots,
+            attachSvg,
+            attachPdf,
+            layout,
+            theme,
+            includeVisualTaxonomyKey,
+            includeVisualObjectiveBrief,
+            profileIds,
+            llmOverride,
+            synthesisOverride,
+            isCancelled,
+            onRetry: ({ attempt, maxRetries, delayMs, status }) => {
+              const sec = Math.max(1, Math.round((delayMs || 0) / 1000));
+              onProgress?.({
+                phase: "retry",
+                status: `⏳ Synth retry ${attempt}/${maxRetries}`,
+                detail: `HTTP ${status || "net"} — waiting ${sec}s`,
+                pct: 60,
+              });
+            },
+            onStatus: (msg, subPct) => {
+              const mapped = 35 + Math.round((Math.max(0, Math.min(100, Number(subPct) || 0)) / 100) * 63);
+              onProgress?.({
+                phase: "apply",
+                status: "🔄 Synthesizing…",
+                detail: msg,
+                pct: mapped,
+              });
+            },
+          });
         }
 
         const activeProfs = Array.isArray(profileIds) ? getActiveResearchProfiles(profileIds) : [];
@@ -2097,6 +2507,8 @@
           attachPdf,
           layout,
           theme,
+          includeVisualTaxonomyKey,
+          includeVisualObjectiveBrief,
           profileIds,
           llmOverride,
           synthesisOverride,
@@ -2125,7 +2537,7 @@
     };
 
     let dlg = null;
-    const features = "chrome,dialog,dependent,centerscreen,resizable,width=880,height=740" + (modal ? ",modal" : "");
+    const features = "chrome,dialog,dependent,centerscreen,resizable,width=940,height=790" + (modal ? ",modal" : "");
     dlg = win.openDialog("chrome://taxonomy-triage/content/batch.xhtml", "tpt-batch-queue", features, io);
     try {
       dlg?.focus?.();
@@ -2228,6 +2640,12 @@
       if (typeof io.result.attachPdf === "boolean") setPref("visualBoard.pdfDefault", io.result.attachPdf);
       if (io.result.layout) setPref("visualBoard.layout", io.result.layout);
       if (io.result.theme) setPref("visualBoard.theme", io.result.theme);
+      if (typeof io.result.includeVisualTaxonomyKey === "boolean") {
+        setPref("visualBoard.includeTaxonomyKey", io.result.includeVisualTaxonomyKey);
+      }
+      if (typeof io.result.includeVisualObjectiveBrief === "boolean") {
+        setPref("visualBoard.includeObjectiveBrief", io.result.includeVisualObjectiveBrief);
+      }
 
       pwApply = new Zotero.ProgressWindow({ closeOnClick: false });
       pwApply.changeHeadline("Taxonomy PDF Triage — Applying");
@@ -2242,6 +2660,8 @@
         attachPdf: !!io.result.attachPdf,
         layout: io.result.layout,
         theme: io.result.theme,
+        includeVisualTaxonomyKey: io.result.includeVisualTaxonomyKey,
+        includeVisualObjectiveBrief: io.result.includeVisualObjectiveBrief,
         profileIds: Array.isArray(io.result.profileIds) ? io.result.profileIds : [],
         onRetry: ({ attempt, maxRetries, delayMs, status }) => {
           const sec = Math.max(1, Math.round((delayMs || 0) / 1000));
@@ -2794,6 +3214,15 @@
       getActiveResearchProfiles,
       exportObjectivesJSON,
       importObjectivesJSON,
+      getProviderSwitcherState,
+      switchActiveProviderModel,
+      saveTextFileViaPicker,
+      loadTextFileViaPicker,
+      saveResearchObjectiveAsZoteroNote,
+      saveBatchTriageReportNote,
+      listSavedMethodologyNotes,
+      importFromMethodologyText,
+      buildPlanFromExistingAnnotations,
       searchLibrarySources,
       getSelectedItems: getSelectedItemsFallback,
       extractZoteroItemContext,

@@ -5,6 +5,8 @@
 window.TaxonomyTriageObjectives = (function () {
   const NS = "http://www.w3.org/1999/xhtml";
   let io = null;
+  let showArchived = false;
+  const expandedIds = new Set();
 
   function el(id) {
     return document.getElementById(id);
@@ -33,6 +35,14 @@ window.TaxonomyTriageObjectives = (function () {
     node.hidden = !msg;
   }
 
+  function updateArchivedToggle(profiles) {
+    const archivedCount = (profiles || []).filter((p) => p && p.archived).length;
+    const lbl = el("tpt-obj-archived-label");
+    if (lbl) lbl.textContent = `Show Archived (${archivedCount})`;
+    const wrap = el("tpt-obj-show-archived-wrap");
+    if (wrap) wrap.hidden = archivedCount === 0 && !showArchived;
+  }
+
   function renderCards() {
     const api = getApi();
     const core = api && api.TriageCore;
@@ -40,27 +50,41 @@ window.TaxonomyTriageObjectives = (function () {
     if (!wrap || !api || !core) return;
 
     const profiles = api.getResearchProfiles();
+    updateArchivedToggle(profiles);
     while (wrap.firstChild) wrap.removeChild(wrap.firstChild);
 
-    if (!profiles.length) {
+    const visibleEntries = profiles
+      .map((prof, idx) => ({ prof, idx }))
+      .filter(({ prof }) => showArchived || !prof.archived);
+
+    if (!visibleEntries.length) {
       const empty = document.createElementNS(NS, "div");
       empty.className = "tpt-obj-empty";
-      empty.textContent = "No Research Objectives configured yet. Click “+ Add Objective” above to create a framework or analytical lens, or click “? Guide & Example” to see how Pass 1 (Verbatim) and Pass 2 (Conceptual Synthesis) work together.";
+      empty.textContent = profiles.length
+        ? "All saved objectives are currently archived. Check “Show Archived” above to restore one, or click “+ Add Objective”."
+        : "No Research Objectives configured yet. Click “+ Add Objective” to create a framework or “📂 Import (.md / Note / Pack / JSON)…” to load an existing objective.";
       wrap.appendChild(empty);
       return;
     }
 
-    profiles.forEach((prof, idx) => {
+    visibleEntries.forEach(({ prof, idx }) => {
       const card = document.createElementNS(NS, "div");
-      card.className = "tpt-profile-card";
+      const isExpanded = expandedIds.has(prof.id);
+      card.className =
+        "tpt-profile-card" +
+        (prof.archived ? " is-archived" : "") +
+        (isExpanded ? " is-expanded" : "");
 
       const head = document.createElementNS(NS, "div");
       head.className = "tpt-profile-head";
 
       const enCb = document.createElementNS(NS, "input");
       enCb.type = "checkbox";
-      enCb.checked = prof.enabled !== false;
-      enCb.title = "Include this objective during triage & synthesis";
+      enCb.checked = !prof.archived && prof.enabled !== false;
+      enCb.disabled = Boolean(prof.archived);
+      enCb.title = prof.archived
+        ? "Restore this objective before enabling"
+        : "Include this objective during triage & synthesis";
       enCb.addEventListener("change", () => {
         profiles[idx].enabled = enCb.checked;
         api.setResearchProfiles(profiles);
@@ -87,8 +111,63 @@ window.TaxonomyTriageObjectives = (function () {
       });
       head.appendChild(nameInp);
 
+      if (prof.archived) {
+        const pill = document.createElementNS(NS, "span");
+        pill.className = "tpt-archived-pill";
+        pill.textContent = "Archived";
+        head.appendChild(pill);
+      }
+
+      const expBtn = document.createElementNS(NS, "button");
+      expBtn.type = "button";
+      expBtn.className = "tpt-mini";
+      expBtn.textContent = isExpanded ? "⤡ Compact" : "⤢ Expand";
+      expBtn.title = "Toggle larger editing areas for goal, lenses, and framework brief";
+      expBtn.addEventListener("click", () => {
+        if (expandedIds.has(prof.id)) expandedIds.delete(prof.id);
+        else expandedIds.add(prof.id);
+        renderCards();
+      });
+      head.appendChild(expBtn);
+
+      const dupBtn = document.createElementNS(NS, "button");
+      dupBtn.type = "button";
+      dupBtn.className = "tpt-mini";
+      dupBtn.textContent = "📋 Duplicate";
+      dupBtn.title = "Clone this objective into a new editable preset";
+      dupBtn.addEventListener("click", () => {
+        const clone = JSON.parse(JSON.stringify(prof));
+        clone.id = `prof_${Date.now().toString(36)}_${Math.floor(Math.random() * 999)}`;
+        clone.name = `${prof.name || "Objective"} (Copy)`;
+        clone.archived = false;
+        clone.enabled = true;
+        profiles.splice(idx + 1, 0, clone);
+        api.setResearchProfiles(profiles);
+        renderCards();
+        setStatus(`Duplicated "${prof.name}".`);
+      });
+      head.appendChild(dupBtn);
+
+      const archBtn = document.createElementNS(NS, "button");
+      archBtn.type = "button";
+      archBtn.className = "tpt-mini";
+      archBtn.textContent = prof.archived ? "♻️ Restore" : "📦 Archive";
+      archBtn.title = prof.archived
+        ? "Restore to active preset list"
+        : "Archive out of active batch checkboxes while keeping it saved for reuse";
+      archBtn.addEventListener("click", () => {
+        const nextArch = !prof.archived;
+        profiles[idx].archived = nextArch;
+        profiles[idx].enabled = !nextArch;
+        api.setResearchProfiles(profiles);
+        renderCards();
+        setStatus(nextArch ? `Archived "${prof.name}".` : `Restored "${prof.name}" to active objectives.`);
+      });
+      head.appendChild(archBtn);
+
       const delBtn = document.createElementNS(NS, "button");
       delBtn.type = "button";
+      delBtn.className = "tpt-mini";
       delBtn.textContent = "Delete";
       delBtn.addEventListener("click", () => {
         profiles.splice(idx, 1);
@@ -104,6 +183,7 @@ window.TaxonomyTriageObjectives = (function () {
       card.appendChild(lblObj);
 
       const objArea = document.createElementNS(NS, "textarea");
+      objArea.className = "tpt-ta-goal";
       objArea.placeholder = "Overarching research goal, core question, or conceptual framework…";
       objArea.value = prof.objective || "";
       objArea.addEventListener("change", () => {
@@ -118,6 +198,7 @@ window.TaxonomyTriageObjectives = (function () {
       card.appendChild(lblLens);
 
       const lensArea = document.createElementNS(NS, "textarea");
+      lensArea.className = "tpt-ta-lenses";
       lensArea.placeholder = "Historical: Origin, provenance, and creator connection\nCategorical: Conformity to expected genre or type\nWorking Construct: Clear definition of your novel lens…";
       lensArea.value = core.formatLensLines(
         Array.isArray(prof.lensEntries) && prof.lensEntries.length ? prof.lensEntries : prof.lenses
@@ -315,10 +396,11 @@ window.TaxonomyTriageObjectives = (function () {
 
       const lblBrief = document.createElementNS(NS, "div");
       lblBrief.className = "tpt-profile-sublabel";
-      lblBrief.textContent = "Primed Framework Brief (editable — sent directly to synthesis on every triage):";
+      lblBrief.textContent = "Primed Framework Brief (editable — sent directly to synthesis on every triage; drag bottom-right corner or click ⤢ Expand):";
       card.appendChild(lblBrief);
 
       const briefArea = document.createElementNS(NS, "textarea");
+      briefArea.className = "tpt-ta-brief";
       briefArea.placeholder = "Attach source articles/notes and click '✨ Distill Sources into Framework Brief', or write a concise 200-350 word definition of your framework & working constructs here…";
       briefArea.value = prof.contextBrief || "";
       briefArea.addEventListener("change", () => {
@@ -327,6 +409,65 @@ window.TaxonomyTriageObjectives = (function () {
       });
       card.appendChild(briefArea);
 
+      // Self-documenting persistence row
+      const docRow = document.createElementNS(NS, "div");
+      docRow.className = "tpt-profile-doc-actions";
+
+      const btnSaveMd = document.createElementNS(NS, "button");
+      btnSaveMd.type = "button";
+      btnSaveMd.className = "tpt-mini";
+      btnSaveMd.textContent = "📄 Save Objective (.md)";
+      btnSaveMd.title = "Save this Research Objective as a human-readable, reloadable Markdown file (compatible with both Zotero & Obsidian)";
+      btnSaveMd.addEventListener("click", async () => {
+        try {
+          const md = core.formatResearchObjectiveMD(profiles[idx]);
+          const path = await api.saveTextFileViaPicker(
+            window,
+            `Objective — ${profiles[idx].name || "Research Objective"}.md`,
+            md,
+            { title: "Save Research Objective (.md)" }
+          );
+          if (path) setStatus(`Saved reloadable Markdown objective to ${path}`);
+        } catch (e) {
+          setStatus(`Save (.md) failed: ${e.message || e}`);
+        }
+      });
+      docRow.appendChild(btnSaveMd);
+
+      const btnSaveNote = document.createElementNS(NS, "button");
+      btnSaveNote.type = "button";
+      btnSaveNote.className = "tpt-mini";
+      btnSaveNote.textContent = "📝 Save as Zotero Note";
+      btnSaveNote.title = "Save a documented, reloadable Zotero Note tagged #research-objective";
+      btnSaveNote.addEventListener("click", async () => {
+        try {
+          const saved = await api.saveResearchObjectiveAsZoteroNote(profiles[idx]);
+          setStatus(`Saved "${saved.name}" as Zotero Note (${saved.noteKey}, tagged #research-objective).`);
+        } catch (e) {
+          setStatus(`Save Zotero Note failed: ${e.message || e}`);
+        }
+      });
+      docRow.appendChild(btnSaveNote);
+
+      const btnCopyMd = document.createElementNS(NS, "button");
+      btnCopyMd.type = "button";
+      btnCopyMd.className = "tpt-mini";
+      btnCopyMd.textContent = "📋 Copy Objective (.md)";
+      btnCopyMd.addEventListener("click", () => {
+        try {
+          const md = core.formatResearchObjectiveMD(profiles[idx]);
+          const comp = getComponents();
+          comp.classes["@mozilla.org/widget/clipboardhelper;1"]
+            .getService(comp.interfaces.nsIClipboardHelper)
+            .copyString(md);
+          setStatus(`Copied "${profiles[idx].name}" Markdown to clipboard.`);
+        } catch (e) {
+          setStatus(`Copy failed: ${e.message || e}`);
+        }
+      });
+      docRow.appendChild(btnCopyMd);
+
+      card.appendChild(docRow);
       wrap.appendChild(card);
     });
   }
@@ -341,6 +482,7 @@ window.TaxonomyTriageObjectives = (function () {
       id,
       name: `Research Objective ${profiles.length + 1}`,
       enabled: true,
+      archived: false,
       color: palette[profiles.length % palette.length],
       objective: "",
       contextBrief: "",
@@ -353,6 +495,99 @@ window.TaxonomyTriageObjectives = (function () {
     setStatus("Added new Research Objective.");
   }
 
+  async function importAnything() {
+    const api = getApi();
+    const srv = getServices();
+    if (!api || !srv) return;
+    try {
+      const pickedMode = { value: 0 };
+      const ok = srv.prompt.select(
+        window,
+        "Import Objective, Taxonomy, or Methodology Pack",
+        "Choose how you want to import (supports Objective .md, Full Methodology Pack .md, Triage Report, Zotero Note, or raw JSON):",
+        [
+          "📄 Load .md or .json File from Disk…",
+          "📝 Load Saved Zotero Note (#research-objective / #triage-report / #methodology-pack)…",
+          "📋 Paste Markdown or JSON Text…",
+        ],
+        pickedMode
+      );
+      if (!ok) return;
+
+      let rawText = "";
+      if (pickedMode.value === 0) {
+        const fileRes = await api.loadTextFileViaPicker(window, {
+          title: "Import Research Objective, Taxonomy Codebook, or Methodology Pack",
+        });
+        if (!fileRes) return;
+        rawText = fileRes.text;
+      } else if (pickedMode.value === 1) {
+        const notes = await api.listSavedMethodologyNotes();
+        if (!notes.length) {
+          setStatus("No saved Zotero notes tagged #research-objective, #triage-report, or #methodology-pack were found.");
+          return;
+        }
+        const pickedNote = { value: 0 };
+        const nOk = srv.prompt.select(
+          window,
+          "Load Saved Methodology Note",
+          "Choose a saved Zotero Note to import from:",
+          notes.map((n) => n.label),
+          pickedNote
+        );
+        if (!nOk || !notes[pickedNote.value]) return;
+        rawText = notes[pickedNote.value].html;
+      } else {
+        const input = { value: "" };
+        const pOk = srv.prompt.prompt(
+          window,
+          "Import Objective / Pack / JSON",
+          "Paste Research Objective Markdown, Full Methodology Pack, or JSON:",
+          input,
+          null,
+          {}
+        );
+        if (!pOk || !input.value.trim()) return;
+        rawText = input.value.trim();
+      }
+
+      const res = api.importFromMethodologyText(rawText, { scope: "ask", parentWin: window });
+      renderCards();
+      const parts = [];
+      if (res.importedObjectives) parts.push(`${res.importedObjectives} research objective(s)`);
+      if (res.importedSlots) parts.push(`${res.importedSlots} taxonomy color slot(s)`);
+      setStatus(`Imported ${parts.join(" and ") || "0 items"} (source: ${res.kind}).`);
+    } catch (e) {
+      setStatus(`Import failed: ${e.message || e}`);
+    }
+  }
+
+  async function exportMethodologyPack() {
+    const api = getApi();
+    const core = api && api.TriageCore;
+    if (!api || !core) return;
+    try {
+      const tax = api.resolveTaxonomy();
+      const profiles = api.getResearchProfiles().filter((p) => !p.archived);
+      const md = core.formatMethodologyPackMD({
+        title: "Research Methodology Pack",
+        taxonomy: tax,
+        profiles,
+      });
+      const path = await api.saveTextFileViaPicker(
+        window,
+        `Methodology Pack (${new Date().toISOString().slice(0, 10)}).md`,
+        md,
+        { title: "Export Full Research Methodology Pack (.md)" }
+      );
+      if (path) {
+        setStatus(`Exported Full Methodology Pack (${tax.slots.length} slots + ${profiles.length} objectives) to ${path}`);
+      }
+    } catch (e) {
+      setStatus(`Export Methodology Pack failed: ${e.message || e}`);
+    }
+  }
+
   function init() {
     io = window.arguments && window.arguments[0] ? window.arguments[0] : {};
     const api = getApi();
@@ -362,6 +597,12 @@ window.TaxonomyTriageObjectives = (function () {
     });
     el("tpt-obj-add")?.addEventListener("click", () => {
       addObjective();
+    });
+    el("tpt-obj-import")?.addEventListener("click", () => {
+      importAnything();
+    });
+    el("tpt-obj-export-pack")?.addEventListener("click", () => {
+      exportMethodologyPack();
     });
     el("tpt-obj-export")?.addEventListener("click", () => {
       try {
@@ -376,28 +617,14 @@ window.TaxonomyTriageObjectives = (function () {
         setStatus(`Export failed: ${e.message || e}`);
       }
     });
-    el("tpt-obj-import")?.addEventListener("click", () => {
-      try {
-        if (!api?.importObjectivesJSON) return;
-        const srv = getServices();
-        const input = { value: "" };
-        const ok = srv.prompt.prompt(
-          window,
-          "Import Research Objectives JSON",
-          "Paste a { version: 1, objectives: [ ... ] } JSON:",
-          input,
-          null,
-          {}
-        );
-        if (!ok || !input.value.trim()) return;
-        const parsed = JSON.parse(input.value.trim());
-        const res = api.importObjectivesJSON(parsed);
+    const archCb = el("tpt-obj-show-archived");
+    if (archCb) {
+      archCb.checked = showArchived;
+      archCb.addEventListener("change", () => {
+        showArchived = archCb.checked;
         renderCards();
-        setStatus(`Imported ${res.length} research objective(s).`);
-      } catch (e) {
-        setStatus(`Import failed: ${e.message || e}`);
-      }
-    });
+      });
+    }
     el("tpt-obj-done")?.addEventListener("click", () => {
       window.close();
     });

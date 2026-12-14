@@ -11,7 +11,20 @@
         <html:h2 id="tpt-batch-heading">🧠 Batch Taxonomy PDF Triage</html:h2>
         <html:div id="tpt-batch-subtitle" class="tpt-muted"></html:div>
       </html:div>
-      <html:span id="tpt-batch-model" class="tpt-pill tpt-model-pill"></html:span>
+      <html:div id="tpt-batch-model-wrap" class="tpt-provider-switcher">
+        <menulist id="tpt-batch-provider" class="tpt-menulist" tooltiptext="Switch active LLM provider">
+          <menupopup>
+            <menuitem value="gemini" label="Gemini"/>
+            <menuitem value="anthropic" label="Claude"/>
+            <menuitem value="openai" label="OpenAI / Local"/>
+          </menupopup>
+        </menulist>
+        <menulist id="tpt-batch-model-sel" class="tpt-menulist tpt-model-menu" tooltiptext="Switch active LLM model">
+          <menupopup/>
+        </menulist>
+        <html:button id="tpt-batch-fetch-models" type="button" class="tpt-mini-btn" title="Fetch live models from active provider">↻</html:button>
+      </html:div>
+      <html:span id="tpt-batch-model" class="tpt-pill tpt-model-pill" hidden="true"></html:span>
     </html:div>
 
     <html:div id="tpt-batch-progress-panel">
@@ -37,6 +50,7 @@
           <menulist id="tpt-batch-mode" class="tpt-menulist">
             <menupopup>
               <menuitem value="highlights+summary" label="Highlights + Summary Note"/>
+              <menuitem value="resynthesize-objectives" label="🎯 Re-Synthesize Objectives &amp; Visuals Only (Reuse Existing Highlights)"/>
               <menuitem value="summary" label="Summary Note Only (No PDF Highlights)"/>
               <menuitem value="visuals" label="AI Visual Books Only (No Highlights/Note)"/>
               <menuitem value="offline-visuals" label="Offline Visual Boards / PDFs (Zero AI — Existing Annotations)"/>
@@ -87,6 +101,18 @@
         </html:div>
       </html:div>
 
+      <html:div class="tpt-cfg-row tpt-cfg-docs">
+        <html:label class="tpt-check-lbl" title="Embed a compact color taxonomy legend card on generated Visual Books / Boards">
+          <html:input id="tpt-batch-vis-key" type="checkbox"/> 🎨 Color Key in Visuals
+        </html:label>
+        <html:label class="tpt-check-lbl" title="Embed a Research Objective Brief context card on generated Visual Books / Boards">
+          <html:input id="tpt-batch-vis-brief" type="checkbox"/> 📋 Objective Brief in Visuals
+        </html:label>
+        <html:label class="tpt-check-lbl" title="Save a Full Batch Triage Run Report note (with embedded reloadable Methodology Pack) into your reports collection">
+          <html:input id="tpt-batch-save-report" type="checkbox" checked="checked"/> 📊 Save Full Triage Report Note
+        </html:label>
+      </html:div>
+
       <html:div id="tpt-batch-slots-wrap" class="tpt-cfg-sub">
         <html:span class="tpt-sub-label">Active Taxonomy Categories:</html:span>
         <html:div id="tpt-batch-slots" class="tpt-chip-list"></html:div>
@@ -96,7 +122,7 @@
         <html:div class="tpt-obj-head">
           <html:span class="tpt-sub-label">🎯 Research Objectives / Project Lenses:</html:span>
           <html:div class="tpt-obj-btns">
-            <html:button id="tpt-batch-obj-manage" type="button" class="tpt-mini-btn">⚙️ Manage / Create Objectives…</html:button>
+            <html:button id="tpt-batch-obj-manage" type="button" class="tpt-mini-btn">⚙️ Manage / Create / Import Objectives…</html:button>
             <html:button id="tpt-batch-obj-guide" type="button" class="tpt-mini-btn">? Guide</html:button>
           </html:div>
         </html:div>
@@ -121,6 +147,7 @@
         <html:button id="tpt-batch-pause" type="button" hidden="true">⏸ Pause</html:button>
         <html:button id="tpt-batch-stop" type="button" class="tpt-danger" hidden="true">⏹ Stop</html:button>
         <html:button id="tpt-batch-retry" type="button" hidden="true">↻ Retry Failed</html:button>
+        <html:button id="tpt-batch-export-report" type="button" hidden="true" title="Save the complete Batch Triage Run Report + reloadable Methodology Pack as a Markdown file">📄 Export Report (.md)</html:button>
       </html:div>
       <html:div class="tpt-actions-right">
         <html:button id="tpt-batch-close" type="button">Close</html:button>

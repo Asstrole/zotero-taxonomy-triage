@@ -790,5 +790,53 @@ describe("pure-JS vector SVG & self-contained PDF 1.4 Visual Book renderers", ()
     const fiveRendered = vb.renderVisualBookFile(fiveNodeInput, { layout: "bento", theme: "dark" });
     const labelBgs = fiveRendered.elements.filter((el) => el.customData && el.customData.tptEdgeLabelBg);
     assert.equal(labelBgs.length, 5, "Each labeled diagram edge should have a backdrop mask pill");
+
+    // v1.6.0: Opt-in Color Taxonomy Key + Research Objective Context Panel across all 3 layouts x 2 themes (zero overlaps!)
+    const richInput = vb.buildVisualBookFromPlan({
+      plan,
+      taxonomy: tax,
+      title: "Visual Book With Key & Objective Brief",
+      thesis: syn.thesis,
+      diagram: syn.diagram,
+      projectConnectionsList: syn.projectConnectionsList,
+      activeProfiles: [
+        {
+          id: "g1",
+          name: "Governance Lens",
+          enabled: true,
+          color: "#FFD400",
+          objective: "Evaluate institutional durability across community stewardship studies.",
+          contextBrief: "Institutional durability combines rule clarity, mutual monitoring, and participatory governance across shared commons.",
+          lensEntries: [
+            { name: "Institutional", description: "Lease rules and municipal charters" },
+            { name: "Relational", description: "Reciprocity and social trust" },
+          ],
+        },
+      ],
+      includeTaxonomyKey: true,
+      includeObjectiveBrief: true,
+      linkFor: (h) => `zotero://open-pdf/library/items/ATT1?page=${h.pageIndex + 1}`,
+    });
+    for (const layout of ["bento", "radial", "flow"]) {
+      for (const theme of ["dark", "light"]) {
+        const res = vb.renderVisualBookFile(richInput, { layout, theme });
+        const keyCard = res.topLevelCards.find((c) => c.kind === "taxonomy-key");
+        const briefCard = res.topLevelCards.find((c) => c.kind === "objective-brief");
+        assert.ok(keyCard, `${layout}/${theme}: expected taxonomy-key card`);
+        assert.ok(briefCard, `${layout}/${theme}: expected objective-brief card`);
+        for (let i = 0; i < res.topLevelCards.length; i++) {
+          for (let j = i + 1; j < res.topLevelCards.length; j++) {
+            assert.ok(
+              !rectsOverlap(res.topLevelCards[i], res.topLevelCards[j]),
+              `${layout}/${theme}: top cards ${res.topLevelCards[i].kind} and ${res.topLevelCards[j].kind} must not overlap`
+            );
+          }
+        }
+        const svgOut = vb.renderVisualBoardSVG(richInput, { layout, theme });
+        assert.ok(svgOut.svg.includes("Color Taxonomy Key") && svgOut.svg.includes("Research Objective Brief"));
+        const pdfOut = vb.renderVisualBookPDF(richInput, { layout, theme });
+        assert.ok(pdfOut.bytes instanceof Uint8Array && pdfOut.bytes.length > 2000);
+      }
+    }
   });
 });

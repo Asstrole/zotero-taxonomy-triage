@@ -9,13 +9,17 @@
     <html:div class="tpt-obj-header">
       <html:h2>🎯 Research Objectives / Project Lenses</html:h2>
       <html:div class="tpt-obj-desc">
-        Define one or more research frameworks or working constructs. Pass 1 captures verbatim PDF highlights; Pass 2 performs conceptual synthesis bridging the paper's verified evidence to each checked objective in its own color-coded 🎯 Why It Matters block (your framework terms do NOT need to appear verbatim in the target PDF). Attach Zotero articles or notes to prime each objective accurately.
+        Define one or more reusable research frameworks or working constructs. Pass 1 captures verbatim PDF highlights; Pass 2 performs conceptual synthesis bridging the paper's verified evidence to each checked objective in its own color-coded 🎯 Why It Matters block. Save any objective as a reloadable Markdown file or Zotero Note, archive past objectives to keep your active list clean, or export a full Research Methodology Pack (Taxonomy + Objectives) for sharing and replication.
       </html:div>
       <html:div class="tpt-obj-toolbar">
         <html:button id="tpt-obj-guide" type="button">? Guide &amp; Example</html:button>
         <html:button id="tpt-obj-add" type="button" class="tpt-primary">+ Add Objective</html:button>
-        <html:button id="tpt-obj-export" type="button">Copy Objectives JSON</html:button>
-        <html:button id="tpt-obj-import" type="button">Import Objectives JSON…</html:button>
+        <html:button id="tpt-obj-import" type="button">📂 Import (.md / Note / Pack / JSON)…</html:button>
+        <html:button id="tpt-obj-export-pack" type="button">📦 Export Methodology Pack (.md)</html:button>
+        <html:button id="tpt-obj-export" type="button">Copy JSON</html:button>
+        <html:label id="tpt-obj-show-archived-wrap" class="tpt-archived-toggle">
+          <html:input id="tpt-obj-show-archived" type="checkbox"/> <html:span id="tpt-obj-archived-label">Show Archived (0)</html:span>
+        </html:label>
       </html:div>
     </html:div>
 

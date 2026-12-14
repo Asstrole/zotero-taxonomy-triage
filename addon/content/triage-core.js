@@ -235,7 +235,8 @@
       if (seen.has(id)) continue;
       seen.add(id);
       const name = String(p.name || "").trim() || `Project ${out.length + 1}`;
-      const enabled = p.enabled !== false;
+      const archived = Boolean(p.archived);
+      const enabled = archived ? false : p.enabled !== false;
       const color = validHex(p.color, DEFAULT_OBJECTIVE_COLOR);
       const objective = String(p.objective || "").trim();
       const contextBrief = String(p.contextBrief || "").trim();
@@ -244,7 +245,7 @@
         Array.isArray(p.lensEntries) && p.lensEntries.length ? p.lensEntries : p.lenses
       );
       const lenses = lensEntries.map((l) => l.name);
-      out.push({ id, name, enabled, color, objective, contextBrief, sources, lensEntries, lenses });
+      out.push({ id, name, enabled, archived, color, objective, contextBrief, sources, lensEntries, lenses });
     }
     return out;
   }
@@ -1544,8 +1545,11 @@
     const skipped = [];
     const verifiedById = new Map();
     const keptRangesByPage = new Map(); // pageIndex -> [{ start, end, order }]
+    const keptTextKeys = new Set(); // intra-document exact quote dedup across pages
     const takeawaysBySlot = new Map();
     let droppedTakeaways = 0;
+    let autoHealedChunks = 0;
+    const enableAutoHeal = opts.autoHealThinChunks !== false;
 
     for (let k = 0; k < chunks.length; k++) {
       if (typeof isCancelled === "function" && isCancelled()) {
@@ -1555,124 +1559,168 @@
         onProgress({ chunkIndex: k, totalChunks: chunks.length, pagesScanned: pageList.length });
       }
       const chunk = chunks[k];
-      const prompt = buildPrompt(chunk, taxonomy, {
+      const basePrompt = buildPrompt(chunk, taxonomy, {
         maxPerPage: opts.maxPerPage,
         activeProfiles: opts.activeProfiles || null,
       });
-      let parsed = null;
-      for (let parseTry = 0; parseTry < 2; parseTry++) {
-        if (typeof isCancelled === "function" && isCancelled()) {
-          throw new Error("Triage cancelled");
-        }
-        const raw = await llm(prompt, chunk);
-        try {
-          parsed = parseLLMJson(raw);
-          break;
-        } catch (parseErr) {
-          if (parseTry === 1) {
-            throw new Error(`Chunk ${k + 1}/${chunks.length} returned malformed/truncated JSON: ${parseErr.message || parseErr}`);
+      const chunkBodyChars = (Array.isArray(chunk.texts) ? chunk.texts : []).reduce(
+        (sum, t) => sum + String(t || "").trim().length,
+        0
+      );
+
+      const processChunkPass = async (promptObj, passSuffix) => {
+        let parsed = null;
+        for (let parseTry = 0; parseTry < 2; parseTry++) {
+          if (typeof isCancelled === "function" && isCancelled()) {
+            throw new Error("Triage cancelled");
           }
-        }
-      }
-
-      const idMap = new Map();
-      const chunkPageSet = new Set(chunk.pages);
-
-      for (const h of parsed.highlights) {
-        if (!h || typeof h !== "object") continue;
-        const slotNum = String(h.slot || "").trim();
-        const quote = String(h.quote || "").trim();
-        const claimedPageNum = Number(h.page) || 0;
-        const rawId = String(h.id || "");
-        const prefixedId = `c${k}_${rawId || String(highlights.length + skipped.length + 1)}`;
-
-        if (!activeSlotMap.has(slotNum)) {
-          skipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "disabled-or-unknown-slot" });
-          continue;
-        }
-        if (normalizeKey(quote).length < MIN_KEY_LEN) {
-          skipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "too-short" });
-          continue;
-        }
-        const noiseReason = isNoiseHighlight(quote);
-        if (noiseReason) {
-          skipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: noiseReason });
-          continue;
-        }
-
-        const searchOrder = [];
-        const claimedPage = pageByNum.get(claimedPageNum);
-        if (claimedPage) searchOrder.push(claimedPage);
-        for (const cp of chunk.pages) {
-          if (cp !== claimedPage) searchOrder.push(cp);
-        }
-        for (const ap of pageList) {
-          if (!chunkPageSet.has(ap) && ap !== claimedPage) searchOrder.push(ap);
-        }
-
-        let matched = null;
-        let matchedPage = null;
-        for (const candidate of searchOrder) {
-          const m = matchQuote(candidate, quote);
-          if (m) {
-            matched = m;
-            matchedPage = candidate;
+          const raw = await llm(promptObj, chunk);
+          try {
+            parsed = parseLLMJson(raw);
             break;
+          } catch (parseErr) {
+            if (parseTry === 1) {
+              throw new Error(`Chunk ${k + 1}/${chunks.length} returned malformed/truncated JSON: ${parseErr.message || parseErr}`);
+            }
           }
         }
 
-        if (!matched || !matchedPage) {
-          skipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "not-verbatim" });
-          continue;
+        const idMap = new Map();
+        const chunkPageSet = new Set(chunk.pages);
+        const passVerified = [];
+        const passSkipped = [];
+
+        for (const h of parsed.highlights) {
+          if (!h || typeof h !== "object") continue;
+          const slotNum = String(h.slot || "").trim();
+          const quote = String(h.quote || "").trim();
+          const claimedPageNum = Number(h.page) || 0;
+          const rawId = String(h.id || "");
+          const prefixedId = `c${k}${passSuffix}_${rawId || String(highlights.length + passVerified.length + skipped.length + passSkipped.length + 1)}`;
+
+          if (!activeSlotMap.has(slotNum)) {
+            passSkipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "disabled-or-unknown-slot" });
+            continue;
+          }
+          const qNormKey = normalizeKey(quote);
+          if (qNormKey.length < MIN_KEY_LEN) {
+            passSkipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "too-short" });
+            continue;
+          }
+          const noiseReason = isNoiseHighlight(quote);
+          if (noiseReason) {
+            passSkipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: noiseReason });
+            continue;
+          }
+          if (keptTextKeys.has(qNormKey)) {
+            passSkipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "duplicate" });
+            continue;
+          }
+
+          const searchOrder = [];
+          const claimedPage = pageByNum.get(claimedPageNum);
+          if (claimedPage) searchOrder.push(claimedPage);
+          for (const cp of chunk.pages) {
+            if (cp !== claimedPage) searchOrder.push(cp);
+          }
+          for (const ap of pageList) {
+            if (!chunkPageSet.has(ap) && ap !== claimedPage) searchOrder.push(ap);
+          }
+
+          let matched = null;
+          let matchedPage = null;
+          for (const candidate of searchOrder) {
+            const m = matchQuote(candidate, quote);
+            if (m) {
+              matched = m;
+              matchedPage = candidate;
+              break;
+            }
+          }
+
+          if (!matched || !matchedPage) {
+            passSkipped.push({ quote, page: claimedPageNum, slot: slotNum, reason: "not-verbatim" });
+            continue;
+          }
+
+          const existingRanges = keptRangesByPage.get(matchedPage.pageIndex) || [];
+          const isDup = existingRanges.some(
+            (r) => r.order === matched.order && rangeOverlapRatio(r.start, r.end, matched.start, matched.end) >= 0.5
+          );
+          if (isDup) {
+            passSkipped.push({ quote, page: matchedPage.pageIndex + 1, slot: slotNum, reason: "duplicate" });
+            continue;
+          }
+
+          const rects = rectsForItems(matchedPage.items, matched.itemIdxs);
+          if (!rects.length) {
+            passSkipped.push({ quote, page: matchedPage.pageIndex + 1, slot: slotNum, reason: "not-verbatim" });
+            continue;
+          }
+
+          const text = textForItems(matchedPage.items, matched.itemIdxs);
+          const firstItem = matchedPage.items[matched.itemIdxs[0]];
+          const offset = firstItem && typeof firstItem.offset === "number" ? firstItem.offset : matched.itemIdxs[0];
+          const sortIndex = sortIndexFor(matchedPage.pageIndex, offset, rects, matchedPage.view);
+          const pageLabel = matchedPage.label != null && String(matchedPage.label).trim() !== ""
+            ? String(matchedPage.label)
+            : String(matchedPage.pageIndex + 1);
+          const actualPageNum = matchedPage.pageIndex + 1;
+          const relocatedFrom = claimedPageNum && claimedPageNum !== actualPageNum ? claimedPageNum : null;
+
+          existingRanges.push({ start: matched.start, end: matched.end, order: matched.order });
+          keptRangesByPage.set(matchedPage.pageIndex, existingRanges);
+          keptTextKeys.add(qNormKey);
+
+          const rec = {
+            id: prefixedId,
+            pageIndex: matchedPage.pageIndex,
+            pageLabel,
+            slot: slotNum,
+            quote,
+            text,
+            rects,
+            sortIndex,
+            reason: String(h.reason || "").trim(),
+            order: matched.order,
+            relocatedFrom,
+          };
+          passVerified.push(rec);
+          verifiedById.set(prefixedId, rec);
+          if (rawId) idMap.set(rawId, prefixedId);
         }
 
-        const existingRanges = keptRangesByPage.get(matchedPage.pageIndex) || [];
-        const isDup = existingRanges.some(
-          (r) => r.order === matched.order && rangeOverlapRatio(r.start, r.end, matched.start, matched.end) >= 0.5
-        );
-        if (isDup) {
-          skipped.push({ quote, page: matchedPage.pageIndex + 1, slot: slotNum, reason: "duplicate" });
-          continue;
+        return { parsed, idMap, passVerified, passSkipped };
+      };
+
+      let passRes = await processChunkPass(basePrompt, "");
+      const notVerbatimCount = passRes.passSkipped.filter((s) => s.reason === "not-verbatim").length;
+      if (
+        enableAutoHeal &&
+        chunkBodyChars >= 1800 &&
+        passRes.passVerified.length === 0 &&
+        (passRes.parsed.highlights.length === 0 || notVerbatimCount >= 2)
+      ) {
+        const healPrompt = Object.assign({}, basePrompt, {
+          system:
+            basePrompt.system +
+            "\n\nSELF-CORRECTION: Your previous pass over this substantive chunk yielded 0 exact verbatim matches (quotes were either missing or paraphrased). Copy 2 to 6 exact, unmodified complete sentences character-for-character verbatim from the page text below (zero paraphrasing, zero ellipses).",
+        });
+        try {
+          const retryRes = await processChunkPass(healPrompt, "r");
+          if (retryRes.passVerified.length > 0) {
+            autoHealedChunks++;
+            passRes = retryRes;
+          }
+        } catch (_) {
+          // Keep original pass result if heal pass errors
         }
-
-        const rects = rectsForItems(matchedPage.items, matched.itemIdxs);
-        if (!rects.length) {
-          skipped.push({ quote, page: matchedPage.pageIndex + 1, slot: slotNum, reason: "not-verbatim" });
-          continue;
-        }
-
-        const text = textForItems(matchedPage.items, matched.itemIdxs);
-        const firstItem = matchedPage.items[matched.itemIdxs[0]];
-        const offset = firstItem && typeof firstItem.offset === "number" ? firstItem.offset : matched.itemIdxs[0];
-        const sortIndex = sortIndexFor(matchedPage.pageIndex, offset, rects, matchedPage.view);
-        const pageLabel = matchedPage.label != null && String(matchedPage.label).trim() !== ""
-          ? String(matchedPage.label)
-          : String(matchedPage.pageIndex + 1);
-        const actualPageNum = matchedPage.pageIndex + 1;
-        const relocatedFrom = claimedPageNum && claimedPageNum !== actualPageNum ? claimedPageNum : null;
-
-        existingRanges.push({ start: matched.start, end: matched.end, order: matched.order });
-        keptRangesByPage.set(matchedPage.pageIndex, existingRanges);
-
-        const rec = {
-          id: prefixedId,
-          pageIndex: matchedPage.pageIndex,
-          pageLabel,
-          slot: slotNum,
-          quote,
-          text,
-          rects,
-          sortIndex,
-          reason: String(h.reason || "").trim(),
-          order: matched.order,
-          relocatedFrom,
-        };
-        highlights.push(rec);
-        verifiedById.set(prefixedId, rec);
-        if (rawId) idMap.set(rawId, prefixedId);
       }
 
-      for (const tw of parsed.takeaways) {
+      highlights.push(...passRes.passVerified);
+      skipped.push(...passRes.passSkipped);
+
+      for (const tw of passRes.parsed.takeaways) {
         if (!tw || typeof tw !== "object") continue;
         const slotNum = String(tw.slot || "").trim();
         const twText = String(tw.text || "").trim();
@@ -1683,7 +1731,10 @@
         const refs = Array.isArray(tw.highlightIds) ? tw.highlightIds : [];
         const validRefs = [];
         for (const r of refs) {
-          const mapped = idMap.get(String(r)) || (verifiedById.has(`c${k}_${r}`) ? `c${k}_${r}` : null);
+          const mapped =
+            passRes.idMap.get(String(r)) ||
+            (verifiedById.has(`c${k}_${r}`) ? `c${k}_${r}` : null) ||
+            (verifiedById.has(`c${k}r_${r}`) ? `c${k}r_${r}` : null);
           if (mapped && !validRefs.includes(mapped)) {
             validRefs.push(mapped);
           }
@@ -1711,8 +1762,11 @@
       bySlot[h.slot] = (bySlot[h.slot] || 0) + 1;
     }
 
+    const bodyPagesCount = new Set(chunks.flatMap((c) => c.pages.map((p) => p.pageIndex))).size;
+
     return {
       pagesScanned: pageList.length,
+      bodyPagesScanned: bodyPagesCount,
       chunks: chunks.length,
       highlights,
       skipped,
@@ -1722,7 +1776,209 @@
         skipped: skipped.length,
         bySlot,
         droppedTakeaways,
+        autoHealedChunks,
       },
+    };
+  }
+
+  // ── Lightweight On-the-Fly Self-Auditor (Zero Extra LLM Cost) ─────────────
+
+  function auditTriagePlan(plan, { pages = null, taxonomy = null, synthesis = null, activeProfiles = null } = {}) {
+    const hl = Array.isArray(plan && plan.highlights) ? plan.highlights : [];
+    const sk = Array.isArray(plan && plan.skipped) ? plan.skipped : [];
+    const verified = hl.length;
+    const skipped = sk.length;
+    const precisionPct = verified + skipped > 0 ? Math.round((1000 * verified) / (verified + skipped)) / 10 : 100;
+
+    // Identify substantive body pages
+    let bodyPageIndices = [];
+    if (Array.isArray(pages) && pages.length) {
+      let seenRefs = false;
+      for (let idx = 0; idx < pages.length; idx++) {
+        const raw = pageDisplayText(pages[idx]);
+        let disp = sanitizePromptPageText(raw);
+        const trimmed = trimReferencesTail(disp, { pageIndex: idx, totalPages: pages.length });
+        if (trimmed.trimmed) {
+          seenRefs = true;
+          disp = trimmed.text;
+          if (disp.length >= 45) bodyPageIndices.push(pages[idx].pageIndex);
+          continue;
+        }
+        if (isBibliographyPageText(disp, { pageIndex: idx, totalPages: pages.length, seenReferences: seenRefs })) {
+          seenRefs = true;
+          continue;
+        }
+        if (disp.length >= 300) bodyPageIndices.push(pages[idx].pageIndex);
+      }
+      if (!bodyPageIndices.length) bodyPageIndices = pages.map((p) => p.pageIndex);
+    } else {
+      const total = Math.max(1, Number((plan && (plan.bodyPagesScanned || plan.pagesScanned)) || 0));
+      for (let i = 0; i < total; i++) bodyPageIndices.push(i);
+    }
+
+    const coveredSet = new Set(hl.map((h) => Number(h.pageIndex)));
+    const bodyPages = bodyPageIndices.length;
+    const bodyCovered = bodyPageIndices.filter((pi) => coveredSet.has(pi)).length;
+    const bodyCoveragePct = bodyPages > 0 ? Math.round((1000 * bodyCovered) / bodyPages) / 10 : 100;
+
+    // Longest consecutive unhighlighted body-page gap
+    let maxGap = 0;
+    let maxGapRange = null;
+    let runStart = null;
+    let runLen = 0;
+    for (let i = 0; i < bodyPageIndices.length; i++) {
+      const pi = bodyPageIndices[i];
+      if (!coveredSet.has(pi)) {
+        if (runLen === 0) runStart = pi + 1;
+        runLen++;
+        if (runLen > maxGap) {
+          maxGap = runLen;
+          maxGapRange = [runStart, pi + 1];
+        }
+      } else {
+        runLen = 0;
+      }
+    }
+
+    // Slot balance & gap-slot drift heuristic
+    const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS).filter(
+      (s) => s.enabled !== false
+    );
+    const slotByNum = new Map(activeSlots.map((s) => [String(s.num), s]));
+    const bySlot = {};
+    let suspectedGapDriftCount = 0;
+    const gapCueRe = /\b(?:future|further|gap|gaps|remain|remains|unclear|unknown|unexplored|limit|limitation|limitations|challenge|challenges|hurdle|unresolved|open\s+question|warrant|merit|need\s+(?:for|to)|caveat|shortcoming|debate|question|tension|paradox|lack(?:s|ing)?)\b/i;
+
+    for (const h of hl) {
+      const k = String(h.slot);
+      bySlot[k] = (bySlot[k] || 0) + 1;
+      const slotMeta = slotByNum.get(k);
+      if (slotMeta && /\b(?:gap|further\s+research|future)\b/i.test(String(slotMeta.label || ""))) {
+        if (!gapCueRe.test(String(h.text || ""))) {
+          suspectedGapDriftCount++;
+        }
+      }
+    }
+    const slotsUsed = Object.keys(bySlot).length;
+    let dominantSlot = null;
+    let dominantCount = 0;
+    for (const [k, v] of Object.entries(bySlot)) {
+      if (v > dominantCount) {
+        dominantCount = v;
+        dominantSlot = k;
+      }
+    }
+    const dominantPct = verified > 0 ? Math.round((1000 * dominantCount) / verified) / 10 : 0;
+
+    // Pass 2 lens grounding & identical anchor-set check
+    const profiles = resolveActiveProfilesArg(null, activeProfiles);
+    const connList = Array.isArray(synthesis && synthesis.projectConnectionsList)
+      ? synthesis.projectConnectionsList
+      : Array.isArray(plan && plan.projectConnectionsList)
+      ? plan.projectConnectionsList
+      : [];
+    const expectedLenses = profiles.reduce((sum, p) => sum + (p.lenses ? p.lenses.length : 0), 0);
+    const groundedLenses = connList.reduce((sum, blk) => sum + (Array.isArray(blk.items) ? blk.items.length : 0), 0);
+    let identicalAnchorSets = 0;
+    for (const blk of connList) {
+      const items = Array.isArray(blk.items) ? blk.items : [];
+      if (items.length >= 3) {
+        const sigs = items.map((it) => (Array.isArray(it.highlightIds) ? [...it.highlightIds].sort().join(",") : ""));
+        if (sigs[0] && sigs.every((sg) => sg === sigs[0])) {
+          identicalAnchorSets++;
+        }
+      }
+    }
+
+    const warnings = [];
+    if (verified === 0) {
+      warnings.push({ code: "zero-highlights", severity: "warn", message: "0 verified highlights produced." });
+    } else {
+      if (verified + skipped >= 5 && precisionPct < 60) {
+        warnings.push({
+          code: "low-precision",
+          severity: "warn",
+          message: `Low verbatim precision (${precisionPct}% — ${skipped} candidates dropped). Consider a stronger model or cleaner OCR.`,
+        });
+      }
+      if (bodyPages >= 6 && bodyCoveragePct < 55) {
+        warnings.push({
+          code: "low-coverage",
+          severity: "warn",
+          message: `Low body-page coverage (${bodyCovered}/${bodyPages} pages, ${bodyCoveragePct}%).`,
+        });
+      }
+      if (maxGap >= 4 && maxGapRange) {
+        warnings.push({
+          code: "page-gap",
+          severity: "warn",
+          message: `${maxGap} consecutive unhighlighted body pages (pp. ${maxGapRange[0]}–${maxGapRange[1]}).`,
+        });
+      }
+      if (bodyPages >= 6 && verified / bodyPages < 0.45) {
+        warnings.push({
+          code: "low-yield",
+          severity: "warn",
+          message: `Thin highlight density (${verified} highlights across ${bodyPages} body pages).`,
+        });
+      }
+      if (verified >= 10 && activeSlots.length >= 4 && dominantPct >= 50) {
+        const domName = (slotByNum.get(dominantSlot) && slotByNum.get(dominantSlot).name) || `Slot ${dominantSlot}`;
+        warnings.push({
+          code: "slot-skew",
+          severity: "warn",
+          message: `Heavy category skew: ${dominantPct}% of highlights concentrated in ${domName}.`,
+        });
+      }
+      if (suspectedGapDriftCount >= 3) {
+        warnings.push({
+          code: "gap-slot-drift",
+          severity: "warn",
+          message: `${suspectedGapDriftCount} Knowledge Gaps highlights lack explicit gap/future-study language — spot-check slot assignment.`,
+        });
+      }
+      if (identicalAnchorSets > 0) {
+        warnings.push({
+          code: "identical-lens-anchors",
+          severity: "info",
+          message: "All lenses in a Why It Matters block cited the exact same passage set — verify lens specificity.",
+        });
+      }
+    }
+
+    const autoHealed = Number((plan && plan.stats && plan.stats.autoHealedChunks) || 0);
+    const warnCount = warnings.filter((w) => w.severity === "warn").length;
+    const status = warnCount > 0 ? "warn" : "healthy";
+    const summaryBadge =
+      status === "healthy"
+        ? `✅ Healthy · ${Math.round(bodyCoveragePct)}% cov · ${slotsUsed} slot${slotsUsed === 1 ? "" : "s"}${autoHealed ? ` · ${autoHealed} healed` : ""}`
+        : `⚠️ ${warnCount} check${warnCount === 1 ? "" : "s"} · ${Math.round(bodyCoveragePct)}% cov · ${slotsUsed} slot${slotsUsed === 1 ? "" : "s"}`;
+
+    return {
+      status,
+      verified,
+      skipped,
+      precisionPct,
+      bodyPages,
+      bodyCovered,
+      bodyCoveragePct,
+      maxGap,
+      maxGapRange,
+      slotsUsed,
+      activeSlotCount: activeSlots.length,
+      bySlot,
+      dominantSlot,
+      dominantPct,
+      suspectedGapDriftCount,
+      lensStats: {
+        expectedLenses,
+        groundedLenses,
+        droppedConnections: Number((synthesis && synthesis.droppedConnections) || 0),
+        identicalAnchorSets,
+      },
+      autoHealedChunks: autoHealed,
+      warnings,
+      summaryBadge,
     };
   }
 
@@ -2067,7 +2323,131 @@
     return s ? `${block}\n\n${s}` : `${block}\n`;
   }
 
-  function formatObsidianSummary(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, projectConnectionsList = null, visualLinks = null } = {}) {
+  function dedupeHighlightsByPage(highlights) {
+    const out = [];
+    const seen = new Set();
+    for (const h of Array.isArray(highlights) ? highlights : []) {
+      if (!h) continue;
+      const key = String(h.pageLabel != null && String(h.pageLabel).trim() !== "" ? h.pageLabel : (h.pageIndex || 0) + 1);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(h);
+    }
+    return out;
+  }
+
+  function buildObsidianTaxonomyKeyBlock(taxonomy, includeSet = null) {
+    const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS).filter(
+      (s) => s.enabled !== false && (!includeSet || includeSet.has(String(s.num)))
+    );
+    if (!slots.length) return "";
+    const lines = [
+      "> [!info]- 🎨 Color Taxonomy Key",
+      "> | Slot | Color | Meaning |",
+      "> | :---: | :--- | :--- |",
+    ];
+    for (const s of slots) {
+      const hex = validHex(s.hex, "#888888");
+      const name = String(s.name || `Slot ${s.num}`).replace(/\|/g, "/");
+      const label = String(s.label || "").replace(/\|/g, "/");
+      lines.push(`> | \`${s.num}\` | ${s.emoji || "🏷️"} **${name}** (\`${hex}\`) | ${label} |`);
+    }
+    return lines.join("\n");
+  }
+
+  function buildObsidianObjectiveBriefBlocks(profiles) {
+    const list = normalizeResearchProfiles(profiles).filter(
+      (p) => p.enabled !== false && !p.archived && (p.objective || p.contextBrief || p.lensEntries.length)
+    );
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      const calloutType = i === 0 ? "tnt-objective" : `tnt-objective-${i + 1}`;
+      const lines = [`> [!${calloutType}]- 📋 Research Objective Brief — ${p.name}`];
+      if (p.objective) lines.push(`> **Overarching Framework / Goal:** ${p.objective}`);
+      if (p.contextBrief) {
+        lines.push(">", `> **Primed Framework Brief:** ${p.contextBrief.replace(/\r?\n+/g, " ")}`);
+      }
+      if (p.lensEntries.length) {
+        lines.push(">", "> **Analytical Lenses:**");
+        for (const l of p.lensEntries) {
+          lines.push(l.description ? `> - **${l.name}:** ${l.description}` : `> - **${l.name}**`);
+        }
+      }
+      if (p.sources.length) {
+        const srcNames = p.sources.map((s) => s.title || s.path || s.key).filter(Boolean);
+        if (srcNames.length) lines.push(">", `> **Context Sources:** ${srcNames.join(" · ")}`);
+      }
+      out.push(lines.join("\n"));
+    }
+    return out;
+  }
+
+  function buildZoteroTaxonomyKeyHTML(taxonomy, includeSet = null) {
+    const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS).filter(
+      (s) => s.enabled !== false && (!includeSet || includeSet.has(String(s.num)))
+    );
+    if (!slots.length) return "";
+    const rows = slots.map((s) => {
+      const hex = validHex(s.hex, "#888888");
+      const bg = `${hex.toLowerCase() === "#ffffff" ? "#999999" : hex.toLowerCase()}30`;
+      const name = s.name || `Slot ${s.num}`;
+      const meaning = s.label ? ` — ${escapeHtml(s.label)}` : "";
+      return `<li><p><span style="background-color: ${escapeHtml(bg)}"><span style="color: ${escapeHtml(hex)}"><strong>${escapeHtml(s.emoji || "🏷️")} ${escapeHtml(name)}</strong></span></span> <code>${escapeHtml(hex)}</code>${meaning}</p></li>`;
+    });
+    return `<blockquote><h2>🎨 Color Taxonomy Key</h2><ul>${rows.join("")}</ul></blockquote>`;
+  }
+
+  function buildZoteroObjectiveBriefHTML(profiles) {
+    const list = normalizeResearchProfiles(profiles).filter(
+      (p) => p.enabled !== false && !p.archived && (p.objective || p.contextBrief || p.lensEntries.length)
+    );
+    const blocks = [];
+    for (const p of list) {
+      const hex = validHex(p.color, DEFAULT_OBJECTIVE_COLOR);
+      const bg = `${hex.toLowerCase() === "#ffffff" ? "#999999" : hex.toLowerCase()}30`;
+      const inner = [
+        `<blockquote><h2><span style="background-color: ${escapeHtml(bg)}"><span style="color: ${escapeHtml(hex)}">📋 Research Objective Brief — ${escapeHtml(p.name)}</span></span></h2>`,
+      ];
+      if (p.objective) inner.push(`<p><strong>Overarching Framework / Goal:</strong> ${escapeHtml(p.objective)}</p>`);
+      if (p.contextBrief) inner.push(`<p><strong>Primed Framework Brief:</strong> ${escapeHtml(p.contextBrief)}</p>`);
+      if (p.lensEntries.length) {
+        const lRows = p.lensEntries.map((l) =>
+          l.description
+            ? `<li><p><strong>${escapeHtml(l.name)}:</strong> ${escapeHtml(l.description)}</p></li>`
+            : `<li><p><strong>${escapeHtml(l.name)}</strong></p></li>`
+        );
+        inner.push(`<p><strong>Analytical Lenses:</strong></p><ul>${lRows.join("")}</ul>`);
+      }
+      if (p.sources.length) {
+        const srcNames = p.sources.map((s) => s.title || s.path || s.key).filter(Boolean);
+        if (srcNames.length) inner.push(`<p><strong>Context Sources:</strong> ${escapeHtml(srcNames.join(" · "))}</p>`);
+      }
+      inner.push("</blockquote>");
+      blocks.push(inner.join(""));
+    }
+    return blocks.join("");
+  }
+
+  function formatObsidianSummary(
+    plan,
+    taxonomy,
+    {
+      title = "Document",
+      linkFor = null,
+      provider = "",
+      model = "",
+      dateISO = "",
+      includeSlots = null,
+      projectConnections = null,
+      projectConnectionsList = null,
+      visualLinks = null,
+      includeTaxonomyKey = "off",
+      includeObjectiveBrief = "off",
+      activeProfiles = null,
+      audit = null,
+    } = {}
+  ) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -2087,6 +2467,7 @@
     metaParts.push(dateStr);
     metaParts.push(`${filteredHighlights.length} verified`);
     metaParts.push(`${(plan.skipped || []).length} skipped`);
+    if (audit && audit.summaryBadge) metaParts.push(audit.summaryBadge);
     metaParts.push("AI first pass: verify before citing");
 
     const validVisualLinks = (Array.isArray(visualLinks) ? visualLinks : [])
@@ -2109,10 +2490,17 @@
       headerLines.push(`> **Visual Outputs:** ${validVisualLinks.join(" · ")}`);
     }
 
+    const keyPos = String(includeTaxonomyKey || "off").toLowerCase();
+    const briefPos = String(includeObjectiveBrief || "off").toLowerCase();
+    const taxKeyBlock = keyPos === "top" || keyPos === "bottom" ? buildObsidianTaxonomyKeyBlock(taxonomy, includeSet) : "";
+    const briefBlocks = briefPos === "top" || briefPos === "bottom" ? buildObsidianObjectiveBriefBlocks(activeProfiles) : [];
+
     const blocks = [
       SUMMARY_START,
       headerLines.join("\n"),
     ];
+    if (keyPos === "top" && taxKeyBlock) blocks.push(taxKeyBlock);
+    if (briefPos === "top" && briefBlocks.length) blocks.push(...briefBlocks);
 
     for (const s of slots) {
       if (includeSet && !includeSet.has(String(s.num))) continue;
@@ -2132,10 +2520,8 @@
       if (slotTw.length) {
         lines.push("> **Takeaways**");
         for (const tw of slotTw) {
-          const links = (tw.highlightIds || [])
-            .map((id) => byId.get(id))
-            .filter(Boolean)
-            .map((h) => mkLink(h));
+          const uniqHl = dedupeHighlightsByPage((tw.highlightIds || []).map((id) => byId.get(id)).filter(Boolean));
+          const links = uniqHl.map((h) => mkLink(h));
           const suffix = links.length ? ` (${links.join(", ")})` : "";
           lines.push(`> - ${tw.text}${suffix}`);
         }
@@ -2167,10 +2553,10 @@
       if (!projConn || !Array.isArray(projConn.items) || !projConn.items.length) continue;
       const validItems = projConn.items
         .map((it) => {
-          const validLinks = (Array.isArray(it.highlightIds) ? it.highlightIds : [])
-            .map((id) => byId.get(id))
-            .filter(Boolean)
-            .map((h) => mkLink(h));
+          const uniqHl = dedupeHighlightsByPage(
+            (Array.isArray(it.highlightIds) ? it.highlightIds : []).map((id) => byId.get(id)).filter(Boolean)
+          );
+          const validLinks = uniqHl.map((h) => mkLink(h));
           if (!validLinks.length) return null;
           return { lens: it.lens || "Project Lens", text: it.text, links: validLinks };
         })
@@ -2186,6 +2572,9 @@
       }
     }
 
+    if (briefPos === "bottom" && briefBlocks.length) blocks.push(...briefBlocks);
+    if (keyPos === "bottom" && taxKeyBlock) blocks.push(taxKeyBlock);
+
     blocks.push(SUMMARY_END);
     return blocks.join("\n\n");
   }
@@ -2200,7 +2589,25 @@
     return s.slice(0, startIdx) + block + s.slice(endIdx + SUMMARY_END.length);
   }
 
-  function formatZoteroSummaryHTML(plan, taxonomy, { title = "Document", linkFor = null, provider = "", model = "", dateISO = "", includeSlots = null, projectConnections = null, projectConnectionsList = null, visualLinks = null } = {}) {
+  function formatZoteroSummaryHTML(
+    plan,
+    taxonomy,
+    {
+      title = "Document",
+      linkFor = null,
+      provider = "",
+      model = "",
+      dateISO = "",
+      includeSlots = null,
+      projectConnections = null,
+      projectConnectionsList = null,
+      visualLinks = null,
+      includeTaxonomyKey = "off",
+      includeObjectiveBrief = "off",
+      activeProfiles = null,
+      audit = null,
+    } = {}
+  ) {
     const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : []);
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
     const filteredHighlights = (plan.highlights || []).filter(
@@ -2217,6 +2624,7 @@
     metaParts.push(dateStr);
     metaParts.push(`${filteredHighlights.length} verified`);
     metaParts.push(`${(plan.skipped || []).length} skipped`);
+    if (audit && audit.summaryBadge) metaParts.push(audit.summaryBadge);
     metaParts.push("AI first pass: verify before citing");
 
     const parts = [
@@ -2235,6 +2643,14 @@
     if (validVisualLinks.length) {
       parts.push(`<p><strong>🎨 Visual Outputs:</strong> ${validVisualLinks.join(" · ")}</p>`);
     }
+
+    const keyPos = String(includeTaxonomyKey || "off").toLowerCase();
+    const briefPos = String(includeObjectiveBrief || "off").toLowerCase();
+    const taxKeyHtml = keyPos === "top" || keyPos === "bottom" ? buildZoteroTaxonomyKeyHTML(taxonomy, includeSet) : "";
+    const briefHtml = briefPos === "top" || briefPos === "bottom" ? buildZoteroObjectiveBriefHTML(activeProfiles) : "";
+
+    if (keyPos === "top" && taxKeyHtml) parts.push(taxKeyHtml);
+    if (briefPos === "top" && briefHtml) parts.push(briefHtml);
 
     for (const s of slots) {
       if (includeSet && !includeSet.has(String(s.num))) continue;
@@ -2257,14 +2673,12 @@
       if (slotTw.length) {
         parts.push("<ul>");
         for (const tw of slotTw) {
-          const refLinks = (tw.highlightIds || [])
-            .map((id) => byId.get(id))
-            .filter(Boolean)
-            .map((h) => {
-              const href = mkHref(h);
-              const lbl = `(p. ${escapeHtml(h.pageLabel)})`;
-              return href ? `<a href="${escapeHtml(href)}">${lbl}</a>` : lbl;
-            });
+          const uniqHl = dedupeHighlightsByPage((tw.highlightIds || []).map((id) => byId.get(id)).filter(Boolean));
+          const refLinks = uniqHl.map((h) => {
+            const href = mkHref(h);
+            const lbl = `(p. ${escapeHtml(h.pageLabel)})`;
+            return href ? `<a href="${escapeHtml(href)}">${lbl}</a>` : lbl;
+          });
           const suffix = refLinks.length ? ` ${refLinks.join(" ")}` : "";
           parts.push(`<li><p><strong>Takeaway:</strong> ${escapeHtml(tw.text)}${suffix}</p></li>`);
         }
@@ -2296,14 +2710,14 @@
       if (!projConn || !Array.isArray(projConn.items) || !projConn.items.length) continue;
       const validItems = projConn.items
         .map((it) => {
-          const refLinks = (Array.isArray(it.highlightIds) ? it.highlightIds : [])
-            .map((id) => byId.get(id))
-            .filter(Boolean)
-            .map((h) => {
-              const href = mkHref(h);
-              const lbl = `(p. ${escapeHtml(h.pageLabel)})`;
-              return href ? `<a href="${escapeHtml(href)}">${lbl}</a>` : lbl;
-            });
+          const uniqHl = dedupeHighlightsByPage(
+            (Array.isArray(it.highlightIds) ? it.highlightIds : []).map((id) => byId.get(id)).filter(Boolean)
+          );
+          const refLinks = uniqHl.map((h) => {
+            const href = mkHref(h);
+            const lbl = `(p. ${escapeHtml(h.pageLabel)})`;
+            return href ? `<a href="${escapeHtml(href)}">${lbl}</a>` : lbl;
+          });
           if (!refLinks.length) return null;
           return { lens: it.lens || "Project Lens", text: it.text, refLinks };
         })
@@ -2325,6 +2739,716 @@
       }
     }
 
+    if (briefPos === "bottom" && briefHtml) parts.push(briefHtml);
+    if (keyPos === "bottom" && taxKeyHtml) parts.push(taxKeyHtml);
+
+    parts.push("</div>");
+    return parts.join("");
+  }
+
+  // ── Round-Trippable Codebooks, Research Objectives, Methodology Packs & Reports ─
+
+  function unescapeHtmlLoose(s) {
+    return String(s || "")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|li|tr|h[1-6]|pre|code)>/gi, "\n")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&amp;/g, "&");
+  }
+
+  function extractTaggedJsonBlock(rawText, tagNames) {
+    const raw = String(rawText || "");
+    const candidates = [raw];
+    if (/<[a-z][^>]*>/i.test(raw)) {
+      candidates.push(unescapeHtmlLoose(raw));
+    }
+    const tags = Array.isArray(tagNames) ? tagNames : [tagNames];
+    for (const text of candidates) {
+      for (const tag of tags) {
+        const escTag = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        // 1. HTML comment marker <!-- TAG_START --> ... <!-- TAG_END -->
+        const cmRe = new RegExp(`<!--\\s*${escTag}\\s*-->([\\s\\S]*?)<!--\\s*\\/${escTag}\\s*-->`, "i");
+        const cm = cmRe.exec(text);
+        if (cm) {
+          const inner = cm[1].replace(/^[\s\S]*?```(?:json)?\s*/i, "").replace(/\s*```[\s\S]*$/, "").trim();
+          try {
+            return JSON.parse(inner);
+          } catch (_) {}
+        }
+        // 2. Fenced code block right after tag label (e.g. inside <details><summary>...tag...</summary>)
+        const detRe = new RegExp(`${escTag}[\\s\\S]{0,160}?\`\`\`(?:json)?\\s*([\\s\\S]*?)\\s*\`\`\``, "i");
+        const dm = detRe.exec(text);
+        if (dm) {
+          try {
+            return JSON.parse(dm[1].trim());
+          } catch (_) {}
+        }
+      }
+      // 3. Any fenced json block whose parsed object carries a matching schema field
+      const fenceRe = /```(?:json)?\s*(\{[\s\S]*?\})\s*```/gi;
+      let fm;
+      while ((fm = fenceRe.exec(text)) !== null) {
+        try {
+          const obj = JSON.parse(fm[1]);
+          if (obj && typeof obj === "object") {
+            const sch = String(obj.schema || obj.tpt_schema || "").toLowerCase();
+            if (!tags.length || tags.some((t) => sch === t.toLowerCase()) || obj.palette || obj.slots || obj.objectives || obj.objective) {
+              return obj;
+            }
+          }
+        } catch (_) {}
+      }
+    }
+    return null;
+  }
+
+  function formatTaxonomyCodebookMD(taxonomy, { title = "Semantic Color Taxonomy Codebook", dateISO = "", softSlot = null } = {}) {
+    const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : Array.isArray(taxonomy) ? taxonomy : DEFAULT_SLOTS);
+    const dateStr = dateISO || new Date().toISOString().slice(0, 10);
+    const payload = buildPaletteJSON(slots);
+    payload.schema = "tnt-palette-v1";
+    // Include enabled flags cleanly for Note-Taker 1.4+ compatibility
+    for (const s of slots) {
+      if (payload.slots[String(s.num)]) {
+        payload.slots[String(s.num)].enabled = s.enabled !== false;
+      }
+    }
+    if (softSlot && typeof softSlot === "object" && validHex(softSlot.hex, "")) {
+      payload.softSlot = {
+        hex: validHex(softSlot.hex, "#8E939A"),
+        name: String(softSlot.name || "Soft Gray").trim(),
+        label: String(softSlot.label || "Subtle / Default Gray").trim(),
+        enabled: softSlot.enabled !== false,
+      };
+    }
+
+    const lines = [
+      "---",
+      'tpt_schema: "tnt-palette-v1"',
+      `title: "${String(title).replace(/"/g, '\\"')}"`,
+      `updated: "${dateStr}"`,
+      "tags:",
+      "  - taxonomy-codebook",
+      "  - taxonomy-notetaker",
+      "---",
+      "",
+      `# 🎨 ${title}`,
+      "",
+      `> Shareable semantic color palette exported on ${dateStr}. Import directly into **Taxonomy Note-Taker** or **Taxonomy PDF Triage** (Obsidian or Zotero).`,
+      "",
+      "| Slot | Color | Hex | Meaning / Semantic Role | Active |",
+      "| :---: | :--- | :---: | :--- | :---: |",
+    ];
+    for (const s of slots) {
+      if (!s || !/^[1-9]$/.test(String(s.num))) continue;
+      const hex = validHex(s.hex, "#888888");
+      const name = String(s.name || `Slot ${s.num}`).replace(/\|/g, "/");
+      const label = String(s.label || "").replace(/\|/g, "/");
+      lines.push(`| \`${s.num}\` | ${s.emoji || "🏷️"} **${name}** | \`${hex}\` | ${label} | ${s.enabled !== false ? "✅" : "⬜"} |`);
+    }
+    if (payload.softSlot) {
+      lines.push(
+        `| \`soft\` | ▫️ **${payload.softSlot.name.replace(/\|/g, "/")}** | \`${payload.softSlot.hex}\` | ${payload.softSlot.label.replace(/\|/g, "/")} | ${payload.softSlot.enabled ? "✅" : "⬜"} |`
+      );
+    }
+    lines.push(
+      "",
+      "<details>",
+      "<summary>Machine-Readable Palette (tnt-palette-v1 — do not delete if re-importing)</summary>",
+      "",
+      "```json",
+      JSON.stringify(payload, null, 2),
+      "```",
+      "",
+      "</details>",
+      ""
+    );
+    return lines.join("\n");
+  }
+
+  function paletteObjToSlotsArray(palObj) {
+    const map = parsePaletteJSON(palObj);
+    const src = palObj && palObj.slots && typeof palObj.slots === "object" ? palObj.slots : palObj;
+    const arr = [];
+    for (let i = 1; i <= 9; i++) {
+      const k = String(i);
+      if (!map[k]) continue;
+      const rawEntry = Array.isArray(src) ? src.find((x) => x && String(x.num) === k) : src && src[k];
+      const enabled = rawEntry && typeof rawEntry.enabled === "boolean" ? rawEntry.enabled : true;
+      arr.push({
+        num: k,
+        hex: map[k].hex,
+        name: map[k].name,
+        label: map[k].label,
+        emoji: nearestEmoji(map[k].hex),
+        enabled,
+      });
+    }
+    return { slots: arr, slotsMap: map, raw: palObj };
+  }
+
+  function parseTaxonomyCodebookMD(rawText) {
+    const s = String(rawText || "").trim();
+    if (!s) throw new Error("Empty taxonomy input");
+
+    // 1. Direct JSON object
+    if (s.startsWith("{")) {
+      const obj = JSON.parse(s);
+      const pal = obj.palette && obj.palette.slots ? obj.palette : obj;
+      return paletteObjToSlotsArray(pal);
+    }
+
+    // 2. Embedded machine-readable JSON block inside Markdown / Methodology Pack / Report / HTML note
+    const embedded = extractTaggedJsonBlock(s, ["tnt-palette-v1", "tpt-methodology-pack-v1"]);
+    if (embedded) {
+      const palObj = embedded.palette && embedded.palette.slots ? embedded.palette : embedded;
+      if (palObj && palObj.slots) {
+        return paletteObjToSlotsArray(palObj);
+      }
+    }
+
+    // 3. Fallback: parse human-readable Markdown legend table rows containing hex codes
+    const plain = /<[a-z][^>]*>/i.test(s) ? unescapeHtmlLoose(s) : s;
+    const rows = [];
+    for (const line of plain.split(/\r?\n/)) {
+      if (!line.trim().startsWith("|")) continue;
+      const cells = line.split("|").slice(1, -1).map((c) => c.trim());
+      if (cells.length < 3) continue;
+      const numMatch = /^`?([1-9])`?$/.exec(cells[0]);
+      if (!numMatch) continue;
+      const hexMatch = /#[0-9a-f]{6}/i.exec(cells.join(" "));
+      if (!hexMatch) continue;
+      const num = numMatch[1];
+      const hex = validHex(hexMatch[0], "");
+      const nameCell = cells[1].replace(/`#[0-9a-f]{6}`|\(#[0-9a-f]{6}\)/gi, "").replace(/\*\*/g, "").replace(/^[^\w]+/, "").trim();
+      const meaningCell = (cells.length >= 4 && !/^`?#[0-9a-f]{6}`?$/i.test(cells[3]) ? cells[3] : cells[2] || "")
+        .replace(/`#[0-9a-f]{6}`/gi, "")
+        .trim();
+      const activeCell = cells[cells.length - 1] || "";
+      const enabled = !/^(?:⬜|no|false|off|disabled)$/i.test(activeCell);
+      rows.push({ num, hex, name: nameCell || `Slot ${num}`, label: meaningCell, emoji: nearestEmoji(hex), enabled });
+    }
+    if (rows.length) {
+      return { slots: rows, raw: buildPaletteJSON(rows) };
+    }
+    throw new Error("No valid Taxonomy Palette JSON or Markdown codebook table found");
+  }
+
+  function formatResearchObjectiveMD(profile, { dateISO = "" } = {}) {
+    const norm = normalizeResearchProfiles([profile])[0];
+    if (!norm) throw new Error("Invalid research objective profile");
+    const dateStr = dateISO || new Date().toISOString().slice(0, 10);
+    const machine = {
+      schema: "research-objective-v1",
+      version: 1,
+      objective: {
+        id: norm.id,
+        name: norm.name,
+        enabled: norm.enabled,
+        archived: norm.archived,
+        color: norm.color,
+        objective: norm.objective,
+        contextBrief: norm.contextBrief,
+        lensEntries: norm.lensEntries,
+        lenses: norm.lenses,
+        sources: norm.sources.map((s) => ({
+          kind: s.kind,
+          key: s.key,
+          path: s.path,
+          title: s.title,
+          excerpt: (s.excerpt || "").slice(0, 1200),
+        })),
+      },
+    };
+
+    const lines = [
+      "---",
+      'tpt_schema: "research-objective-v1"',
+      `id: "${norm.id.replace(/"/g, '\\"')}"`,
+      `name: "${norm.name.replace(/"/g, '\\"')}"`,
+      `color: "${norm.color}"`,
+      `updated: "${dateStr}"`,
+      "tags:",
+      "  - research-objective",
+      "  - taxonomy-triage",
+      "---",
+      "",
+      `# 🎯 Research Objective — ${norm.name}`,
+      "",
+      `> **Color:** \`${norm.color}\` · **Lenses:** ${norm.lensEntries.length} · **Updated:** ${dateStr}`,
+      "",
+    ];
+    if (norm.objective) {
+      lines.push("## Overarching Framework / Goal", "", norm.objective, "");
+    }
+    if (norm.lensEntries.length) {
+      lines.push("## Analytical Lenses", "");
+      for (const l of norm.lensEntries) {
+        lines.push(l.description ? `- **${l.name}:** ${l.description}` : `- **${l.name}**`);
+      }
+      lines.push("");
+    }
+    if (norm.contextBrief) {
+      lines.push("## Primed Framework Brief", "", norm.contextBrief, "");
+    }
+    if (norm.sources.length) {
+      lines.push("## Context Sources", "");
+      for (const s of norm.sources) {
+        lines.push(`- ${s.title || s.path || s.key}${s.kind ? ` *(${s.kind})*` : ""}`);
+      }
+      lines.push("");
+    }
+    lines.push(
+      "<details>",
+      "<summary>Machine-Readable Objective (research-objective-v1 — reloadable in Obsidian & Zotero)</summary>",
+      "",
+      "```json",
+      JSON.stringify(machine, null, 2),
+      "```",
+      "",
+      "</details>",
+      ""
+    );
+    return lines.join("\n");
+  }
+
+  function formatResearchObjectiveHTML(profile, { dateISO = "" } = {}) {
+    const norm = normalizeResearchProfiles([profile])[0];
+    if (!norm) throw new Error("Invalid research objective profile");
+    const dateStr = dateISO || new Date().toISOString().slice(0, 10);
+    const hex = validHex(norm.color, DEFAULT_OBJECTIVE_COLOR);
+    const bg = `${hex.toLowerCase() === "#ffffff" ? "#999999" : hex.toLowerCase()}30`;
+    const machine = {
+      schema: "research-objective-v1",
+      version: 1,
+      objective: {
+        id: norm.id,
+        name: norm.name,
+        enabled: norm.enabled,
+        archived: norm.archived,
+        color: norm.color,
+        objective: norm.objective,
+        contextBrief: norm.contextBrief,
+        lensEntries: norm.lensEntries,
+        lenses: norm.lenses,
+        sources: norm.sources.map((s) => ({
+          kind: s.kind,
+          key: s.key,
+          path: s.path,
+          title: s.title,
+          excerpt: (s.excerpt || "").slice(0, 1200),
+        })),
+      },
+    };
+    const parts = [
+      `<div data-schema-version="9">`,
+      `<h1><span style="background-color: ${escapeHtml(bg)}"><span style="color: ${escapeHtml(hex)}">🎯 Research Objective — ${escapeHtml(norm.name)}</span></span></h1>`,
+      `<p><strong>Color:</strong> <code>${escapeHtml(hex)}</code> · <strong>Lenses:</strong> ${norm.lensEntries.length} · <strong>Updated:</strong> ${escapeHtml(dateStr)}</p>`,
+    ];
+    if (norm.objective) parts.push(`<h2>Overarching Framework / Goal</h2><p>${escapeHtml(norm.objective)}</p>`);
+    if (norm.lensEntries.length) {
+      const lis = norm.lensEntries.map((l) =>
+        l.description
+          ? `<li><p><strong>${escapeHtml(l.name)}:</strong> ${escapeHtml(l.description)}</p></li>`
+          : `<li><p><strong>${escapeHtml(l.name)}</strong></p></li>`
+      );
+      parts.push(`<h2>Analytical Lenses</h2><ul>${lis.join("")}</ul>`);
+    }
+    if (norm.contextBrief) parts.push(`<h2>Primed Framework Brief</h2><p>${escapeHtml(norm.contextBrief)}</p>`);
+    if (norm.sources.length) {
+      const slis = norm.sources.map((s) => `<li><p>${escapeHtml(s.title || s.path || s.key)}</p></li>`);
+      parts.push(`<h2>Context Sources</h2><ul>${slis.join("")}</ul>`);
+    }
+    parts.push(
+      `<hr/><p><em>Machine-Readable Objective (research-objective-v1 — reloadable via Taxonomy PDF Triage Import):</em></p>`,
+      `<pre><code>${escapeHtml(JSON.stringify(machine, null, 2))}</code></pre>`,
+      `</div>`
+    );
+    return parts.join("");
+  }
+
+  function parseResearchObjectiveMD(rawText) {
+    const pack = parseMethodologyPack(rawText);
+    if (!pack.objectives || !pack.objectives.length) {
+      throw new Error("No Research Objective found in input");
+    }
+    return pack.objectives;
+  }
+
+  function formatMethodologyPackMD({ taxonomy = null, profiles = [], title = "Research Methodology Pack (Taxonomy & Objectives)", dateISO = "" } = {}) {
+    const dateStr = dateISO || new Date().toISOString().slice(0, 10);
+    const normSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : Array.isArray(taxonomy) ? taxonomy : DEFAULT_SLOTS);
+    const normProfs = normalizeResearchProfiles(profiles);
+    const palPayload = buildPaletteJSON(normSlots);
+    for (const s of normSlots) {
+      if (palPayload.slots[String(s.num)]) {
+        palPayload.slots[String(s.num)].enabled = s.enabled !== false;
+      }
+    }
+    const machine = {
+      schema: "tpt-methodology-pack-v1",
+      version: 1,
+      title,
+      updated: dateStr,
+      palette: palPayload,
+      objectives: normProfs.map((p) => ({
+        id: p.id,
+        name: p.name,
+        enabled: p.enabled,
+        archived: p.archived,
+        color: p.color,
+        objective: p.objective,
+        contextBrief: p.contextBrief,
+        lensEntries: p.lensEntries,
+        lenses: p.lenses,
+        sources: p.sources.map((s) => ({
+          kind: s.kind,
+          key: s.key,
+          path: s.path,
+          title: s.title,
+          excerpt: (s.excerpt || "").slice(0, 1200),
+        })),
+      })),
+    };
+
+    const lines = [
+      "---",
+      'tpt_schema: "tpt-methodology-pack-v1"',
+      `title: "${String(title).replace(/"/g, '\\"')}"`,
+      `updated: "${dateStr}"`,
+      `objectives_count: ${normProfs.length}`,
+      "tags:",
+      "  - methodology-pack",
+      "  - taxonomy-triage",
+      "---",
+      "",
+      `# 📦 ${title}`,
+      "",
+      `> Exported ${dateStr} · **${normSlots.filter((s) => s.enabled !== false).length}** active taxonomy categories · **${normProfs.length}** research objective${normProfs.length === 1 ? "" : "s"}. Re-import into **Taxonomy PDF Triage** (Full Pack, Objectives Only, or Taxonomy Only) or **Taxonomy Note-Taker** (Taxonomy Only).`,
+      "",
+      "## 1. Color Taxonomy Codebook",
+      "",
+      "| Slot | Color | Hex | Meaning / Semantic Role | Active |",
+      "| :---: | :--- | :---: | :--- | :---: |",
+    ];
+    for (const s of normSlots) {
+      if (!s || !/^[1-9]$/.test(String(s.num))) continue;
+      const hex = validHex(s.hex, "#888888");
+      lines.push(
+        `| \`${s.num}\` | ${s.emoji || "🏷️"} **${String(s.name || "Slot " + s.num).replace(/\|/g, "/")}** | \`${hex}\` | ${String(s.label || "").replace(/\|/g, "/")} | ${s.enabled !== false ? "✅" : "⬜"} |`
+      );
+    }
+
+    lines.push("", "## 2. Research Objectives & Analytical Lenses", "");
+    if (!normProfs.length) {
+      lines.push("*(No research objectives included.)*", "");
+    } else {
+      for (const p of normProfs) {
+        lines.push(`### 🎯 ${p.name} (\`${p.color}\`${p.enabled ? "" : ", inactive"})`, "");
+        if (p.objective) lines.push(`**Overarching Framework / Goal:** ${p.objective}`, "");
+        if (p.lensEntries.length) {
+          lines.push("**Analytical Lenses:**");
+          for (const l of p.lensEntries) {
+            lines.push(l.description ? `- **${l.name}:** ${l.description}` : `- **${l.name}**`);
+          }
+          lines.push("");
+        }
+        if (p.contextBrief) lines.push("**Primed Framework Brief:**", "", p.contextBrief, "");
+        if (p.sources.length) {
+          lines.push(`**Context Sources:** ${p.sources.map((s) => s.title || s.path || s.key).filter(Boolean).join(" · ")}`, "");
+        }
+      }
+    }
+
+    lines.push(
+      "<details>",
+      "<summary>Machine-Readable Methodology Pack (tpt-methodology-pack-v1 — reloadable)</summary>",
+      "",
+      "```json",
+      JSON.stringify(machine, null, 2),
+      "```",
+      "",
+      "</details>",
+      ""
+    );
+    return lines.join("\n");
+  }
+
+  function parseMethodologyPack(rawText) {
+    const s = String(rawText || "").trim();
+    if (!s) throw new Error("Empty import input");
+
+    const parseJsonCandidate = (obj) => {
+      if (!obj || typeof obj !== "object") return null;
+      let palette = null;
+      let objectives = [];
+      let kind = "unknown";
+
+      if (Array.isArray(obj)) {
+        objectives = normalizeResearchProfiles(obj);
+        kind = "objectives";
+      } else {
+        if (obj.palette && obj.palette.slots) {
+          palette = paletteObjToSlotsArray(obj.palette);
+        } else if (obj.slots && typeof obj.slots === "object") {
+          palette = paletteObjToSlotsArray(obj);
+        }
+        if (Array.isArray(obj.objectives) && obj.objectives.length) {
+          objectives = normalizeResearchProfiles(obj.objectives);
+        } else if (Array.isArray(obj.researchProfiles) && obj.researchProfiles.length) {
+          objectives = normalizeResearchProfiles(obj.researchProfiles);
+        } else if (obj.objective && typeof obj.objective === "object" && (obj.objective.name || obj.objective.objective || obj.objective.contextBrief)) {
+          objectives = normalizeResearchProfiles([obj.objective]);
+        } else if (obj.name && (obj.objective || obj.contextBrief || Array.isArray(obj.lenses) || Array.isArray(obj.lensEntries))) {
+          objectives = normalizeResearchProfiles([obj]);
+        }
+        if (palette && objectives.length) kind = "methodology-pack";
+        else if (objectives.length) kind = "objectives";
+        else if (palette) kind = "palette";
+      }
+
+      if (!palette && !objectives.length) return null;
+      return { kind, palette, objectives, title: String(obj.title || (objectives[0] && objectives[0].name) || "").trim() };
+    };
+
+    // 1. Direct JSON
+    if (s.startsWith("{") || s.startsWith("[")) {
+      try {
+        const res = parseJsonCandidate(JSON.parse(s));
+        if (res) return res;
+      } catch (_) {}
+    }
+
+    // 2. Embedded JSON block inside Markdown / HTML Zotero Note / Triage Report
+    const plain = /<[a-z][^>]*>/i.test(s) ? unescapeHtmlLoose(s) : s;
+    const embedded = extractTaggedJsonBlock(s, ["tpt-methodology-pack-v1", "research-objective-v1", "tnt-palette-v1"]);
+    if (embedded) {
+      const res = parseJsonCandidate(embedded);
+      if (res) return res;
+    }
+
+    // 3. Also inspect any <pre><code>{...}</code></pre> block (Zotero HTML notes)
+    const preRe = /<pre[^>]*>\s*<code[^>]*>([\s\S]*?)<\/code>\s*<\/pre>/gi;
+    let pm;
+    while ((pm = preRe.exec(s)) !== null) {
+      try {
+        const res = parseJsonCandidate(JSON.parse(unescapeHtmlLoose(pm[1]).trim()));
+        if (res) return res;
+      } catch (_) {}
+    }
+
+    // 4. Fallback: parse human-authored Markdown Research Objective with YAML frontmatter + ## headings
+    const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(plain);
+    if (fmMatch || /^#\s+.*Research Objective/im.test(plain)) {
+      const fm = fmMatch ? fmMatch[1] : "";
+      const getFm = (k) => {
+        const m = new RegExp(`^${k}:\\s*["']?([^"'\\r\\n]+)["']?\\s*$`, "im").exec(fm);
+        return m ? m[1].trim() : "";
+      };
+      const nameFromH1 = /^#\s+(?:🎯\s*)?(?:Research Objective\s*[—-]\s*)?(.+)$/im.exec(plain);
+      const name = getFm("name") || (nameFromH1 ? nameFromH1[1].trim() : "");
+      const color = validHex(getFm("color"), DEFAULT_OBJECTIVE_COLOR);
+      const id = getFm("id") || `prof_${Date.now().toString(36)}`;
+      const section = (headingRe) => {
+        const m = new RegExp(`^##\\s+${headingRe}[^\\r\\n]*\\r?\\n([\\s\\S]*?)(?=\\r?\\n##\\s+|\\r?\\n<details|$(?![\\r\\n]))`, "im").exec(plain);
+        return m ? m[1].trim() : "";
+      };
+      const objective = section("(?:Overarching|Research Goal|Framework)");
+      const contextBrief = section("(?:Primed Framework Brief|Framework Brief|Context Brief)");
+      const lensSec = section("(?:Analytical Lenses|Lenses)");
+      const lensLines = lensSec
+        .split(/\r?\n/)
+        .map((ln) => ln.replace(/^\s*[-*]\s+/, "").replace(/\*\*/g, "").trim())
+        .filter(Boolean);
+      const lensEntries = parseLensLines(lensLines);
+      if (name && (objective || contextBrief || lensEntries.length)) {
+        const prof = normalizeResearchProfiles([
+          { id, name, enabled: true, color, objective, contextBrief, lensEntries, lenses: lensEntries.map((l) => l.name) },
+        ]);
+        return { kind: "objectives", palette: null, objectives: prof, title: name };
+      }
+    }
+
+    // 5. Fallback: Markdown Taxonomy legend table
+    try {
+      const pal = parseTaxonomyCodebookMD(s);
+      if (pal && pal.slots && pal.slots.length) {
+        return { kind: "palette", palette: pal, objectives: [], title: "Taxonomy Codebook" };
+      }
+    } catch (_) {}
+
+    throw new Error("Could not recognize a valid Methodology Pack, Research Objective, Triage Report, or Taxonomy Palette in the supplied text.");
+  }
+
+  function formatBatchTriageReportMD(report = {}) {
+    const dateStr = report.dateISO || new Date().toISOString().slice(0, 10);
+    const timeStr = report.timestamp || new Date().toISOString().replace("T", " ").slice(0, 19);
+    const scopeName = String(report.scopeName || "Batch Run").trim();
+    const items = Array.isArray(report.items) ? report.items : [];
+    const taxonomy = report.taxonomy || resolveTaxonomy();
+    const activeProfiles = normalizeResearchProfiles(report.activeProfiles || []);
+
+    let totVer = 0;
+    let totSkip = 0;
+    let totNotes = 0;
+    let totVisuals = 0;
+    let totErr = 0;
+    const aggSlots = {};
+    for (const it of items) {
+      totVer += Number(it.verified || 0);
+      totSkip += Number(it.skipped || 0);
+      if (it.noteCreated) totNotes++;
+      totVisuals += Number(it.visualsCreated || 0);
+      if (it.status === "error") totErr++;
+      if (it.bySlot && typeof it.bySlot === "object") {
+        for (const [k, v] of Object.entries(it.bySlot)) {
+          aggSlots[k] = (aggSlots[k] || 0) + Number(v || 0);
+        }
+      }
+    }
+    const aggPrec = totVer + totSkip > 0 ? Math.round((1000 * totVer) / (totVer + totSkip)) / 10 : 100;
+
+    const lines = [
+      "---",
+      'tpt_schema: "tpt-batch-report-v1"',
+      `scope: "${scopeName.replace(/"/g, '\\"')}"`,
+      `date: "${dateStr}"`,
+      `provider: "${String(report.provider || "").replace(/"/g, '\\"')}"`,
+      `model: "${String(report.model || "").replace(/"/g, '\\"')}"`,
+      `plugin_version: "${String(report.pluginVersion || "").replace(/"/g, '\\"')}"`,
+      "tags:",
+      "  - triage-report",
+      "  - methodology-pack",
+      "---",
+      "",
+      `# 📊 Full Triage Run Report — ${scopeName}`,
+      "",
+      "## 1. Run Configuration & Technical Metadata",
+      "",
+      "| Parameter | Value |",
+      "| :--- | :--- |",
+      `| **Timestamp** | ${timeStr} |`,
+      `| **Host / Version** | ${report.host || "Taxonomy PDF Triage"} ${report.pluginVersion || ""} |`,
+      `| **Provider & Model** | \`${report.provider || "unknown"} · ${report.model || "unknown"}\` |`,
+      `| **Mode** | ${report.mode || "highlights+summary"} |`,
+      `| **Visual Layout / Theme** | ${report.layout || "bento"} / ${report.theme || "dark"} |`,
+      `| **Elapsed Time** | ${report.elapsed || "—"} |`,
+      `| **Totals** | ${items.length} PDFs · **${totVer}** verified / **${totSkip}** dropped (**${aggPrec}%** precision) · ${totNotes} notes · ${totVisuals} visuals · ${totErr} errors |`,
+      "",
+      "## 2. Per-PDF Self-Audit & Coverage Summary",
+      "",
+      "| Paper | Pages | Verified / Drop (Prec%) | Body Cov | Slots | Lenses | Self-Audit Health |",
+      "| :--- | :---: | :---: | :---: | :---: | :---: | :--- |",
+    ];
+
+    const allWarnings = [];
+    for (const it of items) {
+      const a = it.audit || {};
+      const statusStr =
+        it.status === "error"
+          ? `⚠️ Error: ${String(it.error || "failed").slice(0, 80)}`
+          : it.status === "skipped"
+          ? `⏭ Skipped (${it.skipReason || "already triaged"})`
+          : a.summaryBadge || "✅ Done";
+      const ver = it.verified != null ? it.verified : a.verified || 0;
+      const skp = it.skipped != null ? it.skipped : a.skipped || 0;
+      const prec = ver + skp > 0 ? `${Math.round((1000 * ver) / (ver + skp)) / 10}%` : "—";
+      const cov = a.bodyPages ? `${a.bodyCovered}/${a.bodyPages} (${a.bodyCoveragePct}%)` : "—";
+      const sl = a.slotsUsed != null ? `${a.slotsUsed}/${a.activeSlotCount || 9}` : "—";
+      const ln = a.lensStats && a.lensStats.expectedLenses ? `${a.lensStats.groundedLenses}/${a.lensStats.expectedLenses}` : "—";
+      lines.push(
+        `| ${String(it.title || "Untitled").replace(/\|/g, "/")} | ${it.pagesScanned || "—"} | ${ver} / ${skp} (${prec}) | ${cov} | ${sl} | ${ln} | ${statusStr.replace(/\|/g, "/")} |`
+      );
+      if (Array.isArray(a.warnings) && a.warnings.length) {
+        for (const w of a.warnings) {
+          allWarnings.push(`- **${it.title || "Untitled"}** [${w.code}]: ${w.message}`);
+        }
+      }
+    }
+
+    if (allWarnings.length) {
+      lines.push("", "### ⚠️ Self-Audit Checkpoints", "", ...allWarnings);
+    }
+
+    // Aggregate slot breakdown
+    const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS);
+    lines.push("", "## 3. Aggregate Taxonomy Slot Distribution", "", "| Slot | Color | Highlights | Share |", "| :---: | :--- | :---: | :---: |");
+    for (const s of activeSlots) {
+      const cnt = aggSlots[String(s.num)] || 0;
+      if (!cnt && s.enabled === false) continue;
+      const pct = totVer > 0 ? `${Math.round((1000 * cnt) / totVer) / 10}%` : "0%";
+      lines.push(`| \`${s.num}\` | ${s.emoji || "🏷️"} ${String(s.name || "").replace(/\|/g, "/")} | ${cnt} | ${pct} |`);
+    }
+
+    // Embed full reloadable Research Methodology Pack
+    const packMd = formatMethodologyPackMD({
+      taxonomy,
+      profiles: activeProfiles,
+      title: `Embedded Research Methodology Pack — ${scopeName}`,
+      dateISO: dateStr,
+    });
+    const packBody = packMd.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
+    lines.push("", "---", "", packBody, "");
+    return lines.join("\n");
+  }
+
+  function formatBatchTriageReportHTML(report = {}) {
+    const md = formatBatchTriageReportMD(report);
+    const dateStr = report.dateISO || new Date().toISOString().slice(0, 10);
+    const scopeName = String(report.scopeName || "Batch Run").trim();
+    const items = Array.isArray(report.items) ? report.items : [];
+    const taxonomy = report.taxonomy || resolveTaxonomy();
+    const activeProfiles = normalizeResearchProfiles(report.activeProfiles || []);
+
+    let totVer = 0;
+    let totSkip = 0;
+    for (const it of items) {
+      totVer += Number(it.verified || 0);
+      totSkip += Number(it.skipped || 0);
+    }
+    const aggPrec = totVer + totSkip > 0 ? Math.round((1000 * totVer) / (totVer + totSkip)) / 10 : 100;
+
+    const parts = [
+      `<div data-schema-version="9">`,
+      `<h1>📊 Full Triage Run Report — ${escapeHtml(scopeName)}</h1>`,
+      `<p><strong>Date:</strong> ${escapeHtml(report.timestamp || dateStr)} · <strong>Model:</strong> <code>${escapeHtml(report.provider || "")} · ${escapeHtml(report.model || "")}</code> · <strong>Version:</strong> ${escapeHtml(report.pluginVersion || "")} · <strong>Mode:</strong> ${escapeHtml(report.mode || "")} · <strong>Elapsed:</strong> ${escapeHtml(report.elapsed || "—")}</p>`,
+      `<p><strong>Totals:</strong> ${items.length} PDFs · <strong>${totVer}</strong> verified / <strong>${totSkip}</strong> dropped (${aggPrec}% precision)</p>`,
+      `<h2>Per-PDF Self-Audit &amp; Coverage</h2><ul>`,
+    ];
+
+    for (const it of items) {
+      const a = it.audit || {};
+      const badge =
+        it.status === "error"
+          ? `⚠️ Error: ${it.error || "failed"}`
+          : it.status === "skipped"
+          ? `⏭ Skipped (${it.skipReason || "already triaged"})`
+          : a.summaryBadge || "✅ Done";
+      const cov = a.bodyPages ? `${a.bodyCovered}/${a.bodyPages} pp (${a.bodyCoveragePct}%)` : "";
+      const warnLis =
+        Array.isArray(a.warnings) && a.warnings.length
+          ? `<ul>${a.warnings.map((w) => `<li><p><em>[${escapeHtml(w.code)}]</em> ${escapeHtml(w.message)}</p></li>`).join("")}</ul>`
+          : "";
+      parts.push(
+        `<li><p><strong>${escapeHtml(it.title || "Untitled")}</strong> — ${it.verified || 0} ver / ${it.skipped || 0} drop${cov ? ` · ${escapeHtml(cov)}` : ""} · ${escapeHtml(badge)}</p>${warnLis}</li>`
+      );
+    }
+    parts.push("</ul>");
+    parts.push(buildZoteroTaxonomyKeyHTML(taxonomy));
+    if (activeProfiles.length) parts.push(buildZoteroObjectiveBriefHTML(activeProfiles));
+
+    // Extract machine-readable methodology pack JSON from md so the Zotero report note is 100% reloadable!
+    const packObj = extractTaggedJsonBlock(md, ["tpt-methodology-pack-v1"]);
+    if (packObj) {
+      parts.push(
+        `<hr/><p><em>Machine-Readable Research Methodology Pack (tpt-methodology-pack-v1 — reloadable via Taxonomy PDF Triage &amp; Taxonomy Note-Taker Import):</em></p>`,
+        `<pre><code>${escapeHtml(JSON.stringify(packObj, null, 2))}</code></pre>`
+      );
+    }
     parts.push("</div>");
     return parts.join("");
   }
@@ -2657,6 +3781,7 @@
     callLLM,
     parseLLMJson,
     runTriage,
+    auditTriagePlan,
     escapeHtml,
     escapeMd,
     sanitizeFileName,
@@ -2668,6 +3793,15 @@
     formatObsidianSummary,
     upsertSummaryBlock,
     formatZoteroSummaryHTML,
+    formatTaxonomyCodebookMD,
+    parseTaxonomyCodebookMD,
+    formatResearchObjectiveMD,
+    formatResearchObjectiveHTML,
+    parseResearchObjectiveMD,
+    formatMethodologyPackMD,
+    parseMethodologyPack,
+    formatBatchTriageReportMD,
+    formatBatchTriageReportHTML,
     buildWebAnnotation,
     buildZoteroVisualBookAttachment,
     parseZotLitIndexedKey,

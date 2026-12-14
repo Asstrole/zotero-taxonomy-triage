@@ -1775,6 +1775,234 @@
     return { rect: cardRect, height: totalH };
   }
 
+  function buildTaxonomyKeyCard(builder, slots, x, y, width) {
+    const list = (Array.isArray(slots) ? slots : []).filter((s) => s && s.enabled !== false && (s.name || s.label));
+    if (!list.length) return null;
+    const T = builder.theme;
+    const gid = builder.ids.id("grp");
+    const padX = 24;
+    const padTop = 16;
+    const padBottom = 18;
+    const innerW = width - padX * 2;
+
+    const headText = "🎨 Color Taxonomy Key";
+    const headLines = wrapTextToWidth(headText, innerW, 16);
+    const headBlk = measureTextBlock(headLines, 16, 1.25);
+
+    const cols = width >= 1500 ? 3 : width >= 960 ? 2 : 1;
+    const gapX = 14;
+    const gapY = 10;
+    const itemW = Math.floor((innerW - (cols - 1) * gapX) / cols);
+    const itemPadX = 12;
+    const itemPadY = 8;
+
+    const specs = list.map((s) => {
+      const hex = validHex(s.hex, "#64748B");
+      const pal = computeSlotPalette(hex, T.theme);
+      const titleLine = `${s.emoji ? s.emoji + " " : ""}${String(s.name || "Slot " + s.num).trim()} (${hex})`;
+      const fullTxt = s.label ? `${titleLine}\n${String(s.label).trim()}` : titleLine;
+      const lines = wrapTextToWidth(fullTxt, itemW - itemPadX * 2 - 14, 12.5);
+      const blk = measureTextBlock(lines, 12.5, 1.28);
+      return { slot: s, hex, pal, lines, blk, h: Math.max(42, blk.height + itemPadY * 2) };
+    });
+
+    const rows = [];
+    for (let i = 0; i < specs.length; i += cols) {
+      rows.push(specs.slice(i, i + cols));
+    }
+    const rowHs = rows.map((r) => Math.max(...r.map((it) => it.h)));
+    const gridH = rowHs.reduce((a, b) => a + b, 0) + Math.max(0, rows.length - 1) * gapY;
+    const totalH = padTop + headBlk.height + 12 + gridH + padBottom;
+
+    const cardRect = builder.addRect({
+      x,
+      y,
+      width,
+      height: totalH,
+      strokeColor: T.footerBorder,
+      backgroundColor: T.diagramBg,
+      strokeWidth: 1.5,
+      groupIds: [gid],
+      topCardKind: "taxonomy-key",
+    });
+
+    builder.addText({
+      x: x + padX,
+      y: y + padTop,
+      width: Math.min(headBlk.width, innerW),
+      height: headBlk.height,
+      text: headLines.join("\n"),
+      fontSize: 16,
+      lineHeight: 1.25,
+      strokeColor: T.diagramTitle,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id, tptFontWeight: "bold", tptSwatchColor: T.heroAccent },
+    });
+
+    let curY = y + padTop + headBlk.height + 12;
+    for (let rIdx = 0; rIdx < rows.length; rIdx++) {
+      const row = rows[rIdx];
+      const rh = rowHs[rIdx];
+      for (let cIdx = 0; cIdx < row.length; cIdx++) {
+        const it = row[cIdx];
+        const ix = x + padX + cIdx * (itemW + gapX);
+        const pillRect = builder.addRect({
+          x: ix,
+          y: curY,
+          width: itemW,
+          height: rh,
+          strokeColor: it.pal.border,
+          backgroundColor: it.pal.cardBg,
+          strokeWidth: 1.2,
+          groupIds: [gid],
+          customData: { tptParentCardId: cardRect.id, tptSubCard: "key-item" },
+        });
+        builder.addText({
+          x: pillRect.x + itemPadX,
+          y: pillRect.y + itemPadY,
+          width: Math.min(it.blk.width, itemW - itemPadX * 2),
+          height: it.blk.height,
+          text: it.lines.join("\n"),
+          fontSize: 12.5,
+          lineHeight: 1.28,
+          strokeColor: it.pal.bodyText,
+          groupIds: [gid],
+          customData: {
+            tptParentCardId: cardRect.id,
+            tptFirstLineBold: true,
+            tptSwatchColor: it.hex,
+            tptSwatchRing: it.pal.border,
+          },
+        });
+      }
+      curY += rh + gapY;
+    }
+    return { rect: cardRect, height: totalH };
+  }
+
+  function buildObjectiveBriefCard(builder, profile, x, y, width) {
+    if (!profile || typeof profile !== "object") return null;
+    const goal = String(profile.objective || "").trim();
+    const brief = String(profile.contextBrief || "").trim();
+    const lensEntries = Array.isArray(profile.lensEntries) && profile.lensEntries.length
+      ? profile.lensEntries
+      : (Array.isArray(profile.lenses) ? profile.lenses.map((n) => ({ name: String(n), description: "" })) : []);
+    if (!goal && !brief && !lensEntries.length) return null;
+
+    const T = builder.theme;
+    const hex = validHex(profile.color, "#FFD400");
+    const pal = computeSlotPalette(hex, T.theme);
+    const gid = builder.ids.id("grp");
+    const padLeft = 28;
+    const padRight = 24;
+    const innerW = width - padLeft - padRight;
+
+    const titleText = `📋 Research Objective Brief — ${String(profile.name || "Research Objective").trim()}`;
+    const titleLines = wrapTextToWidth(titleText, innerW, 18);
+    const titleBlk = measureTextBlock(titleLines, 18, 1.25);
+    const headerH = 16 + titleBlk.height + 14;
+
+    const sections = [];
+    if (goal) {
+      const gl = wrapTextToWidth(`Goal: ${goal}`, innerW, 14);
+      sections.push({ lines: gl, blk: measureTextBlock(gl, 14, 1.32), fontSize: 14, color: pal.headerText, boldFirst: true });
+    }
+    if (brief) {
+      const bl = wrapTextToWidth(brief.replace(/\r?\n+/g, " "), innerW, 13.5);
+      sections.push({ lines: bl, blk: measureTextBlock(bl, 13.5, 1.34), fontSize: 13.5, color: pal.bodyText, boldFirst: false });
+    }
+    if (lensEntries.length) {
+      const lensText = lensEntries
+        .map((l) => (l.description ? `• ${l.name}: ${l.description}` : `• ${l.name}`))
+        .join("\n");
+      const ll = wrapTextToWidth(lensText, innerW, 13, "  ");
+      sections.push({ lines: ll, blk: measureTextBlock(ll, 13, 1.32), fontSize: 13, color: pal.mutedText, boldFirst: false });
+    }
+    const sources = Array.isArray(profile.sources) ? profile.sources.map((s) => s && (s.title || s.path || s.key)).filter(Boolean) : [];
+    if (sources.length) {
+      const sl = wrapTextToWidth(`Context Sources: ${sources.join(" · ")}`, innerW, 12);
+      sections.push({ lines: sl, blk: measureTextBlock(sl, 12, 1.28), fontSize: 12, color: pal.mutedText, boldFirst: false });
+    }
+
+    const bodyH = sections.reduce((sum, s, i) => sum + s.blk.height + (i > 0 ? 10 : 0), 0);
+    const totalH = headerH + 14 + bodyH + 20;
+
+    const cardRect = builder.addRect({
+      x,
+      y,
+      width,
+      height: totalH,
+      strokeColor: pal.border,
+      backgroundColor: pal.cardBg,
+      strokeWidth: 2,
+      groupIds: [gid],
+      topCardKind: "objective-brief",
+    });
+
+    builder.addRect({
+      x: x + 2,
+      y: y + 2,
+      width: width - 4,
+      height: headerH - 2,
+      strokeColor: "transparent",
+      backgroundColor: pal.headerBg,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id },
+    });
+
+    builder.addRect({
+      x: x + 2,
+      y: y + 2,
+      width: 6,
+      height: totalH - 4,
+      strokeColor: "transparent",
+      backgroundColor: pal.border,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id },
+    });
+
+    builder.addText({
+      x: x + padLeft,
+      y: y + 16,
+      width: Math.min(titleBlk.width, innerW),
+      height: titleBlk.height,
+      text: titleLines.join("\n"),
+      fontSize: 18,
+      lineHeight: 1.25,
+      strokeColor: pal.headerText,
+      groupIds: [gid],
+      customData: {
+        tptParentCardId: cardRect.id,
+        tptFontWeight: "bold",
+        tptSwatchColor: hex,
+        tptSwatchRing: pal.headerText,
+      },
+    });
+
+    let curY = y + headerH + 14;
+    for (const sec of sections) {
+      builder.addText({
+        x: x + padLeft,
+        y: curY,
+        width: Math.min(sec.blk.width, innerW),
+        height: sec.blk.height,
+        text: sec.lines.join("\n"),
+        fontSize: sec.fontSize,
+        lineHeight: 1.32,
+        strokeColor: sec.color,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id, tptFirstLineBold: sec.boldFirst },
+      });
+      curY += sec.blk.height + 10;
+    }
+
+    return { rect: cardRect, height: totalH };
+  }
+
   function buildFooterCard(builder, input, x, y, width) {
     const T = builder.theme;
     const gid = builder.ids.id("grp");
@@ -1891,6 +2119,21 @@
       if (obj) curY += obj.height + G;
     }
 
+    if (opts.includeObjectiveBrief && Array.isArray(input.objectiveBriefs)) {
+      for (const prof of input.objectiveBriefs) {
+        const ob = buildObjectiveBriefCard(builder, prof, 0, curY, W);
+        if (ob) curY += ob.height + G;
+      }
+    }
+
+    if (opts.includeTaxonomyKey) {
+      const keySlots = Array.isArray(input.taxonomyKeySlots) && input.taxonomyKeySlots.length
+        ? input.taxonomyKeySlots
+        : groups.map((g) => g.slot).filter(Boolean);
+      const tk = buildTaxonomyKeyCard(builder, keySlots, 0, curY, W);
+      if (tk) curY += tk.height + G;
+    }
+
     const footer = buildFooterCard(builder, input, 0, curY, W);
     curY += footer.height;
     return { width: W, height: curY };
@@ -1992,6 +2235,19 @@
       const obj = buildProjectConnectionsCard(builder, pc, 0, curY, totalW);
       if (obj) curY += obj.height + 32;
     }
+    if (opts.includeObjectiveBrief && Array.isArray(input.objectiveBriefs)) {
+      for (const prof of input.objectiveBriefs) {
+        const ob = buildObjectiveBriefCard(builder, prof, 0, curY, totalW);
+        if (ob) curY += ob.height + 32;
+      }
+    }
+    if (opts.includeTaxonomyKey) {
+      const keySlots = Array.isArray(input.taxonomyKeySlots) && input.taxonomyKeySlots.length
+        ? input.taxonomyKeySlots
+        : groups.map((g) => g.slot).filter(Boolean);
+      const tk = buildTaxonomyKeyCard(builder, keySlots, 0, curY, totalW);
+      if (tk) curY += tk.height + 32;
+    }
     const footer = buildFooterCard(builder, input, 0, curY, totalW);
     curY += footer.height;
     return { width: totalW, height: curY };
@@ -2061,6 +2317,21 @@
       if (obj) curY += obj.height + G;
     }
 
+    if (opts.includeObjectiveBrief && Array.isArray(input.objectiveBriefs)) {
+      for (const prof of input.objectiveBriefs) {
+        const ob = buildObjectiveBriefCard(builder, prof, 0, curY, totalW);
+        if (ob) curY += ob.height + G;
+      }
+    }
+
+    if (opts.includeTaxonomyKey) {
+      const keySlots = Array.isArray(input.taxonomyKeySlots) && input.taxonomyKeySlots.length
+        ? input.taxonomyKeySlots
+        : groups.map((g) => g.slot).filter(Boolean);
+      const tk = buildTaxonomyKeyCard(builder, keySlots, 0, curY, totalW);
+      if (tk) curY += tk.height + G;
+    }
+
     const footer = buildFooterCard(builder, input, 0, curY, totalW);
     curY += footer.height;
     return { width: totalW, height: curY };
@@ -2093,7 +2364,11 @@
         : parseInt(computeContentHash(`${safeInput.title || ""}|${layout}|${themeName}`).slice(0, 8), 16);
 
     const builder = createCanvasBuilder(themeName, seedBase);
-    const layoutOpts = { maxQuotesPerCard };
+    const layoutOpts = {
+      maxQuotesPerCard,
+      includeTaxonomyKey: opts.includeTaxonomyKey != null ? Boolean(opts.includeTaxonomyKey) : Boolean(safeInput.includeTaxonomyKey),
+      includeObjectiveBrief: opts.includeObjectiveBrief != null ? Boolean(opts.includeObjectiveBrief) : Boolean(safeInput.includeObjectiveBrief),
+    };
 
     let bounds;
     if (layout === "radial") {
@@ -2964,6 +3239,9 @@
     projectConnections = null,
     projectConnectionsList = null,
     includeSlots = null,
+    activeProfiles = null,
+    includeTaxonomyKey = false,
+    includeObjectiveBrief = false,
   } = {}) {
     const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [];
     const includeSet = Array.isArray(includeSlots) ? new Set(includeSlots.map(String)) : null;
@@ -2973,6 +3251,19 @@
     const resolveUrl = (h) => {
       if (typeof linkFor === "function") return linkFor(h);
       return h.linkUrl || "";
+    };
+
+    const dedupeLinksByLabel = (links) => {
+      const out = [];
+      const seen = new Set();
+      for (const ln of Array.isArray(links) ? links : []) {
+        if (!ln || !ln.label) continue;
+        const k = String(ln.label).trim().toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(ln);
+      }
+      return out;
     };
 
     const groups = [];
@@ -2985,10 +3276,12 @@
         .filter((t) => String(t.slot) === String(s.num) && (t.highlightIds || []).some((id) => byId.has(id)))
         .map((t) => ({
           text: t.text,
-          links: (t.highlightIds || [])
-            .map((id) => byId.get(id))
-            .filter(Boolean)
-            .map((h) => ({ label: `p. ${h.pageLabel}`, url: resolveUrl(h) })),
+          links: dedupeLinksByLabel(
+            (t.highlightIds || [])
+              .map((id) => byId.get(id))
+              .filter(Boolean)
+              .map((h) => ({ label: `p. ${h.pageLabel}`, url: resolveUrl(h) }))
+          ),
         }));
 
       groups.push({
@@ -3019,12 +3312,14 @@
         .map((it) => {
           const validIds = (Array.isArray(it.highlightIds) ? it.highlightIds : []).filter((id) => byId.has(id));
           if (!validIds.length && (!Array.isArray(it.links) || !it.links.length)) return null;
-          const links = validIds.length
-            ? validIds.map((id) => {
-                const h = byId.get(id);
-                return { label: `p. ${h.pageLabel}`, url: resolveUrl(h) };
-              })
-            : it.links;
+          const links = dedupeLinksByLabel(
+            validIds.length
+              ? validIds.map((id) => {
+                  const h = byId.get(id);
+                  return { label: `p. ${h.pageLabel}`, url: resolveUrl(h) };
+                })
+              : it.links
+          );
           return {
             lens: it.lens || "Project Lens",
             text: it.text,
@@ -3044,6 +3339,11 @@
       }
     }
     const resolvedConnections = resolvedConnectionsList[0] || null;
+
+    const taxonomyKeySlots = slots.filter((s) => s && s.enabled !== false && (!includeSet || includeSet.has(String(s.num))));
+    const objectiveBriefs = Array.isArray(activeProfiles)
+      ? activeProfiles.filter((p) => p && p.enabled !== false && !p.archived && (p.objective || p.contextBrief || (p.lensEntries && p.lensEntries.length) || (p.lenses && p.lenses.length)))
+      : [];
 
     return {
       title,
@@ -3067,6 +3367,10 @@
       diagram: diagram || plan?.diagram || null,
       projectConnections: resolvedConnections,
       projectConnectionsList: resolvedConnectionsList,
+      taxonomyKeySlots,
+      objectiveBriefs,
+      includeTaxonomyKey: Boolean(includeTaxonomyKey),
+      includeObjectiveBrief: Boolean(includeObjectiveBrief),
     };
   }
 
