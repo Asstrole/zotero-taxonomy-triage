@@ -2295,6 +2295,41 @@
     return "";
   }
 
+  function showQuickStartGuide(parentWin) {
+    const win = parentWin || Zotero.getMainWindow();
+    const guide = [
+      "TAXONOMY PDF TRIAGE — 60-SECOND QUICK START",
+      "",
+      "1. TWO-PASS VERBATIM WORKFLOW",
+      "   • Pass 1 (Highlights): Reads the PDF chunk-by-chunk, verifies every quote verbatim against the PDF text layer, and highlights using your active color taxonomy.",
+      "   • Pass 2 (Synthesis & Visuals): Generates the structured 📊 AI Taxonomy Summary note, color-coded 🎯 Why It Matters blocks for each checked Research Objective, and infinitely sharp PDF / SVG Visual Books.",
+      "",
+      "2. VISUAL BOOK LAYOUTS (hover over Layout: to preview)",
+      "   • Scholarly Bento: Multi-column grid of color-coded cards — great for fast scanning.",
+      "   • Concept Hub: Central thesis node with radial spokes — great for theory & conceptual mapping.",
+      "   • Research Flow: Left-to-right pipeline (Context → Methods → Findings → Gaps) — great for empirical studies.",
+      "",
+      "3. EXECUTION CONTROLS",
+      "   • Pacing: Pause between consecutive PDFs to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama, 2s+ for Gemini / Claude.",
+      "   • 🎯 Re-Synthesize: Already triaged a paper? Click Re-Synthesize to reuse existing verified highlights and rebuild ONLY the Summary Note & Visual Books with new Objectives or a different Model in seconds.",
+      "",
+      "4. REUSABLE RESEARCH OBJECTIVES & METHODOLOGY PACKS",
+      "   • Click '⚙️ Manage / Create / Import Objectives…' to define custom frameworks, attach foundational Zotero articles, distill a Framework Brief, and save/share portable Markdown Methodology Packs.",
+    ].join("\n");
+    Services.prompt.alert(win, "Taxonomy PDF Triage — Quick Start Guide", guide);
+  }
+
+  async function openSinglePdfWorkspace(att) {
+    const targets = await resolveTargetPDFs([att]);
+    if (!targets.length) return;
+    openBatchDialog({
+      title: `🧠 Triage PDF: ${targets[0].title || "Selected PDF"}`,
+      subtitle: targets[0].subtitle || "Inspect taxonomy categories, Research Objectives, visual layout, and model before running.",
+      targets,
+      modeHint: "highlights+summary",
+    });
+  }
+
   function openBatchDialog({
     title = "",
     subtitle = "",
@@ -2344,7 +2379,17 @@
       researchProfiles: getResearchProfiles(),
       activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
       onShowGuide: (parentWin) => showObjectivesGuide(parentWin),
+      onShowQuickStart: (parentWin) => showQuickStartGuide(parentWin),
       onManageObjectives: (parentWin) => openObjectivesDialog({ parentWin, modal: true }),
+      onSingleInteractivePreview:
+        targets.length === 1 && targets[0] && targets[0].att
+          ? (parentWin) => {
+              try {
+                parentWin?.close?.();
+              } catch (_) {}
+              runInteractive(targets[0].att).catch(logError);
+            }
+          : null,
       onClearSelectedTriage: async (parentWin, selectedTargets) =>
         runInteractiveClearAllTriage(selectedTargets, {
           scopeLabel: `${selectedTargets.length} selected queue PDF${selectedTargets.length === 1 ? "" : "s"}`,
@@ -2784,7 +2829,12 @@
                   modeHint: "highlights+summary",
                 });
               } else if (targets.length === 1) {
-                runInteractive(targets[0].att).catch(logError);
+                openBatchDialog({
+                  title: `🧠 Triage PDF: ${targets[0].title || "Selected PDF"}`,
+                  subtitle: targets[0].subtitle || "Inspect taxonomy categories, Research Objectives, visual layout, and model before running.",
+                  targets,
+                  modeHint: "highlights+summary",
+                });
               }
             });
             itemMenu.appendChild(miAnalyze);
@@ -3039,7 +3089,7 @@
             label: "🧠 Taxonomy PDF Triage: Analyze PDF…",
             onCommand: async () => {
               const att = await Zotero.Items.getAsync(reader.itemID);
-              if (att) runInteractive(att).catch(logError);
+              if (att) openSinglePdfWorkspace(att).catch(logError);
             },
           });
           append({
@@ -3097,7 +3147,7 @@
             label: "🧠 Taxonomy PDF Triage: Analyze PDF…",
             onCommand: async () => {
               const att = await Zotero.Items.getAsync(reader.itemID);
-              if (att) runInteractive(att).catch(logError);
+              if (att) openSinglePdfWorkspace(att).catch(logError);
             },
           });
           append({
@@ -3162,7 +3212,7 @@
             e.preventDefault();
             e.stopPropagation();
             const att = await Zotero.Items.getAsync(reader.itemID);
-            if (att) runInteractive(att).catch(logError);
+            if (att) openSinglePdfWorkspace(att).catch(logError);
           });
           append(btn);
 
@@ -3249,6 +3299,8 @@
       openPreview,
       openObjectivesDialog,
       openBatchDialog,
+      openSinglePdfWorkspace,
+      showQuickStartGuide,
       runInteractive,
       runInteractiveBatchClear,
       runInteractiveOfflineVisualBoard,

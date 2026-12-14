@@ -1,10 +1,21 @@
+/* Taxonomy PDF Triage — Interactive Preview (Frosted Glass Theme) */
+:root {
+  --sp-bg: #0b0f14;
+  --sp-card: rgba(21, 29, 39, 0.78);
+  --sp-border: rgba(148, 163, 184, 0.17);
+  --sp-border-hi: rgba(148, 163, 184, 0.3);
+  --sp-text: #e8eef5;
+  --sp-text-sec: #91a0b2;
+  --sp-specular: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
 window, html, body, #tpt-preview-root {
   margin: 0;
   padding: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 13px;
-  color: #e2e4ea;
-  background: #1b1f27;
+  color: var(--sp-text);
+  background: var(--sp-bg);
 }
 
 #tpt-preview-root {
@@ -14,11 +25,15 @@ window, html, body, #tpt-preview-root {
   padding: 16px;
   height: 100vh;
   box-sizing: border-box;
+  background:
+    radial-gradient(ellipse 65% 42% at 88% -8%, rgba(56, 189, 248, 0.1), transparent 62%),
+    var(--sp-bg);
 }
 
 #tpt-preview-title {
   margin: 0;
   font-size: 16px;
+  color: #f1f6fc;
 }
 
 #tpt-stats-row {
@@ -29,27 +44,29 @@ window, html, body, #tpt-preview-root {
 
 .tpt-pill {
   padding: 4px 10px;
-  border-radius: 6px;
-  background: #252b36;
-  border: 1px solid #353d4b;
+  border-radius: 7px;
+  background: var(--sp-card);
+  border: 1px solid var(--sp-border);
+  box-shadow: var(--sp-specular);
+  font-variant-numeric: tabular-nums;
 }
 
 .tpt-audit-pill {
   cursor: pointer;
-  color: #e2e4ea;
+  color: var(--sp-text);
   font-size: 12px;
   font-weight: 600;
 }
 
 .tpt-audit-ok {
-  border-color: #365942;
-  background: #1f3327;
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.16);
   color: #86efac;
 }
 
 .tpt-audit-warn {
-  border-color: #92600a;
-  background: #332712;
+  border-color: rgba(245, 158, 11, 0.48);
+  background: rgba(245, 158, 11, 0.15);
   color: #fde68a;
 }
 
@@ -62,10 +79,12 @@ window, html, body, #tpt-preview-root {
 }
 
 .tpt-card {
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: #252b36;
-  border: 1px solid #353d4b;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--sp-card);
+  border: 1px solid var(--sp-border);
+  box-shadow: var(--sp-specular);
+  backdrop-filter: blur(10px);
 }
 
 .tpt-card-head {
@@ -86,7 +105,7 @@ window, html, body, #tpt-preview-root {
 .tpt-card-label {
   margin-top: 2px;
   font-size: 12px;
-  color: #a6adbb;
+  color: var(--sp-text-sec);
 }
 
 .tpt-quotes {
@@ -100,12 +119,12 @@ window, html, body, #tpt-preview-root {
 }
 
 .tpt-muted {
-  color: #a6adbb;
+  color: var(--sp-text-sec);
 }
 
 #tpt-skipped-details {
   font-size: 12px;
-  color: #a6adbb;
+  color: var(--sp-text-sec);
 }
 
 #tpt-skipped-list {
@@ -120,9 +139,11 @@ window, html, body, #tpt-preview-root {
   flex-direction: column;
   gap: 8px;
   padding: 10px 12px;
-  border-radius: 6px;
-  background: #222834;
-  border: 1px solid #353d4b;
+  border-radius: 10px;
+  background: var(--sp-card);
+  border: 1px solid var(--sp-border);
+  box-shadow: var(--sp-specular);
+  backdrop-filter: blur(12px);
 }
 
 .tpt-visual-checks {
@@ -168,7 +189,7 @@ window, html, body, #tpt-preview-root {
 }
 
 #tpt-objectives-panel {
-  border-top: 1px solid #353d4b;
+  border-top: 1px solid var(--sp-border);
   padding-top: 6px;
   display: flex;
   flex-direction: column;
@@ -189,12 +210,12 @@ window, html, body, #tpt-preview-root {
 }
 
 .tpt-mini-btn {
-  padding: 2px 8px;
+  padding: 3px 9px;
   font-size: 11px;
-  border-radius: 4px;
-  border: 1px solid #424b5c;
-  background: #2c3340;
-  color: #e2e4ea;
+  border-radius: 6px;
+  border: 1px solid var(--sp-border-hi);
+  background: rgba(26, 37, 50, 0.8);
+  color: var(--sp-text);
   cursor: pointer;
 }
 
@@ -217,27 +238,29 @@ window, html, body, #tpt-preview-root {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid #353d4b;
+  padding-top: 8px;
+  border-top: 1px solid var(--sp-border);
 }
 
 #tpt-actions-row button {
-  padding: 6px 12px;
-  border-radius: 5px;
-  border: 1px solid #424b5c;
-  background: #2c3340;
-  color: #e2e4ea;
+  padding: 6px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--sp-border-hi);
+  background: rgba(26, 37, 50, 0.82);
+  color: var(--sp-text);
   cursor: pointer;
+  box-shadow: var(--sp-specular);
 }
 
 #tpt-actions-row button.tpt-primary {
-  background: #2ea8e5;
-  border-color: #2ea8e5;
-  color: #0e141b;
-  font-weight: 600;
+  background: linear-gradient(135deg, #0ea5e9, #38bdf8);
+  border-color: rgba(125, 211, 252, 0.65);
+  color: #07131d;
+  font-weight: 700;
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.25);
 }
 
 #tpt-actions-row button:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
 }

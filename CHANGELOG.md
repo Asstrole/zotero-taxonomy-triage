@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.7.0 — 2026-12-14
+
+- **Reorganized Unified Triage Workspace (Single PDF, Multi-Select & Collections):**
+  - Clicking **`🧠 Analyze PDF…`** on a single article (Library pane, PDF Reader context menu, or `🧠` Reader toolbar) now opens the same rich **Triage Workspace** so you can inspect/toggle Research Objectives, switch Models, choose Visual Layouts, watch live progress bars, or click **`🎯 Re-Synthesize`** — with a 1-click **`🔍 Step-by-Step Preview…`** button preserved in the footer for single-PDF highlight-by-highlight review.
+  - Reorganized the control layout top-to-bottom: **Taxonomy Categories & Research Objectives** sit above the scrollable Queue, while **Outputs & Visual Book Style** and **Run Execution** (`Mode`, `Pacing`, `Skip`) sit cleanly separated directly above the **`Close` / `🎯 Re-Synthesize` / `▶ Start Batch`** buttons.
+- **Unmistakable Green Completion Feedback & Fixed Emerald Self-Audit Badges:**
+  - When a run finishes cleanly (`0 errors`), the top progress panel transforms with a prominent **`✅ COMPLETE`** green celebration banner and emerald progress bar; every completed paper row turns emerald green with a matching green title, green progress bar, and crisp single-line green **`✅ Healthy`** Self-Audit pill (`triage-core.js` `ok` flag + accurate coverage/gap details).
+- **Interactive Hover Visual Schematic Preview for Layouts (`Scholarly Bento` / `Concept Hub` / `Research Flow`):**
+  - Hovering over **`Layout:`** (or clicking `👁`) displays a crisp pure-vector schematic comparison card of all 3 diagram topologies — click any schematic directly to select it.
+- **Local Ollama Auto-Fetch & Zero Ghost Cloud Models:**
+  - Local Ollama / LM Studio endpoints (`localhost` / `127.0.0.1`) now auto-fetch `/v1/models` on open and provider switch, listing **only** models actually installed locally (preventing bogus `404: model 'llama-3.3-70b-versatile' not found` errors from cloud presets).
+- **Frosted Glass Workspace Theme (`batch.css`, `objectives.css`, `preview.css`):**
+  - Upgraded all Triage dialogs with a sleek dark translucent glassmorphism aesthetic (frosted glass cards, subtle top-edge specular borders, luminous emerald/sky/amber status surfaces, tabular counters, and subtle live row pulse).
+- **Contextual Hover Explainer Tooltips & Built-In `? Quick Start` Walkthrough:**
+  - Added plain-English hover tooltips to every button, dropdown, and checkbox across both the Triage Workspace and the Research Objectives editor (including `Pacing` rate-limit guidance), plus a **`? Quick Start`** button in the Workspace header.
+
 ## v1.6.1 — 2026-12-14
 
 - **Smart `🎯 Re-Synthesize (N Triaged)` Batch Action Button:**

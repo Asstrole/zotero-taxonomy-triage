@@ -1955,6 +1955,7 @@
         : `⚠️ ${warnCount} check${warnCount === 1 ? "" : "s"} · ${Math.round(bodyCoveragePct)}% cov · ${slotsUsed} slot${slotsUsed === 1 ? "" : "s"}`;
 
     return {
+      ok: status === "healthy",
       status,
       verified,
       skipped,

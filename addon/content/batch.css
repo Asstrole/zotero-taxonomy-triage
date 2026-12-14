@@ -1,19 +1,40 @@
-window, html, body, #tpt-batch-root {
+/* Taxonomy PDF Triage — Frosted Glass Workspace Theme */
+:root {
+  --sp-bg: #0b0f14;
+  --sp-secondary: rgba(17, 24, 32, 0.86);
+  --sp-card: rgba(21, 29, 39, 0.76);
+  --sp-elevated: rgba(26, 37, 50, 0.84);
+  --sp-border: rgba(148, 163, 184, 0.16);
+  --sp-border-hi: rgba(148, 163, 184, 0.28);
+  --sp-text: #e8eef5;
+  --sp-text-sec: #91a0b2;
+  --sp-text-muted: #667587;
+  --sp-specular: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --sp-shadow: 0 8px 24px rgba(0, 0, 0, 0.34);
+}
+
+window, html, body {
   margin: 0;
   padding: 0;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   font-size: 13px;
-  color: #e2e4ea;
-  background: #1b1f27;
+  color: var(--sp-text);
+  background: var(--sp-bg);
 }
 
 #tpt-batch-root {
+  margin: 0;
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 13px 16px;
+  gap: 8px;
+  padding: 12px 15px;
   height: 100vh;
   box-sizing: border-box;
+  color: var(--sp-text);
+  background:
+    radial-gradient(ellipse 65% 42% at 88% -8%, rgba(56, 189, 248, 0.11), transparent 62%),
+    radial-gradient(ellipse 55% 40% at 8% 106%, rgba(16, 185, 129, 0.08), transparent 58%),
+    var(--sp-bg);
 }
 
 .tpt-batch-header {
@@ -34,9 +55,29 @@ window, html, body, #tpt-batch-root {
 #tpt-batch-heading {
   margin: 0;
   font-size: 16px;
+  letter-spacing: -0.01em;
+  color: #f1f6fc;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+#tpt-batch-header-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.tpt-help-btn {
+  border-color: rgba(56, 189, 248, 0.38);
+  background: rgba(14, 165, 233, 0.14);
+  color: #7dd3fc;
+  font-weight: 600;
+}
+
+.tpt-help-btn:hover {
+  background: rgba(14, 165, 233, 0.24);
 }
 
 .tpt-provider-switcher {
@@ -51,33 +92,97 @@ window, html, body, #tpt-batch-root {
 }
 
 .tpt-muted {
-  color: #a6adbb;
+  color: var(--sp-text-sec);
   font-size: 12px;
 }
 
 .tpt-pill {
   padding: 3px 9px;
-  border-radius: 6px;
-  background: #252b36;
-  border: 1px solid #353d4b;
+  border-radius: 7px;
+  background: rgba(17, 24, 32, 0.72);
+  border: 1px solid var(--sp-border);
+  box-shadow: var(--sp-specular);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .tpt-model-pill {
-  color: #93c5fd;
-  border-color: #364a69;
-  background: #1f293b;
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.35);
+  background: rgba(14, 165, 233, 0.14);
 }
 
+/* ── Progress & Green Completion Celebration Glass Panel ── */
 #tpt-batch-progress-panel {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 10px 12px;
-  border-radius: 7px;
-  background: #222834;
-  border: 1px solid #353d4b;
+  padding: 10px 13px;
+  border-radius: 11px;
+  background: var(--sp-card);
+  border: 1px solid var(--sp-border);
+  box-shadow: var(--sp-specular), var(--sp-shadow);
+  backdrop-filter: blur(12px);
+  transition: background 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+
+#tpt-batch-progress-panel.is-complete-ok {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(21, 29, 39, 0.85));
+  border: 1.5px solid rgba(52, 211, 153, 0.65);
+  box-shadow: inset 0 1px 0 rgba(167, 243, 208, 0.18), 0 0 24px rgba(34, 197, 94, 0.16);
+}
+
+#tpt-batch-progress-panel.is-complete-warn {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(21, 29, 39, 0.85));
+  border: 1.5px solid rgba(245, 158, 11, 0.6);
+  box-shadow: inset 0 1px 0 rgba(253, 230, 138, 0.15), 0 0 22px rgba(245, 158, 11, 0.12);
+}
+
+.tpt-complete-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  background: rgba(16, 185, 129, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+#tpt-batch-progress-panel.is-complete-warn .tpt-complete-banner {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.tpt-complete-badge {
+  display: inline-block;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #22c55e, #4ade80);
+  color: #052e16;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  box-shadow: 0 0 12px rgba(34, 197, 94, 0.35);
+}
+
+#tpt-batch-progress-panel.is-complete-warn .tpt-complete-badge {
+  background: linear-gradient(135deg, #f59e0b, #fbbf24);
+  color: #271503;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.3);
+}
+
+.tpt-complete-text {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #bbf7d0;
+  font-variant-numeric: tabular-nums;
+}
+
+#tpt-batch-progress-panel.is-complete-warn .tpt-complete-text {
+  color: #fde68a;
 }
 
 .tpt-prog-top {
@@ -88,11 +193,40 @@ window, html, body, #tpt-batch-root {
   font-weight: 600;
 }
 
-#tpt-batch-progress {
+#tpt-batch-elapsed {
+  font-variant-numeric: tabular-nums;
+}
+
+.tpt-bar-track {
   width: 100%;
   height: 10px;
-  border-radius: 5px;
-  accent-color: #2ea8e5;
+  border-radius: 999px;
+  background: rgba(7, 10, 14, 0.78);
+  border: 1px solid var(--sp-border);
+  overflow: hidden;
+}
+
+.tpt-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0284c7, #38bdf8, #7dd3fc);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.4);
+  transition: width 160ms ease, background 220ms ease, box-shadow 220ms ease;
+}
+
+#tpt-batch-progress-panel.is-complete-ok .tpt-bar-track {
+  border-color: rgba(52, 211, 153, 0.55);
+}
+
+#tpt-batch-progress-panel.is-complete-ok .tpt-bar-fill {
+  background: linear-gradient(90deg, #16a34a, #22c55e, #4ade80);
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.5);
+}
+
+#tpt-batch-progress-panel.is-complete-warn .tpt-bar-fill {
+  background: linear-gradient(90deg, #d97706, #f59e0b, #fbbf24);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.4);
 }
 
 #tpt-batch-totals {
@@ -101,14 +235,59 @@ window, html, body, #tpt-batch-root {
   gap: 6px;
 }
 
-#tpt-batch-config {
+#tpt-batch-progress-panel.is-complete-ok .tpt-pill {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: #dcfce7;
+}
+
+/* ── Scope Glass Panel (Taxonomy + Objectives) ── */
+.tpt-panel {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 10px 12px;
-  border-radius: 7px;
-  background: #222834;
-  border: 1px solid #353d4b;
+  padding: 9px 12px;
+  border-radius: 11px;
+  background: var(--sp-card);
+  border: 1px solid var(--sp-border);
+  box-shadow: var(--sp-specular), 0 4px 16px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(12px);
+}
+
+/* ── Lower Control Deck (Outputs + Execution separated directly above Start) ── */
+.tpt-lower-deck {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tpt-deck-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--sp-card);
+  border: 1px solid var(--sp-border);
+  box-shadow: var(--sp-specular);
+  backdrop-filter: blur(12px);
+}
+
+.tpt-deck-run {
+  background: rgba(24, 34, 48, 0.82);
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+.tpt-deck-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #7dd3fc;
+}
+
+.tpt-deck-outputs .tpt-deck-label {
+  color: var(--sp-text-sec);
 }
 
 .tpt-cfg-row {
@@ -120,16 +299,102 @@ window, html, body, #tpt-batch-root {
 }
 
 .tpt-cfg-docs {
-  padding-top: 4px;
-  border-top: 1px solid #2d3544;
+  padding-top: 5px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
   font-size: 11.5px;
 }
 
 .tpt-cfg-field {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   color: #cbd5e1;
+}
+
+.tpt-layout-field {
+  position: relative;
+}
+
+.tpt-eye-btn {
+  padding: 2px 6px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+/* ── Visual Layout Schematic Frosted Glass Hover Popover ── */
+.tpt-layout-popover {
+  position: absolute;
+  bottom: calc(100% + 9px);
+  left: -165px;
+  z-index: 9999;
+  width: 496px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: rgba(13, 19, 28, 0.94);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  box-shadow: var(--sp-specular), 0 18px 42px rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tpt-layout-pop-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #f1f5f9;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.tpt-layout-pop-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.tpt-layout-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  border-radius: 9px;
+  background: rgba(21, 29, 39, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.tpt-layout-card:hover {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(30, 42, 58, 0.9);
+}
+
+.tpt-layout-card.is-selected {
+  border: 1.5px solid #38bdf8;
+  background: rgba(14, 165, 233, 0.16);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.22);
+}
+
+.tpt-layout-card-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.tpt-layout-card-desc {
+  font-size: 10.5px;
+  line-height: 1.32;
+  color: var(--sp-text-sec);
+}
+
+.tpt-layout-svg {
+  width: 100%;
+  height: 78px;
+  border-radius: 6px;
+  background: #0b0f14;
+  border: 1px solid rgba(148, 163, 184, 0.16);
 }
 
 .tpt-menulist {
@@ -153,19 +418,24 @@ window, html, body, #tpt-batch-root {
 }
 
 .tpt-cfg-sub {
-  border-top: 1px solid #323947;
+  border-top: 1px solid rgba(148, 163, 184, 0.13);
   padding-top: 6px;
   display: flex;
   flex-direction: column;
   gap: 5px;
 }
 
+.tpt-no-top-border {
+  border-top: none;
+  padding-top: 0;
+}
+
 .tpt-sub-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: #a6adbb;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--sp-text-sec);
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0.05em;
 }
 
 .tpt-obj-head {
@@ -178,19 +448,25 @@ window, html, body, #tpt-batch-root {
 .tpt-chip-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .tpt-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 7px;
-  border-radius: 5px;
-  background: #1c222d;
-  border: 1px solid #353d4b;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: rgba(11, 15, 20, 0.65);
+  border: 1px solid var(--sp-border);
   font-size: 12px;
   cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.tpt-chip:hover {
+  border-color: var(--sp-border-hi);
+  background: rgba(26, 37, 50, 0.72);
 }
 
 .tpt-swatch {
@@ -221,67 +497,105 @@ window, html, body, #tpt-batch-root {
 }
 
 .tpt-mini-btn {
-  padding: 2px 8px;
+  padding: 3px 9px;
   font-size: 11px;
-  border-radius: 4px;
-  border: 1px solid #424b5c;
-  background: #2c3340;
-  color: #e2e4ea;
+  border-radius: 6px;
+  border: 1px solid var(--sp-border-hi);
+  background: rgba(26, 37, 50, 0.78);
+  color: var(--sp-text);
   cursor: pointer;
+  white-space: nowrap;
+  box-shadow: var(--sp-specular);
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.tpt-mini-btn:hover:not(:disabled) {
+  background: rgba(38, 52, 70, 0.9);
+  border-color: rgba(148, 163, 184, 0.42);
 }
 
 .tpt-mini-btn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: not-allowed;
 }
 
 .tpt-audit-ok {
-  border-color: #365942;
-  background: #1f3327;
+  border-color: rgba(52, 211, 153, 0.45);
+  background: rgba(16, 185, 129, 0.16);
   color: #86efac;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .tpt-audit-warn {
-  border-color: #92600a;
-  background: #332712;
+  border-color: rgba(245, 158, 11, 0.48);
+  background: rgba(245, 158, 11, 0.15);
   color: #fde68a;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 #tpt-batch-rows {
   flex: 1 1 auto;
+  min-height: 110px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-right: 2px;
+  padding-right: 3px;
+}
+
+@keyframes tpt-row-pulse {
+  0%, 100% {
+    border-color: rgba(56, 189, 248, 0.72);
+    box-shadow: 0 0 12px rgba(56, 189, 248, 0.18);
+  }
+  50% {
+    border-color: rgba(56, 189, 248, 0.34);
+    box-shadow: 0 0 4px rgba(56, 189, 248, 0.08);
+  }
 }
 
 .tpt-brow {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: #252b36;
-  border: 1px solid #353d4b;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: var(--sp-card);
+  border: 1px solid var(--sp-border);
+  box-shadow: var(--sp-specular);
+  backdrop-filter: blur(8px);
+  transition: background 180ms ease, border-color 180ms ease;
 }
 
 .tpt-brow.is-running {
-  border-color: #2ea8e5;
-  background: #232d3d;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.15), rgba(21, 29, 39, 0.86));
+  border-color: rgba(56, 189, 248, 0.65);
+  animation: tpt-row-pulse 2.2s ease-in-out infinite;
 }
 
 .tpt-brow.is-done {
-  border-color: #3a6b35;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(17, 29, 25, 0.85));
+  border-color: rgba(52, 211, 153, 0.5);
+  box-shadow: inset 0 1px 0 rgba(167, 243, 208, 0.1);
+}
+
+.tpt-brow.is-done .tpt-brow-title {
+  color: #86efac;
+}
+
+.tpt-brow.is-done .tpt-brow-status {
+  color: #4ade80;
 }
 
 .tpt-brow.is-error {
-  border-color: #b84444;
-  background: #2d2326;
+  border-color: rgba(239, 68, 68, 0.55);
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.13), rgba(29, 21, 26, 0.86));
 }
 
 .tpt-brow.is-skipped {
-  opacity: 0.72;
+  opacity: 0.68;
 }
 
 .tpt-brow-top {
@@ -307,27 +621,27 @@ window, html, body, #tpt-batch-root {
 
 .tpt-brow-sub {
   font-size: 11px;
-  color: #a6adbb;
+  color: var(--sp-text-sec);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .tpt-badge {
-  padding: 1px 6px;
-  border-radius: 4px;
+  padding: 1px 7px;
+  border-radius: 5px;
   font-size: 11px;
   font-weight: 600;
-  background: #2e3847;
+  background: rgba(30, 41, 59, 0.72);
   color: #cbd5e1;
-  border: 1px solid #445066;
+  border: 1px solid var(--sp-border-hi);
   white-space: nowrap;
 }
 
 .tpt-badge-triaged {
-  background: #25382c;
-  color: #9ae6b4;
-  border-color: #365942;
+  background: rgba(16, 185, 129, 0.16);
+  color: #86efac;
+  border-color: rgba(52, 211, 153, 0.42);
 }
 
 .tpt-brow-status {
@@ -343,16 +657,39 @@ window, html, body, #tpt-batch-root {
   padding-left: 24px;
 }
 
-.tpt-brow-prog {
+.tpt-brow-bar-track {
   width: 150px;
   height: 7px;
-  accent-color: #2ea8e5;
+  border-radius: 999px;
+  background: rgba(7, 10, 14, 0.78);
+  border: 1px solid var(--sp-border);
+  overflow: hidden;
   flex-shrink: 0;
+}
+
+.tpt-brow-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0284c7, #38bdf8);
+  transition: width 150ms ease, background 180ms ease;
+}
+
+.tpt-brow.is-done .tpt-brow-bar-track {
+  border-color: rgba(52, 211, 153, 0.45);
+}
+
+.tpt-brow.is-done .tpt-brow-bar-fill {
+  background: linear-gradient(90deg, #16a34a, #22c55e, #4ade80);
+}
+
+.tpt-brow.is-error .tpt-brow-bar-fill {
+  background: #ef4444;
 }
 
 .tpt-brow-detail {
   font-size: 11px;
-  color: #a6adbb;
+  color: var(--sp-text-sec);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -370,7 +707,8 @@ window, html, body, #tpt-batch-root {
 }
 
 .tpt-err-btn {
-  border-color: #b84444;
+  border-color: rgba(239, 68, 68, 0.48);
+  background: rgba(239, 68, 68, 0.12);
   color: #fecaca;
 }
 
@@ -380,7 +718,7 @@ window, html, body, #tpt-batch-root {
   justify-content: space-between;
   gap: 8px;
   padding-top: 8px;
-  border-top: 1px solid #353d4b;
+  border-top: 1px solid var(--sp-border);
 }
 
 .tpt-actions-left,
@@ -391,42 +729,58 @@ window, html, body, #tpt-batch-root {
 }
 
 #tpt-batch-actions button {
-  padding: 6px 13px;
-  border-radius: 5px;
-  border: 1px solid #424b5c;
-  background: #2c3340;
-  color: #e2e4ea;
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--sp-border-hi);
+  background: rgba(26, 37, 50, 0.82);
+  color: var(--sp-text);
   cursor: pointer;
+  box-shadow: var(--sp-specular);
+  transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+#tpt-batch-actions button:hover:not(:disabled) {
+  background: rgba(38, 52, 70, 0.92);
+  border-color: rgba(148, 163, 184, 0.45);
 }
 
 #tpt-batch-actions button.tpt-primary {
-  background: #2ea8e5;
-  border-color: #2ea8e5;
-  color: #0e141b;
-  font-weight: 600;
+  background: linear-gradient(135deg, #0ea5e9, #38bdf8);
+  border-color: rgba(125, 211, 252, 0.65);
+  color: #07131d;
+  font-weight: 700;
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.28);
 }
 
 #tpt-batch-actions button.tpt-resynth-btn {
-  background: #332c14;
-  border-color: #d4a72c;
+  background: rgba(234, 179, 8, 0.15);
+  border-color: rgba(250, 204, 21, 0.52);
   color: #fde68a;
   font-weight: 600;
 }
 
 #tpt-batch-actions button.tpt-resynth-primary {
-  background: #eab308;
-  border-color: #facc15;
+  background: linear-gradient(135deg, #eab308, #facc15);
+  border-color: rgba(254, 240, 138, 0.75);
   color: #111827;
-  font-weight: 700;
+  font-weight: 800;
+  box-shadow: 0 0 18px rgba(234, 179, 8, 0.34);
 }
 
 #tpt-batch-actions button.tpt-danger {
-  background: #7f1d1d;
-  border-color: #b91c1c;
+  background: rgba(185, 28, 28, 0.72);
+  border-color: rgba(248, 113, 113, 0.55);
   color: #fee2e2;
 }
 
 #tpt-batch-actions button:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
+  box-shadow: none;
+}
+
+.tpt-complete-banner[hidden],
+.tpt-layout-popover[hidden],
+[hidden] {
+  display: none;
 }

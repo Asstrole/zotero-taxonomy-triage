@@ -169,6 +169,7 @@ window.TaxonomyTriageObjectives = (function () {
       delBtn.type = "button";
       delBtn.className = "tpt-mini";
       delBtn.textContent = "Delete";
+      delBtn.title = "Permanently remove this Research Objective card (use Archive instead if you want to reuse it later)";
       delBtn.addEventListener("click", () => {
         profiles.splice(idx, 1);
         api.setResearchProfiles(profiles);
@@ -254,6 +255,7 @@ window.TaxonomyTriageObjectives = (function () {
       btnSel.type = "button";
       btnSel.className = "tpt-btn-attach-selected";
       btnSel.textContent = "+ Attach Selected Zotero Item";
+      btnSel.title = "Attach whichever article or note is currently highlighted in Zotero's main library pane as background context for this objective";
       btnSel.addEventListener("click", async () => {
         try {
           const z = getZotero();
@@ -306,6 +308,7 @@ window.TaxonomyTriageObjectives = (function () {
       const btnSearch = document.createElementNS(NS, "button");
       btnSearch.type = "button";
       btnSearch.textContent = "+ Search Zotero Item / Note…";
+      btnSearch.title = "Search your Zotero library by author, title, year, or keyword to attach a foundational paper or note as context";
       btnSearch.addEventListener("click", async () => {
         try {
           const srv = getServices();
@@ -351,6 +354,7 @@ window.TaxonomyTriageObjectives = (function () {
       const btnAuto = document.createElementNS(NS, "button");
       btnAuto.type = "button";
       btnAuto.textContent = "🔎 Auto-Find Matches";
+      btnAuto.title = "Automatically search your Zotero library for papers and notes matching the author names and keywords in this objective";
       btnAuto.addEventListener("click", async () => {
         try {
           btnAuto.disabled = true;
@@ -378,6 +382,7 @@ window.TaxonomyTriageObjectives = (function () {
       const btnDistill = document.createElementNS(NS, "button");
       btnDistill.type = "button";
       btnDistill.textContent = "✨ Distill Sources into Framework Brief";
+      btnDistill.title = "Use your active AI model to synthesize your attached Zotero sources and lenses into a crisp 200-350 word Primed Framework Brief";
       btnDistill.addEventListener("click", async () => {
         try {
           btnDistill.disabled = true;
@@ -453,6 +458,7 @@ window.TaxonomyTriageObjectives = (function () {
       btnCopyMd.type = "button";
       btnCopyMd.className = "tpt-mini";
       btnCopyMd.textContent = "📋 Copy Objective (.md)";
+      btnCopyMd.title = "Copy this objective as a reloadable Markdown document to your clipboard (paste into Obsidian, email, or another library)";
       btnCopyMd.addEventListener("click", () => {
         try {
           const md = core.formatResearchObjectiveMD(profiles[idx]);

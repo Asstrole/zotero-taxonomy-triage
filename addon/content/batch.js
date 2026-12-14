@@ -55,18 +55,31 @@ window.TaxonomyTriageBatch = (function () {
     return String(node.value || node.getAttribute?.("value") || fallback);
   }
 
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  function isAuditHealthy(audit) {
+    if (!audit) return false;
+    return audit.ok === true || audit.status === "healthy";
+  }
+
   function formatAuditDetails(itemTitle, audit) {
     if (!audit) return "No audit information recorded.";
+    const healthy = isAuditHealthy(audit);
+    const bodyCovered = audit.bodyCovered ?? audit.coveredBodyPages ?? 0;
+    const covPct = audit.bodyCoveragePct ?? audit.coveragePct ?? 0;
+    const longestGap = audit.maxGap ?? audit.longestGapPages ?? 0;
+    const topSlot = audit.dominantSlot || audit.topSlot || "";
+    const topSlotPct = audit.dominantPct ?? audit.topSlotPct;
     const lines = [
       `Item: ${itemTitle}`,
-      `Status: ${audit.summaryBadge || (audit.ok ? "✅ Healthy" : "⚠️ Checks flagged")}`,
+      `Status: ${audit.summaryBadge || (healthy ? "✅ Healthy" : "⚠️ Checks flagged")}`,
       `Verified: ${audit.verified || 0} · Skipped: ${audit.skipped || 0} · Verbatim Precision: ${audit.precisionPct != null ? audit.precisionPct + "%" : "n/a"}`,
     ];
     if (audit.bodyPages > 0) {
-      lines.push(`Body Page Coverage: ${audit.coveredBodyPages || 0}/${audit.bodyPages} (${audit.coveragePct}%) · Longest Gap: ${audit.longestGapPages || 0} page(s)`);
+      lines.push(`Body Page Coverage: ${bodyCovered}/${audit.bodyPages} (${Math.round(covPct)}%) · Longest Gap: ${longestGap} page(s)`);
     }
-    if (audit.topSlot && audit.topSlotPct != null) {
-      lines.push(`Top Slot Share: ${audit.topSlot} (${audit.topSlotPct}%)`);
+    if (topSlot && topSlotPct != null) {
+      lines.push(`Top Slot Share: ${topSlot} (${Math.round(topSlotPct)}%)`);
     }
     if (audit.autoHealedChunks > 0) {
       lines.push(`Auto-Healed Thin Chunks: ${audit.autoHealedChunks}`);
@@ -88,6 +101,7 @@ window.TaxonomyTriageBatch = (function () {
     if (!selProv || !selModel || !state) return;
 
     const prov = String(state.provider || "gemini").toLowerCase();
+    const isLocal = prov === "openai" && Boolean(state.isLocal);
     setMenuValue(selProv, prov);
 
     let popup = selModel.menupopup || selModel.querySelector("menupopup");
@@ -107,17 +121,35 @@ window.TaxonomyTriageBatch = (function () {
     };
 
     const curModel = String(state.model || "").trim();
-    if (curModel) pushOpt(curModel, curModel);
-
     const fetched = Array.isArray(fetchedModelsByProvider[prov]) ? fetchedModelsByProvider[prov] : [];
-    for (const m of fetched) pushOpt(m.id, m.label || m.id);
 
-    const presets = (state.presets && state.presets[prov]) || [];
-    for (const p of presets) {
-      if (prov === "openai") {
-        if (p.model) pushOpt(p.model, `${p.model} (${p.label})`);
-      } else {
-        pushOpt(p.id, p.label || p.id);
+    if (isLocal) {
+      // Never mix cloud OpenAI/Groq presets (e.g. llama-3.3-70b-versatile) into a local Ollama dropdown
+      if (fetched.length > 0) {
+        for (const m of fetched) pushOpt(m.id, m.label || m.id);
+        const curInstalled = fetched.some((m) => String(m.id || "").trim() === curModel);
+        if (!curInstalled && curModel) {
+          // Auto-switch away from any stale/uninstalled model so Ollama never 404s
+          const firstLocal = String(fetched[0].id || "").trim();
+          if (firstLocal && io && typeof io.onSwitchProviderModel === "function") {
+            state = io.onSwitchProviderModel({ model: firstLocal });
+          }
+        }
+      } else if (curModel) {
+        pushOpt(curModel, curModel);
+      }
+    } else {
+      if (curModel) pushOpt(curModel, curModel);
+      for (const m of fetched) pushOpt(m.id, m.label || m.id);
+      const presets = (state.presets && state.presets[prov]) || [];
+      for (const p of presets) {
+        if (prov === "openai") {
+          if (p.model && !/localhost|127\.0\.0\.1/i.test(String(p.baseURL || ""))) {
+            pushOpt(p.model, `${p.model} (${p.label})`);
+          }
+        } else {
+          pushOpt(p.id, p.label || p.id);
+        }
       }
     }
 
@@ -127,11 +159,187 @@ window.TaxonomyTriageBatch = (function () {
       mi.setAttribute("label", opt.label);
       popup.appendChild(mi);
     }
-    if (curModel) setMenuValue(selModel, curModel);
+    const targetModel = String(state.model || "").trim();
+    if (targetModel && seen.has(targetModel)) setMenuValue(selModel, targetModel);
     else if (options.length) setMenuValue(selModel, options[0].id);
 
-    io.modelLabel = `${prov} · ${getMenuValue(selModel, curModel)}`;
+    io.modelLabel = `${prov} · ${getMenuValue(selModel, targetModel)}`;
     io.providerState = state;
+  }
+
+  function svgEl(tag, attrs = {}) {
+    const n = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      n.setAttribute(k, String(v));
+    }
+    return n;
+  }
+
+  function buildLayoutSchematicSVG(layoutKey) {
+    const svg = svgEl("svg", { viewBox: "0 0 150 84", class: "tpt-layout-svg" });
+    if (layoutKey === "bento") {
+      // Top thesis banner
+      svg.appendChild(svgEl("rect", { x: 6, y: 5, width: 138, height: 13, rx: 3, fill: "#263449", stroke: "#60a5fa", "stroke-width": 1 }));
+      svg.appendChild(svgEl("rect", { x: 12, y: 9, width: 68, height: 4, rx: 2, fill: "#93c5fd" }));
+      // 2x3 color-coded Bento grid
+      const cells = [
+        [6, 22, 43, 21, "#FFD400"], [53, 22, 43, 21, "#F19837"], [100, 22, 44, 21, "#5FB236"],
+        [6, 47, 43, 19, "#2EA8E5"], [53, 47, 43, 19, "#A28AE5"], [100, 47, 44, 19, "#E56EEE"],
+      ];
+      for (const [x, y, w, h, c] of cells) {
+        svg.appendChild(svgEl("rect", { x, y, width: w, height: h, rx: 3, fill: "#1e2634", stroke: c, "stroke-width": 1.1 }));
+        svg.appendChild(svgEl("circle", { cx: x + 6, cy: y + 6, r: 2.3, fill: c }));
+        svg.appendChild(svgEl("rect", { x: x + 11, y: y + 4.5, width: w - 16, height: 3, rx: 1.5, fill: "#cbd5e1", opacity: 0.7 }));
+        svg.appendChild(svgEl("rect", { x: x + 5, y: y + 11, width: w - 12, height: 2.2, rx: 1, fill: "#94a3b8", opacity: 0.45 }));
+      }
+      // Bottom synthesis bar
+      svg.appendChild(svgEl("rect", { x: 6, y: 70, width: 138, height: 9, rx: 2.5, fill: "#2f2a15", stroke: "#eab308", "stroke-width": 1 }));
+    } else if (layoutKey === "radial") {
+      const cx = 75;
+      const cy = 42;
+      const nodes = [
+        [24, 15, "#FFD400"], [75, 11, "#F19837"], [126, 15, "#5FB236"],
+        [24, 69, "#2EA8E5"], [75, 73, "#A28AE5"], [126, 69, "#E56EEE"],
+      ];
+      for (const [nx, ny, c] of nodes) {
+        svg.appendChild(svgEl("line", { x1: cx, y1: cy, x2: nx, y2: ny, stroke: c, "stroke-width": 1.2, opacity: 0.65 }));
+      }
+      for (const [nx, ny, c] of nodes) {
+        svg.appendChild(svgEl("rect", { x: nx - 18, y: ny - 8, width: 36, height: 16, rx: 3.5, fill: "#1e2634", stroke: c, "stroke-width": 1.2 }));
+        svg.appendChild(svgEl("circle", { cx: nx - 12, cy: ny, r: 2.2, fill: c }));
+        svg.appendChild(svgEl("rect", { x: nx - 7, y: ny - 1.5, width: 20, height: 3, rx: 1.2, fill: "#cbd5e1", opacity: 0.75 }));
+      }
+      // Central hub
+      svg.appendChild(svgEl("rect", { x: cx - 22, y: cy - 11, width: 44, height: 22, rx: 6, fill: "#1e3a5f", stroke: "#38bdf8", "stroke-width": 1.6 }));
+      svg.appendChild(svgEl("rect", { x: cx - 14, y: cy - 2, width: 28, height: 4, rx: 2, fill: "#e0f2fe" }));
+    } else {
+      // Research Flow (left-to-right pipeline)
+      svg.appendChild(svgEl("rect", { x: 6, y: 5, width: 138, height: 11, rx: 3, fill: "#263449", stroke: "#60a5fa", "stroke-width": 1 }));
+      const cols = [
+        [6, "#999999"], [42, "#2EA8E5"], [78, "#5FB236"], [114, "#E56EEE"],
+      ];
+      for (let i = 0; i < cols.length; i++) {
+        const [x, c] = cols[i];
+        svg.appendChild(svgEl("rect", { x, y: 22, width: 30, height: 41, rx: 3, fill: "#1e2634", stroke: c, "stroke-width": 1.2 }));
+        svg.appendChild(svgEl("circle", { cx: x + 6, cy: 28, r: 2.3, fill: c }));
+        svg.appendChild(svgEl("rect", { x: x + 10, y: 26.5, width: 16, height: 3, rx: 1, fill: "#cbd5e1", opacity: 0.75 }));
+        svg.appendChild(svgEl("rect", { x: x + 4, y: 35, width: 22, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.5 }));
+        svg.appendChild(svgEl("rect", { x: x + 4, y: 42, width: 19, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.45 }));
+        svg.appendChild(svgEl("rect", { x: x + 4, y: 49, width: 21, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.4 }));
+        if (i < cols.length - 1) {
+          const ax = x + 31;
+          svg.appendChild(svgEl("line", { x1: ax, y1: 42, x2: ax + 9, y2: 42, stroke: "#38bdf8", "stroke-width": 1.4 }));
+          svg.appendChild(svgEl("polygon", { points: `${ax + 10},42 ${ax + 6},39.5 ${ax + 6},44.5`, fill: "#38bdf8" }));
+        }
+      }
+      svg.appendChild(svgEl("rect", { x: 6, y: 68, width: 138, height: 11, rx: 2.5, fill: "#2f2a15", stroke: "#eab308", "stroke-width": 1 }));
+    }
+    return svg;
+  }
+
+  function initLayoutPreviewPopover(selLayout) {
+    const field = el("tpt-layout-field");
+    const pop = el("tpt-layout-popover");
+    const eyeBtn = el("tpt-layout-preview-btn");
+    if (!field || !pop) return;
+
+    const specs = [
+      { key: "bento", name: "Scholarly Bento", desc: "Structured multi-column grid of color-coded cards. Best for fast scanning & balanced summaries." },
+      { key: "radial", name: "Concept Hub", desc: "Central thesis node radiating spokes to evidence clusters. Best for theory & conceptual mapping." },
+      { key: "flow", name: "Research Flow", desc: "Left-to-right pipeline (Context → Methods → Findings → Gaps). Best for empirical studies." },
+    ];
+
+    let hideTimer = null;
+    const renderPopover = () => {
+      const cur = getMenuValue(selLayout, "bento");
+      while (pop.firstChild) pop.removeChild(pop.firstChild);
+      const hdr = document.createElementNS(NS, "div");
+      hdr.className = "tpt-layout-pop-title";
+      const tSpan = document.createElementNS(NS, "span");
+      tSpan.textContent = "Visual Book Diagram Layouts (click any style to select)";
+      hdr.appendChild(tSpan);
+      pop.appendChild(hdr);
+
+      const grid = document.createElementNS(NS, "div");
+      grid.className = "tpt-layout-pop-grid";
+      for (const sp of specs) {
+        const card = document.createElementNS(NS, "div");
+        card.className = "tpt-layout-card" + (sp.key === cur ? " is-selected" : "");
+        card.appendChild(buildLayoutSchematicSVG(sp.key));
+        const nm = document.createElementNS(NS, "div");
+        nm.className = "tpt-layout-card-name";
+        nm.textContent = (sp.key === cur ? "✓ " : "") + sp.name;
+        card.appendChild(nm);
+        const ds = document.createElementNS(NS, "div");
+        ds.className = "tpt-layout-card-desc";
+        ds.textContent = sp.desc;
+        card.appendChild(ds);
+        card.addEventListener("click", () => {
+          if (running) return;
+          setMenuValue(selLayout, sp.key);
+          renderPopover();
+          pop.hidden = true;
+        });
+        grid.appendChild(card);
+      }
+      pop.appendChild(grid);
+    };
+
+    const showPop = () => {
+      if (hideTimer) {
+        window.clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+      renderPopover();
+      pop.hidden = false;
+    };
+    const scheduleHide = () => {
+      if (hideTimer) window.clearTimeout(hideTimer);
+      hideTimer = window.setTimeout(() => {
+        pop.hidden = true;
+      }, 180);
+    };
+
+    field.addEventListener("mouseenter", showPop);
+    field.addEventListener("mouseleave", scheduleHide);
+    pop.addEventListener("mouseenter", showPop);
+    pop.addEventListener("mouseleave", scheduleHide);
+    if (eyeBtn) {
+      eyeBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (pop.hidden) showPop();
+        else pop.hidden = true;
+      });
+    }
+    if (selLayout) {
+      selLayout.addEventListener("command", () => { if (!pop.hidden) renderPopover(); });
+      selLayout.addEventListener("change", () => { if (!pop.hidden) renderPopover(); });
+    }
+  }
+
+  function setOverallProgress(pct) {
+    const fill = el("tpt-batch-prog-fill");
+    if (fill) {
+      const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+      fill.style.width = `${clamped}%`;
+    }
+  }
+
+  function setCompletionVisual(kind, bannerText) {
+    const panel = el("tpt-batch-progress-panel");
+    const banner = el("tpt-batch-complete-banner");
+    const badge = el("tpt-batch-complete-badge");
+    const txt = el("tpt-batch-complete-text");
+    if (!panel) return;
+    panel.classList.remove("is-complete-ok", "is-complete-warn");
+    if (!kind) {
+      if (banner) banner.hidden = true;
+      return;
+    }
+    panel.classList.add(kind === "ok" ? "is-complete-ok" : "is-complete-warn");
+    if (banner) banner.hidden = false;
+    if (badge) badge.textContent = kind === "ok" ? "✅ COMPLETE" : "⚠️ FINISHED WITH ISSUES";
+    if (txt) txt.textContent = bannerText || "";
   }
 
   function renderObjectivesList(profiles, { autoSelectNew = false, prevIds = null } = {}) {
@@ -331,12 +539,16 @@ window.TaxonomyTriageBatch = (function () {
       const n = el(id);
       if (n) n.disabled = disabled;
     }
-    const cfg = el("tpt-batch-config");
-    if (cfg) {
-      cfg.querySelectorAll("input[type='checkbox']").forEach((cb) => {
-        cb.disabled = disabled;
-      });
+    for (const panelId of ["tpt-batch-scope", "tpt-batch-config"]) {
+      const panel = el(panelId);
+      if (panel) {
+        panel.querySelectorAll("input[type='checkbox']").forEach((cb) => {
+          cb.disabled = disabled;
+        });
+      }
     }
+    const singlePrevBtn = el("tpt-batch-single-preview");
+    if (singlePrevBtn) singlePrevBtn.disabled = disabled;
     for (const r of rows) {
       if (r.cbEl) r.cbEl.disabled = disabled;
     }
@@ -412,9 +624,10 @@ window.TaxonomyTriageBatch = (function () {
       r.auditBtnEl.hidden = true;
       return;
     }
+    const healthy = isAuditHealthy(audit);
     r.auditBtnEl.hidden = false;
-    r.auditBtnEl.textContent = audit.summaryBadge || (audit.ok ? "✅ Healthy" : "⚠️ Checks");
-    r.auditBtnEl.className = "tpt-mini-btn " + (audit.ok ? "tpt-audit-ok" : "tpt-audit-warn");
+    r.auditBtnEl.textContent = audit.summaryBadge || (healthy ? "✅ Healthy" : "⚠️ Checks");
+    r.auditBtnEl.className = "tpt-mini-btn " + (healthy ? "tpt-audit-ok" : "tpt-audit-warn");
     r.auditBtnEl.title = formatAuditDetails(r.target.title || "PDF", audit);
   }
 
@@ -433,8 +646,9 @@ window.TaxonomyTriageBatch = (function () {
     if (r.errBtnEl) {
       r.errBtnEl.hidden = state !== "error";
     }
-    if (r.progEl && pct != null) {
-      r.progEl.value = Math.max(0, Math.min(100, Math.round(pct)));
+    if (r.progFillEl && pct != null) {
+      const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+      r.progFillEl.style.width = `${clamped}%`;
     }
   }
 
@@ -516,6 +730,7 @@ window.TaxonomyTriageBatch = (function () {
       setRowState(r, "queued", "⏳ Queued", "", 0);
     }
 
+    setCompletionVisual(null, "");
     setControlsDisabled(true);
     const btnStart = el("tpt-batch-start");
     const btnResynth = el("tpt-batch-resynth");
@@ -523,7 +738,6 @@ window.TaxonomyTriageBatch = (function () {
     const btnStop = el("tpt-batch-stop");
     const btnRetry = el("tpt-batch-retry");
     const btnExportReport = el("tpt-batch-export-report");
-    const progBar = el("tpt-batch-progress");
     if (btnStart) btnStart.disabled = true;
     if (btnResynth) btnResynth.disabled = true;
     if (btnPause) {
@@ -533,7 +747,7 @@ window.TaxonomyTriageBatch = (function () {
     if (btnStop) btnStop.hidden = false;
     if (btnRetry) btnRetry.hidden = true;
     if (btnExportReport) btnExportReport.hidden = true;
-    if (progBar) progBar.value = 0;
+    setOverallProgress(0);
 
     const effPdf = !!el("tpt-batch-pdf")?.checked;
     const effSvg = !!el("tpt-batch-svg")?.checked;
@@ -580,7 +794,7 @@ window.TaxonomyTriageBatch = (function () {
             skipped: 0,
           });
           updateTotalsUI();
-          if (progBar) progBar.value = Math.round(((i + 1) / queue.length) * 100);
+          setOverallProgress(Math.round(((i + 1) / queue.length) * 100));
           continue;
         }
 
@@ -609,7 +823,7 @@ window.TaxonomyTriageBatch = (function () {
               const detailTxt = info.detail || "";
               setRowState(r, "running", statusTxt, detailTxt, pct);
               const overallPct = Math.min(99, Math.round(((i + pct / 100) / queue.length) * 100));
-              if (progBar) progBar.value = overallPct;
+              setOverallProgress(overallPct);
               setWinTitle(`[${idxLabel} · ${overallPct}%] Taxonomy PDF Triage — Batch Queue`);
               if (stLine && phase) {
                 stLine.textContent = `Processing ${idxLabel}: ${r.target.title} — ${detailTxt || statusTxt}`;
@@ -731,7 +945,7 @@ window.TaxonomyTriageBatch = (function () {
         }
 
         updateTotalsUI();
-        if (progBar) progBar.value = Math.round(((i + 1) / queue.length) * 100);
+        setOverallProgress(Math.round(((i + 1) / queue.length) * 100));
 
         if (!cancelled && mode !== "offline-visuals" && delayMs > 0 && i < queue.length - 1) {
           const st = el("tpt-batch-status-line");
@@ -821,6 +1035,23 @@ window.TaxonomyTriageBatch = (function () {
           ? `Stopped after ${totals.done}/${totals.total} PDF(s) — ${totals.highlights} highlights, ${totals.notes} notes, ${totals.visuals} visuals, ${totals.errors} errors.${reportSuffix}`
           : `Batch complete (${totals.done}/${totals.total}) — ${totals.highlights} highlights, ${totals.notes} notes, ${totals.visuals} visuals, ${totals.skipped} skipped, ${totals.errors} errors.${reportSuffix}`;
       }
+      if (!cancelled && processedCount > 0) {
+        if (totals.errors === 0) {
+          const hlPart =
+            mode === "resynthesize-objectives"
+              ? `${totalVerified} highlights reused`
+              : `${totals.highlights} highlights`;
+          setCompletionVisual(
+            "ok",
+            `${totals.done}/${totals.total} PDF${totals.total === 1 ? "" : "s"} finished · ${hlPart} · ${totals.notes} note${totals.notes === 1 ? "" : "s"} · ${totals.visuals} visual${totals.visuals === 1 ? "" : "s"}`
+          );
+        } else {
+          setCompletionVisual(
+            "warn",
+            `${totals.done - totals.errors}/${totals.total} succeeded · ${totals.errors} error${totals.errors === 1 ? "" : "s"} (click Details… on red rows)`
+          );
+        }
+      }
       io.summary = Object.assign({ cancelled, reportNote: savedReportNoteInfo }, totals);
     }
   }
@@ -840,12 +1071,41 @@ window.TaxonomyTriageBatch = (function () {
     }
     setWinTitle(io.title ? `${io.title} — Taxonomy PDF Triage` : "Taxonomy PDF Triage — Batch Queue");
 
-    // Live Provider & Model Switcher
+    // Live Provider & Model Switcher (auto-fetches local Ollama models so only installed models appear)
     const selProv = el("tpt-batch-provider");
     const selModel = el("tpt-batch-model-sel");
     const btnFetchModels = el("tpt-batch-fetch-models");
     const selDelay = el("tpt-batch-delay");
     if (io.providerState) populateModelMenu(io.providerState);
+
+    const fetchAndPopulateModels = async ({ silent = false } = {}) => {
+      if (running || typeof io.onFetchModels !== "function") return;
+      const stLine = el("tpt-batch-status-line");
+      if (btnFetchModels) btnFetchModels.disabled = true;
+      if (!silent && stLine) stLine.textContent = "Fetching live models from active provider…";
+      try {
+        const list = await io.onFetchModels();
+        const prov = (io.providerState && io.providerState.provider) || getMenuValue(selProv, "gemini");
+        fetchedModelsByProvider[prov] = Array.isArray(list) ? list : [];
+        populateModelMenu(io.providerState || { provider: prov, model: getMenuValue(selModel, "") });
+        const isLocal = Boolean(io.providerState && io.providerState.isLocal);
+        if (!silent && stLine) {
+          if (isLocal && fetchedModelsByProvider[prov].length <= 1) {
+            stLine.textContent = `Found ${fetchedModelsByProvider[prov].length} local model(s). Local Ollama only lists models pulled on this machine — run "ollama pull <model>" in terminal to add more.`;
+          } else {
+            stLine.textContent = `Loaded ${fetchedModelsByProvider[prov].length} live model(s) for ${prov}.`;
+          }
+        }
+      } catch (e) {
+        if (!silent && stLine) stLine.textContent = `Fetch models failed: ${e.message || e}`;
+      } finally {
+        if (btnFetchModels) btnFetchModels.disabled = false;
+      }
+    };
+
+    if (io.providerState && io.providerState.provider === "openai" && io.providerState.isLocal) {
+      fetchAndPopulateModels({ silent: true });
+    }
 
     if (selProv && typeof io.onSwitchProviderModel === "function") {
       const onProvChange = () => {
@@ -856,6 +1116,9 @@ window.TaxonomyTriageBatch = (function () {
         if (selDelay) setMenuValue(selDelay, st.isLocal ? "0" : "2000");
         const stLine = el("tpt-batch-status-line");
         if (stLine) stLine.textContent = `Switched active provider to ${st.provider} · ${st.model}.`;
+        if (st.provider === "openai" && st.isLocal) {
+          fetchAndPopulateModels({ silent: true });
+        }
       };
       selProv.addEventListener("command", onProvChange);
       selProv.addEventListener("change", onProvChange);
@@ -875,30 +1138,14 @@ window.TaxonomyTriageBatch = (function () {
       selModel.addEventListener("change", onModelChange);
     }
     if (btnFetchModels && typeof io.onFetchModels === "function") {
-      btnFetchModels.addEventListener("click", async () => {
-        if (running) return;
-        const stLine = el("tpt-batch-status-line");
-        btnFetchModels.disabled = true;
-        if (stLine) stLine.textContent = "Fetching live models from active provider…";
-        try {
-          const list = await io.onFetchModels();
-          const prov = (io.providerState && io.providerState.provider) || getMenuValue(selProv, "gemini");
-          fetchedModelsByProvider[prov] = Array.isArray(list) ? list : [];
-          populateModelMenu(io.providerState || { provider: prov, model: getMenuValue(selModel, "") });
-          const isLocal = Boolean(io.providerState && io.providerState.isLocal);
-          if (stLine) {
-            if (isLocal && fetchedModelsByProvider[prov].length <= 1) {
-              stLine.textContent = `Found ${fetchedModelsByProvider[prov].length} local model(s). Local Ollama only lists models pulled on this machine — run "ollama pull <model>" in terminal to add more.`;
-            } else {
-              stLine.textContent = `Loaded ${fetchedModelsByProvider[prov].length} live model(s) for ${prov}.`;
-            }
-          }
-        } catch (e) {
-          if (stLine) stLine.textContent = `Fetch models failed: ${e.message || e}`;
-        } finally {
-          btnFetchModels.disabled = false;
-        }
+      btnFetchModels.addEventListener("click", () => {
+        fetchAndPopulateModels({ silent: false });
       });
+    }
+
+    const btnQuickStart = el("tpt-batch-quickstart");
+    if (btnQuickStart && typeof io.onShowQuickStart === "function") {
+      btnQuickStart.addEventListener("click", () => io.onShowQuickStart(window));
     }
 
     const selMode = el("tpt-batch-mode");
@@ -1045,11 +1292,12 @@ window.TaxonomyTriageBatch = (function () {
 
         const bottom = document.createElementNS(NS, "div");
         bottom.className = "tpt-brow-bottom";
-        const progEl = document.createElementNS(NS, "progress");
-        progEl.className = "tpt-brow-prog";
-        progEl.max = 100;
-        progEl.value = 0;
-        bottom.appendChild(progEl);
+        const progTrack = document.createElementNS(NS, "div");
+        progTrack.className = "tpt-brow-bar-track";
+        const progFillEl = document.createElementNS(NS, "div");
+        progFillEl.className = "tpt-brow-bar-fill";
+        progTrack.appendChild(progFillEl);
+        bottom.appendChild(progTrack);
         const detailEl = document.createElementNS(NS, "span");
         detailEl.className = "tpt-brow-detail";
         detailEl.textContent = "";
@@ -1071,7 +1319,7 @@ window.TaxonomyTriageBatch = (function () {
           auditBtnEl,
           statusEl,
           errBtnEl,
-          progEl,
+          progFillEl,
           detailEl,
         };
         auditBtnEl.addEventListener("click", () => showRowAuditDetails(rec));
@@ -1186,7 +1434,18 @@ window.TaxonomyTriageBatch = (function () {
         const triagedRows = rows.filter((r) => r.checked && r.target.alreadyTriaged);
         if (!triagedRows.length) return;
         if (selMode) setMenuValue(selMode, "resynthesize-objectives");
-        syncModeUI();
+        const btnSinglePreview = el("tpt-batch-single-preview");
+    if (btnSinglePreview && typeof io.onSingleInteractivePreview === "function") {
+      btnSinglePreview.hidden = false;
+      btnSinglePreview.addEventListener("click", () => {
+        if (running) return;
+        io.onSingleInteractivePreview(window);
+      });
+    }
+
+    initLayoutPreviewPopover(selLayout);
+
+    syncModeUI();
         runBatch(triagedRows);
       });
     }
@@ -1246,6 +1505,17 @@ window.TaxonomyTriageBatch = (function () {
       paused = false;
       if (timerId) window.clearInterval(timerId);
     });
+
+    const btnSinglePreview = el("tpt-batch-single-preview");
+    if (btnSinglePreview && typeof io.onSingleInteractivePreview === "function") {
+      btnSinglePreview.hidden = false;
+      btnSinglePreview.addEventListener("click", () => {
+        if (running) return;
+        io.onSingleInteractivePreview(window);
+      });
+    }
+
+    initLayoutPreviewPopover(selLayout);
 
     syncModeUI();
     totals.total = targets.length;

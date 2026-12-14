@@ -25,13 +25,17 @@ window.TaxonomyTriagePreview = {
     if (skipEl) skipEl.textContent = String(skippedCount);
     const audit = io.audit || plan.audit || null;
     if (auditBtn && audit) {
+      const healthy = audit.ok === true || audit.status === "healthy";
+      const bodyCov = audit.bodyCovered ?? audit.coveredBodyPages ?? 0;
+      const covPct = Math.round(audit.bodyCoveragePct ?? audit.coveragePct ?? 0);
+      const maxGap = audit.maxGap ?? audit.longestGapPages ?? 0;
       auditBtn.hidden = false;
-      auditBtn.textContent = audit.summaryBadge || (audit.ok ? "✅ Healthy" : "⚠️ Checks");
-      auditBtn.className = "tpt-pill tpt-audit-pill " + (audit.ok ? "tpt-audit-ok" : "tpt-audit-warn");
+      auditBtn.textContent = audit.summaryBadge || (healthy ? "✅ Healthy" : "⚠️ Checks");
+      auditBtn.className = "tpt-pill tpt-audit-pill " + (healthy ? "tpt-audit-ok" : "tpt-audit-warn");
       const lines = [
-        `Status: ${audit.summaryBadge || (audit.ok ? "✅ Healthy" : "⚠️ Checks flagged")}`,
+        `Status: ${audit.summaryBadge || (healthy ? "✅ Healthy" : "⚠️ Checks flagged")}`,
         `Verified: ${audit.verified || 0} · Skipped: ${audit.skipped || 0} · Precision: ${audit.precisionPct != null ? audit.precisionPct + "%" : "n/a"}`,
-        audit.bodyPages > 0 ? `Body Coverage: ${audit.coveredBodyPages || 0}/${audit.bodyPages} (${audit.coveragePct}%) · Max Gap: ${audit.longestGapPages || 0}p` : "",
+        audit.bodyPages > 0 ? `Body Coverage: ${bodyCov}/${audit.bodyPages} (${covPct}%) · Max Gap: ${maxGap}p` : "",
         audit.autoHealedChunks > 0 ? `Auto-Healed Thin Chunks: ${audit.autoHealedChunks}` : "",
         ...(Array.isArray(audit.warnings) && audit.warnings.length
           ? ["", "Flags:", ...audit.warnings.map((w) => `• [${w.severity || "warn"}] ${w.message}`)]
