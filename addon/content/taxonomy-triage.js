@@ -2193,7 +2193,7 @@
     };
   }
 
-  function openObjectivesDialog({ parentWin = null, modal = true, onDone = null } = {}) {
+  function openObjectivesDialog({ parentWin = null, modal = false, onDone = null, onChanged = null } = {}) {
     const win = parentWin || Zotero.getMainWindow();
     const io = {
       api: Zotero.TaxonomyTriage?.api || null,
@@ -2202,13 +2202,82 @@
       Components,
       getSelectedItems: () => getSelectedItemsFallback(),
       onDone,
+      onChanged,
     };
-    const features = "chrome,dialog,dependent,centerscreen,resizable,width=900,height=800" + (modal ? ",modal" : "");
+    const features = "chrome,dialog,dependent,centerscreen,resizable,width=920,height=800" + (modal ? ",modal" : "");
     const dlg = win.openDialog("chrome://taxonomy-triage/content/objectives.xhtml", "tpt-objectives-editor", features, io);
     try {
       dlg?.focus?.();
     } catch (_) {}
     return modal ? getResearchProfiles() : { io, window: dlg };
+  }
+
+  function openContextSourcePicker({
+    parentWin = null,
+    objectiveName = "",
+    existingKeys = [],
+    initialQuery = "",
+    onAttachKeys = null,
+    modal = false,
+  } = {}) {
+    const win = parentWin || Zotero.getMainWindow();
+    const io = {
+      objectiveName: String(objectiveName || ""),
+      existingKeys: Array.isArray(existingKeys) ? existingKeys.slice() : [],
+      initialQuery: String(initialQuery || ""),
+      onSearch: async (q) => searchLibrarySources(q, { limit: 60 }),
+      onAttachKeys: async (keys) => (typeof onAttachKeys === "function" ? onAttachKeys(keys) : { added: 0, updated: 0, attachedKeys: [] }),
+    };
+    const features = "chrome,dialog,dependent,centerscreen,resizable,width=780,height=640" + (modal ? ",modal" : "");
+    const dlg = win.openDialog(
+      "chrome://taxonomy-triage/content/source-picker.xhtml",
+      "tpt-source-picker",
+      features,
+      io
+    );
+    try {
+      dlg?.focus?.();
+    } catch (_) {}
+    return { io, window: dlg };
+  }
+
+  async function resolveDroppedZoteroPDFs({ itemIDs = [], collectionIDs = [] } = {}) {
+    const collectedItems = [];
+    const seenIds = new Set();
+    const pushItem = (it) => {
+      if (!it || !it.id || seenIds.has(it.id)) return;
+      seenIds.add(it.id);
+      collectedItems.push(it);
+    };
+
+    const numItemIDs = (Array.isArray(itemIDs) ? itemIDs : [])
+      .map((x) => Number(x))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (numItemIDs.length) {
+      const fetched = await Zotero.Items.getAsync(numItemIDs);
+      for (const it of Array.isArray(fetched) ? fetched : [fetched]) {
+        pushItem(it);
+      }
+    }
+
+    const numColIDs = (Array.isArray(collectionIDs) ? collectionIDs : [])
+      .map((x) => Number(x))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    for (const cid of numColIDs) {
+      try {
+        const col = await Zotero.Collections.getAsync(cid);
+        if (col && typeof col.getChildItems === "function") {
+          for (const it of col.getChildItems(false)) {
+            pushItem(it);
+          }
+        }
+      } catch (e) {
+        logError(e);
+      }
+    }
+
+    if (!collectedItems.length) return [];
+    return resolveTargetPDFs(collectedItems);
   }
 
   function openPreview(plan, taxonomy, { modal = true, att = null } = {}) {
@@ -2384,7 +2453,15 @@
       activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
       onShowGuide: (parentWin) => showObjectivesGuide(parentWin),
       onShowQuickStart: (parentWin) => showQuickStartGuide(parentWin),
-      onManageObjectives: (parentWin) => openObjectivesDialog({ parentWin, modal: true }),
+      onManageObjectives: (parentWin, onChanged) =>
+        openObjectivesDialog({
+          parentWin,
+          modal: false,
+          onChanged,
+          onDone: onChanged,
+        }),
+      onResolveDroppedTargets: async ({ itemIDs, collectionIDs }) =>
+        resolveDroppedZoteroPDFs({ itemIDs, collectionIDs }),
       onSingleInteractivePreview:
         targets.length === 1 && targets[0] && targets[0].att
           ? (parentWin) => {
@@ -3302,6 +3379,8 @@
       runInteractiveClearAllTriage,
       openPreview,
       openObjectivesDialog,
+      openContextSourcePicker,
+      resolveDroppedZoteroPDFs,
       openBatchDialog,
       openSinglePdfWorkspace,
       showQuickStartGuide,

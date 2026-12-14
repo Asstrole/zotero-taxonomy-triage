@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.7.2 — 2026-12-14
+
+- **Single-Dialog Live Multi-Select Zotero Context Source Picker (`source-picker.xhtml`):**
+  - Replaced the old two-dialog prompt + fixed-height dropdown inside Research Objectives and Settings with a sleek, resizable frosted-glass **Live Search & Multi-Select Source Picker**.
+  - Dragging the bottom edge of the window smoothly expands the results list; type in the live search bar tucked above the list (with `All / 📚 Articles / 📝 Notes` filter pills) to query and refine searches continuously without reopening.
+  - Supports **Click**, **`Ctrl/Cmd+Click`**, **`Shift+Click`** range selection, **`Double-Click`** instant attach, and a stay-open **`+ Add Selected (N)`** button (marking attached sources live with emerald `✓ Attached` badges) plus **`Add & Close`** and **`Done`**.
+  - Upgraded **`+ Attach Selected Zotero Item(s)`** to attach all currently selected Zotero items in one click.
+- **Drag & Drop From Zotero Library Into Unified Triage Workspace & Research Objectives:**
+  - Drag one or more **items, PDFs, or entire collections** directly from Zotero's main window behind the open **Triage Workspace** onto the Queue list (with a clear inline drop hint, glowing drop overlay, automatic duplicate skipping, and hover `×` row removal).
+  - Opened **Research Objectives** non-modally with live sync back to the open Triage Workspace, and enabled dragging Zotero articles or notes directly onto any Objective card to attach them as Context Sources.
+
 ## v1.7.1 — 2026-12-14
 
 - **Audit Hardening (`triage-core.js`, byte-identical with Obsidian `1.7.1`):**

@@ -108,6 +108,12 @@ window, #tpt-obj-root {
   background: rgba(17, 24, 32, 0.65);
 }
 
+.tpt-profile-card.is-drop-active {
+  border: 1.5px dashed rgba(56, 189, 248, 0.85);
+  background: rgba(14, 116, 144, 0.2);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
 .tpt-profile-head {
   display: flex;
   flex-wrap: wrap;

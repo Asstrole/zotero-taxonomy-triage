@@ -35,6 +35,64 @@ window.TaxonomyTriageObjectives = (function () {
     node.hidden = !msg;
   }
 
+  function saveProfiles(nextProfiles, activeId) {
+    const api = getApi();
+    if (!api) return;
+    if (activeId !== undefined) api.setResearchProfiles(nextProfiles, activeId);
+    else api.setResearchProfiles(nextProfiles);
+    if (io && typeof io.onChanged === "function") {
+      try {
+        io.onChanged(api.getResearchProfiles());
+      } catch (_) {}
+    }
+  }
+
+  function parseZoteroIdList(raw) {
+    return String(raw || "")
+      .split(/[,\s]+/)
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isFinite(n) && n > 0);
+  }
+
+  async function attachZoteroItemsToProfile(profileId, itemOrKeys) {
+    const api = getApi();
+    const z = getZotero();
+    if (!api) return { added: 0, updated: 0, attachedKeys: [] };
+    const latest = api.getResearchProfiles();
+    const target = latest.find((p) => p.id === profileId);
+    if (!target) return { added: 0, updated: 0, attachedKeys: [] };
+    const list = Array.isArray(target.sources) ? target.sources : (target.sources = []);
+    let added = 0;
+    let updated = 0;
+    const attachedKeys = [];
+    for (const ref of Array.isArray(itemOrKeys) ? itemOrKeys : []) {
+      let itemRef = ref;
+      if (typeof ref === "number" && z?.Items?.getAsync) {
+        itemRef = await z.Items.getAsync(ref);
+      }
+      if (!itemRef) continue;
+      if (typeof itemRef === "object" && itemRef.isAttachment?.() && itemRef.parentID && z?.Items?.getAsync) {
+        const parent = await z.Items.getAsync(itemRef.parentID);
+        if (parent) itemRef = parent;
+      }
+      if (typeof itemRef === "object" && itemRef.isAnnotation?.()) continue;
+      const ctx = await api.extractZoteroItemContext(itemRef);
+      if (!ctx) continue;
+      const existing = list.find((s) => s.key === ctx.key);
+      if (existing) {
+        Object.assign(existing, ctx);
+        updated++;
+      } else {
+        list.push(ctx);
+        added++;
+      }
+      attachedKeys.push(ctx.key);
+    }
+    saveProfiles(latest);
+    renderCards();
+    return { added, updated, attachedKeys, targetName: target.name };
+  }
+
   function updateArchivedToggle(profiles) {
     const archivedCount = (profiles || []).filter((p) => p && p.archived).length;
     const lbl = el("tpt-obj-archived-label");
@@ -87,7 +145,7 @@ window.TaxonomyTriageObjectives = (function () {
         : "Include this objective during triage & synthesis";
       enCb.addEventListener("change", () => {
         profiles[idx].enabled = enCb.checked;
-        api.setResearchProfiles(profiles);
+        saveProfiles(profiles);
       });
       head.appendChild(enCb);
 
@@ -97,7 +155,7 @@ window.TaxonomyTriageObjectives = (function () {
       colInp.title = "Block accent color in Summary Notes & Visual Books";
       colInp.addEventListener("change", () => {
         profiles[idx].color = colInp.value.toUpperCase();
-        api.setResearchProfiles(profiles);
+        saveProfiles(profiles);
       });
       head.appendChild(colInp);
 
@@ -107,7 +165,7 @@ window.TaxonomyTriageObjectives = (function () {
       nameInp.value = prof.name || "";
       nameInp.addEventListener("change", () => {
         profiles[idx].name = nameInp.value.trim() || `Project ${idx + 1}`;
-        api.setResearchProfiles(profiles);
+        saveProfiles(profiles);
       });
       head.appendChild(nameInp);
 
@@ -142,7 +200,7 @@ window.TaxonomyTriageObjectives = (function () {
         clone.archived = false;
         clone.enabled = true;
         profiles.splice(idx + 1, 0, clone);
-        api.setResearchProfiles(profiles);
+        saveProfiles(profiles);
         renderCards();
         setStatus(`Duplicated "${prof.name}".`);
       });
@@ -159,7 +217,7 @@ window.TaxonomyTriageObjectives = (function () {
         const nextArch = !prof.archived;
         profiles[idx].archived = nextArch;
         profiles[idx].enabled = !nextArch;
-        api.setResearchProfiles(profiles);
+        saveProfiles(profiles);
         renderCards();
         setStatus(nextArch ? `Archived "${prof.name}".` : `Restored "${prof.name}" to active objectives.`);
       });
@@ -172,7 +230,7 @@ window.TaxonomyTriageObjectives = (function () {
       delBtn.title = "Permanently remove this Research Objective card (use Archive instead if you want to reuse it later)";
       delBtn.addEventListener("click", () => {
         profiles.splice(idx, 1);
-        api.setResearchProfiles(profiles);
+        saveProfiles(profiles);
         renderCards();
       });
       head.appendChild(delBtn);
@@ -189,7 +247,7 @@ window.TaxonomyTriageObjectives = (function () {
       objArea.value = prof.objective || "";
       objArea.addEventListener("change", () => {
         profiles[idx].objective = objArea.value.trim();
-        api.setResearchProfiles(profiles);
+        saveProfiles(profiles);
       });
       card.appendChild(objArea);
 
@@ -208,13 +266,13 @@ window.TaxonomyTriageObjectives = (function () {
         const parsed = core.parseLensLines(lensArea.value);
         profiles[idx].lensEntries = parsed;
         profiles[idx].lenses = parsed.map((l) => l.name);
-        api.setResearchProfiles(profiles);
+        saveProfiles(profiles);
       });
       card.appendChild(lensArea);
 
       const lblSrc = document.createElementNS(NS, "div");
       lblSrc.className = "tpt-profile-sublabel";
-      lblSrc.textContent = "Context sources (attach Zotero articles or notes to prime conceptual synthesis):";
+      lblSrc.textContent = "Context sources (drag & drop articles/notes from Zotero here, or use the buttons below):";
       card.appendChild(lblSrc);
 
       const srcWrap = document.createElementNS(NS, "div");
@@ -223,7 +281,7 @@ window.TaxonomyTriageObjectives = (function () {
       if (!sources.length) {
         const noneSpan = document.createElementNS(NS, "span");
         noneSpan.className = "tpt-hint";
-        noneSpan.textContent = "No Zotero items or notes attached yet.";
+        noneSpan.textContent = "📥 Drag & drop Zotero articles or notes onto this card, or click “+ Search Zotero Item / Note…” below.";
         srcWrap.appendChild(noneSpan);
       } else {
         sources.forEach((src, sIdx) => {
@@ -239,7 +297,7 @@ window.TaxonomyTriageObjectives = (function () {
           rm.title = "Remove context source";
           rm.addEventListener("click", () => {
             profiles[idx].sources.splice(sIdx, 1);
-            api.setResearchProfiles(profiles);
+            saveProfiles(profiles);
             renderCards();
           });
           chip.appendChild(rm);
@@ -248,18 +306,64 @@ window.TaxonomyTriageObjectives = (function () {
       }
       card.appendChild(srcWrap);
 
+      // Drag & drop Zotero items/notes straight onto any Objective card
+      let cardDragDepth = 0;
+      const canAcceptDrag = (ev) => {
+        const dt = ev.dataTransfer;
+        if (!dt) return false;
+        const types = Array.from(dt.types || []);
+        return types.includes("zotero/item") || types.includes("text/x-moz-url");
+      };
+      card.addEventListener("dragenter", (ev) => {
+        if (!canAcceptDrag(ev)) return;
+        ev.preventDefault();
+        cardDragDepth++;
+        card.classList.add("is-drop-active");
+      });
+      card.addEventListener("dragover", (ev) => {
+        if (!canAcceptDrag(ev)) return;
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
+        card.classList.add("is-drop-active");
+      });
+      card.addEventListener("dragleave", () => {
+        cardDragDepth = Math.max(0, cardDragDepth - 1);
+        if (cardDragDepth === 0) card.classList.remove("is-drop-active");
+      });
+      card.addEventListener("drop", async (ev) => {
+        if (!canAcceptDrag(ev)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        cardDragDepth = 0;
+        card.classList.remove("is-drop-active");
+        try {
+          const rawIds = ev.dataTransfer?.getData("zotero/item") || "";
+          const ids = parseZoteroIdList(rawIds);
+          if (!ids.length) return;
+          const res = await attachZoteroItemsToProfile(prof.id, ids);
+          if (res.added || res.updated) {
+            setStatus(
+              `📥 Attached ${res.added} new${res.updated ? ` (${res.updated} refreshed)` : ""} dropped source(s) to "${res.targetName || prof.name}".`
+            );
+          } else {
+            setStatus("Dropped items did not include attachable Zotero articles or notes.");
+          }
+        } catch (e) {
+          setStatus(`Drop failed: ${e.message || e}`);
+        }
+      });
+
       const actRow = document.createElementNS(NS, "div");
       actRow.className = "tpt-profile-actions";
 
       const btnSel = document.createElementNS(NS, "button");
       btnSel.type = "button";
       btnSel.className = "tpt-btn-attach-selected";
-      btnSel.textContent = "+ Attach Selected Zotero Item";
-      btnSel.title = "Attach whichever article or note is currently highlighted in Zotero's main library pane as background context for this objective";
+      btnSel.textContent = "+ Attach Selected Zotero Item(s)";
+      btnSel.title = "Attach all articles or notes currently selected in Zotero's main library pane as background context for this objective";
       btnSel.addEventListener("click", async () => {
         try {
           const z = getZotero();
-          const srv = getServices();
           const rawSel =
             (io && typeof io.getSelectedItems === "function" ? io.getSelectedItems() : null) ||
             (api && typeof api.getSelectedItems === "function" ? api.getSelectedItems() : null) ||
@@ -267,38 +371,15 @@ window.TaxonomyTriageObjectives = (function () {
             [];
           const sel = Array.isArray(rawSel) ? rawSel.filter((it) => it && !it.isAnnotation?.()) : [];
           if (!sel.length) {
-            setStatus("Select an article or note in Zotero's main library pane first (or use '+ Search Zotero Item / Note…').");
+            setStatus("Select one or more articles or notes in Zotero's main library pane first (or use '+ Search Zotero Item / Note…').");
             return;
           }
-          let targetItem = sel[0];
-          if (sel.length > 1 && srv?.prompt?.select) {
-            const labels = sel.map((it) => {
-              try {
-                return String(it.getField?.("title") || it.getDisplayTitle?.() || it.key || "Zotero Item").slice(0, 90);
-              } catch (_) {
-                return String(it.key || "Zotero Item");
-              }
-            });
-            const picked = { value: 0 };
-            const ok = srv.prompt.select(
-              window,
-              "Choose Selected Zotero Item",
-              `${sel.length} items are currently selected in Zotero. Pick which one to attach as framework context:`,
-              labels,
-              picked
+          const res = await attachZoteroItemsToProfile(prof.id, sel);
+          if (res.added || res.updated) {
+            setStatus(
+              `Attached ${res.added} new${res.updated ? ` (${res.updated} refreshed)` : ""} selected Zotero item(s) to "${res.targetName || prof.name}".`
             );
-            if (!ok || !sel[picked.value]) return;
-            targetItem = sel[picked.value];
           }
-          const ctx = await api.extractZoteroItemContext(targetItem);
-          if (!ctx) return;
-          const list = Array.isArray(profiles[idx].sources) ? profiles[idx].sources : (profiles[idx].sources = []);
-          const existing = list.find((s) => s.key === ctx.key);
-          if (existing) Object.assign(existing, ctx);
-          else list.push(ctx);
-          api.setResearchProfiles(profiles);
-          renderCards();
-          setStatus(`Attached "${ctx.title}" to "${profiles[idx].name}".`);
         } catch (e) {
           setStatus(`Attach failed: ${e.message || e}`);
         }
@@ -307,44 +388,30 @@ window.TaxonomyTriageObjectives = (function () {
 
       const btnSearch = document.createElementNS(NS, "button");
       btnSearch.type = "button";
+      btnSearch.className = "tpt-btn-search-sources";
       btnSearch.textContent = "+ Search Zotero Item / Note…";
-      btnSearch.title = "Search your Zotero library by author, title, year, or keyword to attach a foundational paper or note as context";
-      btnSearch.addEventListener("click", async () => {
+      btnSearch.title = "Open the live multi-select Zotero search picker to browse, Ctrl+Click, and attach multiple articles or notes without closing";
+      btnSearch.addEventListener("click", () => {
         try {
-          const srv = getServices();
-          const qObj = { value: "" };
-          const ok = srv.prompt.prompt(
-            window,
-            "Attach Zotero Article or Note",
-            "Enter author, title, year, or keyword (leave blank to browse selected & recent items):",
-            qObj,
-            null,
-            {}
-          );
-          if (!ok) return;
-          const hits = await api.searchLibrarySources(qObj.value.trim(), { limit: 30 });
-          if (!hits.length) {
-            setStatus(`No Zotero items or notes matched "${qObj.value.trim()}".`);
+          if (typeof api.openContextSourcePicker !== "function") {
+            setStatus("Source picker is unavailable.");
             return;
           }
-          const picked = { value: 0 };
-          const selOk = srv.prompt.select(
-            window,
-            "Select Zotero Context Source",
-            "Choose an article or note to attach as framework context:",
-            hits.map((h) => h.label),
-            picked
-          );
-          if (!selOk || !hits[picked.value]) return;
-          const ctx = await api.extractZoteroItemContext(hits[picked.value].key);
-          if (!ctx) return;
-          const list = Array.isArray(profiles[idx].sources) ? profiles[idx].sources : (profiles[idx].sources = []);
-          const existing = list.find((s) => s.key === ctx.key);
-          if (existing) Object.assign(existing, ctx);
-          else list.push(ctx);
-          api.setResearchProfiles(profiles);
-          renderCards();
-          setStatus(`Attached "${ctx.title}" to "${profiles[idx].name}".`);
+          const existingKeys = (prof.sources || []).map((s) => s.key).filter(Boolean);
+          api.openContextSourcePicker({
+            parentWin: window,
+            objectiveName: prof.name || "Research Objective",
+            existingKeys,
+            onAttachKeys: async (keys) => {
+              const res = await attachZoteroItemsToProfile(prof.id, keys);
+              if (res.added || res.updated) {
+                setStatus(
+                  `Attached ${res.added} new${res.updated ? ` (${res.updated} refreshed)` : ""} source(s) to "${res.targetName || prof.name}".`
+                );
+              }
+              return res;
+            },
+          });
         } catch (e) {
           setStatus(`Search failed: ${e.message || e}`);
         }
@@ -368,7 +435,7 @@ window.TaxonomyTriageObjectives = (function () {
           for (const ctx of found) {
             if (!list.some((s) => s.key === ctx.key)) list.push(ctx);
           }
-          api.setResearchProfiles(profiles);
+          saveProfiles(profiles);
           renderCards();
           setStatus(`Auto-attached ${found.length} matching Zotero source(s) to "${profiles[idx].name}".`);
         } catch (e) {
@@ -410,7 +477,7 @@ window.TaxonomyTriageObjectives = (function () {
       briefArea.value = prof.contextBrief || "";
       briefArea.addEventListener("change", () => {
         profiles[idx].contextBrief = briefArea.value.trim();
-        api.setResearchProfiles(profiles);
+        saveProfiles(profiles);
       });
       card.appendChild(briefArea);
 
@@ -496,7 +563,7 @@ window.TaxonomyTriageObjectives = (function () {
       lensEntries: [],
       lenses: [],
     });
-    api.setResearchProfiles(profiles, id);
+    saveProfiles(profiles, id);
     renderCards();
     setStatus("Added new Research Objective.");
   }
@@ -646,5 +713,5 @@ window.TaxonomyTriageObjectives = (function () {
     renderCards();
   }
 
-  return { init, renderCards, addObjective };
+  return { init, renderCards, addObjective, attachZoteroItemsToProfile };
 })();

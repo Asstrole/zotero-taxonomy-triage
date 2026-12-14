@@ -1,0 +1,377 @@
+/* Taxonomy PDF Triage — Live Multi-Select Zotero Context Source Picker */
+/* global window, document */
+"use strict";
+
+window.TaxonomyTriageSourcePicker = (function () {
+  const NS = "http://www.w3.org/1999/xhtml";
+
+  let io = null;
+  let allHits = [];
+  let visibleHits = [];
+  let selectedKeys = new Set();
+  let attachedKeys = new Set();
+  let activeKind = "all";
+  let lastAnchorIdx = -1;
+  let debounceTimer = null;
+  let searchSeq = 0;
+  let busyAttach = false;
+
+  function el(id) {
+    return document.getElementById(id);
+  }
+
+  function setStatus(msg, isError = false) {
+    const node = el("tpt-picker-status");
+    if (!node) return;
+    if (!msg) {
+      node.hidden = true;
+      node.textContent = "";
+      return;
+    }
+    node.hidden = false;
+    node.className = "tpt-picker-status" + (isError ? " is-error" : "");
+    node.textContent = String(msg);
+  }
+
+  function updateActionButtons() {
+    const n = selectedKeys.size;
+    const btnAdd = el("tpt-picker-add");
+    const btnAddClose = el("tpt-picker-add-close");
+    if (btnAdd) {
+      btnAdd.disabled = busyAttach || n === 0;
+      btnAdd.textContent = busyAttach
+        ? "Attaching…"
+        : n > 0
+        ? `+ Add Selected (${n})`
+        : "+ Add Selected";
+    }
+    if (btnAddClose) {
+      btnAddClose.disabled = busyAttach || n === 0;
+      btnAddClose.textContent = n > 0 ? `Add (${n}) & Close` : "Add & Close";
+    }
+  }
+
+  function updateCountLabel() {
+    const node = el("tpt-picker-count");
+    if (!node) return;
+    const q = String(el("tpt-picker-query")?.value || "").trim();
+    const selBit = selectedKeys.size > 0 ? ` · ${selectedKeys.size} selected` : "";
+    const attBit = attachedKeys.size > 0 ? ` · ${attachedKeys.size} attached` : "";
+    node.textContent = q
+      ? `${visibleHits.length} match${visibleHits.length === 1 ? "" : "es"}${selBit}${attBit}`
+      : `${visibleHits.length} selected & recent item${visibleHits.length === 1 ? "" : "s"}${selBit}${attBit}`;
+  }
+
+  function applyKindFilter() {
+    if (activeKind === "all") {
+      visibleHits = allHits.slice();
+    } else {
+      visibleHits = allHits.filter((h) => h.kind === activeKind);
+    }
+    lastAnchorIdx = -1;
+    renderList();
+  }
+
+  function renderList() {
+    const wrap = el("tpt-picker-list");
+    if (!wrap) return;
+    while (wrap.firstChild) wrap.removeChild(wrap.firstChild);
+
+    if (!visibleHits.length) {
+      const empty = document.createElementNS(NS, "div");
+      empty.className = "tpt-picker-empty";
+      const q = String(el("tpt-picker-query")?.value || "").trim();
+      empty.textContent = q
+        ? `No Zotero ${activeKind === "zotero-note" ? "notes" : activeKind === "zotero-item" ? "articles" : "articles or notes"} matched "${q}". Try a shorter author surname, year, or keyword.`
+        : "No recent Zotero items or notes found. Type an author, title, or keyword above to search.";
+      wrap.appendChild(empty);
+      updateCountLabel();
+      updateActionButtons();
+      return;
+    }
+
+    visibleHits.forEach((hit, idx) => {
+      const isSelected = selectedKeys.has(hit.key);
+      const isAttached = attachedKeys.has(hit.key);
+
+      const row = document.createElementNS(NS, "div");
+      row.className =
+        "tpt-pick-row" +
+        (isSelected ? " is-selected" : "") +
+        (isAttached ? " is-attached" : "");
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", isSelected ? "true" : "false");
+      row.dataset.key = hit.key;
+      row.title = hit.title || hit.label || "";
+
+      const cb = document.createElementNS(NS, "input");
+      cb.type = "checkbox";
+      cb.className = "tpt-pick-cb";
+      cb.checked = isSelected;
+      cb.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (cb.checked) selectedKeys.add(hit.key);
+        else selectedKeys.delete(hit.key);
+        lastAnchorIdx = idx;
+        syncRowStyles();
+      });
+      row.appendChild(cb);
+
+      const icon = document.createElementNS(NS, "span");
+      icon.className = "tpt-pick-icon";
+      icon.textContent = hit.kind === "zotero-note" ? "📝" : "📚";
+      row.appendChild(icon);
+
+      const body = document.createElementNS(NS, "div");
+      body.className = "tpt-pick-body";
+      const titleEl = document.createElementNS(NS, "div");
+      titleEl.className = "tpt-pick-title";
+      titleEl.textContent = hit.title || hit.label || hit.key;
+      body.appendChild(titleEl);
+
+      const metaBits = [];
+      metaBits.push(hit.kind === "zotero-note" ? "Zotero Note" : "Library Item");
+      if (hit.key) metaBits.push(`Key: ${hit.key}`);
+      const metaEl = document.createElementNS(NS, "div");
+      metaEl.className = "tpt-pick-meta";
+      metaEl.textContent = metaBits.join(" · ");
+      body.appendChild(metaEl);
+      row.appendChild(body);
+
+      if (String(hit.label || "").startsWith("★ [Selected]")) {
+        const selBadge = document.createElementNS(NS, "span");
+        selBadge.className = "tpt-pick-badge tpt-badge-selected-lib";
+        selBadge.textContent = "★ Selected";
+        row.appendChild(selBadge);
+      }
+
+      if (isAttached) {
+        const attBadge = document.createElementNS(NS, "span");
+        attBadge.className = "tpt-pick-badge tpt-badge-attached";
+        attBadge.textContent = "✓ Attached";
+        row.appendChild(attBadge);
+      }
+
+      row.addEventListener("click", (ev) => {
+        if (ev.shiftKey && lastAnchorIdx >= 0 && lastAnchorIdx < visibleHits.length) {
+          const lo = Math.min(lastAnchorIdx, idx);
+          const hi = Math.max(lastAnchorIdx, idx);
+          for (let i = lo; i <= hi; i++) {
+            selectedKeys.add(visibleHits[i].key);
+          }
+        } else {
+          // Both plain click and Ctrl/Cmd+Click toggle cleanly so multi-selecting never wipes prior picks
+          if (selectedKeys.has(hit.key)) selectedKeys.delete(hit.key);
+          else selectedKeys.add(hit.key);
+          lastAnchorIdx = idx;
+        }
+        syncRowStyles();
+      });
+
+      row.addEventListener("dblclick", (ev) => {
+        ev.preventDefault();
+        attachKeys([hit.key], { closeAfter: false });
+      });
+
+      wrap.appendChild(row);
+    });
+
+    updateCountLabel();
+    updateActionButtons();
+  }
+
+  function syncRowStyles() {
+    const wrap = el("tpt-picker-list");
+    if (!wrap) return;
+    const rows = wrap.querySelectorAll(".tpt-pick-row");
+    for (const row of rows) {
+      const key = row.dataset.key;
+      const isSelected = selectedKeys.has(key);
+      const isAttached = attachedKeys.has(key);
+      row.classList.toggle("is-selected", isSelected);
+      row.classList.toggle("is-attached", isAttached);
+      row.setAttribute("aria-selected", isSelected ? "true" : "false");
+      const cb = row.querySelector(".tpt-pick-cb");
+      if (cb) cb.checked = isSelected;
+    }
+    updateCountLabel();
+    updateActionButtons();
+  }
+
+  async function runSearch(query) {
+    if (!io || typeof io.onSearch !== "function") return;
+    const seq = ++searchSeq;
+    const countNode = el("tpt-picker-count");
+    if (countNode) countNode.textContent = "Searching…";
+    try {
+      const hits = await io.onSearch(String(query || "").trim());
+      if (seq !== searchSeq) return;
+      allHits = Array.isArray(hits) ? hits : [];
+      applyKindFilter();
+    } catch (e) {
+      if (seq !== searchSeq) return;
+      setStatus(`Search failed: ${e.message || e}`, true);
+    }
+  }
+
+  async function attachKeys(keys, { closeAfter = false } = {}) {
+    const unique = [...new Set((keys || []).filter(Boolean))];
+    if (!unique.length || busyAttach) return;
+    busyAttach = true;
+    updateActionButtons();
+    try {
+      let addedCount = 0;
+      let updatedCount = 0;
+      if (io && typeof io.onAttachKeys === "function") {
+        const res = await io.onAttachKeys(unique);
+        if (res && typeof res === "object") {
+          addedCount = Number(res.added || 0);
+          updatedCount = Number(res.updated || 0);
+          for (const k of res.attachedKeys || unique) attachedKeys.add(k);
+        } else {
+          addedCount = unique.length;
+          for (const k of unique) attachedKeys.add(k);
+        }
+      } else {
+        addedCount = unique.length;
+        for (const k of unique) attachedKeys.add(k);
+      }
+
+      for (const k of unique) selectedKeys.delete(k);
+      renderList();
+
+      const targetName = io?.objectiveName ? `"${io.objectiveName}"` : "objective";
+      if (addedCount > 0 && updatedCount > 0) {
+        setStatus(`✅ Added ${addedCount} new and refreshed ${updatedCount} existing source(s) on ${targetName}. Keep searching or click Done.`);
+      } else if (addedCount > 0) {
+        setStatus(`✅ Added ${addedCount} source${addedCount === 1 ? "" : "s"} to ${targetName}. Keep searching to add more or click Done.`);
+      } else if (updatedCount > 0) {
+        setStatus(`✅ Refreshed ${updatedCount} already-attached source${updatedCount === 1 ? "" : "s"} on ${targetName}.`);
+      }
+
+      if (closeAfter) {
+        window.close();
+      } else {
+        try {
+          el("tpt-picker-query")?.focus();
+        } catch (_) {}
+      }
+    } catch (e) {
+      setStatus(`Attach failed: ${e.message || e}`, true);
+    } finally {
+      busyAttach = false;
+      updateActionButtons();
+    }
+  }
+
+  function init() {
+    io = window.arguments && window.arguments[0] ? window.arguments[0] : {};
+    attachedKeys = new Set(Array.isArray(io.existingKeys) ? io.existingKeys.filter(Boolean) : []);
+    selectedKeys = new Set();
+
+    const targetBadge = el("tpt-picker-target-badge");
+    if (targetBadge) {
+      if (io.objectiveName) {
+        targetBadge.textContent = `Objective: ${io.objectiveName}`;
+        targetBadge.hidden = false;
+      } else {
+        targetBadge.hidden = true;
+      }
+    }
+
+    const qInput = el("tpt-picker-query");
+    const btnClearQ = el("tpt-picker-clear-q");
+    const btnGo = el("tpt-picker-go");
+
+    if (qInput) {
+      if (io.initialQuery) qInput.value = String(io.initialQuery);
+      qInput.addEventListener("input", () => {
+        if (debounceTimer) window.clearTimeout(debounceTimer);
+        debounceTimer = window.setTimeout(() => runSearch(qInput.value), 180);
+      });
+      qInput.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          if (debounceTimer) window.clearTimeout(debounceTimer);
+          runSearch(qInput.value);
+        }
+      });
+    }
+
+    if (btnClearQ) {
+      btnClearQ.addEventListener("click", () => {
+        if (qInput) {
+          qInput.value = "";
+          qInput.focus();
+        }
+        runSearch("");
+      });
+    }
+
+    if (btnGo) {
+      btnGo.addEventListener("click", () => {
+        if (debounceTimer) window.clearTimeout(debounceTimer);
+        runSearch(qInput ? qInput.value : "");
+      });
+    }
+
+    for (const pill of document.querySelectorAll(".tpt-filter-pill")) {
+      pill.addEventListener("click", () => {
+        activeKind = pill.dataset.kind || "all";
+        for (const p of document.querySelectorAll(".tpt-filter-pill")) {
+          p.classList.toggle("is-active", p === pill);
+        }
+        applyKindFilter();
+      });
+    }
+
+    el("tpt-picker-sel-all")?.addEventListener("click", () => {
+      for (const h of visibleHits) {
+        if (!attachedKeys.has(h.key)) selectedKeys.add(h.key);
+      }
+      syncRowStyles();
+    });
+
+    el("tpt-picker-sel-none")?.addEventListener("click", () => {
+      selectedKeys.clear();
+      syncRowStyles();
+    });
+
+    el("tpt-picker-add")?.addEventListener("click", () => {
+      attachKeys([...selectedKeys], { closeAfter: false });
+    });
+
+    el("tpt-picker-add-close")?.addEventListener("click", () => {
+      attachKeys([...selectedKeys], { closeAfter: true });
+    });
+
+    el("tpt-picker-done")?.addEventListener("click", () => window.close());
+
+    window.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        window.close();
+      }
+    });
+
+    runSearch(qInput ? qInput.value : "");
+    window.setTimeout(() => {
+      try {
+        qInput?.focus();
+      } catch (_) {}
+    }, 60);
+  }
+
+  return {
+    init,
+    runSearch,
+    attachSelected: () => attachKeys([...selectedKeys], { closeAfter: false }),
+    getState: () => ({
+      totalHits: allHits.length,
+      visibleHits: visibleHits.length,
+      selectedCount: selectedKeys.size,
+      attachedCount: attachedKeys.size,
+      activeKind,
+    }),
+  };
+})();

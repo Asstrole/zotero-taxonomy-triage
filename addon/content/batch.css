@@ -535,6 +535,83 @@ window, html, body {
   white-space: nowrap;
 }
 
+.tpt-queue-dropzone {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 11px;
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.tpt-queue-dropzone.is-drop-active {
+  padding: 6px;
+  margin: -6px;
+  background: rgba(14, 116, 144, 0.16);
+  border: 1.5px dashed rgba(56, 189, 248, 0.85);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
+}
+
+.tpt-queue-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tpt-drop-hint {
+  font-size: 11px;
+  color: #7dd3fc;
+  opacity: 0.86;
+}
+
+.tpt-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: rgba(11, 20, 32, 0.86);
+  border: 1.5px dashed rgba(56, 189, 248, 0.9);
+  color: #e0f2fe;
+  font-size: 13.5px;
+  font-weight: 700;
+  pointer-events: none;
+  backdrop-filter: blur(6px);
+}
+
+.tpt-drop-overlay[hidden] {
+  display: none;
+}
+
+.tpt-row-remove {
+  padding: 0 6px;
+  height: 20px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sp-text-sec);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
+}
+
+.tpt-brow:hover .tpt-row-remove {
+  opacity: 1;
+}
+
+.tpt-row-remove:hover {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.42);
+}
+
 #tpt-batch-rows {
   flex: 1 1 auto;
   min-height: 110px;

@@ -1,0 +1,52 @@
+<window id="tpt-source-picker-window"
+        title="Search &amp; Attach Zotero Context Sources — Taxonomy PDF Triage"
+        onload="window.TaxonomyTriageSourcePicker &amp;&amp; window.TaxonomyTriageSourcePicker.init()"
+        xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+        xmlns:html="http://www.w3.org/1999/xhtml">
+  <html:link rel="stylesheet" href="chrome://global/skin/global.css"/>
+  <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/source-picker.css"/>
+  <html:div id="tpt-picker-root">
+    <html:div class="tpt-picker-header">
+      <html:div class="tpt-picker-title-row">
+        <html:h2 id="tpt-picker-heading">🔎 Search &amp; Attach Zotero Sources</html:h2>
+        <html:span id="tpt-picker-target-badge" class="tpt-target-badge"></html:span>
+      </html:div>
+      <html:div class="tpt-picker-sub">
+        Search live by author, title, year, or keyword. Click, Ctrl+Click, or Shift+Click multiple items, then click <html:strong>+ Add Selected</html:strong> to attach them without closing — refine your search to add more.
+      </html:div>
+
+      <html:div class="tpt-picker-search-bar">
+        <html:input id="tpt-picker-query" type="text" placeholder="Type author, title, year, or keyword (leave blank for selected &amp; recent items)…"/>
+        <html:button id="tpt-picker-clear-q" type="button" class="tpt-mini-btn" title="Clear search box and show selected &amp; recent items">✕</html:button>
+        <html:button id="tpt-picker-go" type="button" class="tpt-mini-btn tpt-search-btn" title="Run search immediately">🔍 Search</html:button>
+      </html:div>
+
+      <html:div class="tpt-picker-filter-bar">
+        <html:div class="tpt-filter-pills">
+          <html:button id="tpt-filter-all" type="button" class="tpt-filter-pill is-active" data-kind="all">All</html:button>
+          <html:button id="tpt-filter-item" type="button" class="tpt-filter-pill" data-kind="zotero-item">📚 Articles</html:button>
+          <html:button id="tpt-filter-note" type="button" class="tpt-filter-pill" data-kind="zotero-note">📝 Notes</html:button>
+        </html:div>
+        <html:span id="tpt-picker-count" class="tpt-picker-count">Loading…</html:span>
+        <html:div class="tpt-sel-tools">
+          <html:button id="tpt-picker-sel-all" type="button" class="tpt-mini-btn" title="Select all visible items not yet attached">Select All</html:button>
+          <html:button id="tpt-picker-sel-none" type="button" class="tpt-mini-btn" title="Clear current selection">Clear</html:button>
+        </html:div>
+      </html:div>
+    </html:div>
+
+    <html:div id="tpt-picker-status" class="tpt-picker-status" hidden="true"></html:div>
+
+    <html:div id="tpt-picker-list" class="tpt-picker-list" role="listbox" aria-multiselectable="true"></html:div>
+
+    <html:div class="tpt-picker-footer">
+      <html:span id="tpt-picker-footer-hint" class="tpt-picker-hint">Resize window to view more results · Double-click any item to attach immediately</html:span>
+      <html:div class="tpt-picker-actions">
+        <html:button id="tpt-picker-add" type="button" class="tpt-primary" disabled="disabled" title="Attach all selected items and keep this window open so you can search for more">+ Add Selected</html:button>
+        <html:button id="tpt-picker-add-close" type="button" class="tpt-secondary" disabled="disabled" title="Attach all selected items and close this dialog">Add &amp; Close</html:button>
+        <html:button id="tpt-picker-done" type="button" title="Close this dialog">Done</html:button>
+      </html:div>
+    </html:div>
+  </html:div>
+  <html:script src="chrome://taxonomy-triage/content/source-picker.js"></html:script>
+</window>

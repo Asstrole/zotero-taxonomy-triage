@@ -562,41 +562,46 @@ window.TaxonomyTriagePrefs = {
       const btnSearch = document.createElementNS(NS, "button");
       btnSearch.type = "button";
       btnSearch.textContent = "+ Search Zotero Item / Note…";
-      btnSearch.addEventListener("click", async () => {
+      btnSearch.addEventListener("click", () => {
         try {
-          const qObj = { value: "" };
-          const ok = Services.prompt.prompt(
-            window,
-            "Attach Zotero Article or Note",
-            "Enter author, title, year, or keyword (leave blank to browse selected & recent items):",
-            qObj,
-            null,
-            {}
-          );
-          if (!ok) return;
-          const hits = await api.searchLibrarySources(qObj.value.trim(), { limit: 30 });
-          if (!hits.length) {
-            this.setStatus("tpt-objectives-status", `No Zotero items or notes matched "${qObj.value.trim()}".`);
-            return;
-          }
-          const picked = { value: 0 };
-          const selOk = Services.prompt.select(
-            window,
-            "Select Zotero Context Source",
-            "Choose an article or note to attach as framework context:",
-            hits.map((h) => h.label),
-            picked
-          );
-          if (!selOk || !hits[picked.value]) return;
-          const ctx = await api.extractZoteroItemContext(hits[picked.value].key);
-          if (!ctx) return;
-          const list = Array.isArray(profiles[idx].sources) ? profiles[idx].sources : (profiles[idx].sources = []);
-          const existing = list.find((s) => s.key === ctx.key);
-          if (existing) Object.assign(existing, ctx);
-          else list.push(ctx);
-          api.setResearchProfiles(profiles);
-          this.renderProfilesSection();
-          this.setStatus("tpt-objectives-status", `Attached "${ctx.title}" to "${profiles[idx].name}".`);
+          if (typeof api.openContextSourcePicker !== "function") return;
+          const existingKeys = (profiles[idx].sources || []).map((s) => s.key).filter(Boolean);
+          api.openContextSourcePicker({
+            parentWin: window,
+            objectiveName: profiles[idx].name || "Research Objective",
+            existingKeys,
+            onAttachKeys: async (keys) => {
+              const latest = api.getResearchProfiles();
+              const target = latest.find((p) => p.id === profiles[idx].id) || latest[idx];
+              if (!target) return { added: 0, updated: 0, attachedKeys: [] };
+              const list = Array.isArray(target.sources) ? target.sources : (target.sources = []);
+              let added = 0;
+              let updated = 0;
+              const attachedKeys = [];
+              for (const key of keys) {
+                const ctx = await api.extractZoteroItemContext(key);
+                if (!ctx) continue;
+                const ex = list.find((s) => s.key === ctx.key);
+                if (ex) {
+                  Object.assign(ex, ctx);
+                  updated++;
+                } else {
+                  list.push(ctx);
+                  added++;
+                }
+                attachedKeys.push(ctx.key);
+              }
+              api.setResearchProfiles(latest);
+              this.renderProfilesSection();
+              if (added || updated) {
+                this.setStatus(
+                  "tpt-objectives-status",
+                  `Attached ${added} new${updated ? ` (${updated} refreshed)` : ""} source(s) to "${target.name}".`
+                );
+              }
+              return { added, updated, attachedKeys };
+            },
+          });
         } catch (e) {
           this.setStatus("tpt-objectives-status", `Search failed: ${e.message || e}`);
         }

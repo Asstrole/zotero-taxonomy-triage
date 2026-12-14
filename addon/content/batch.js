@@ -551,6 +551,7 @@ window.TaxonomyTriageBatch = (function () {
     if (singlePrevBtn) singlePrevBtn.disabled = disabled;
     for (const r of rows) {
       if (r.cbEl) r.cbEl.disabled = disabled;
+      if (r.rmBtnEl) r.rmBtnEl.hidden = disabled;
     }
   }
 
@@ -1217,132 +1218,269 @@ window.TaxonomyTriageBatch = (function () {
     if (btnManageObj && typeof io.onManageObjectives === "function") {
       btnManageObj.addEventListener("click", () => {
         const prevIds = new Set((io.researchProfiles || []).map((p) => String(p.id || "")));
-        const updated = io.onManageObjectives(window);
-        if (Array.isArray(updated)) {
-          io.researchProfiles = updated;
-          renderObjectivesList(updated, { autoSelectNew: true, prevIds });
-        }
+        const syncLive = (updated) => {
+          if (Array.isArray(updated)) {
+            io.researchProfiles = updated;
+            renderObjectivesList(updated, { autoSelectNew: true, prevIds });
+          }
+        };
+        const ret = io.onManageObjectives(window, syncLive);
+        if (Array.isArray(ret)) syncLive(ret);
       });
     }
 
-    // Queue rows
+    // Queue rows (supports initial targets + drag-and-drop additions from Zotero library)
     const rowsWrap = el("tpt-batch-rows");
     rows = [];
+
+    const parseIdList = (raw) =>
+      String(raw || "")
+        .split(/[,\s]+/)
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n) && n > 0);
+
+    const removeRow = (rec) => {
+      if (running || !rec) return;
+      const idx = rows.indexOf(rec);
+      if (idx < 0) return;
+      rows.splice(idx, 1);
+      try {
+        rec.rowEl?.remove();
+      } catch (_) {}
+      totals.total = rows.length;
+      updateTotalsUI();
+      updateQueueHeader();
+      if (!rows.length && rowsWrap && !rowsWrap.querySelector(".tpt-queue-empty")) {
+        const empty = document.createElementNS(NS, "div");
+        empty.className = "tpt-muted tpt-queue-empty";
+        empty.textContent = "Queue is empty — drag & drop Zotero items, PDFs, or collections here to add them.";
+        rowsWrap.appendChild(empty);
+      }
+    };
+
+    const appendTargetRow = (t) => {
+      if (!rowsWrap || !t) return false;
+      const exists = rows.some((r) => (t.attID && r.target.attID === t.attID) || (t.attKey && r.target.attKey === t.attKey));
+      if (exists) return false;
+      const emptyMsg = rowsWrap.querySelector(".tpt-queue-empty");
+      if (emptyMsg) emptyMsg.remove();
+
+      const rowEl = document.createElementNS(NS, "div");
+      rowEl.className = "tpt-brow is-queued";
+
+      const top = document.createElementNS(NS, "div");
+      top.className = "tpt-brow-top";
+
+      const cb = document.createElementNS(NS, "input");
+      cb.type = "checkbox";
+      cb.checked = true;
+      top.appendChild(cb);
+
+      const meta = document.createElementNS(NS, "div");
+      meta.className = "tpt-brow-meta";
+      const titleEl = document.createElementNS(NS, "div");
+      titleEl.className = "tpt-brow-title";
+      titleEl.textContent = t.title || "Untitled PDF";
+      titleEl.title = t.title || "";
+      meta.appendChild(titleEl);
+      if (t.subtitle) {
+        const subEl = document.createElementNS(NS, "div");
+        subEl.className = "tpt-brow-sub";
+        subEl.textContent = t.subtitle;
+        meta.appendChild(subEl);
+      }
+      top.appendChild(meta);
+
+      let badgeEl = null;
+      if (t.alreadyTriaged) {
+        badgeEl = document.createElementNS(NS, "span");
+        badgeEl.className = "tpt-badge tpt-badge-triaged";
+        badgeEl.textContent = "Triaged";
+        badgeEl.title = `${t.aiHighlightCount || 0} [AI] highlight(s)${t.hasSummaryNote ? " + AI Summary note" : ""}`;
+        top.appendChild(badgeEl);
+      } else if (t.totalAnnotationCount > 0) {
+        badgeEl = document.createElementNS(NS, "span");
+        badgeEl.className = "tpt-badge";
+        badgeEl.textContent = `${t.totalAnnotationCount} ann`;
+        top.appendChild(badgeEl);
+      }
+
+      const auditBtnEl = document.createElementNS(NS, "button");
+      auditBtnEl.type = "button";
+      auditBtnEl.className = "tpt-mini-btn";
+      auditBtnEl.hidden = true;
+      top.appendChild(auditBtnEl);
+
+      const statusEl = document.createElementNS(NS, "span");
+      statusEl.className = "tpt-brow-status";
+      statusEl.textContent = "⏳ Queued";
+      top.appendChild(statusEl);
+
+      const errBtnEl = document.createElementNS(NS, "button");
+      errBtnEl.type = "button";
+      errBtnEl.className = "tpt-mini-btn tpt-err-btn";
+      errBtnEl.textContent = "Details…";
+      errBtnEl.hidden = true;
+      top.appendChild(errBtnEl);
+
+      const rmBtnEl = document.createElementNS(NS, "button");
+      rmBtnEl.type = "button";
+      rmBtnEl.className = "tpt-row-remove";
+      rmBtnEl.textContent = "×";
+      rmBtnEl.title = "Remove this PDF from the current queue (does not delete anything from Zotero)";
+      top.appendChild(rmBtnEl);
+
+      rowEl.appendChild(top);
+
+      const bottom = document.createElementNS(NS, "div");
+      bottom.className = "tpt-brow-bottom";
+      const progTrack = document.createElementNS(NS, "div");
+      progTrack.className = "tpt-brow-bar-track";
+      const progFillEl = document.createElementNS(NS, "div");
+      progFillEl.className = "tpt-brow-bar-fill";
+      progTrack.appendChild(progFillEl);
+      bottom.appendChild(progTrack);
+      const detailEl = document.createElementNS(NS, "span");
+      detailEl.className = "tpt-brow-detail";
+      detailEl.textContent = "";
+      bottom.appendChild(detailEl);
+      rowEl.appendChild(bottom);
+
+      rowsWrap.appendChild(rowEl);
+
+      const rec = {
+        target: t,
+        checked: true,
+        state: "queued",
+        lastStage: "",
+        errorInfo: null,
+        auditInfo: null,
+        rowEl,
+        cbEl: cb,
+        badgeEl,
+        auditBtnEl,
+        statusEl,
+        errBtnEl,
+        rmBtnEl,
+        progFillEl,
+        detailEl,
+      };
+      auditBtnEl.addEventListener("click", () => showRowAuditDetails(rec));
+      errBtnEl.addEventListener("click", () => showRowErrorDetails(rec));
+      rmBtnEl.addEventListener("click", () => removeRow(rec));
+      statusEl.addEventListener("click", () => {
+        if (rec.state === "error") showRowErrorDetails(rec);
+      });
+      detailEl.addEventListener("click", () => {
+        if (rec.state === "error") showRowErrorDetails(rec);
+      });
+      cb.addEventListener("change", () => {
+        rec.checked = cb.checked;
+        updateQueueHeader();
+      });
+      rows.push(rec);
+      return true;
+    };
+
+    const addTargetsToQueue = (newTargets) => {
+      let added = 0;
+      let dupes = 0;
+      for (const t of Array.isArray(newTargets) ? newTargets : []) {
+        if (appendTargetRow(t)) added++;
+        else dupes++;
+      }
+      totals.total = rows.length;
+      updateTotalsUI();
+      updateQueueHeader();
+      const stLine = el("tpt-batch-status-line");
+      if (stLine) {
+        if (added > 0) {
+          stLine.textContent = `📥 Added ${added} PDF${added === 1 ? "" : "s"} to queue${dupes ? ` (${dupes} already in queue)` : ""}.`;
+        } else if (dupes > 0) {
+          stLine.textContent = `All ${dupes} dropped PDF${dupes === 1 ? "" : "s"} already exist in this queue.`;
+        } else {
+          stLine.textContent = "No PDF attachments were found in the dropped Zotero item(s).";
+        }
+      }
+      return { added, dupes, total: rows.length };
+    };
+
+    io._addTargetsToQueue = addTargetsToQueue;
+
     if (rowsWrap) {
       while (rowsWrap.firstChild) rowsWrap.removeChild(rowsWrap.firstChild);
       for (const t of targets) {
-        const rowEl = document.createElementNS(NS, "div");
-        rowEl.className = "tpt-brow is-queued";
-
-        const top = document.createElementNS(NS, "div");
-        top.className = "tpt-brow-top";
-
-        const cb = document.createElementNS(NS, "input");
-        cb.type = "checkbox";
-        cb.checked = true;
-        top.appendChild(cb);
-
-        const meta = document.createElementNS(NS, "div");
-        meta.className = "tpt-brow-meta";
-        const titleEl = document.createElementNS(NS, "div");
-        titleEl.className = "tpt-brow-title";
-        titleEl.textContent = t.title || "Untitled PDF";
-        titleEl.title = t.title || "";
-        meta.appendChild(titleEl);
-        if (t.subtitle) {
-          const subEl = document.createElementNS(NS, "div");
-          subEl.className = "tpt-brow-sub";
-          subEl.textContent = t.subtitle;
-          meta.appendChild(subEl);
-        }
-        top.appendChild(meta);
-
-        let badgeEl = null;
-        if (t.alreadyTriaged) {
-          badgeEl = document.createElementNS(NS, "span");
-          badgeEl.className = "tpt-badge tpt-badge-triaged";
-          badgeEl.textContent = "Triaged";
-          badgeEl.title = `${t.aiHighlightCount || 0} [AI] highlight(s)${t.hasSummaryNote ? " + AI Summary note" : ""}`;
-          top.appendChild(badgeEl);
-        } else if (t.totalAnnotationCount > 0) {
-          badgeEl = document.createElementNS(NS, "span");
-          badgeEl.className = "tpt-badge";
-          badgeEl.textContent = `${t.totalAnnotationCount} ann`;
-          top.appendChild(badgeEl);
-        }
-
-        const auditBtnEl = document.createElementNS(NS, "button");
-        auditBtnEl.type = "button";
-        auditBtnEl.className = "tpt-mini-btn";
-        auditBtnEl.hidden = true;
-        top.appendChild(auditBtnEl);
-
-        const statusEl = document.createElementNS(NS, "span");
-        statusEl.className = "tpt-brow-status";
-        statusEl.textContent = "⏳ Queued";
-        top.appendChild(statusEl);
-
-        const errBtnEl = document.createElementNS(NS, "button");
-        errBtnEl.type = "button";
-        errBtnEl.className = "tpt-mini-btn tpt-err-btn";
-        errBtnEl.textContent = "Details…";
-        errBtnEl.hidden = true;
-        top.appendChild(errBtnEl);
-        rowEl.appendChild(top);
-
-        const bottom = document.createElementNS(NS, "div");
-        bottom.className = "tpt-brow-bottom";
-        const progTrack = document.createElementNS(NS, "div");
-        progTrack.className = "tpt-brow-bar-track";
-        const progFillEl = document.createElementNS(NS, "div");
-        progFillEl.className = "tpt-brow-bar-fill";
-        progTrack.appendChild(progFillEl);
-        bottom.appendChild(progTrack);
-        const detailEl = document.createElementNS(NS, "span");
-        detailEl.className = "tpt-brow-detail";
-        detailEl.textContent = "";
-        bottom.appendChild(detailEl);
-        rowEl.appendChild(bottom);
-
-        rowsWrap.appendChild(rowEl);
-
-        const rec = {
-          target: t,
-          checked: true,
-          state: "queued",
-          lastStage: "",
-          errorInfo: null,
-          auditInfo: null,
-          rowEl,
-          cbEl: cb,
-          badgeEl,
-          auditBtnEl,
-          statusEl,
-          errBtnEl,
-          progFillEl,
-          detailEl,
-        };
-        auditBtnEl.addEventListener("click", () => showRowAuditDetails(rec));
-        errBtnEl.addEventListener("click", () => showRowErrorDetails(rec));
-        statusEl.addEventListener("click", () => {
-          if (rec.state === "error") showRowErrorDetails(rec);
-        });
-        detailEl.addEventListener("click", () => {
-          if (rec.state === "error") showRowErrorDetails(rec);
-        });
-        cb.addEventListener("change", () => {
-          rec.checked = cb.checked;
-          updateQueueHeader();
-        });
-        rows.push(rec);
+        appendTargetRow(t);
       }
 
       if (!targets.length) {
         const empty = document.createElementNS(NS, "div");
-        empty.className = "tpt-muted";
-        empty.textContent = "No PDF attachments were found in this selection or collection.";
+        empty.className = "tpt-muted tpt-queue-empty";
+        empty.textContent = "No PDF attachments found yet — drag & drop items, PDFs, or collections from Zotero here to add them.";
         rowsWrap.appendChild(empty);
       }
+    }
+
+    // Drag & drop from Zotero main library (items, PDFs, or whole collections) onto the queue
+    const dropZone = el("tpt-batch-queue-dropzone");
+    const dropOverlay = el("tpt-batch-drop-overlay");
+    if (dropZone && typeof io.onResolveDroppedTargets === "function") {
+      let dragDepth = 0;
+      const acceptsDrop = (ev) => {
+        if (running) return false;
+        const dt = ev.dataTransfer;
+        if (!dt) return false;
+        const types = Array.from(dt.types || []);
+        return types.includes("zotero/item") || types.includes("zotero/collection");
+      };
+      const clearDropVisual = () => {
+        dragDepth = 0;
+        dropZone.classList.remove("is-drop-active");
+        if (dropOverlay) dropOverlay.hidden = true;
+      };
+      dropZone.addEventListener("dragenter", (ev) => {
+        if (!acceptsDrop(ev)) return;
+        ev.preventDefault();
+        dragDepth++;
+        dropZone.classList.add("is-drop-active");
+        if (dropOverlay) dropOverlay.hidden = false;
+      });
+      dropZone.addEventListener("dragover", (ev) => {
+        if (!acceptsDrop(ev)) return;
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = "copy";
+        dropZone.classList.add("is-drop-active");
+        if (dropOverlay) dropOverlay.hidden = false;
+      });
+      dropZone.addEventListener("dragleave", () => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) clearDropVisual();
+      });
+      dropZone.addEventListener("drop", async (ev) => {
+        if (!acceptsDrop(ev)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        clearDropVisual();
+        try {
+          const itemIDs = parseIdList(ev.dataTransfer?.getData("zotero/item") || "");
+          const collectionIDs = parseIdList(ev.dataTransfer?.getData("zotero/collection") || "");
+          if (!itemIDs.length && !collectionIDs.length) return;
+          const stLine = el("tpt-batch-status-line");
+          if (stLine) stLine.textContent = "📥 Resolving dropped Zotero item(s)…";
+          const resolved = await io.onResolveDroppedTargets({ itemIDs, collectionIDs });
+          addTargetsToQueue(resolved);
+          // If the workspace was opened for 1 PDF and user dragged more, keep the title neutral & accurate
+          const h = el("tpt-batch-heading");
+          if (h && rows.length > 1 && /^🧠 Triage PDF:/i.test(h.textContent || "")) {
+            h.textContent = `🧠 Batch Taxonomy PDF Triage (${rows.length} PDFs)`;
+          }
+          const singlePrevBtn = el("tpt-batch-single-preview");
+          if (singlePrevBtn && rows.length > 1) singlePrevBtn.hidden = true;
+        } catch (e) {
+          const stLine = el("tpt-batch-status-line");
+          if (stLine) stLine.textContent = `Drop failed: ${e.message || e}`;
+        }
+      });
     }
 
     if (selMode) {
@@ -1542,6 +1680,13 @@ window.TaxonomyTriageBatch = (function () {
       const prevIds = new Set((io?.researchProfiles || []).map((p) => String(p.id || "")));
       if (io) io.researchProfiles = Array.isArray(nextProfiles) ? nextProfiles : [];
       renderObjectivesList(io ? io.researchProfiles : [], { autoSelectNew: true, prevIds });
+    },
+    dropItems: async ({ itemIDs = [], collectionIDs = [] } = {}) => {
+      if (running || !io || typeof io.onResolveDroppedTargets !== "function" || typeof io._addTargetsToQueue !== "function") {
+        return { added: 0, dupes: 0, total: rows.length };
+      }
+      const resolved = await io.onResolveDroppedTargets({ itemIDs, collectionIDs });
+      return io._addTargetsToQueue(resolved);
     },
     getLastReportData: () => lastReportData,
     getState: () => ({

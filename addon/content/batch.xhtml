@@ -70,17 +70,23 @@
       </html:div>
     </html:div>
 
-    <html:div class="tpt-queue-bar">
-      <html:span id="tpt-batch-queue-count" class="tpt-queue-title">Queue (0 PDFs)</html:span>
-      <html:div class="tpt-queue-btns">
-        <html:button id="tpt-batch-clear-all" type="button" class="tpt-mini-btn tpt-err-btn" title="Delete AI highlights, AI summary notes, and AI Visual Books on the checked PDFs while keeping all manual annotations and manual notes untouched">🗑️ Clear Triage (Selected)</html:button>
-        <html:button id="tpt-batch-sel-all" type="button" class="tpt-mini-btn" title="Check every PDF in the queue">Select All</html:button>
-        <html:button id="tpt-batch-sel-untriaged" type="button" class="tpt-mini-btn" title="Check only PDFs that do not yet have AI triage highlights or summary notes">Untriaged Only</html:button>
-        <html:button id="tpt-batch-sel-none" type="button" class="tpt-mini-btn" title="Uncheck every PDF in the queue">Select None</html:button>
+    <html:div id="tpt-batch-queue-dropzone" class="tpt-queue-dropzone">
+      <html:div class="tpt-queue-bar">
+        <html:div class="tpt-queue-title-wrap">
+          <html:span id="tpt-batch-queue-count" class="tpt-queue-title">Queue (0 PDFs)</html:span>
+          <html:span id="tpt-batch-drop-hint" class="tpt-drop-hint" title="You can drag one or more items, PDF attachments, or entire collections from the Zotero window behind this dialog directly onto the queue list">📥 Drag &amp; drop items, PDFs, or collections from Zotero here to add</html:span>
+        </html:div>
+        <html:div class="tpt-queue-btns">
+          <html:button id="tpt-batch-clear-all" type="button" class="tpt-mini-btn tpt-err-btn" title="Delete AI highlights, AI summary notes, and AI Visual Books on the checked PDFs while keeping all manual annotations and manual notes untouched">🗑️ Clear Triage (Selected)</html:button>
+          <html:button id="tpt-batch-sel-all" type="button" class="tpt-mini-btn" title="Check every PDF in the queue">Select All</html:button>
+          <html:button id="tpt-batch-sel-untriaged" type="button" class="tpt-mini-btn" title="Check only PDFs that do not yet have AI triage highlights or summary notes">Untriaged Only</html:button>
+          <html:button id="tpt-batch-sel-none" type="button" class="tpt-mini-btn" title="Uncheck every PDF in the queue">Select None</html:button>
+        </html:div>
       </html:div>
-    </html:div>
 
-    <html:div id="tpt-batch-rows"></html:div>
+      <html:div id="tpt-batch-rows"></html:div>
+      <html:div id="tpt-batch-drop-overlay" class="tpt-drop-overlay" hidden="true">📥 Drop Zotero items, PDFs, or collections to add to the triage queue</html:div>
+    </html:div>
 
     <html:div id="tpt-batch-config" class="tpt-lower-deck">
       <html:div class="tpt-deck-section tpt-deck-outputs">
