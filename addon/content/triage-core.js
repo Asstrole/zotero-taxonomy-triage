@@ -3790,7 +3790,7 @@
     return out;
   }
 
-  function scanProtectedMarkdownRanges(text) {
+  function scanProtectedMarkdownRanges(text, { permitLayeringOnManual = false } = {}) {
     const src = String(text || "");
     const ranges = [];
     const addRegex = (re) => {
@@ -3822,11 +3822,14 @@
     addRegex(/\$\$[\s\S]*?\$\$/g);
     addRegex(/(?<!\\)\$(?!\s)[^$\r\n]+?(?<!\s)\$/g);
 
-    // 5. Existing styled tags (preserve manual Note-Taker & ZotFlow highlights intact) + raw HTML tags
-    addRegex(/<mark\b[^>]*>[\s\S]*?<\/mark>/gi);
-    addRegex(/<span\b[^>]*style=["'][^"']*(?:background-color|color)\s*:[^"']*["'][^>]*>[\s\S]*?<\/span>/gi);
-    addRegex(/<u\b[^>]*style=["'][^"']*text-decoration-color\s*:[^"']*["'][^>]*>[\s\S]*?<\/u>/gi);
+    // 5. Existing styled tags (preserve manual Note-Taker & ZotFlow highlights intact unless Permit Layering is on) + raw HTML tags
+    if (!permitLayeringOnManual) {
+      addRegex(/<mark\b[^>]*>[\s\S]*?<\/mark>/gi);
+      addRegex(/<span\b[^>]*style=["'][^"']*(?:background-color|color)\s*:[^"']*["'][^>]*>[\s\S]*?<\/span>/gi);
+      addRegex(/<u\b[^>]*style=["'][^"']*text-decoration-color\s*:[^"']*["'][^>]*>[\s\S]*?<\/u>/gi);
+    }
     addRegex(/<!--[\s\S]*?-->/g);
+    // Raw HTML tags themselves are ALWAYS protected so matches never straddle tag boundaries or break HTML nesting
     addRegex(/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*)?\/?>/g);
 
     // 6. Wikilinks, embeds, Markdown links/images, bare URLs
@@ -3973,6 +3976,7 @@
       layeredMode = "same-color",
       includeSlots = null,
       isWholeNote = false,
+      permitLayeringOnManual = false,
     } = {}
   ) {
     const effStyle = MD_HIGHLIGHT_STYLES.includes(String(style || "").toLowerCase())
@@ -4023,7 +4027,9 @@
       "",
       "STRICT RULES:",
       "1. HARD VERBATIM REQUIREMENT: Every `quote` MUST be copied character-for-character verbatim from the provided Markdown text. Never paraphrase, never fix typos, never merge non-contiguous text with ellipses.",
-      "2. SYNTAX BOUNDARIES: Never copy across blank lines, YAML frontmatter, fenced code blocks, inline `code`, `$math$`, `[[wikilinks]]`, `[markdown](links)`, URLs, `#` heading markers, `> [!callout]` headers, or existing HTML tags (`<mark>`, `<span>`, `<u>`). Keep every quote purely inside normal prose text.",
+      permitLayeringOnManual
+        ? "2. SYNTAX BOUNDARIES (PERMIT LAYERING ON MANUAL HIGHLIGHTS): Never copy across blank lines, YAML frontmatter, fenced code blocks, inline `code`, `$math$`, `[[wikilinks]]`, `[markdown](links)`, URLs, `#` heading markers, `> [!callout]` headers, or HTML tag syntax itself. You MAY quote clean inner prose inside existing manual `<mark>`, `<span>`, or `<u>` highlights (stay wholly inside the inner text without including `<...>` tags) so semantic coding layers cleanly alongside the user's manual highlight."
+        : "2. SYNTAX BOUNDARIES: Never copy across blank lines, YAML frontmatter, fenced code blocks, inline `code`, `$math$`, `[[wikilinks]]`, `[markdown](links)`, URLs, `#` heading markers, `> [!callout]` headers, or existing HTML tags (`<mark>`, `<span>`, `<u>`). Keep every quote purely inside normal prose text.",
       `3. DENSITY DISCIPLINE: ${densityGuide}`,
       `4. EMPHASIS & LAYERING: ${layeredGuide}`,
       "5. SLOT DISCIPLINE: Match each slot's exact semantic meaning. Reserve Knowledge Gaps / Further Research strictly for explicit unresolved gaps or future-study calls (never for empirical findings or methods being reported).",
@@ -4192,9 +4198,11 @@
     return null;
   }
 
-  function matchMarkdownSpans(text, proposedSpans, { protectedRanges = null } = {}) {
+  function matchMarkdownSpans(text, proposedSpans, { protectedRanges = null, permitLayeringOnManual = false } = {}) {
     const src = String(text || "");
-    const prot = Array.isArray(protectedRanges) ? protectedRanges : scanProtectedMarkdownRanges(src);
+    const prot = Array.isArray(protectedRanges)
+      ? protectedRanges
+      : scanProtectedMarkdownRanges(src, { permitLayeringOnManual });
     const usedKeys = new Set();
     const matched = [];
     const dropped = [];
@@ -4254,6 +4262,25 @@
     return { verified: accepted, dropped };
   }
 
+  function scanManualStyleEnclosures(text) {
+    const src = String(text || "");
+    const out = [];
+    const add = (re, kind) => {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(src)) !== null) {
+        if (!/data-tnt-ai=["']1["']/i.test(m[0])) {
+          out.push({ start: m.index, end: m.index + m[0].length, kind });
+        }
+      }
+    };
+    add(/<mark\b[^>]*>[\s\S]*?<\/mark>/gi, "bg");
+    add(/<span\b[^>]*style=["'][^"']*background-color\s*:[^"']*["'][^>]*>[\s\S]*?<\/span>/gi, "bg");
+    add(/<span\b[^>]*style=["'](?:[^"']*[;\s])?color\s*:[^"']*["'][^>]*>[\s\S]*?<\/span>/gi, "text");
+    add(/<u\b[^>]*style=["'][^"']*text-decoration-color\s*:[^"']*["'][^>]*>[\s\S]*?<\/u>/gi, "underline");
+    return out;
+  }
+
   function applyMarkdownHighlights(
     text,
     verifiedSpans,
@@ -4264,6 +4291,7 @@
       includeTooltips = true,
       highlightFormat = "mark",
       backgroundAlpha = "80",
+      permitLayeringOnManual = false,
     } = {}
   ) {
     const src = String(text || "");
@@ -4305,6 +4333,21 @@
       return `<u style="text-decoration-color: ${c}" data-tnt-ai="1"${titleAttr}>${inner}</u>`;
     };
 
+    const manualEnclosures = permitLayeringOnManual ? scanManualStyleEnclosures(src) : [];
+    const enclosingKinds = (s, e) => {
+      let bg = false;
+      let txt = false;
+      let ul = false;
+      for (const enc of manualEnclosures) {
+        if (s >= enc.start && e <= enc.end) {
+          if (enc.kind === "bg") bg = true;
+          else if (enc.kind === "text") txt = true;
+          else if (enc.kind === "underline") ul = true;
+        }
+      }
+      return { bg, txt, ul };
+    };
+
     const ordered = (Array.isArray(verifiedSpans) ? verifiedSpans : [])
       .slice()
       .sort((a, b) => b.start - a.start);
@@ -4320,10 +4363,11 @@
         effStyle === "layered" && effLayered === "cross-code" && sp.secondarySlot
           ? slotMap.get(String(sp.secondarySlot)) || null
           : null;
+      const enc = permitLayeringOnManual ? enclosingKinds(sp.start, sp.end) : { bg: false, txt: false, ul: false };
 
       let inner = out.slice(sp.start, sp.end);
 
-      if (effStyle === "layered" && Array.isArray(sp.nestedAnchors) && sp.nestedAnchors.length) {
+      if (effStyle === "layered" && !enc.bg && Array.isArray(sp.nestedAnchors) && sp.nestedAnchors.length) {
         const nested = sp.nestedAnchors.slice().sort((a, b) => b.start - a.start);
         for (const n of nested) {
           const relStart = n.start - sp.start;
@@ -4343,15 +4387,23 @@
       const titleAttr = buildTitleAttr(slotObj, sp.reason, secSlotObj);
       let wrapped = inner;
       if (effStyle === "text") {
-        wrapped = wrapTextColor(inner, slotObj, titleAttr);
+        wrapped = enc.txt ? wrapUnderline(inner, slotObj.hex, titleAttr) : wrapTextColor(inner, slotObj, titleAttr);
       } else if (effStyle === "underline") {
-        wrapped = wrapUnderline(inner, slotObj.hex, titleAttr);
+        wrapped = enc.ul ? wrapHighlight(inner, slotObj, titleAttr) : wrapUnderline(inner, slotObj.hex, titleAttr);
       } else if (effStyle === "highlight") {
-        wrapped = wrapHighlight(inner, slotObj, titleAttr);
+        if (enc.bg) {
+          wrapped = enc.ul ? wrapTextColor(inner, slotObj, titleAttr) : wrapUnderline(inner, slotObj.hex, titleAttr);
+        } else {
+          wrapped = wrapHighlight(inner, slotObj, titleAttr);
+        }
       } else {
-        if (sp.emphasis === "anchor" && (!sp.nestedAnchors || !sp.nestedAnchors.length)) {
+        // "layered"
+        if (enc.bg) {
           const uHex = secSlotObj ? secSlotObj.hex : slotObj.hex;
-          wrapped = wrapHighlight(wrapUnderline(inner, uHex, ""), slotObj, titleAttr);
+          wrapped = enc.ul ? wrapTextColor(inner, slotObj, titleAttr) : wrapUnderline(inner, uHex, titleAttr);
+        } else if (sp.emphasis === "anchor" && (!sp.nestedAnchors || !sp.nestedAnchors.length)) {
+          const uHex = secSlotObj ? secSlotObj.hex : slotObj.hex;
+          wrapped = enc.ul ? wrapHighlight(inner, slotObj, titleAttr) : wrapHighlight(wrapUnderline(inner, uHex, ""), slotObj, titleAttr);
         } else {
           wrapped = wrapHighlight(inner, slotObj, titleAttr);
         }
@@ -4469,6 +4521,7 @@
     backgroundAlpha = "80",
     includeSlots = null,
     isWholeNote = false,
+    permitLayeringOnManual = false,
     onProgress = null,
     isCancelled = null,
     llmOverride = null,
@@ -4490,7 +4543,7 @@
       };
     }
 
-    const fullProt = scanProtectedMarkdownRanges(src);
+    const fullProt = scanProtectedMarkdownRanges(src, { permitLayeringOnManual });
     const allVerified = [];
     const allDropped = [];
     const allTakeaways = [];
@@ -4518,6 +4571,7 @@
         layeredMode,
         includeSlots,
         isWholeNote,
+        permitLayeringOnManual,
       });
 
       const raw =
@@ -4530,7 +4584,10 @@
         .filter((r) => r[1] > ch.startOffset && r[0] < ch.endOffset)
         .map((r) => [Math.max(0, r[0] - ch.startOffset), Math.min(ch.text.length, r[1] - ch.startOffset)]);
 
-      const matched = matchMarkdownSpans(ch.text, parsed.spans, { protectedRanges: localProt });
+      const matched = matchMarkdownSpans(ch.text, parsed.spans, {
+        protectedRanges: localProt,
+        permitLayeringOnManual,
+      });
       for (const sp of matched.verified) {
         allVerified.push({
           ...sp,
@@ -4553,6 +4610,7 @@
       includeTooltips,
       highlightFormat,
       backgroundAlpha,
+      permitLayeringOnManual,
     });
 
     const plan = markdownSpansToTriagePlan(src, allVerified, taxonomy, {

@@ -1155,4 +1155,74 @@ describe("triage-core", () => {
     assert.ok(resSpanBg.text.includes('<span style="background-color: #FFD40080" data-tnt-ai="1"'));
     assert.equal(core.stripAIMarkdownHighlights(resSpanBg.text), note);
   });
+
+  it("v1.8.3 permitLayeringOnManual layers orthogonally inside manual highlights without touching manual tags and strips losslessly", async () => {
+    const tax = core.resolveTaxonomy();
+    const note = [
+      'Manual mark: <mark class="hl-yellow">calibrated reliance drives governance trust</mark>.',
+      'Manual color: <span style="color: #FFD400">longitudinal evidence remains limited across cohorts</span>.',
+      'Code stays safe: `const calibrated = true;`.',
+    ].join("\n\n");
+
+    const llmJson = JSON.stringify({
+      spans: [
+        { quote: "calibrated reliance", slot: "5", emphasis: "base", reason: "Key concept inside manual highlight" },
+        { quote: "longitudinal evidence remains limited", slot: "7", emphasis: "base", reason: "Gap inside manual text color" },
+        { quote: "const calibrated = true;", slot: "6", emphasis: "base", reason: "Code must remain protected" },
+      ],
+      takeaways: [],
+    });
+
+    // 1. Default (permitLayeringOnManual: false) skips BOTH manual-highlighted passages
+    const resDefault = await core.runMarkdownTriage({
+      text: note,
+      taxonomy: tax,
+      llmConfig: { provider: "gemini" },
+      style: "layered",
+      permitLayeringOnManual: false,
+      llmOverride: async () => llmJson,
+    });
+    assert.equal(resDefault.appliedCount, 0, "Default mode must protect text inside manual highlights");
+    assert.equal(resDefault.text, note);
+
+    // 2. permitLayeringOnManual: true layers orthogonal underline inside manual <mark> and highlight inside manual color <span>!
+    const resLayer = await core.runMarkdownTriage({
+      text: note,
+      taxonomy: tax,
+      llmConfig: { provider: "gemini" },
+      style: "layered",
+      permitLayeringOnManual: true,
+      includeTooltips: true,
+      llmOverride: async () => llmJson,
+    });
+    assert.equal(resLayer.appliedCount, 2, "Should layer onto both manual passages while still blocking inline code");
+    assert.ok(
+      resLayer.text.includes('<mark class="hl-yellow"><u style="text-decoration-color: #2EA8E5" data-tnt-ai="1" title="[AI] Blue: Key concept inside manual highlight">calibrated reliance</u> drives governance trust</mark>'),
+      `Manual <mark> must remain intact with orthogonal AI underline inside. Got: ${resLayer.text}`
+    );
+    assert.ok(
+      resLayer.text.includes('<span style="color: #FFD400"><mark class="hl-magenta" data-tnt-ai="1" title="[AI] Bright Magenta: Gap inside manual text color">longitudinal evidence remains limited</mark> across cohorts</span>'),
+      `Manual color <span> must remain intact with orthogonal AI <mark> inside. Got: ${resLayer.text}`
+    );
+    assert.ok(resLayer.text.includes("`const calibrated = true;`"), "Inline code remains strictly untouched");
+
+    // 3. Text style inside manual text color falls back cleanly to orthogonal colored underline
+    const resTextInColor = await core.runMarkdownTriage({
+      text: note,
+      taxonomy: tax,
+      llmConfig: { provider: "gemini" },
+      style: "text",
+      permitLayeringOnManual: true,
+      includeTooltips: false,
+      llmOverride: async () => llmJson,
+    });
+    assert.ok(
+      resTextInColor.text.includes('<span style="color: #FFD400"><u style="text-decoration-color: #E56EEE" data-tnt-ai="1">longitudinal evidence remains limited</u> across cohorts</span>'),
+      `AI text style inside manual text color must layer orthogonally as colored underline. Got: ${resTextInColor.text}`
+    );
+
+    // 4. Lossless rollback restores EXACT original manual highlights!
+    assert.equal(core.stripAIMarkdownHighlights(resLayer.text), note, "Stripping layered AI spans must leave manual highlights 100% identical");
+    assert.equal(core.stripAIMarkdownHighlights(resTextInColor.text), note, "Stripping orthogonal AI underlines must restore exact original note");
+  });
 });

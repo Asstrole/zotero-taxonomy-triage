@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.8.2 — 2026-12-15
+
+- **Opt-In `🔀 Layer Over Manual` (Permit Orthogonal Layering on Manual Highlights):**
+  - Synced shared `triage-core.js` byte-for-byte with Obsidian `1.8.3` and added opt-in **`extensions.taxonomy-triage.note.permitLayering`** (default `false`) + **`🔀 Layer Over Manual`** checkbox inside the Unified Triage Workspace's Note Coding Style deck.
+  - When enabled, AI analyzes text inside existing manual note highlights and wraps only an **orthogonal style** (`<u style="text-decoration-color: …">` over manual background highlights, or background highlight/underline inside manual text colors) tagged `data-tnt-ai="1"` so manual highlights stay 100% intact and `🧹 Clear [AI]` removes only AI layers.
+- **Upgraded Frosted-Glass `TRIAGE QUEUE` Card (Amber → Emerald):**
+  - Moved the **Queue** panel directly beneath **`TRIAGE PROGRESS`** in `batch.xhtml` and styled it as a matching frosted-glass card with an **amber-orange** left accent border and uppercase **`TRIAGE QUEUE`** kicker that turns **emerald green** in lockstep with `TRIAGE PROGRESS` upon clean completion.
+
 ## v1.8.1 — 2026-12-15
 
 - **Smart Pasted Dark-Mode / NotebookLM Color Filter (`applyNoteHtmlHighlights`):**

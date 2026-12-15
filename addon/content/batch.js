@@ -327,16 +327,20 @@ window.TaxonomyTriageBatch = (function () {
 
   function setCompletionVisual(kind, bannerText) {
     const panel = el("tpt-batch-progress-panel");
+    const qCard = el("tpt-batch-queue-dropzone");
     const banner = el("tpt-batch-complete-banner");
     const badge = el("tpt-batch-complete-badge");
     const txt = el("tpt-batch-complete-text");
     if (!panel) return;
     panel.classList.remove("is-complete-ok", "is-complete-warn");
+    if (qCard) qCard.classList.remove("is-complete-ok", "is-complete-warn");
     if (!kind) {
       if (banner) banner.hidden = true;
       return;
     }
-    panel.classList.add(kind === "ok" ? "is-complete-ok" : "is-complete-warn");
+    const cls = kind === "ok" ? "is-complete-ok" : "is-complete-warn";
+    panel.classList.add(cls);
+    if (qCard) qCard.classList.add(cls);
     if (banner) banner.hidden = false;
     if (badge) badge.textContent = kind === "ok" ? "✅ COMPLETE" : "⚠️ FINISHED WITH ISSUES";
     if (txt) txt.textContent = bannerText || "";
@@ -653,6 +657,7 @@ window.TaxonomyTriageBatch = (function () {
       "tpt-batch-note-layered",
       "tpt-batch-note-density",
       "tpt-batch-note-tips",
+      "tpt-batch-note-layer-manual",
       "tpt-batch-obj-manage",
       "tpt-batch-clear-all",
       "tpt-batch-sel-all",
@@ -814,6 +819,7 @@ window.TaxonomyTriageBatch = (function () {
     const noteLayeredMode = getMenuValue(el("tpt-batch-note-layered"), "same-color");
     const noteDensity = getMenuValue(el("tpt-batch-note-density"), "balanced");
     const noteIncludeTooltips = el("tpt-batch-note-tips")?.checked !== false;
+    const notePermitLayering = Boolean(el("tpt-batch-note-layer-manual")?.checked);
     const slots = [...selectedSlots];
     const profileIds = [...selectedProfileIds];
 
@@ -945,6 +951,7 @@ window.TaxonomyTriageBatch = (function () {
             noteLayeredMode,
             noteDensity,
             noteIncludeTooltips,
+            notePermitLayering,
             profileIds,
             isCancelled: () => cancelled,
             onProgress: (info) => {
@@ -1308,10 +1315,12 @@ window.TaxonomyTriageBatch = (function () {
     const selNoteLayered = el("tpt-batch-note-layered");
     const selNoteDensity = el("tpt-batch-note-density");
     const chkNoteTips = el("tpt-batch-note-tips");
+    const chkNoteLayerMan = el("tpt-batch-note-layer-manual");
     if (selNoteStyle && noteOpts.style) setMenuValue(selNoteStyle, noteOpts.style);
     if (selNoteLayered && noteOpts.layeredMode) setMenuValue(selNoteLayered, noteOpts.layeredMode);
     if (selNoteDensity && noteOpts.density) setMenuValue(selNoteDensity, noteOpts.density);
     if (chkNoteTips) chkNoteTips.checked = noteOpts.includeTooltips !== false;
+    if (chkNoteLayerMan) chkNoteLayerMan.checked = Boolean(noteOpts.permitLayering);
     for (const menuEl of [selNoteStyle, selNoteLayered, selNoteDensity]) {
       if (menuEl) {
         menuEl.addEventListener("command", renderNoteStyleSample);

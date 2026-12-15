@@ -92,3 +92,4 @@ pref("extensions.taxonomy-triage.note.layeredMode", "same-color");
 // "sparse" | "balanced" | "thorough"
 pref("extensions.taxonomy-triage.note.density", "balanced");
 pref("extensions.taxonomy-triage.note.includeTooltips", true);
+pref("extensions.taxonomy-triage.note.permitLayering", false);

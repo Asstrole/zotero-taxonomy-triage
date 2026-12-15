@@ -2417,6 +2417,10 @@
     const effDensity = density || String(getPref("note.density", "balanced") || "balanced");
     const effLayered = layeredMode || String(getPref("note.layeredMode", "same-color") || "same-color");
     const effTips = includeTooltips != null ? Boolean(includeTooltips) : getPref("note.includeTooltips", true) !== false;
+    const effPermitLayer =
+      arguments[0]?.permitLayeringOnManual != null
+        ? Boolean(arguments[0].permitLayeringOnManual)
+        : !!getPref("note.permitLayering", false);
     let bgAlpha = "80";
     try {
       const a = String(Zotero.Prefs.get(TNT_PREF + "background.alpha", true) || "80").trim();
@@ -2434,6 +2438,7 @@
       density: effDensity,
       layeredMode: effLayered,
       includeTooltips: effTips,
+      permitLayeringOnManual: effPermitLayer,
       highlightFormat: "span",
       backgroundAlpha: bgAlpha,
       isWholeNote,
@@ -2493,19 +2498,41 @@
       // Text colors: protect vivid chromatic manual colors; ignore neutral pasted gray/white/black web prose.
       return chroma >= 28;
     };
+    const permitLayering =
+      opts.permitLayeringOnManual != null
+        ? Boolean(opts.permitLayeringOnManual)
+        : !!getPref("note.permitLayering", false);
+    const getManualAncestors = (node) => {
+      let bg = false;
+      let text = false;
+      let ul = false;
+      let cur = node.parentElement;
+      while (cur && cur !== root) {
+        const st = cur.style;
+        if (st && cur.getAttribute?.("data-tnt-ai") !== "1") {
+          if (isSemanticManualColor("bg", st.backgroundColor)) bg = true;
+          if (isSemanticManualColor("text", st.color)) text = true;
+          if (isSemanticManualColor("underline", st.textDecorationColor)) ul = true;
+        }
+        cur = cur.parentElement;
+      }
+      return { bg, text, ul };
+    };
     const isProtectedNode = (node) => {
       let cur = node.parentElement;
       while (cur && cur !== root) {
         if (SKIP_TAGS.has(cur.tagName)) return true;
         if (cur.classList?.contains("math") || cur.classList?.contains("citation") || cur.hasAttribute?.("data-citation")) return true;
-        const st = cur.style;
-        if (
-          st &&
-          (isSemanticManualColor("bg", st.backgroundColor) ||
-            isSemanticManualColor("text", st.color) ||
-            isSemanticManualColor("underline", st.textDecorationColor))
-        ) {
-          return true;
+        if (!permitLayering) {
+          const st = cur.style;
+          if (
+            st &&
+            (isSemanticManualColor("bg", st.backgroundColor) ||
+              isSemanticManualColor("text", st.color) ||
+              isSemanticManualColor("underline", st.textDecorationColor))
+          ) {
+            return true;
+          }
         }
         cur = cur.parentElement;
       }
@@ -2611,12 +2638,23 @@
         if (lS > 0) mid = mid.splitText(lS);
         if (lE - lS < mid.nodeValue.length) mid.splitText(lE - lS);
 
-        const outerEl = wrapDomNode(mid, outerKind, slot.hex || "#FFD400", tip);
+        const man = permitLayering ? getManualAncestors(mid) : { bg: false, text: false, ul: false };
+        let effOuterKind = outerKind;
+        if (permitLayering) {
+          if (outerKind === "highlight" && man.bg) effOuterKind = man.ul ? "text" : "underline";
+          else if (outerKind === "text" && man.text) effOuterKind = man.ul ? "highlight" : "underline";
+          else if (outerKind === "underline" && man.ul) effOuterKind = man.bg ? "text" : "highlight";
+        }
+        const outerHex =
+          effOuterKind === "underline" && wholeAnchor && secSlot
+            ? secSlot.hex || "#FFD400"
+            : slot.hex || "#FFD400";
+        const outerEl = wrapDomNode(mid, effOuterKind, outerHex, tip);
 
-        if (wholeAnchor) {
+        if (wholeAnchor && effOuterKind === "highlight" && !man.ul) {
           const uHex = secSlot ? secSlot.hex : slot.hex || "#FFD400";
           wrapDomNode(mid, "underline", uHex, "");
-        } else if (nestedAnchors.length) {
+        } else if (nestedAnchors.length && effOuterKind === "highlight" && !man.ul) {
           const innerSorted = nestedAnchors
             .filter((n) => n.end > ovS && n.start < ovE)
             .sort((a, b) => b.start - a.start);
@@ -2667,6 +2705,7 @@
         layeredMode: String(getPref("note.layeredMode", "same-color") || "same-color"),
         density: String(getPref("note.density", "balanced") || "balanced"),
         includeTooltips: getPref("note.includeTooltips", true) !== false,
+        permitLayering: !!getPref("note.permitLayering", false),
       },
       audit: plan?.audit || null,
       onShowAuditDetails: (parentWin, itemTitle, auditText) => {
@@ -2818,6 +2857,7 @@
         layeredMode: String(getPref("note.layeredMode", "same-color") || "same-color"),
         density: String(getPref("note.density", "balanced") || "balanced"),
         includeTooltips: getPref("note.includeTooltips", true) !== false,
+        permitLayering: !!getPref("note.permitLayering", false),
       },
       saveReportNoteDefault: getPref("batch.saveReportNote", true) !== false,
       reportCollection: String(getPref("batch.reportCollection", "📊 Triage Reports") || "📊 Triage Reports"),
@@ -2912,6 +2952,7 @@
         if (runOpts.noteLayeredMode) setPref("note.layeredMode", runOpts.noteLayeredMode);
         if (runOpts.noteDensity) setPref("note.density", runOpts.noteDensity);
         if (typeof runOpts.noteIncludeTooltips === "boolean") setPref("note.includeTooltips", runOpts.noteIncludeTooltips);
+        if (typeof runOpts.notePermitLayering === "boolean") setPref("note.permitLayering", runOpts.notePermitLayering);
 
         if (target && target.kind === "note" && target.note) {
           onProgress?.({ phase: "note", status: "✨ Coding note…", detail: "Verifying verbatim spans", pct: 35 });
@@ -2927,6 +2968,7 @@
             layeredMode: runOpts.noteLayeredMode || String(getPref("note.layeredMode", "same-color") || "same-color"),
             density: runOpts.noteDensity || String(getPref("note.density", "balanced") || "balanced"),
             includeTooltips: runOpts.noteIncludeTooltips !== false,
+            permitLayeringOnManual: Boolean(runOpts.notePermitLayering),
             isWholeNote: true,
             isCancelled,
             llmOverride,
