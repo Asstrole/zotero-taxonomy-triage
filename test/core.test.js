@@ -1014,4 +1014,145 @@ describe("triage-core", () => {
     });
     assert.ok(repMdMs.includes("2m 14s"), "elapsedMs must format cleanly in Markdown Triage Report");
   });
+
+  it("v1.8.0 Markdown semantic highlighting engine: protected syntax immunity, 4 styles, layered same-color & cross-code, tooltips, and lossless AI rollback", async () => {
+    const tax = core.resolveTaxonomy();
+    const note = [
+      "---",
+      "title: Trust Calibration Notes",
+      "tags: [research, ai]",
+      "---",
+      "",
+      "# Empirical Notes",
+      "",
+      "Human reliance on AI systems depends on calibrated transparency and verifiable accountability. See [[Trust Framework]] and [Study](https://example.org/paper) plus `code_token` and $x + y = 1$.",
+      "",
+      "Users already highlighted <mark class=\"hl-yellow\">this manual passage</mark> earlier. Longitudinal field data remains scarce for high-stakes medical triage.",
+      "",
+      "```js",
+      "const calibrated = true;",
+      "```",
+    ].join("\n");
+
+    const llmJson = JSON.stringify({
+      spans: [
+        // Valid outer base span + nested anchor span inside it!
+        {
+          quote: "Human reliance on AI systems depends on calibrated transparency and verifiable accountability.",
+          slot: "1",
+          emphasis: "base",
+          secondarySlot: "",
+          reason: "Central thesis on human-AI reliance",
+        },
+        {
+          quote: "calibrated transparency",
+          slot: "1",
+          emphasis: "anchor",
+          secondarySlot: "5",
+          reason: "Core conceptual mechanism",
+        },
+        // Standalone anchor span (cross-code test: slot 4 Green + slot 5 Blue)
+        {
+          quote: "Longitudinal field data remains scarce for high-stakes medical triage.",
+          slot: "7",
+          emphasis: "anchor",
+          secondarySlot: "4",
+          reason: "Explicit longitudinal gap",
+        },
+        // Protected / forbidden targets that MUST be dropped cleanly!
+        { quote: "Trust Calibration Notes", slot: "1", emphasis: "base", reason: "Frontmatter must be skipped" },
+        { quote: "[[Trust Framework]]", slot: "5", emphasis: "base", reason: "Wikilink must be protected" },
+        { quote: "this manual passage", slot: "4", emphasis: "base", reason: "Manual highlight must not be overwritten" },
+        { quote: "const calibrated = true;", slot: "6", emphasis: "base", reason: "Code block must be protected" },
+        { quote: "completely fabricated nonexistent sentence", slot: "1", emphasis: "base", reason: "Hallucinated" },
+      ],
+      takeaways: [
+        { slot: "1", text: "Calibrated transparency drives human-AI reliance." },
+        { slot: "7", text: "Longitudinal medical triage studies remain an open gap." },
+      ],
+    });
+
+    // 1. Layered same-color mode
+    const resSame = await core.runMarkdownTriage({
+      text: note,
+      taxonomy: tax,
+      llmConfig: { provider: "gemini", model: "gemini-3.8-flash" },
+      style: "layered",
+      density: "balanced",
+      layeredMode: "same-color",
+      includeTooltips: true,
+      isWholeNote: true,
+      llmOverride: async () => llmJson,
+    });
+    assert.equal(resSame.appliedCount, 2, "Only 2 outer verified spans should wrap (with 1 nested anchor inside span 1)");
+    assert.equal(resSame.droppedCount, 5, "All 5 protected/fabricated spans must be dropped");
+    assert.ok(resSame.text.includes('data-tnt-ai="1"'), "AI marker must be present");
+    assert.ok(resSame.text.includes('title="[AI] Yellow: Central thesis on human-AI reliance"'), "Hover rationale tooltip must be embedded");
+    assert.ok(
+      resSame.text.includes('<u style="text-decoration-color: #FFD400" data-tnt-ai="1"'),
+      "Same-color layered mode must underline nested anchor in matching Yellow hex"
+    );
+    assert.ok(
+      resSame.text.includes('<mark class="hl-magenta" data-tnt-ai="1" title="[AI] Bright Magenta: Explicit longitudinal gap"><u style="text-decoration-color: #E56EEE" data-tnt-ai="1">Longitudinal field data remains scarce for high-stakes medical triage.</u></mark>'),
+      "Standalone anchor must receive highlight + matching bright underline"
+    );
+    assert.ok(resSame.text.includes('title: Trust Calibration Notes'), "Frontmatter untouched");
+    assert.ok(resSame.text.includes('[[Trust Framework]]'), "Wikilink untouched");
+    assert.ok(resSame.text.includes('<mark class="hl-yellow">this manual passage</mark>'), "Manual highlight untouched");
+    assert.equal(core.hasAIMarkdownHighlights(resSame.text), true);
+    assert.equal(resSame.plan.highlights.length, 2);
+    assert.equal(resSame.plan.takeaways.length, 2);
+    assert.equal(resSame.audit.ok, false, "Precision < 75% because 5 dummy bad quotes were dropped — audit flags accurately");
+
+    // 2. Lossless rollback: stripAIMarkdownHighlights restores EXACT original text & keeps manual highlight!
+    const stripped = core.stripAIMarkdownHighlights(resSame.text);
+    assert.equal(stripped, note, "Stripping AI highlights must restore original Markdown character-for-character");
+    assert.equal(core.hasAIMarkdownHighlights(stripped), false);
+
+    // 3. Layered cross-code mode: nested & standalone anchors use secondarySlot hex!
+    const resCross = await core.runMarkdownTriage({
+      text: note,
+      taxonomy: tax,
+      llmConfig: { provider: "gemini", model: "gemini-3.8-flash" },
+      style: "layered",
+      layeredMode: "cross-code",
+      includeTooltips: true,
+      isWholeNote: true,
+      llmOverride: async () => llmJson,
+    });
+    assert.ok(
+      resCross.text.includes('<u style="text-decoration-color: #2EA8E5" data-tnt-ai="1"'),
+      "Cross-code layered mode must underline nested anchor with secondary slot 5 Blue (#2EA8E5)"
+    );
+    assert.ok(
+      resCross.text.includes('<u style="text-decoration-color: #5FB236" data-tnt-ai="1">Longitudinal field data remains scarce for high-stakes medical triage.</u>'),
+      "Cross-code standalone anchor must underline with secondary slot 4 Green (#5FB236)"
+    );
+    assert.equal(core.stripAIMarkdownHighlights(resCross.text), note, "Cross-code rollback must also be lossless");
+
+    // 4. Text-only, Underline-only, and ZotFlow span highlightFormat
+    const resText = await core.runMarkdownTriage({
+      text: note,
+      taxonomy: tax,
+      llmConfig: { provider: "gemini" },
+      style: "text",
+      includeTooltips: false,
+      llmOverride: async () => llmJson,
+    });
+    assert.ok(resText.text.includes('<span style="color: #FFD400" data-tnt-ai="1">Human reliance'));
+    assert.ok(!resText.text.includes('title="['), "includeTooltips=false must omit title attributes");
+    assert.equal(core.stripAIMarkdownHighlights(resText.text), note);
+
+    const resSpanBg = await core.runMarkdownTriage({
+      text: note,
+      taxonomy: tax,
+      llmConfig: { provider: "gemini" },
+      style: "highlight",
+      highlightFormat: "span",
+      backgroundAlpha: "80",
+      llmOverride: async () => llmJson,
+    });
+    assert.ok(resSpanBg.text.includes('<span style="background-color: #FFD40080" data-tnt-ai="1"'));
+    assert.equal(core.stripAIMarkdownHighlights(resSpanBg.text), note);
+  });
 });

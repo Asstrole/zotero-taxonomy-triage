@@ -118,12 +118,20 @@
       const emoji = item.emoji && String(item.emoji).trim()
         ? String(item.emoji).trim()
         : nearestEmoji(hex);
+      const defSlot = DEFAULT_SLOTS.find((d) => d.num === num);
+      const mark =
+        item.mark && String(item.mark).trim()
+          ? String(item.mark).trim()
+          : defSlot && defSlot.mark
+          ? defSlot.mark
+          : `hl-slot-${num}`;
       slots.push({
         num,
         hex,
         name,
         label,
         emoji,
+        mark,
         enabled: enabledSet ? enabledSet.has(num) : true,
       });
     }
@@ -3746,6 +3754,817 @@
     return deleted;
   }
 
+  // ── Verbatim Markdown Semantic Highlighting Engine ("Zing" + Batch .md Triage) ──
+
+  const MD_HIGHLIGHT_STYLES = ["layered", "highlight", "text", "underline"];
+  const MD_DENSITY_PRESETS = ["sparse", "balanced", "thorough"];
+  const MD_LAYERED_MODES = ["same-color", "cross-code"];
+
+  function escapeHtmlAttr(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/\r?\n+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function mergeIntervals(intervals) {
+    if (!intervals.length) return [];
+    const sorted = intervals
+      .filter((r) => Array.isArray(r) && r[1] > r[0])
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    if (!sorted.length) return [];
+    const out = [sorted[0].slice()];
+    for (let i = 1; i < sorted.length; i++) {
+      const cur = sorted[i];
+      const prev = out[out.length - 1];
+      if (cur[0] <= prev[1]) {
+        if (cur[1] > prev[1]) prev[1] = cur[1];
+      } else {
+        out.push(cur.slice());
+      }
+    }
+    return out;
+  }
+
+  function scanProtectedMarkdownRanges(text) {
+    const src = String(text || "");
+    const ranges = [];
+    const addRegex = (re) => {
+      re.lastIndex = 0;
+      let m;
+      while ((m = re.exec(src)) !== null) {
+        if (m[0].length > 0) {
+          ranges.push([m.index, m.index + m[0].length]);
+        } else {
+          re.lastIndex++;
+        }
+      }
+    };
+
+    // 1. YAML frontmatter at start of document
+    const fm = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(src);
+    if (fm) ranges.push([0, fm[0].length]);
+
+    // 2. Generated TNT AI summary & visual-book banner blocks
+    addRegex(/<!--\s*TNT_AI_SUMMARY_START\s*-->[\s\S]*?<!--\s*TNT_AI_SUMMARY_END\s*-->/g);
+    addRegex(/<!--\s*TNT_VISUAL_BOOK_LINK_START\s*-->[\s\S]*?<!--\s*TNT_VISUAL_BOOK_LINK_END\s*-->/g);
+    addRegex(/<!--\s*TNT_METHODOLOGY_PACK_START\s*-->[\s\S]*?<!--\s*TNT_METHODOLOGY_PACK_END\s*-->/g);
+
+    // 3. Fenced code blocks & inline code
+    addRegex(/(^|\r?\n)[ \t]*(```+|~~~+)[^\n]*\r?\n[\s\S]*?\r?\n[ \t]*\2[ \t]*(?=\r?\n|$)/g);
+    addRegex(/`[^`\r\n]+`/g);
+
+    // 4. LaTeX display & inline math
+    addRegex(/\$\$[\s\S]*?\$\$/g);
+    addRegex(/(?<!\\)\$(?!\s)[^$\r\n]+?(?<!\s)\$/g);
+
+    // 5. Existing styled tags (preserve manual Note-Taker & ZotFlow highlights intact) + raw HTML tags
+    addRegex(/<mark\b[^>]*>[\s\S]*?<\/mark>/gi);
+    addRegex(/<span\b[^>]*style=["'][^"']*(?:background-color|color)\s*:[^"']*["'][^>]*>[\s\S]*?<\/span>/gi);
+    addRegex(/<u\b[^>]*style=["'][^"']*text-decoration-color\s*:[^"']*["'][^>]*>[\s\S]*?<\/u>/gi);
+    addRegex(/<!--[\s\S]*?-->/g);
+    addRegex(/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*)?\/?>/g);
+
+    // 6. Wikilinks, embeds, Markdown links/images, bare URLs
+    addRegex(/!?\[\[[^\]\r\n]+\]\]/g);
+    addRegex(/!?\[[^\]\r\n]*\]\([^)\r\n]+\)/g);
+    addRegex(/(?:https?|zotero|obsidian):\/\/[^\s<>)\]]+/gi);
+
+    // 7. Markdown structural prefixes (callout headers, ATX heading prefixes, blockquotes, list markers, table separators, block-refs)
+    addRegex(/(^|\r?\n)[ \t]*>[ \t]*\[![^\]\r\n]+\][+-]?[^\r\n]*/g);
+    addRegex(/(^|\r?\n)[ \t]*#{1,6}[ \t]+/g);
+    addRegex(/(^|\r?\n)[ \t]*(?:>+[ \t]*|[-*+][ \t]+|\d+\.[ \t]+)(?:\[[ xX]\][ \t]+)?/g);
+    addRegex(/(^|\r?\n)[ \t]*\|?(?:[ \t]*:?-{3,}:?[ \t]*\|)+[ \t]*:?-{3,}:?[ \t]*\|?[ \t]*(?=\r?\n|$)/g);
+    addRegex(/[ \t]+\^[A-Za-z0-9_-]+(?=[ \t]*(?:\r?\n|$))/g);
+
+    return mergeIntervals(ranges);
+  }
+
+  function intervalOverlapsAny(start, end, protectedRanges) {
+    for (let i = 0; i < protectedRanges.length; i++) {
+      const r = protectedRanges[i];
+      if (r[0] >= end) break;
+      if (r[1] > start && r[0] < end) return true;
+    }
+    return false;
+  }
+
+  function hasAIMarkdownHighlights(text) {
+    return /data-tnt-ai=["']1["']/i.test(String(text || ""));
+  }
+
+  function stripAIMarkdownHighlights(text) {
+    let out = String(text || "");
+    const re = /<(mark|span|u)\b(?=[^>]*\bdata-tnt-ai=["']1["'])[^>]*>([\s\S]*?)<\/\1>/gi;
+    // Unwrap nested AI tags (e.g. <mark data-tnt-ai="1"><u data-tnt-ai="1">...</u></mark>) cleanly
+    for (let pass = 0; pass < 6; pass++) {
+      const next = out.replace(re, "$2");
+      if (next === out) break;
+      out = next;
+    }
+    return out;
+  }
+
+  function chunkMarkdownForTriage(text, maxChars = 10000) {
+    const src = String(text || "");
+    const budget = Math.max(1500, Number(maxChars) || 10000);
+    let bodyStart = 0;
+    const fm = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(src);
+    if (fm) bodyStart = fm[0].length;
+
+    const summaryIdx = src.indexOf(SUMMARY_START, bodyStart);
+    const summaryEndIdx = summaryIdx >= 0 ? src.indexOf(SUMMARY_END, summaryIdx) : -1;
+    const skipRanges = [];
+    if (summaryIdx >= 0 && summaryEndIdx > summaryIdx) {
+      skipRanges.push([summaryIdx, summaryEndIdx + SUMMARY_END.length]);
+    }
+
+    const lineStarts = [0];
+    for (let i = 0; i < src.length; i++) {
+      if (src[i] === "\n") lineStarts.push(i + 1);
+    }
+    const lineNumAt = (pos) => {
+      let lo = 0;
+      let hi = lineStarts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (lineStarts[mid] <= pos) lo = mid;
+        else hi = mid - 1;
+      }
+      return lo + 1;
+    };
+
+    const segments = [];
+    let pos = bodyStart;
+    let activeHeading = "";
+    const paraRe = /\r?\n[ \t]*\r?\n/g;
+    paraRe.lastIndex = bodyStart;
+    const pushSeg = (s, e) => {
+      if (e <= s) return;
+      for (const sr of skipRanges) {
+        if (s < sr[1] && e > sr[0]) {
+          if (s < sr[0]) pushSeg(s, sr[0]);
+          if (e > sr[1]) pushSeg(sr[1], e);
+          return;
+        }
+      }
+      const slice = src.slice(s, e);
+      const hMatch = /^\s*#{1,6}\s+(.+?)\s*$/m.exec(slice);
+      if (hMatch) activeHeading = hMatch[1].trim();
+      if (!slice.trim()) return;
+      segments.push({ start: s, end: e, text: slice, heading: activeHeading, line: lineNumAt(s) });
+    };
+
+    let m;
+    while ((m = paraRe.exec(src)) !== null) {
+      pushSeg(pos, m.index);
+      pos = m.index + m[0].length;
+    }
+    pushSeg(pos, src.length);
+
+    if (!segments.length) return [];
+
+    const chunks = [];
+    let curStart = segments[0].start;
+    let curEnd = segments[0].end;
+    let curHeading = segments[0].heading;
+    let curLine = segments[0].line;
+
+    for (let i = 1; i < segments.length; i++) {
+      const seg = segments[i];
+      const combinedLen = seg.end - curStart;
+      const jumpsOverSkip = skipRanges.some((sr) => sr[0] >= curEnd && sr[1] <= seg.start);
+      if (!jumpsOverSkip && combinedLen <= budget) {
+        curEnd = seg.end;
+      } else {
+        chunks.push({
+          startOffset: curStart,
+          endOffset: curEnd,
+          text: src.slice(curStart, curEnd),
+          heading: curHeading,
+          startLine: curLine,
+        });
+        curStart = seg.start;
+        curEnd = seg.end;
+        curHeading = seg.heading;
+        curLine = seg.line;
+      }
+    }
+    chunks.push({
+      startOffset: curStart,
+      endOffset: curEnd,
+      text: src.slice(curStart, curEnd),
+      heading: curHeading,
+      startLine: curLine,
+    });
+    return chunks;
+  }
+
+  function buildMarkdownCodingPrompt(
+    text,
+    taxonomy,
+    {
+      style = "layered",
+      density = "balanced",
+      layeredMode = "same-color",
+      includeSlots = null,
+      isWholeNote = false,
+    } = {}
+  ) {
+    const effStyle = MD_HIGHLIGHT_STYLES.includes(String(style || "").toLowerCase())
+      ? String(style).toLowerCase()
+      : "layered";
+    const effDensity = MD_DENSITY_PRESETS.includes(String(density || "").toLowerCase())
+      ? String(density).toLowerCase()
+      : "balanced";
+    const effLayered = MD_LAYERED_MODES.includes(String(layeredMode || "").toLowerCase())
+      ? String(layeredMode).toLowerCase()
+      : "same-color";
+
+    const includeSet = Array.isArray(includeSlots) && includeSlots.length ? new Set(includeSlots.map(String)) : null;
+    const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS).filter(
+      (s) => s && s.enabled !== false && (!includeSet || includeSet.has(String(s.num)))
+    );
+
+    const slotLines = activeSlots.map(
+      (s) => `- Slot "${s.num}" (${s.name}${s.hex ? ` ${s.hex}` : ""}): ${s.label || s.name}`
+    );
+
+    const densityGuide =
+      effDensity === "sparse"
+        ? "SPARSE density (~15-25% of prose): Select ONLY the highest-signal claims, key concepts, or critical terms. Leave most sentences unmarked so the page stays calm and scannable — NEVER turn the passage into a wall of color."
+        : effDensity === "thorough"
+        ? "THOROUGH density (~50-65% of prose): Perform detailed qualitative coding of substantive clauses, arguments, evidence, methods, and caveats across the passage while still skipping filler transitions and boilerplate."
+        : "BALANCED density (~30-45% of prose): Highlight the meaningful core claims, concepts, findings, methods, and tensions while keeping routine transitions unmarked so the visual hierarchy stays crisp (avoid turning the entire paragraph into a rainbow).";
+
+    const layeredGuide =
+      effStyle !== "layered"
+        ? 'Set "emphasis" to "base" for all spans and leave "secondarySlot" as "".'
+        : effLayered === "cross-code"
+        ? [
+            'LAYERED CROSS-CODE MODE: For standard coded clauses, set "emphasis": "base" and "secondarySlot": "".',
+            'For the 1-3 highest-salience anchor phrases (which may be standalone OR a crisp key phrase nested inside a longer "base" quote), set "emphasis": "anchor" so it receives BOTH a highlight AND a bright colored underline.',
+            'When a passage genuinely embodies TWO distinct taxonomy categories simultaneously (e.g., an empirical finding that also defines a core theoretical construct), set "emphasis": "anchor" and set "secondarySlot" to the second active slot number (different from "slot") so it gets a contrasting secondary-color underline. Only use "secondarySlot" when a dual-category overlap is genuinely substantive — otherwise leave "secondarySlot": "" for same-color emphasis.',
+          ].join(" ")
+        : [
+            'LAYERED SAME-COLOR EMPHASIS MODE: For standard coded sentences/clauses, set "emphasis": "base" (soft highlight).',
+            'For the 1-3 most pivotal thesis terms, anchor phrases, or standout findings (which may be standalone OR a short crisp phrase nested INSIDE a longer "base" quote!), set "emphasis": "anchor" so it receives BOTH a highlight AND a bright matching-color underline for 2-tier visual hierarchy. Leave "secondarySlot": "".',
+          ].join(" ");
+
+    const system = [
+      "You are an expert scholarly qualitative coder applying a user's custom semantic color taxonomy to Markdown research prose.",
+      "",
+      "ACTIVE TAXONOMY SLOTS (use ONLY these slot numbers):",
+      ...slotLines,
+      "",
+      "STRICT RULES:",
+      "1. HARD VERBATIM REQUIREMENT: Every `quote` MUST be copied character-for-character verbatim from the provided Markdown text. Never paraphrase, never fix typos, never merge non-contiguous text with ellipses.",
+      "2. SYNTAX BOUNDARIES: Never copy across blank lines, YAML frontmatter, fenced code blocks, inline `code`, `$math$`, `[[wikilinks]]`, `[markdown](links)`, URLs, `#` heading markers, `> [!callout]` headers, or existing HTML tags (`<mark>`, `<span>`, `<u>`). Keep every quote purely inside normal prose text.",
+      `3. DENSITY DISCIPLINE: ${densityGuide}`,
+      `4. EMPHASIS & LAYERING: ${layeredGuide}`,
+      "5. SLOT DISCIPLINE: Match each slot's exact semantic meaning. Reserve Knowledge Gaps / Further Research strictly for explicit unresolved gaps or future-study calls (never for empirical findings or methods being reported).",
+      "6. RATIONALE: Include a concise `reason` (<= 14 words) explaining why this quote belongs to its slot.",
+      isWholeNote
+        ? "7. TAKEAWAYS: Also include up to 6 concise slot-grouped `takeaways` summarizing the note's main themes."
+        : "7. FOCUS: Return ONLY the `spans` array for the selected passage.",
+    ].join("\n");
+
+    const user = [
+      isWholeNote
+        ? "Code the following Markdown research note verbatim using the active taxonomy:"
+        : "Code the following selected Markdown passage verbatim using the active taxonomy:",
+      "",
+      "<<<MARKDOWN_TEXT",
+      String(text || ""),
+      "MARKDOWN_TEXT>>>",
+    ].join("\n");
+
+    const spanProps = {
+      quote: { type: "STRING" },
+      slot: { type: "STRING" },
+      emphasis: { type: "STRING" },
+      secondarySlot: { type: "STRING" },
+      reason: { type: "STRING" },
+    };
+
+    const schema = {
+      type: "OBJECT",
+      properties: {
+        spans: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: spanProps,
+            required: ["quote", "slot", "emphasis", "reason"],
+          },
+        },
+        ...(isWholeNote
+          ? {
+              takeaways: {
+                type: "ARRAY",
+                items: {
+                  type: "OBJECT",
+                  properties: {
+                    slot: { type: "STRING" },
+                    text: { type: "STRING" },
+                  },
+                  required: ["slot", "text"],
+                },
+              },
+            }
+          : {}),
+      },
+      required: ["spans"],
+    };
+
+    const jsonExample = isWholeNote
+      ? 'Respond ONLY with a single valid JSON object: {"spans":[{"quote":"exact verbatim phrase","slot":"1","emphasis":"base","secondarySlot":"","reason":"brief rationale"}],"takeaways":[{"slot":"1","text":"concise takeaway"}]}.'
+      : 'Respond ONLY with a single valid JSON object: {"spans":[{"quote":"exact verbatim phrase","slot":"1","emphasis":"base","secondarySlot":"","reason":"brief rationale"}]}.';
+
+    return { system, user, schema, jsonExample };
+  }
+
+  function parseMarkdownCodingResponse(rawText, taxonomy) {
+    let s = String(rawText || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(s);
+    if (fence) s = fence[1].trim();
+    else if (/^```(?:json)?\s*/i.test(s)) {
+      s = s.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+    }
+    const first = s.indexOf("{");
+    if (first === -1) {
+      throw new Error("No JSON object found in LLM response");
+    }
+    const last = s.lastIndexOf("}");
+    let parsed = null;
+    if (last >= first) {
+      try {
+        parsed = JSON.parse(s.slice(first, last + 1));
+      } catch (_) {
+        parsed = null;
+      }
+    }
+    if (!parsed) {
+      const slice = s.slice(first);
+      const salvagedSpans = extractBalancedObjectsFromArray(slice, "spans");
+      const salvagedHl = salvagedSpans.length ? salvagedSpans : extractBalancedObjectsFromArray(slice, "highlights");
+      const salvagedTw = extractBalancedObjectsFromArray(slice, "takeaways");
+      if (!salvagedHl.length) {
+        throw new Error("Failed to parse Markdown coding JSON response");
+      }
+      parsed = { spans: salvagedHl, takeaways: salvagedTw };
+    }
+
+    const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS;
+    const validSlotNums = new Set(slots.filter((sl) => sl && sl.enabled !== false).map((sl) => String(sl.num)));
+
+    const rawSpans = Array.isArray(parsed?.spans)
+      ? parsed.spans
+      : Array.isArray(parsed?.highlights)
+      ? parsed.highlights
+      : [];
+    const spans = [];
+    for (const item of rawSpans) {
+      if (!item || typeof item !== "object") continue;
+      const quote = String(item.quote || item.text || "").trim();
+      const slot = String(item.slot || "").trim();
+      if (!quote || quote.length < 4 || !validSlotNums.has(slot)) continue;
+      const emphasis = String(item.emphasis || "base").toLowerCase() === "anchor" ? "anchor" : "base";
+      const rawSec = String(item.secondarySlot || "").trim();
+      const secondarySlot = rawSec && rawSec !== slot && validSlotNums.has(rawSec) ? rawSec : "";
+      const reason = String(item.reason || "").trim().slice(0, 180);
+      spans.push({ quote, slot, emphasis, secondarySlot, reason });
+    }
+
+    const rawTw = Array.isArray(parsed?.takeaways) ? parsed.takeaways : [];
+    const takeaways = [];
+    for (const tw of rawTw) {
+      if (!tw || typeof tw !== "object") continue;
+      const slot = String(tw.slot || "").trim();
+      const txt = String(tw.text || "").trim();
+      if (!txt || !validSlotNums.has(slot)) continue;
+      takeaways.push({ slot, text: txt });
+    }
+
+    return { spans, takeaways };
+  }
+
+  function findQuoteInMarkdown(src, quote, protectedRanges, usedExactStarts) {
+    const q = String(quote || "").trim();
+    if (!q || q.length < 4) return null;
+
+    let from = 0;
+    while (from <= src.length - q.length) {
+      const idx = src.indexOf(q, from);
+      if (idx < 0) break;
+      const end = idx + q.length;
+      const key = `${idx}:${end}`;
+      if (!usedExactStarts.has(key) && !/\r?\n[ \t]*\r?\n/.test(src.slice(idx, end)) && !intervalOverlapsAny(idx, end, protectedRanges)) {
+        return { start: idx, end, matchedText: src.slice(idx, end) };
+      }
+      from = idx + 1;
+    }
+
+    const parts = q.split(/\s+/).filter(Boolean).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    if (parts.length >= 2) {
+      const rx = new RegExp(parts.join("[ \\t]+(?:\\r?\\n[ \\t]*)?"), "g");
+      let m;
+      while ((m = rx.exec(src)) !== null) {
+        const idx = m.index;
+        const end = idx + m[0].length;
+        const key = `${idx}:${end}`;
+        if (!usedExactStarts.has(key) && !/\r?\n[ \t]*\r?\n/.test(m[0]) && !intervalOverlapsAny(idx, end, protectedRanges)) {
+          return { start: idx, end, matchedText: m[0] };
+        }
+      }
+    }
+    return null;
+  }
+
+  function matchMarkdownSpans(text, proposedSpans, { protectedRanges = null } = {}) {
+    const src = String(text || "");
+    const prot = Array.isArray(protectedRanges) ? protectedRanges : scanProtectedMarkdownRanges(src);
+    const usedKeys = new Set();
+    const matched = [];
+    const dropped = [];
+
+    for (const sp of Array.isArray(proposedSpans) ? proposedSpans : []) {
+      const hit = findQuoteInMarkdown(src, sp.quote, prot, usedKeys);
+      if (!hit) {
+        dropped.push({ quote: sp.quote, slot: sp.slot, reason: "unverified-or-protected" });
+        continue;
+      }
+      usedKeys.add(`${hit.start}:${hit.end}`);
+      matched.push({
+        start: hit.start,
+        end: hit.end,
+        text: hit.matchedText,
+        slot: sp.slot,
+        emphasis: sp.emphasis || "base",
+        secondarySlot: sp.secondarySlot || "",
+        reason: sp.reason || "",
+        nestedAnchors: [],
+      });
+    }
+
+    matched.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+
+    const accepted = [];
+    for (const cand of matched) {
+      const container = accepted.find((ex) => cand.start >= ex.start && cand.end <= ex.end);
+      if (container) {
+        if (cand.start === container.start && cand.end === container.end) {
+          if (cand.emphasis === "anchor") {
+            container.emphasis = "anchor";
+            if (cand.secondarySlot) container.secondarySlot = cand.secondarySlot;
+          }
+          continue;
+        }
+        if (cand.emphasis === "anchor") {
+          const overlapsInner = container.nestedAnchors.some((n) => cand.start < n.end && cand.end > n.start);
+          if (!overlapsInner) {
+            container.nestedAnchors.push(cand);
+            continue;
+          }
+        }
+        dropped.push({ quote: cand.text, slot: cand.slot, reason: "overlapping-span" });
+        continue;
+      }
+
+      const partialOverlap = accepted.some((ex) => cand.start < ex.end && cand.end > ex.start);
+      if (partialOverlap) {
+        dropped.push({ quote: cand.text, slot: cand.slot, reason: "partial-overlap" });
+        continue;
+      }
+      accepted.push(cand);
+    }
+
+    accepted.sort((a, b) => a.start - b.start);
+    return { verified: accepted, dropped };
+  }
+
+  function applyMarkdownHighlights(
+    text,
+    verifiedSpans,
+    taxonomy,
+    {
+      style = "layered",
+      layeredMode = "same-color",
+      includeTooltips = true,
+      highlightFormat = "mark",
+      backgroundAlpha = "80",
+    } = {}
+  ) {
+    const src = String(text || "");
+    const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS;
+    const slotMap = new Map(slots.map((s) => [String(s.num), s]));
+    const effStyle = MD_HIGHLIGHT_STYLES.includes(String(style || "").toLowerCase())
+      ? String(style).toLowerCase()
+      : "layered";
+    const effLayered = MD_LAYERED_MODES.includes(String(layeredMode || "").toLowerCase())
+      ? String(layeredMode).toLowerCase()
+      : "same-color";
+    const useSpanBg = String(highlightFormat || "mark").toLowerCase() === "span";
+    const alpha = /^[0-9a-f]{2}$/i.test(String(backgroundAlpha || "")) ? String(backgroundAlpha).toLowerCase() : "80";
+
+    const buildTitleAttr = (slotObj, reason, secSlotObj) => {
+      if (!includeTooltips) return "";
+      const parts = [`[AI] ${slotObj?.name || "Taxonomy"}`];
+      if (secSlotObj) parts[0] += ` + ${secSlotObj.name}`;
+      if (reason) parts.push(reason);
+      return ` title="${escapeHtmlAttr(parts.join(": "))}"`;
+    };
+
+    const wrapHighlight = (inner, slotObj, titleAttr) => {
+      const hex = validHex(slotObj?.hex, "#FFD400");
+      if (useSpanBg) {
+        return `<span style="background-color: ${hex}${alpha}" data-tnt-ai="1"${titleAttr}>${inner}</span>`;
+      }
+      const cls = slotObj?.mark || `hl-slot-${slotObj?.num || "1"}`;
+      return `<mark class="${escapeHtmlAttr(cls)}" data-tnt-ai="1"${titleAttr}>${inner}</mark>`;
+    };
+
+    const wrapTextColor = (inner, slotObj, titleAttr) => {
+      const hex = validHex(slotObj?.hex, "#FFD400");
+      return `<span style="color: ${hex}" data-tnt-ai="1"${titleAttr}>${inner}</span>`;
+    };
+
+    const wrapUnderline = (inner, hex, titleAttr) => {
+      const c = validHex(hex, "#FFD400");
+      return `<u style="text-decoration-color: ${c}" data-tnt-ai="1"${titleAttr}>${inner}</u>`;
+    };
+
+    const ordered = (Array.isArray(verifiedSpans) ? verifiedSpans : [])
+      .slice()
+      .sort((a, b) => b.start - a.start);
+
+    let out = src;
+    let appliedCount = 0;
+
+    for (const sp of ordered) {
+      if (sp.start < 0 || sp.end > out.length || sp.end <= sp.start) continue;
+      const slotObj = slotMap.get(String(sp.slot));
+      if (!slotObj) continue;
+      const secSlotObj =
+        effStyle === "layered" && effLayered === "cross-code" && sp.secondarySlot
+          ? slotMap.get(String(sp.secondarySlot)) || null
+          : null;
+
+      let inner = out.slice(sp.start, sp.end);
+
+      if (effStyle === "layered" && Array.isArray(sp.nestedAnchors) && sp.nestedAnchors.length) {
+        const nested = sp.nestedAnchors.slice().sort((a, b) => b.start - a.start);
+        for (const n of nested) {
+          const relStart = n.start - sp.start;
+          const relEnd = n.end - sp.start;
+          if (relStart < 0 || relEnd > inner.length || relEnd <= relStart) continue;
+          const nSlotObj = slotMap.get(String(n.slot)) || slotObj;
+          const nSecObj = effLayered === "cross-code" && n.secondarySlot ? slotMap.get(String(n.secondarySlot)) : null;
+          const uHex = effLayered === "cross-code" ? (nSecObj || nSlotObj).hex : slotObj.hex;
+          const nTitle = buildTitleAttr(nSlotObj, n.reason, nSecObj);
+          inner =
+            inner.slice(0, relStart) +
+            wrapUnderline(inner.slice(relStart, relEnd), uHex, nTitle) +
+            inner.slice(relEnd);
+        }
+      }
+
+      const titleAttr = buildTitleAttr(slotObj, sp.reason, secSlotObj);
+      let wrapped = inner;
+      if (effStyle === "text") {
+        wrapped = wrapTextColor(inner, slotObj, titleAttr);
+      } else if (effStyle === "underline") {
+        wrapped = wrapUnderline(inner, slotObj.hex, titleAttr);
+      } else if (effStyle === "highlight") {
+        wrapped = wrapHighlight(inner, slotObj, titleAttr);
+      } else {
+        if (sp.emphasis === "anchor" && (!sp.nestedAnchors || !sp.nestedAnchors.length)) {
+          const uHex = secSlotObj ? secSlotObj.hex : slotObj.hex;
+          wrapped = wrapHighlight(wrapUnderline(inner, uHex, ""), slotObj, titleAttr);
+        } else {
+          wrapped = wrapHighlight(inner, slotObj, titleAttr);
+        }
+      }
+
+      out = out.slice(0, sp.start) + wrapped + out.slice(sp.end);
+      appliedCount++;
+    }
+
+    return { text: out, appliedCount, spans: verifiedSpans };
+  }
+
+  function markdownSpansToTriagePlan(text, verifiedSpans, taxonomy, { takeaways = [], dropped = [], chunksScanned = 1 } = {}) {
+    const src = String(text || "");
+    const lineStarts = [0];
+    for (let i = 0; i < src.length; i++) {
+      if (src[i] === "\n") lineStarts.push(i + 1);
+    }
+    const lineAt = (offset) => {
+      let lo = 0;
+      let hi = lineStarts.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1;
+        if (lineStarts[mid] <= offset) lo = mid;
+        else hi = mid - 1;
+      }
+      return lo + 1;
+    };
+
+    const highlights = [];
+    let hid = 1;
+    for (const sp of Array.isArray(verifiedSpans) ? verifiedSpans : []) {
+      const ln = lineAt(sp.start || 0);
+      highlights.push({
+        id: `m${hid++}`,
+        slot: String(sp.slot),
+        pageIndex: Math.max(0, ln - 1),
+        pageLabel: `L${ln}`,
+        line: ln,
+        text: sp.text,
+        reason: sp.reason || "",
+        emphasis: sp.emphasis || "base",
+        secondarySlot: sp.secondarySlot || "",
+        rects: [],
+      });
+    }
+
+    const bySlotIds = new Map();
+    for (const h of highlights) {
+      if (!bySlotIds.has(h.slot)) bySlotIds.set(h.slot, []);
+      bySlotIds.get(h.slot).push(h.id);
+    }
+
+    const mappedTakeaways = (Array.isArray(takeaways) ? takeaways : [])
+      .map((tw) => {
+        const ids = bySlotIds.get(String(tw.slot)) || [];
+        if (!ids.length) return null;
+        return { slot: String(tw.slot), text: tw.text, highlightIds: ids.slice(0, 3) };
+      })
+      .filter(Boolean);
+
+    const totalLines = Math.max(1, lineStarts.length);
+    const plan = {
+      highlights,
+      takeaways: mappedTakeaways,
+      skipped: Array.isArray(dropped) ? dropped : [],
+      pagesScanned: chunksScanned || 1,
+      bodyPages: Math.max(1, Math.min(totalLines, chunksScanned || 1)),
+      totalPages: Math.max(1, chunksScanned || 1),
+      sourceKind: "markdown",
+    };
+
+    const verifiedCount = highlights.length;
+    const droppedCount = plan.skipped.length;
+    const denom = verifiedCount + droppedCount;
+    const precisionPct = denom > 0 ? Math.round((verifiedCount / denom) * 1000) / 10 : 100;
+    const activeSlotsUsed = new Set(highlights.map((h) => h.slot)).size;
+    const warnings = [];
+    if (verifiedCount === 0) {
+      warnings.push({ severity: "warn", message: "No verifiable Markdown spans were matched." });
+    } else if (precisionPct < 75) {
+      warnings.push({ severity: "warn", message: `Low verbatim match precision (${precisionPct}%).` });
+    }
+    const status = warnings.length ? "warn" : "healthy";
+    plan.audit = {
+      ok: status === "healthy",
+      status,
+      verified: verifiedCount,
+      skipped: droppedCount,
+      precisionPct,
+      bodyPages: plan.bodyPages,
+      bodyCovered: verifiedCount > 0 ? plan.bodyPages : 0,
+      bodyCoveragePct: verifiedCount > 0 ? 100 : 0,
+      maxGap: 0,
+      slotsUsed: activeSlotsUsed,
+      warnings,
+      summaryBadge:
+        status === "healthy"
+          ? `✅ Healthy · ${verifiedCount} spans · ${activeSlotsUsed} slot${activeSlotsUsed === 1 ? "" : "s"}`
+          : `⚠️ ${warnings.length} check${warnings.length === 1 ? "" : "s"} · ${verifiedCount} spans`,
+    };
+    return plan;
+  }
+
+  async function runMarkdownTriage({
+    text,
+    taxonomy,
+    llmConfig,
+    http,
+    style = "layered",
+    density = "balanced",
+    layeredMode = "same-color",
+    includeTooltips = true,
+    highlightFormat = "mark",
+    backgroundAlpha = "80",
+    includeSlots = null,
+    isWholeNote = false,
+    onProgress = null,
+    isCancelled = null,
+    llmOverride = null,
+  } = {}) {
+    const src = String(text || "");
+    const maxChars = isLocalLLM(llmConfig) ? 7500 : 14000;
+    const chunks = isWholeNote
+      ? chunkMarkdownForTriage(src, maxChars)
+      : [{ startOffset: 0, endOffset: src.length, text: src, heading: "", startLine: 1 }];
+
+    if (!chunks.length) {
+      return {
+        text: src,
+        appliedCount: 0,
+        droppedCount: 0,
+        spans: [],
+        plan: markdownSpansToTriagePlan(src, [], taxonomy, { chunksScanned: 0 }),
+        chunksScanned: 0,
+      };
+    }
+
+    const fullProt = scanProtectedMarkdownRanges(src);
+    const allVerified = [];
+    const allDropped = [];
+    const allTakeaways = [];
+
+    for (let i = 0; i < chunks.length; i++) {
+      if (typeof isCancelled === "function" && isCancelled()) {
+        throw new Error("Triage cancelled");
+      }
+      const ch = chunks[i];
+      if (typeof onProgress === "function") {
+        onProgress({
+          stage: "coding",
+          chunkIndex: i + 1,
+          totalChunks: chunks.length,
+          message:
+            chunks.length > 1
+              ? `Coding section ${i + 1}/${chunks.length}${ch.heading ? ` (${ch.heading})` : ""}…`
+              : "Coding passage…",
+        });
+      }
+
+      const prompt = buildMarkdownCodingPrompt(ch.text, taxonomy, {
+        style,
+        density,
+        layeredMode,
+        includeSlots,
+        isWholeNote,
+      });
+
+      const raw =
+        typeof llmOverride === "function"
+          ? await llmOverride(prompt, { chunkIndex: i, totalChunks: chunks.length })
+          : await callLLM(llmConfig, prompt, http, { isCancelled });
+
+      const parsed = parseMarkdownCodingResponse(raw, taxonomy);
+      const localProt = fullProt
+        .filter((r) => r[1] > ch.startOffset && r[0] < ch.endOffset)
+        .map((r) => [Math.max(0, r[0] - ch.startOffset), Math.min(ch.text.length, r[1] - ch.startOffset)]);
+
+      const matched = matchMarkdownSpans(ch.text, parsed.spans, { protectedRanges: localProt });
+      for (const sp of matched.verified) {
+        allVerified.push({
+          ...sp,
+          start: sp.start + ch.startOffset,
+          end: sp.end + ch.startOffset,
+          nestedAnchors: (sp.nestedAnchors || []).map((n) => ({
+            ...n,
+            start: n.start + ch.startOffset,
+            end: n.end + ch.startOffset,
+          })),
+        });
+      }
+      allDropped.push(...matched.dropped);
+      allTakeaways.push(...parsed.takeaways);
+    }
+
+    const applied = applyMarkdownHighlights(src, allVerified, taxonomy, {
+      style,
+      layeredMode,
+      includeTooltips,
+      highlightFormat,
+      backgroundAlpha,
+    });
+
+    const plan = markdownSpansToTriagePlan(src, allVerified, taxonomy, {
+      takeaways: allTakeaways,
+      dropped: allDropped,
+      chunksScanned: chunks.length,
+    });
+
+    return {
+      text: applied.text,
+      appliedCount: applied.appliedCount,
+      droppedCount: allDropped.length,
+      spans: allVerified,
+      plan,
+      audit: plan.audit,
+      chunksScanned: chunks.length,
+    };
+  }
+
   return {
     DEFAULT_SLOTS,
     DEFAULT_OBJECTIVE_COLOR,
@@ -3836,5 +4655,18 @@
     zoteroUpsertVisualBookAttachment,
     zoteroListTaggedChildKeys,
     zoteroDeleteItems,
+    MD_HIGHLIGHT_STYLES,
+    MD_DENSITY_PRESETS,
+    MD_LAYERED_MODES,
+    scanProtectedMarkdownRanges,
+    hasAIMarkdownHighlights,
+    stripAIMarkdownHighlights,
+    chunkMarkdownForTriage,
+    buildMarkdownCodingPrompt,
+    parseMarkdownCodingResponse,
+    matchMarkdownSpans,
+    applyMarkdownHighlights,
+    markdownSpansToTriagePlan,
+    runMarkdownTriage,
   };
 });
