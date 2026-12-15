@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.8.1 — 2026-12-15
+
+- **Smart Pasted Dark-Mode / NotebookLM Color Filter (`applyNoteHtmlHighlights`):**
+  - Added chroma + opacity detection (`isSemanticManualColor`) when scanning existing note HTML for manual highlights so notes pasted from dark-mode web apps (e.g., NotebookLM neutral gray text `rgb(126, 131, 134)` on opaque dark canvas `rgb(29, 31, 33)`) are no longer mistaken for intentional manual highlights and skipped.
+- **Compact Colored Category Toggle Pills & Sharper Local-Model Layered Underlines:**
+  - Replaced bulky taxonomy checkboxes inside the Unified Triage Workspace (`batch.xhtml`) with sleek clickable **colored toggle pills** (`.tpt-cat-pill`), 1-click **`All`** / **`None`** controls, and a live `N/M` active counter matching Obsidian `1.8.2`.
+  - Synced shared `triage-core.js` byte-for-byte with Obsidian `1.8.2` (`jsonExample` now explicitly demonstrates both `"base"` and `"anchor"` emphasis spans so local Ollama models emit layered highlights + anchor underlines reliably).
+
 ## v1.8.0 — 2026-12-15
 
 - **Verbatim AI Semantic Highlighting for Zotero Notes ("Zing!" Bridge + Multi-Note Batch Workspace):**

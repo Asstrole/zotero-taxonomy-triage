@@ -2464,13 +2464,49 @@
 
     const BLOCK_TAGS = new Set(["P", "DIV", "LI", "BLOCKQUOTE", "H1", "H2", "H3", "H4", "H5", "H6", "TD", "TH", "TR", "SECTION", "ARTICLE"]);
     const SKIP_TAGS = new Set(["CODE", "PRE", "A", "SCRIPT", "STYLE", "SVG"]);
+    const parseCssRgba = (raw) => {
+      const s = String(raw || "").trim().toLowerCase();
+      if (!s || s === "transparent" || s === "inherit" || s === "initial" || s === "none") return null;
+      let m = /^#([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(s);
+      if (m) {
+        const n = parseInt(m[1], 16);
+        const a = m[2] ? parseInt(m[2], 16) / 255 : 1;
+        return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255, a };
+      }
+      m = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)$/.exec(s);
+      if (m) {
+        return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] != null ? Number(m[4]) : 1 };
+      }
+      return null;
+    };
+    const isSemanticManualColor = (kind, raw) => {
+      if (!raw) return false;
+      if (kind === "underline") return true;
+      const c = parseCssRgba(raw);
+      if (!c || c.a < 0.05) return false;
+      const chroma = Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b);
+      if (kind === "bg") {
+        // Semi-transparent highlights (e.g. Zotero rgba(...,0.5) / #rrggbb80) OR vivid chromatic fills are real highlights;
+        // opaque neutral dark/light canvas backgrounds pasted from NotebookLM/web (e.g. rgb(29,31,33), #ffffff) are NOT.
+        return c.a < 0.92 || chroma >= 28;
+      }
+      // Text colors: protect vivid chromatic manual colors; ignore neutral pasted gray/white/black web prose.
+      return chroma >= 28;
+    };
     const isProtectedNode = (node) => {
       let cur = node.parentElement;
       while (cur && cur !== root) {
         if (SKIP_TAGS.has(cur.tagName)) return true;
         if (cur.classList?.contains("math") || cur.classList?.contains("citation") || cur.hasAttribute?.("data-citation")) return true;
         const st = cur.style;
-        if (st && (st.backgroundColor || st.color || st.textDecorationColor)) return true;
+        if (
+          st &&
+          (isSemanticManualColor("bg", st.backgroundColor) ||
+            isSemanticManualColor("text", st.color) ||
+            isSemanticManualColor("underline", st.textDecorationColor))
+        ) {
+          return true;
+        }
         cur = cur.parentElement;
       }
       return false;

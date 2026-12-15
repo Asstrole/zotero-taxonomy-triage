@@ -55,8 +55,14 @@
 
     <html:div id="tpt-batch-scope" class="tpt-panel">
       <html:div id="tpt-batch-slots-wrap" class="tpt-cfg-sub tpt-no-top-border">
-        <html:span class="tpt-sub-label" title="Checked color slots are included when creating highlights, summary cards, and Visual Books">Active Taxonomy Categories:</html:span>
-        <html:div id="tpt-batch-slots" class="tpt-chip-list"></html:div>
+        <html:div class="tpt-obj-head">
+          <html:span id="tpt-batch-slots-label" class="tpt-sub-label" title="Click any colored pill to include (glowing) or exclude (dimmed) that category">Active Taxonomy Categories:</html:span>
+          <html:div class="tpt-obj-btns">
+            <html:button id="tpt-slots-all" type="button" class="tpt-mini-btn" title="Include all taxonomy categories">All</html:button>
+            <html:button id="tpt-slots-none" type="button" class="tpt-mini-btn" title="Exclude all taxonomy categories">None</html:button>
+          </html:div>
+        </html:div>
+        <html:div id="tpt-batch-slots" class="tpt-cat-pills"></html:div>
       </html:div>
     </html:div>
 

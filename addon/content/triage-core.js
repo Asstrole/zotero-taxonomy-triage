@@ -4081,9 +4081,16 @@
       required: ["spans"],
     };
 
+    const spanExample =
+      effStyle !== "layered"
+        ? '{"quote":"exact verbatim phrase","slot":"1","emphasis":"base","secondarySlot":"","reason":"brief rationale"}'
+        : effLayered === "cross-code"
+        ? '{"quote":"exact verbatim clause","slot":"1","emphasis":"base","secondarySlot":"","reason":"primary claim"},{"quote":"key dual-coded phrase","slot":"1","emphasis":"anchor","secondarySlot":"5","reason":"pivotal theoretical anchor"}'
+        : '{"quote":"exact verbatim clause","slot":"1","emphasis":"base","secondarySlot":"","reason":"supporting detail"},{"quote":"most pivotal phrase","slot":"1","emphasis":"anchor","secondarySlot":"","reason":"core standout anchor (gets highlight + underline)"}';
+
     const jsonExample = isWholeNote
-      ? 'Respond ONLY with a single valid JSON object: {"spans":[{"quote":"exact verbatim phrase","slot":"1","emphasis":"base","secondarySlot":"","reason":"brief rationale"}],"takeaways":[{"slot":"1","text":"concise takeaway"}]}.'
-      : 'Respond ONLY with a single valid JSON object: {"spans":[{"quote":"exact verbatim phrase","slot":"1","emphasis":"base","secondarySlot":"","reason":"brief rationale"}]}.';
+      ? `Respond ONLY with a single valid JSON object: {"spans":[${spanExample}],"takeaways":[{"slot":"1","text":"concise takeaway"}]}.`
+      : `Respond ONLY with a single valid JSON object: {"spans":[${spanExample}]}.`;
 
     return { system, user, schema, jsonExample };
   }

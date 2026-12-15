@@ -666,8 +666,8 @@ window.TaxonomyTriageBatch = (function () {
     for (const panelId of ["tpt-batch-scope", "tpt-batch-objectives-card", "tpt-batch-config"]) {
       const panel = el(panelId);
       if (panel) {
-        panel.querySelectorAll("input[type='checkbox']").forEach((cb) => {
-          cb.disabled = disabled;
+        panel.querySelectorAll("input[type='checkbox'], button").forEach((n) => {
+          n.disabled = disabled;
         });
       }
     }
@@ -1319,31 +1319,66 @@ window.TaxonomyTriageBatch = (function () {
       }
     }
 
-    // Active Taxonomy Slot Chips
-    selectedSlots = new Set((taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => String(s.num)));
+    // Active Taxonomy Category Toggle Pills (checkbox-free glowing swatch pills)
+    const allSlots = taxonomy.slots || [];
+    selectedSlots = new Set(allSlots.filter((s) => s.enabled !== false).map((s) => String(s.num)));
     const slotsWrap = el("tpt-batch-slots");
+    const slotsLbl = el("tpt-batch-slots-label");
+    const btnSlotAll = el("tpt-slots-all");
+    const btnSlotNone = el("tpt-slots-none");
+    const slotPillRefs = [];
+    const syncSlotPills = () => {
+      if (slotsLbl) slotsLbl.textContent = `Active Taxonomy Categories (${selectedSlots.size}/${allSlots.length}):`;
+      for (const { num, btn } of slotPillRefs) {
+        const active = selectedSlots.has(num);
+        btn.classList.toggle("is-active", active);
+        btn.classList.toggle("is-muted", !active);
+        btn.setAttribute("aria-pressed", String(active));
+      }
+    };
     if (slotsWrap) {
       while (slotsWrap.firstChild) slotsWrap.removeChild(slotsWrap.firstChild);
-      for (const s of taxonomy.slots || []) {
-        const lbl = document.createElementNS(NS, "label");
-        lbl.className = "tpt-chip";
-        const cb = document.createElementNS(NS, "input");
-        cb.type = "checkbox";
-        cb.checked = selectedSlots.has(String(s.num));
-        cb.addEventListener("change", () => {
-          if (cb.checked) selectedSlots.add(String(s.num));
-          else selectedSlots.delete(String(s.num));
-        });
-        lbl.appendChild(cb);
-        const sw = document.createElementNS(NS, "span");
-        sw.className = "tpt-swatch";
-        sw.style.backgroundColor = s.hex || "#FFD400";
-        lbl.appendChild(sw);
+      for (const s of allSlots) {
+        const num = String(s.num);
+        const hex = s.hex || "#FFD400";
+        const btn = document.createElementNS(NS, "button");
+        btn.type = "button";
+        btn.className = "tpt-cat-pill";
+        btn.style.borderColor = hex;
+        btn.title = `${s.name || `Slot ${num}`}${s.label ? ` — ${s.label}` : ""} (click to include/exclude)`;
+        const dot = document.createElementNS(NS, "span");
+        dot.className = "tpt-cat-dot";
+        dot.style.backgroundColor = hex;
+        dot.style.border = `1.5px solid ${hex}`;
+        dot.style.boxShadow = `0 0 6px ${hex}`;
+        btn.appendChild(dot);
         const txt = document.createElementNS(NS, "span");
-        txt.textContent = s.name || `Slot ${s.num}`;
-        lbl.appendChild(txt);
-        slotsWrap.appendChild(lbl);
+        txt.textContent = s.name || `Slot ${num}`;
+        btn.appendChild(txt);
+        btn.addEventListener("click", () => {
+          if (running) return;
+          if (selectedSlots.has(num)) selectedSlots.delete(num);
+          else selectedSlots.add(num);
+          syncSlotPills();
+        });
+        slotsWrap.appendChild(btn);
+        slotPillRefs.push({ num, btn });
       }
+      if (btnSlotAll) {
+        btnSlotAll.addEventListener("click", () => {
+          if (running) return;
+          for (const s of allSlots) selectedSlots.add(String(s.num));
+          syncSlotPills();
+        });
+      }
+      if (btnSlotNone) {
+        btnSlotNone.addEventListener("click", () => {
+          if (running) return;
+          selectedSlots.clear();
+          syncSlotPills();
+        });
+      }
+      syncSlotPills();
     }
 
     // Multi-Color Research Objectives (excluding archived)
