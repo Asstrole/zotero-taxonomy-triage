@@ -31,6 +31,7 @@
     </html:div>
 
     <html:div id="tpt-batch-progress-panel">
+      <html:div class="tpt-prog-kicker">Triage Progress</html:div>
       <html:div id="tpt-batch-complete-banner" class="tpt-complete-banner" hidden="true">
         <html:span id="tpt-batch-complete-badge" class="tpt-complete-badge">✅ COMPLETE</html:span>
         <html:span id="tpt-batch-complete-text" class="tpt-complete-text"></html:span>
@@ -54,13 +55,15 @@
 
     <html:div id="tpt-batch-scope" class="tpt-panel">
       <html:div id="tpt-batch-slots-wrap" class="tpt-cfg-sub tpt-no-top-border">
-        <html:span class="tpt-sub-label" title="Checked color slots are included when creating PDF highlights, summary cards, and Visual Books">Active Taxonomy Categories:</html:span>
+        <html:span class="tpt-sub-label" title="Checked color slots are included when creating highlights, summary cards, and Visual Books">Active Taxonomy Categories:</html:span>
         <html:div id="tpt-batch-slots" class="tpt-chip-list"></html:div>
       </html:div>
+    </html:div>
 
-      <html:div id="tpt-batch-objectives-panel" class="tpt-cfg-sub">
+    <html:div id="tpt-batch-objectives-card" class="tpt-panel tpt-objectives-card">
+      <html:div id="tpt-batch-objectives-panel" class="tpt-cfg-sub tpt-no-top-border">
         <html:div class="tpt-obj-head">
-          <html:span class="tpt-sub-label" title="Checked Research Objectives generate dedicated color-coded 'Why It Matters' synthesis blocks grounded in each paper's verified evidence">🎯 Research Objectives / Project Lenses:</html:span>
+          <html:span class="tpt-sub-label tpt-obj-kicker" title="Checked Research Objectives generate dedicated color-coded 'Why It Matters' synthesis blocks grounded in each paper's verified evidence">🎯 Research Objectives / Project Lenses:</html:span>
           <html:div class="tpt-obj-btns">
             <html:button id="tpt-batch-obj-manage" type="button" class="tpt-mini-btn" title="Open the full Research Objectives editor to create, edit, duplicate, archive, export, or import frameworks and Methodology Packs">⚙️ Manage / Create / Import Objectives…</html:button>
             <html:button id="tpt-batch-obj-guide" type="button" class="tpt-mini-btn" title="Show a worked example explaining how Pass 1 verbatim highlights feed Pass 2 Research Objective conceptual synthesis">? Guide</html:button>
@@ -90,8 +93,47 @@
 
     <html:div id="tpt-batch-config" class="tpt-lower-deck">
       <html:div class="tpt-deck-section tpt-deck-outputs">
-        <html:div class="tpt-deck-label">Outputs &amp; Visual Book Style</html:div>
-        <html:div class="tpt-cfg-row">
+        <html:div id="tpt-outputs-deck-label" class="tpt-deck-label">Outputs &amp; Visual Book Style</html:div>
+        <html:div id="tpt-note-style-row" class="tpt-cfg-row" hidden="true">
+          <html:div class="tpt-cfg-field" title="How AI semantic highlights are styled directly inside Zotero notes">
+            <html:span>Note Style:</html:span>
+            <menulist id="tpt-batch-note-style" class="tpt-menulist">
+              <menupopup>
+                <menuitem value="layered" label="✨ Layered (Highlight + Underline)"/>
+                <menuitem value="highlight" label="🖍️ Highlights"/>
+                <menuitem value="text" label="🎨 Text Color"/>
+                <menuitem value="underline" label="🖊️ Underlines"/>
+              </menupopup>
+            </menulist>
+          </html:div>
+          <html:div id="tpt-note-layered-field" class="tpt-cfg-field" title="Same-Color underlines anchor phrases in the matching highlight color; Cross-Code underlines overlapping secondary categories in a contrasting color">
+            <html:span>Layered:</html:span>
+            <menulist id="tpt-batch-note-layered" class="tpt-menulist">
+              <menupopup>
+                <menuitem value="same-color" label="Same-Color Emphasis"/>
+                <menuitem value="cross-code" label="Cross-Category Dual-Code"/>
+              </menupopup>
+            </menulist>
+          </html:div>
+          <html:div class="tpt-cfg-field" title="Controls how much of each paragraph is highlighted so notes stay scannable rather than turning into walls of color">
+            <html:span>Density:</html:span>
+            <menulist id="tpt-batch-note-density" class="tpt-menulist">
+              <menupopup>
+                <menuitem value="sparse" label="Sparse (15–25%)"/>
+                <menuitem value="balanced" label="Balanced (30–45%)"/>
+                <menuitem value="thorough" label="Thorough (50–65%)"/>
+              </menupopup>
+            </menulist>
+          </html:div>
+          <html:label class="tpt-check-lbl" title="Embed AI category + brief rationale in each span's hover tooltip with zero visible prose clutter">
+            <html:input id="tpt-batch-note-tips" type="checkbox" checked="checked"/> 💬 Hover Rationales
+          </html:label>
+        </html:div>
+        <html:div id="tpt-note-sample-box" class="tpt-note-sample-box" hidden="true">
+          <html:div id="tpt-note-sample-head" class="tpt-note-sample-head"></html:div>
+          <html:div id="tpt-note-sample-text" class="tpt-note-sample-text"></html:div>
+        </html:div>
+        <html:div id="tpt-pdf-visual-row" class="tpt-cfg-row">
           <html:label class="tpt-check-lbl" title="Attach a crisp, infinitely scalable single-page vector PDF Visual Book child attachment to each paper">
             <html:input id="tpt-batch-pdf" type="checkbox" checked="checked"/> 📄 Attach Visual Book (.pdf)
           </html:label>

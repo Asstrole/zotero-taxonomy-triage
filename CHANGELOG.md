@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.8.0 — 2026-12-15
+
+- **Verbatim AI Semantic Highlighting for Zotero Notes ("Zing!" Bridge + Multi-Note Batch Workspace):**
+  - Synced shared `triage-core.js` byte-for-byte with Obsidian `1.8.1`, adding the pure-JS verbatim semantic coding engine for notes (`Layered` with `Same-Color Emphasis` or `Cross-Category Dual-Coding`, `Highlights`, `Text Color`, `Underlines`, plus `Sparse` / `Balanced` / `Thorough` density controls and optional HTML hover rationales).
+  - Right-click any standalone or child Zotero Note (or `2+` selected notes, or drag notes onto the Workspace dropzone!) → **`✨ Taxonomy Triage: AI Semantic-Highlight Note(s)…`** opens the unified frosted-glass **Triage Workspace** with a **Live Style Preview Box** rendered in your custom taxonomy colors, preserving citations, code, math, links, and manual highlights untouched, plus 1-click **`🧹 Clear [AI] Inline Highlights`** rollback.
+  - Exposes `autoHighlightNoteText`, `applyNoteHtmlHighlights`, `stripAINoteHtmlHighlights`, and `getNoteCodingStatus` on `Zotero.TaxonomyTriage.api` so **`Taxonomy Note-Taker v1.6.0+`** passively unlocks its below-selection frosted-glass **AI Zing Strip** directly inside Zotero's Note Editor using your active Gemini, Claude, OpenAI, or local Ollama model with zero duplicate API keys.
+- **Unified Workspace UI Polish (100% Parity with Obsidian `1.8.1`):**
+  - Differentiated the top progress panel with a crisp **`TRIAGE PROGRESS`** kicker label and sky-blue frosted left accent border.
+  - Separated **Active Taxonomy Categories** and **🎯 Research Objectives / Project Lenses** into two independent rounded frosted-glass cards.
+
 ## v1.7.2 — 2026-12-14
 
 - **Single-Dialog Live Multi-Select Zotero Context Source Picker (`source-picker.xhtml`):**

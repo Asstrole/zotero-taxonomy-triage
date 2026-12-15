@@ -429,10 +429,123 @@ window.TaxonomyTriageBatch = (function () {
     if (errEl) errEl.textContent = String(totals.errors);
   }
 
+  function queueItemMetrics() {
+    const hasNotes = rows.some((r) => r.target && r.target.kind === "note");
+    const allNotes = rows.length > 0 && rows.every((r) => r.target && r.target.kind === "note");
+    const noun = allNotes ? "note" : hasNotes ? "item" : "PDF";
+    const plural = allNotes ? "notes" : hasNotes ? "items" : "PDFs";
+    return { hasNotes, allNotes, noun, plural };
+  }
+
+  function renderNoteStyleSample() {
+    const box = el("tpt-note-sample-box");
+    const head = el("tpt-note-sample-head");
+    const textEl = el("tpt-note-sample-text");
+    if (!box || !head || !textEl) return;
+    const { hasNotes } = queueItemMetrics();
+    const styleRow = el("tpt-note-style-row");
+    const layeredField = el("tpt-note-layered-field");
+    const deckLabel = el("tpt-outputs-deck-label");
+    if (styleRow) styleRow.hidden = !hasNotes;
+    box.hidden = !hasNotes;
+    if (deckLabel) {
+      deckLabel.textContent = hasNotes ? "Note Coding Style & Visual Outputs" : "Outputs & Visual Book Style";
+    }
+    const st = getMenuValue(el("tpt-batch-note-style"), "layered");
+    const lm = getMenuValue(el("tpt-batch-note-layered"), "same-color");
+    const den = getMenuValue(el("tpt-batch-note-density"), "balanced");
+    if (layeredField) layeredField.hidden = st !== "layered";
+    if (!hasNotes) return;
+
+    const activeSlots = ((io && io.taxonomy && io.taxonomy.slots) || []).filter((s) => s && s.enabled !== false);
+    const slotA = activeSlots[0] || { num: 1, name: "Core Claim", hex: "#FFD400" };
+    const slotB = activeSlots[3] || activeSlots[1] || { num: 4, name: "Methods & Evidence", hex: "#2EA8E5" };
+    const slotC = activeSlots[2] || activeSlots[1] || { num: 3, name: "Gaps & Tension", hex: "#FF6666" };
+    const hexRgba = (hex, a) => {
+      const c = String(hex || "#FFD400").replace("#", "");
+      if (c.length !== 6) return `rgba(255, 212, 0, ${a})`;
+      return `rgba(${parseInt(c.slice(0, 2), 16)}, ${parseInt(c.slice(2, 4), 16)}, ${parseInt(c.slice(4, 6), 16)}, ${a})`;
+    };
+
+    const modeTag =
+      st === "layered"
+        ? lm === "cross-code"
+          ? `✨ Layered · ⇄ Cross-Code · ${den}`
+          : `✨ Layered · == Same-Color · ${den}`
+        : `${st === "highlight" ? "🖍️ Highlights" : st === "text" ? "🎨 Text Color" : "🖊️ Underlines"} · ${den}`;
+    head.textContent = `LIVE STYLE PREVIEW — ${modeTag.toUpperCase()}`;
+    while (textEl.firstChild) textEl.removeChild(textEl.firstChild);
+
+    const makeSpan = (parent, txt, slot, role) => {
+      const sp = document.createElementNS(NS, "span");
+      sp.className = "tpt-sample-span";
+      sp.textContent = txt;
+      const hx = slot.hex || "#FFD400";
+      if (role === "hl" || role === "layered-base") {
+        sp.classList.add("is-hl");
+        sp.style.backgroundColor = hexRgba(hx, 0.28);
+      } else if (role === "text") {
+        sp.classList.add("is-text");
+        sp.style.color = hx;
+      } else if (role === "ul") {
+        sp.classList.add("is-ul");
+        sp.style.borderBottom = `2px solid ${hx}`;
+      }
+      sp.title = `${slot.name} (Slot ${slot.num})`;
+      parent.appendChild(sp);
+      return sp;
+    };
+
+    textEl.appendChild(document.createTextNode("In this study, "));
+    if (st === "layered") {
+      const wrap = makeSpan(textEl, "", slotA, "layered-base");
+      wrap.appendChild(document.createTextNode("provenance cues "));
+      makeSpan(
+        wrap,
+        lm === "cross-code" ? "shape empirical trust" : "shape authenticity judgments",
+        lm === "cross-code" ? slotB : slotA,
+        "ul"
+      );
+      wrap.appendChild(document.createTextNode(" across observers"));
+    } else {
+      makeSpan(textEl, "provenance cues shape authenticity judgments", slotA, st === "highlight" ? "hl" : st === "text" ? "text" : "ul");
+    }
+
+    if (den === "sparse") {
+      textEl.appendChild(document.createTextNode(", while qualitative field studies remain under-explored."));
+    } else if (den === "balanced") {
+      textEl.appendChild(document.createTextNode(", while "));
+      makeSpan(
+        textEl,
+        "qualitative field studies remain scarce",
+        slotC,
+        st === "highlight" || st === "layered" ? "hl" : st === "text" ? "text" : "ul"
+      );
+      textEl.appendChild(document.createTextNode(" across domains."));
+    } else {
+      textEl.appendChild(document.createTextNode(" ("));
+      makeSpan(
+        textEl,
+        "N = 240, p < .01",
+        slotB,
+        st === "text" ? "text" : st === "underline" ? "ul" : "hl"
+      );
+      textEl.appendChild(document.createTextNode("), yet "));
+      makeSpan(
+        textEl,
+        "longitudinal replication remains absent",
+        slotC,
+        st === "highlight" || st === "layered" ? "hl" : st === "text" ? "text" : "ul"
+      );
+      textEl.appendChild(document.createTextNode("."));
+    }
+  }
+
   function updateQueueHeader() {
     const countEl = el("tpt-batch-queue-count");
     const startBtn = el("tpt-batch-start");
     const resynthBtn = el("tpt-batch-resynth");
+    const { allNotes, noun, plural } = queueItemMetrics();
     const mode = getMenuValue(el("tpt-batch-mode"), "highlights+summary");
     const isOffline = mode === "offline-visuals";
     const isResynth = mode === "resynthesize-objectives";
@@ -440,43 +553,47 @@ window.TaxonomyTriageBatch = (function () {
     const skipTriaged = skipApplies && !!el("tpt-batch-skip-triaged")?.checked;
     const checked = rows.filter((r) => r.checked);
     const triagedSelected = checked.filter((r) => r.target.alreadyTriaged).length;
+    const triagedPdfSelected = checked.filter((r) => r.target.alreadyTriaged && r.target.kind !== "note").length;
     const untriagedSelected = checked.length - triagedSelected;
     const effectiveNormalCount = skipTriaged ? untriagedSelected : checked.length;
+    const fmtCount = (n) => `${n} ${n === 1 ? noun : plural}`;
 
     if (countEl) {
       const extra = isResynth
         ? " (reusing existing highlights — Pass 2 synthesis only)"
         : skipTriaged && triagedSelected > 0 && untriagedSelected === 0
-        ? ` (all ${triagedSelected} already triaged — click 🎯 Re-Synthesize below or uncheck Skip)`
+        ? allNotes
+          ? ` (all ${triagedSelected} already AI-coded — uncheck Skip or Clear Triage to re-run)`
+          : ` (all ${triagedSelected} already triaged — click 🎯 Re-Synthesize below or uncheck Skip)`
         : skipTriaged && triagedSelected > 0
         ? ` (${untriagedSelected} untriaged · ${triagedSelected} triaged will be skipped)`
         : "";
-      countEl.textContent = `Queue: ${checked.length} of ${rows.length} PDF(s) selected${extra}`;
+      countEl.textContent = `Queue: ${checked.length} of ${rows.length} ${noun}(s) selected${extra}`;
     }
 
     if (!running) {
-      if (isResynth) {
+      if (isResynth && !allNotes) {
         if (resynthBtn) resynthBtn.hidden = true;
         if (startBtn) {
           startBtn.className = "tpt-primary tpt-resynth-primary";
-          startBtn.textContent = `🎯 Re-Synthesize (${checked.length} PDF${checked.length === 1 ? "" : "s"})`;
+          startBtn.textContent = `🎯 Re-Synthesize (${fmtCount(checked.length)})`;
           startBtn.disabled = checked.length === 0;
           startBtn.title = "Reuse existing verified highlights and re-run Pass 2 synthesis + Visual Books";
         }
-      } else if (isOffline) {
+      } else if (isOffline && !allNotes) {
         if (resynthBtn) resynthBtn.hidden = true;
         if (startBtn) {
           startBtn.className = "tpt-primary";
-          startBtn.textContent = `🎨 Build Visuals (${checked.length} PDF${checked.length === 1 ? "" : "s"})`;
+          startBtn.textContent = `🎨 Build Visuals (${fmtCount(checked.length)})`;
           startBtn.disabled = checked.length === 0;
           startBtn.title = "Build Visual Boards / PDFs directly from existing PDF annotations (zero AI)";
         }
-      } else if (triagedSelected > 0) {
+      } else if (triagedPdfSelected > 0) {
         if (resynthBtn) {
           resynthBtn.hidden = false;
           resynthBtn.disabled = false;
-          resynthBtn.textContent = `🎯 Re-Synthesize (${triagedSelected} Triaged)`;
-          resynthBtn.title = `Reuse existing verified highlights on the ${triagedSelected} already-triaged PDF(s) and rebuild Summary Notes + Visual Books with your current Objectives & Model (no Pass 1 re-highlighting)`;
+          resynthBtn.textContent = `🎯 Re-Synthesize (${triagedPdfSelected} Triaged)`;
+          resynthBtn.title = `Reuse existing verified highlights on the ${triagedPdfSelected} already-triaged PDF(s) and rebuild Summary Notes + Visual Books with your current Objectives & Model (no Pass 1 re-highlighting)`;
         }
         if (skipTriaged && effectiveNormalCount === 0) {
           if (resynthBtn) resynthBtn.className = "tpt-primary tpt-resynth-primary";
@@ -484,7 +601,7 @@ window.TaxonomyTriageBatch = (function () {
             startBtn.className = "";
             startBtn.textContent = "▶ Start Batch (0 untriaged)";
             startBtn.disabled = true;
-            startBtn.title = "All selected PDFs are already triaged. Click 🎯 Re-Synthesize to reuse their highlights with updated Objectives/Model, or uncheck 'Skip already-triaged items' to re-run Pass 1.";
+            startBtn.title = `All selected ${plural} are already triaged. Click 🎯 Re-Synthesize to reuse highlights with updated Objectives/Model, or uncheck 'Skip already-triaged items' to re-run.`;
           }
         } else {
           if (resynthBtn) resynthBtn.className = "tpt-resynth-btn";
@@ -492,7 +609,7 @@ window.TaxonomyTriageBatch = (function () {
             startBtn.className = "tpt-primary";
             startBtn.textContent = skipTriaged
               ? `▶ Start Batch (${effectiveNormalCount} Untriaged)`
-              : `▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`;
+              : `▶ Start Batch (${fmtCount(checked.length)})`;
             startBtn.disabled = effectiveNormalCount === 0;
             startBtn.title = "";
           }
@@ -501,8 +618,10 @@ window.TaxonomyTriageBatch = (function () {
         if (resynthBtn) resynthBtn.hidden = true;
         if (startBtn) {
           startBtn.className = "tpt-primary";
-          startBtn.textContent = `▶ Start Batch (${checked.length} PDF${checked.length === 1 ? "" : "s"})`;
-          startBtn.disabled = checked.length === 0;
+          startBtn.textContent = allNotes
+            ? `✨ Zing ${fmtCount(effectiveNormalCount)}`
+            : `▶ Start Batch (${fmtCount(effectiveNormalCount)})`;
+          startBtn.disabled = effectiveNormalCount === 0;
           startBtn.title = "";
         }
       }
@@ -512,6 +631,7 @@ window.TaxonomyTriageBatch = (function () {
     if (clearBtn && !running) {
       clearBtn.disabled = checked.length === 0;
     }
+    renderNoteStyleSample();
   }
 
   function setControlsDisabled(disabled) {
@@ -529,6 +649,10 @@ window.TaxonomyTriageBatch = (function () {
       "tpt-batch-vis-key",
       "tpt-batch-vis-brief",
       "tpt-batch-save-report",
+      "tpt-batch-note-style",
+      "tpt-batch-note-layered",
+      "tpt-batch-note-density",
+      "tpt-batch-note-tips",
       "tpt-batch-obj-manage",
       "tpt-batch-clear-all",
       "tpt-batch-sel-all",
@@ -539,7 +663,7 @@ window.TaxonomyTriageBatch = (function () {
       const n = el(id);
       if (n) n.disabled = disabled;
     }
-    for (const panelId of ["tpt-batch-scope", "tpt-batch-config"]) {
+    for (const panelId of ["tpt-batch-scope", "tpt-batch-objectives-card", "tpt-batch-config"]) {
       const panel = el(panelId);
       if (panel) {
         panel.querySelectorAll("input[type='checkbox']").forEach((cb) => {
@@ -568,9 +692,9 @@ window.TaxonomyTriageBatch = (function () {
       modelPill.hidden = !isOffline;
       modelPill.textContent = "Offline · Zero AI";
     }
-    const objPanel = el("tpt-batch-objectives-panel");
-    if (objPanel) {
-      objPanel.hidden = isOffline;
+    const objCard = el("tpt-batch-objectives-card");
+    if (objCard) {
+      objCard.hidden = isOffline;
     }
     const chkSkip = el("tpt-batch-skip-triaged");
     if (chkSkip && !running) {
@@ -686,6 +810,10 @@ window.TaxonomyTriageBatch = (function () {
     const includeVisualTaxonomyKey = !!el("tpt-batch-vis-key")?.checked;
     const includeVisualObjectiveBrief = !!el("tpt-batch-vis-brief")?.checked;
     const saveReportNote = !!el("tpt-batch-save-report")?.checked;
+    const noteStyle = getMenuValue(el("tpt-batch-note-style"), "layered");
+    const noteLayeredMode = getMenuValue(el("tpt-batch-note-layered"), "same-color");
+    const noteDensity = getMenuValue(el("tpt-batch-note-density"), "balanced");
+    const noteIncludeTooltips = el("tpt-batch-note-tips")?.checked !== false;
     const slots = [...selectedSlots];
     const profileIds = [...selectedProfileIds];
 
@@ -799,7 +927,7 @@ window.TaxonomyTriageBatch = (function () {
           continue;
         }
 
-        setRowState(r, "running", "🔄 Starting…", "Opening PDF…", 5);
+        setRowState(r, "running", "🔄 Starting…", r.target.kind === "note" ? "Reading Zotero note…" : "Opening PDF…", 5);
         r.lastStage = "starting";
         r.errorInfo = null;
 
@@ -813,6 +941,10 @@ window.TaxonomyTriageBatch = (function () {
             theme,
             includeVisualTaxonomyKey,
             includeVisualObjectiveBrief,
+            noteStyle,
+            noteLayeredMode,
+            noteDensity,
+            noteIncludeTooltips,
             profileIds,
             isCancelled: () => cancelled,
             onProgress: (info) => {
@@ -1037,6 +1169,7 @@ window.TaxonomyTriageBatch = (function () {
           : `Batch complete (${totals.done}/${totals.total}) — ${totals.highlights} highlights, ${totals.notes} notes, ${totals.visuals} visuals, ${totals.skipped} skipped, ${totals.errors} errors.${reportSuffix}`;
       }
       if (!cancelled && processedCount > 0) {
+        const { noun, plural } = queueItemMetrics();
         if (totals.errors === 0) {
           const hlPart =
             mode === "resynthesize-objectives"
@@ -1044,7 +1177,7 @@ window.TaxonomyTriageBatch = (function () {
               : `${totals.highlights} highlights`;
           setCompletionVisual(
             "ok",
-            `${totals.done}/${totals.total} PDF${totals.total === 1 ? "" : "s"} finished · ${hlPart} · ${totals.notes} note${totals.notes === 1 ? "" : "s"} · ${totals.visuals} visual${totals.visuals === 1 ? "" : "s"}`
+            `${totals.done}/${totals.total} ${totals.total === 1 ? noun : plural} finished · ${hlPart} · ${totals.notes} note${totals.notes === 1 ? "" : "s"} · ${totals.visuals} visual${totals.visuals === 1 ? "" : "s"}`
           );
         } else {
           setCompletionVisual(
@@ -1170,6 +1303,22 @@ window.TaxonomyTriageBatch = (function () {
     if (chkVisBrief) chkVisBrief.checked = Boolean(vbOpts.includeObjectiveBrief);
     if (chkSaveReport) chkSaveReport.checked = io.saveReportNoteDefault !== false;
 
+    const noteOpts = io.noteOpts || {};
+    const selNoteStyle = el("tpt-batch-note-style");
+    const selNoteLayered = el("tpt-batch-note-layered");
+    const selNoteDensity = el("tpt-batch-note-density");
+    const chkNoteTips = el("tpt-batch-note-tips");
+    if (selNoteStyle && noteOpts.style) setMenuValue(selNoteStyle, noteOpts.style);
+    if (selNoteLayered && noteOpts.layeredMode) setMenuValue(selNoteLayered, noteOpts.layeredMode);
+    if (selNoteDensity && noteOpts.density) setMenuValue(selNoteDensity, noteOpts.density);
+    if (chkNoteTips) chkNoteTips.checked = noteOpts.includeTooltips !== false;
+    for (const menuEl of [selNoteStyle, selNoteLayered, selNoteDensity]) {
+      if (menuEl) {
+        menuEl.addEventListener("command", renderNoteStyleSample);
+        menuEl.addEventListener("change", renderNoteStyleSample);
+      }
+    }
+
     // Active Taxonomy Slot Chips
     selectedSlots = new Set((taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => String(s.num)));
     const slotsWrap = el("tpt-batch-slots");
@@ -1260,7 +1409,13 @@ window.TaxonomyTriageBatch = (function () {
 
     const appendTargetRow = (t) => {
       if (!rowsWrap || !t) return false;
-      const exists = rows.some((r) => (t.attID && r.target.attID === t.attID) || (t.attKey && r.target.attKey === t.attKey));
+      const exists = rows.some(
+        (r) =>
+          (t.attID && r.target.attID === t.attID) ||
+          (t.attKey && r.target.attKey === t.attKey) ||
+          (t.noteID && r.target.noteID === t.noteID) ||
+          (t.noteKey && r.target.noteKey === t.noteKey)
+      );
       if (exists) return false;
       const emptyMsg = rowsWrap.querySelector(".tpt-queue-empty");
       if (emptyMsg) emptyMsg.remove();
@@ -1280,7 +1435,7 @@ window.TaxonomyTriageBatch = (function () {
       meta.className = "tpt-brow-meta";
       const titleEl = document.createElementNS(NS, "div");
       titleEl.className = "tpt-brow-title";
-      titleEl.textContent = t.title || "Untitled PDF";
+      titleEl.textContent = t.title || (t.kind === "note" ? "Untitled Note" : "Untitled PDF");
       titleEl.title = t.title || "";
       meta.appendChild(titleEl);
       if (t.subtitle) {
@@ -1290,6 +1445,14 @@ window.TaxonomyTriageBatch = (function () {
         meta.appendChild(subEl);
       }
       top.appendChild(meta);
+
+      if (t.kind === "note") {
+        const notePill = document.createElementNS(NS, "span");
+        notePill.className = "tpt-badge tpt-badge-note";
+        notePill.textContent = "NOTE";
+        notePill.title = "Zotero Note (inline semantic highlighting)";
+        top.appendChild(notePill);
+      }
 
       let badgeEl = null;
       if (t.alreadyTriaged) {
@@ -1569,21 +1732,10 @@ window.TaxonomyTriageBatch = (function () {
     if (btnResynth) {
       btnResynth.addEventListener("click", () => {
         if (running) return;
-        const triagedRows = rows.filter((r) => r.checked && r.target.alreadyTriaged);
+        const triagedRows = rows.filter((r) => r.checked && r.target.alreadyTriaged && r.target.kind !== "note");
         if (!triagedRows.length) return;
         if (selMode) setMenuValue(selMode, "resynthesize-objectives");
-        const btnSinglePreview = el("tpt-batch-single-preview");
-    if (btnSinglePreview && typeof io.onSingleInteractivePreview === "function") {
-      btnSinglePreview.hidden = false;
-      btnSinglePreview.addEventListener("click", () => {
-        if (running) return;
-        io.onSingleInteractivePreview(window);
-      });
-    }
-
-    initLayoutPreviewPopover(selLayout);
-
-    syncModeUI();
+        syncModeUI();
         runBatch(triagedRows);
       });
     }
@@ -1662,13 +1814,16 @@ window.TaxonomyTriageBatch = (function () {
 
     const stLine = el("tpt-batch-status-line");
     if (stLine) {
+      const { allNotes, noun, plural } = queueItemMetrics();
       const triagedCount = targets.filter((t) => t.alreadyTriaged).length;
       if (!targets.length) {
-        stLine.textContent = "No PDFs found.";
+        stLine.textContent = `No ${plural} found.`;
       } else if (triagedCount === targets.length) {
-        stLine.textContent = `Ready — all ${targets.length} PDF(s) are already triaged. Click 🎯 Re-Synthesize to reuse highlights with new Objectives/Model, or uncheck Skip.`;
+        stLine.textContent = allNotes
+          ? `Ready — all ${targets.length} note(s) already have AI highlights. Uncheck Skip or Clear Triage to re-run.`
+          : `Ready — all ${targets.length} ${noun}(s) are already triaged. Click 🎯 Re-Synthesize to reuse highlights with new Objectives/Model, or uncheck Skip.`;
       } else {
-        stLine.textContent = `Ready — ${targets.length} PDF(s) found${triagedCount ? ` (${triagedCount} already triaged)` : ""}.`;
+        stLine.textContent = `Ready — ${targets.length} ${noun}(s) queued${triagedCount ? ` (${triagedCount} already triaged)` : ""}.`;
       }
     }
   }

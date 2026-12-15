@@ -83,3 +83,12 @@ pref("extensions.taxonomy-triage.batch.reportCollection", "📊 Triage Reports")
 // ── Research Objectives / Project Lenses (Opt-In, Empty By Default) ─────────
 pref("extensions.taxonomy-triage.objectives.json", "[]");
 pref("extensions.taxonomy-triage.objectives.activeId", "");
+
+// ── AI Note Semantic Highlighting ("Zing!" & Batch Notes) ───────────────────
+// "layered" | "highlight" | "text" | "underline"
+pref("extensions.taxonomy-triage.note.style", "layered");
+// "same-color" | "cross-code"
+pref("extensions.taxonomy-triage.note.layeredMode", "same-color");
+// "sparse" | "balanced" | "thorough"
+pref("extensions.taxonomy-triage.note.density", "balanced");
+pref("extensions.taxonomy-triage.note.includeTooltips", true);

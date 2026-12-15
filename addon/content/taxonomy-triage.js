@@ -14,12 +14,15 @@
   const OBSIDIAN_GEN_ID = "tpt-obsidian-gen";
   const CLEAR_ID = "tpt-clear";
   const CLEAR_ALL_ID = "tpt-clear-all";
+  const NOTE_ANALYZE_ID = "tpt-note-analyze";
+  const NOTE_CLEAR_ID = "tpt-note-clear";
   const COL_SEP_ID = "tpt-col-sep";
   const COL_ANALYZE_ID = "tpt-col-analyze";
   const COL_OFFLINE_ID = "tpt-col-offline";
   const COL_CLEAR_ALL_ID = "tpt-col-clear-all";
   const SVG_BOARD_TAG = "#ai-visual-board";
   const PDF_BOOK_TAG = "#ai-visual-board-pdf";
+  const NOTE_AI_TAG = "#ai-note-triaged";
 
   let alive = false;
   let prefPaneID = null;
@@ -2014,6 +2017,14 @@
     let svgVisualBoards = 0;
 
     for (const item of list) {
+      if (item?.kind === "note" || item?.isNote?.()) {
+        const noteItem = item?.note || item;
+        const rawHtml = String(noteItem?.getNote?.() || "");
+        const aiMatches = rawHtml.match(/data-tnt-ai=["']1["']/gi);
+        if (aiMatches && aiMatches.length) aiHighlights += aiMatches.length;
+        else if (noteItem?.hasTag?.(NOTE_AI_TAG)) aiHighlights += 1;
+        continue;
+      }
       const att = item?.att || item;
       if (!att || !att.isPDFAttachment?.()) continue;
       for (const ann of att.getAnnotations() || []) {
@@ -2050,6 +2061,17 @@
     attOrTarget,
     { highlights = true, summaryNotes = true, visualBoards = true } = {}
   ) {
+    if (attOrTarget?.kind === "note" || attOrTarget?.isNote?.()) {
+      const noteItem = attOrTarget?.note || attOrTarget;
+      const res = await clearAINoteHighlights(noteItem);
+      return {
+        deletedHighlights: res.strippedCount || 0,
+        keptManualHighlights: 0,
+        deletedNotes: 0,
+        deletedPdfVisuals: 0,
+        deletedSvgVisuals: 0,
+      };
+    }
     const att = attOrTarget?.att || attOrTarget;
     if (!att || !att.isPDFAttachment?.()) {
       return {
@@ -2277,7 +2299,318 @@
     }
 
     if (!collectedItems.length) return [];
-    return resolveTargetPDFs(collectedItems);
+    const pdfTargets = await resolveTargetPDFs(collectedItems);
+    const noteTargets = await resolveTargetNotes(collectedItems);
+    return [...pdfTargets, ...noteTargets];
+  }
+
+  // ── Zotero Note AI Semantic Highlighting ("Zing!" & Batch Notes — v1.8.0) ──
+  function getNoteCodingStatus() {
+    const cfg = getLlmConfig();
+    const err = validateLlmConfig();
+    return {
+      ready: !err,
+      error: err || "",
+      provider: cfg.provider || "gemini",
+      model: cfg.model || "",
+      isLocal: TriageCore.isLocalLLM(cfg),
+      version: addonVersion,
+    };
+  }
+
+  function findAllNoteTargetsSync(items) {
+    const list = Array.isArray(items) ? items : getSelectedItemsFallback();
+    const seen = new Set();
+    const out = [];
+    for (const it of list) {
+      if (!it || !it.isNote?.() || seen.has(it.id)) continue;
+      const raw = String(it.getNote?.() || "");
+      if (raw.includes("📊 AI Taxonomy Summary")) continue;
+      seen.add(it.id);
+      out.push(it);
+    }
+    return out;
+  }
+
+  async function resolveTargetNotes(items) {
+    const notes = findAllNoteTargetsSync(items);
+    const out = [];
+    for (const note of notes) {
+      const html = String(note.getNote?.() || "");
+      const aiSpans = (html.match(/data-tnt-ai=["']1["']/gi) || []).length;
+      let parentTitle = "";
+      if (note.parentID) {
+        try {
+          const p = await Zotero.Items.getAsync(note.parentID);
+          if (p) parentTitle = String(p.getField?.("title") || "");
+        } catch (_) {}
+      }
+      const title = String(note.getNoteTitle?.() || "").trim() || "Untitled Note";
+      out.push({
+        kind: "note",
+        note,
+        noteID: note.id,
+        noteKey: note.key,
+        title,
+        subtitle: parentTitle ? `Child note of: ${parentTitle}` : "Standalone Zotero note",
+        alreadyTriaged: aiSpans > 0 || Boolean(note.hasTag?.(NOTE_AI_TAG)),
+        aiHighlightCount: aiSpans,
+        hasSummaryNote: false,
+      });
+    }
+    return out;
+  }
+
+  function stripAINoteHtmlHighlights(html) {
+    const win = Zotero.getMainWindow();
+    if (!win || !html) return { html: String(html || ""), strippedCount: 0 };
+    const parser = new win.DOMParser();
+    const doc = parser.parseFromString(`<div id="__tpt_root">${html}</div>`, "text/html");
+    const root = doc.getElementById("__tpt_root") || doc.body;
+    const nodes = [...root.querySelectorAll('[data-tnt-ai="1"]')].reverse();
+    let strippedCount = 0;
+    for (const el of nodes) {
+      const parent = el.parentNode;
+      if (!parent) continue;
+      while (el.firstChild) parent.insertBefore(el.firstChild, el);
+      parent.removeChild(el);
+      strippedCount++;
+    }
+    return { html: root.innerHTML, strippedCount };
+  }
+
+  async function clearAINoteHighlights(noteItem) {
+    if (!noteItem || !noteItem.isNote?.()) return { strippedCount: 0 };
+    const raw = String(noteItem.getNote?.() || "");
+    const { html, strippedCount } = stripAINoteHtmlHighlights(raw);
+    const hadTag = Boolean(noteItem.hasTag?.(NOTE_AI_TAG));
+    if (strippedCount > 0 || hadTag) {
+      if (strippedCount > 0) noteItem.setNote(html);
+      if (hadTag && typeof noteItem.removeTag === "function") noteItem.removeTag(NOTE_AI_TAG);
+      await noteItem.saveTx();
+    }
+    return { strippedCount, hadTag };
+  }
+
+  async function autoHighlightNoteText({
+    text = "",
+    taxonomy = null,
+    style = null,
+    density = null,
+    layeredMode = null,
+    includeTooltips = null,
+    isWholeNote = false,
+    isCancelled = null,
+    llmOverride = null,
+    onProgress = null,
+    onRetry = null,
+  } = {}) {
+    const rawText = String(text || "");
+    if (!rawText.trim()) {
+      return { matches: [], text: rawText, appliedCount: 0, elapsedMs: 0 };
+    }
+    const cfgErr = llmOverride ? "" : validateLlmConfig();
+    if (cfgErr) throw new Error(cfgErr);
+    const llm = llmOverride || getLlmConfig();
+    const tax = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy : resolveTaxonomy();
+    const effStyle = style || String(getPref("note.style", "layered") || "layered");
+    const effDensity = density || String(getPref("note.density", "balanced") || "balanced");
+    const effLayered = layeredMode || String(getPref("note.layeredMode", "same-color") || "same-color");
+    const effTips = includeTooltips != null ? Boolean(includeTooltips) : getPref("note.includeTooltips", true) !== false;
+    let bgAlpha = "80";
+    try {
+      const a = String(Zotero.Prefs.get(TNT_PREF + "background.alpha", true) || "80").trim();
+      if (/^[0-9a-f]{2}$/i.test(a)) bgAlpha = a.toLowerCase();
+    } catch (_) {}
+
+    const t0 = Date.now();
+    const res = await TriageCore.runMarkdownTriage({
+      text: rawText,
+      taxonomy: tax,
+      llmConfig: typeof llmOverride === "function" ? getLlmConfig() : llm,
+      llmOverride: typeof llmOverride === "function" ? llmOverride : null,
+      http: httpZotero,
+      style: effStyle,
+      density: effDensity,
+      layeredMode: effLayered,
+      includeTooltips: effTips,
+      highlightFormat: "span",
+      backgroundAlpha: bgAlpha,
+      isWholeNote,
+      isCancelled,
+      onProgress,
+    });
+    return {
+      spans: res.spans || [],
+      matches: res.spans || [],
+      text: res.text || rawText,
+      appliedCount: Number(res.appliedCount || 0),
+      droppedCount: Number(res.droppedCount || 0),
+      elapsedMs: Date.now() - t0,
+      style: effStyle,
+      density: effDensity,
+      layeredMode: effLayered,
+      taxonomy: tax,
+      audit: res.audit || null,
+    };
+  }
+
+  async function applyNoteHtmlHighlights(html, opts = {}) {
+    const win = Zotero.getMainWindow();
+    if (!win || !html) return { html: String(html || ""), appliedCount: 0, matches: [], bySlot: {}, elapsedMs: 0 };
+    const parser = new win.DOMParser();
+    const doc = parser.parseFromString(`<div id="__tpt_root">${html}</div>`, "text/html");
+    const root = doc.getElementById("__tpt_root") || doc.body;
+
+    const BLOCK_TAGS = new Set(["P", "DIV", "LI", "BLOCKQUOTE", "H1", "H2", "H3", "H4", "H5", "H6", "TD", "TH", "TR", "SECTION", "ARTICLE"]);
+    const SKIP_TAGS = new Set(["CODE", "PRE", "A", "SCRIPT", "STYLE", "SVG"]);
+    const isProtectedNode = (node) => {
+      let cur = node.parentElement;
+      while (cur && cur !== root) {
+        if (SKIP_TAGS.has(cur.tagName)) return true;
+        if (cur.classList?.contains("math") || cur.classList?.contains("citation") || cur.hasAttribute?.("data-citation")) return true;
+        const st = cur.style;
+        if (st && (st.backgroundColor || st.color || st.textDecorationColor)) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    };
+    const nearestBlock = (node) => {
+      let cur = node.parentElement;
+      while (cur && cur !== root) {
+        if (BLOCK_TAGS.has(cur.tagName)) return cur;
+        cur = cur.parentElement;
+      }
+      return root;
+    };
+
+    const segments = [];
+    let plain = "";
+    let lastBlock = null;
+    const walker = doc.createTreeWalker(root, win.NodeFilter.SHOW_TEXT, null);
+    let tn = walker.nextNode();
+    while (tn) {
+      const val = tn.nodeValue || "";
+      if (val.length > 0 && !isProtectedNode(tn)) {
+        const blk = nearestBlock(tn);
+        if (lastBlock && blk !== lastBlock && plain.length > 0 && !plain.endsWith("\n")) {
+          plain += "\n\n";
+        }
+        const start = plain.length;
+        plain += val;
+        segments.push({ node: tn, start, end: plain.length });
+        lastBlock = blk;
+      }
+      tn = walker.nextNode();
+    }
+
+    if (plain.trim().length < 20) {
+      return { html: root.innerHTML, appliedCount: 0, matches: [], bySlot: {}, elapsedMs: 0 };
+    }
+
+    const res = await autoHighlightNoteText(Object.assign({}, opts, { text: plain }));
+    const spans = Array.isArray(res.spans) ? res.spans : [];
+    if (!spans.length) {
+      return { html: root.innerHTML, appliedCount: 0, spans: [], matches: [], bySlot: {}, elapsedMs: res.elapsedMs || 0 };
+    }
+
+    const tax = res.taxonomy || resolveTaxonomy();
+    const slotByNum = new Map((tax.slots || []).map((s) => [String(s.num), s]));
+    let bgAlpha = "80";
+    try {
+      const a = String(Zotero.Prefs.get(TNT_PREF + "background.alpha", true) || "80").trim();
+      if (/^[0-9a-f]{2}$/i.test(a)) bgAlpha = a.toLowerCase();
+    } catch (_) {}
+
+    const makeTip = (slotObj, reason, secSlotObj) => {
+      if (opts.includeTooltips === false) return "";
+      const head = `[AI] ${slotObj?.name || `Slot ${slotObj?.num || "1"}`}${secSlotObj ? ` + ${secSlotObj.name}` : ""}`;
+      return reason ? `${head}: ${reason}` : head;
+    };
+
+    const wrapDomNode = (mid, kind, hex, tooltip) => {
+      const wrap = doc.createElement(kind === "underline" ? "u" : "span");
+      wrap.setAttribute("data-tnt-ai", "1");
+      if (tooltip) wrap.setAttribute("title", tooltip);
+      if (kind === "highlight") {
+        wrap.style.backgroundColor = `${hex.toLowerCase()}${bgAlpha}`;
+      } else if (kind === "text") {
+        wrap.style.color = hex.toUpperCase();
+      } else {
+        wrap.style.textDecorationColor = hex.toUpperCase();
+      }
+      mid.parentNode.insertBefore(wrap, mid);
+      wrap.appendChild(mid);
+      return wrap;
+    };
+
+    const bySlot = {};
+    const ordered = [...spans].sort((a, b) => b.start - a.start);
+    for (const sp of ordered) {
+      const slot = slotByNum.get(String(sp.slot)) || (tax.slots || [])[0];
+      if (!slot) continue;
+      bySlot[String(slot.num)] = (bySlot[String(slot.num)] || 0) + 1;
+      const secSlot =
+        res.style === "layered" && res.layeredMode === "cross-code" && sp.secondarySlot
+          ? slotByNum.get(String(sp.secondarySlot)) || null
+          : null;
+      const tip = makeTip(slot, sp.reason, secSlot);
+      const nestedAnchors =
+        res.style === "layered" && Array.isArray(sp.nestedAnchors) && sp.nestedAnchors.length
+          ? sp.nestedAnchors
+          : [];
+      const wholeAnchor = res.style === "layered" && sp.emphasis === "anchor" && !nestedAnchors.length;
+      const outerKind = res.style === "text" ? "text" : res.style === "underline" ? "underline" : "highlight";
+
+      for (let si = segments.length - 1; si >= 0; si--) {
+        const seg = segments[si];
+        if (seg.end <= sp.start || seg.start >= sp.end) continue;
+        const ovS = Math.max(seg.start, sp.start);
+        const ovE = Math.min(seg.end, sp.end);
+        const lS = ovS - seg.start;
+        const lE = ovE - seg.start;
+        if (lE <= lS || !seg.node.parentNode) continue;
+
+        let mid = seg.node;
+        if (lS > 0) mid = mid.splitText(lS);
+        if (lE - lS < mid.nodeValue.length) mid.splitText(lE - lS);
+
+        const outerEl = wrapDomNode(mid, outerKind, slot.hex || "#FFD400", tip);
+
+        if (wholeAnchor) {
+          const uHex = secSlot ? secSlot.hex : slot.hex || "#FFD400";
+          wrapDomNode(mid, "underline", uHex, "");
+        } else if (nestedAnchors.length) {
+          const innerSorted = nestedAnchors
+            .filter((n) => n.end > ovS && n.start < ovE)
+            .sort((a, b) => b.start - a.start);
+          let curTextNode = mid;
+          for (const n of innerSorted) {
+            const nS = Math.max(0, n.start - ovS);
+            const nE = Math.min(curTextNode.nodeValue.length, n.end - ovS);
+            if (nE <= nS) continue;
+            const nSlot = slotByNum.get(String(n.slot)) || slot;
+            const nSec = res.layeredMode === "cross-code" && n.secondarySlot ? slotByNum.get(String(n.secondarySlot)) : null;
+            const uHex = res.layeredMode === "cross-code" ? (nSec || nSlot).hex : slot.hex;
+            const nTip = makeTip(nSlot, n.reason, nSec);
+            let uMid = curTextNode;
+            if (nS > 0) uMid = uMid.splitText(nS);
+            if (nE - nS < uMid.nodeValue.length) uMid.splitText(nE - nS);
+            wrapDomNode(uMid, "underline", uHex || "#FFD400", nTip);
+          }
+        }
+        void outerEl;
+      }
+    }
+
+    return {
+      html: root.innerHTML,
+      appliedCount: spans.length,
+      spans,
+      matches: spans,
+      bySlot,
+      elapsedMs: res.elapsedMs || 0,
+    };
   }
 
   function openPreview(plan, taxonomy, { modal = true, att = null } = {}) {
@@ -2292,6 +2625,12 @@
         theme: String(getPref("visualBoard.theme", "dark") || "dark"),
         includeTaxonomyKey: !!getPref("visualBoard.includeTaxonomyKey", false),
         includeObjectiveBrief: !!getPref("visualBoard.includeObjectiveBrief", false),
+      },
+      noteOpts: {
+        style: String(getPref("note.style", "layered") || "layered"),
+        layeredMode: String(getPref("note.layeredMode", "same-color") || "same-color"),
+        density: String(getPref("note.density", "balanced") || "balanced"),
+        includeTooltips: getPref("note.includeTooltips", true) !== false,
       },
       audit: plan?.audit || null,
       onShowAuditDetails: (parentWin, itemTitle, auditText) => {
@@ -2438,6 +2777,12 @@
         includeTaxonomyKey: !!getPref("visualBoard.includeTaxonomyKey", false),
         includeObjectiveBrief: !!getPref("visualBoard.includeObjectiveBrief", false),
       },
+      noteOpts: {
+        style: String(getPref("note.style", "layered") || "layered"),
+        layeredMode: String(getPref("note.layeredMode", "same-color") || "same-color"),
+        density: String(getPref("note.density", "balanced") || "balanced"),
+        includeTooltips: getPref("note.includeTooltips", true) !== false,
+      },
       saveReportNoteDefault: getPref("batch.saveReportNote", true) !== false,
       reportCollection: String(getPref("batch.reportCollection", "📊 Triage Reports") || "📊 Triage Reports"),
       onSaveBatchReportNote: async (reportData) => saveBatchTriageReportNote(reportData),
@@ -2527,6 +2872,44 @@
         if (theme) setPref("visualBoard.theme", theme);
         if (typeof includeVisualTaxonomyKey === "boolean") setPref("visualBoard.includeTaxonomyKey", includeVisualTaxonomyKey);
         if (typeof includeVisualObjectiveBrief === "boolean") setPref("visualBoard.includeObjectiveBrief", includeVisualObjectiveBrief);
+        if (runOpts.noteStyle) setPref("note.style", runOpts.noteStyle);
+        if (runOpts.noteLayeredMode) setPref("note.layeredMode", runOpts.noteLayeredMode);
+        if (runOpts.noteDensity) setPref("note.density", runOpts.noteDensity);
+        if (typeof runOpts.noteIncludeTooltips === "boolean") setPref("note.includeTooltips", runOpts.noteIncludeTooltips);
+
+        if (target && target.kind === "note" && target.note) {
+          onProgress?.({ phase: "note", status: "✨ Coding note…", detail: "Verifying verbatim spans", pct: 35 });
+          const rawHtml = String(target.note.getNote?.() || "");
+          const cleaned = stripAINoteHtmlHighlights(rawHtml).html;
+          const activeTax = resolveTaxonomy();
+          const filteredSlots = Array.isArray(slots) && slots.length
+            ? (activeTax.slots || []).filter((s) => slots.includes(String(s.num)))
+            : activeTax.slots || [];
+          const noteRes = await applyNoteHtmlHighlights(cleaned, {
+            taxonomy: { slots: filteredSlots },
+            style: runOpts.noteStyle || String(getPref("note.style", "layered") || "layered"),
+            layeredMode: runOpts.noteLayeredMode || String(getPref("note.layeredMode", "same-color") || "same-color"),
+            density: runOpts.noteDensity || String(getPref("note.density", "balanced") || "balanced"),
+            includeTooltips: runOpts.noteIncludeTooltips !== false,
+            isWholeNote: true,
+            isCancelled,
+            llmOverride,
+          });
+          if (!noteRes.appliedCount) {
+            return { skipped: true, reason: "0 verifiable spans found in note" };
+          }
+          target.note.setNote(noteRes.html);
+          if (typeof target.note.addTag === "function") target.note.addTag(NOTE_AI_TAG);
+          await target.note.saveTx();
+          onProgress?.({ phase: "done", status: "✅ Done", detail: `${noteRes.appliedCount} inline AI span(s)`, pct: 100 });
+          return {
+            createdAnnotations: noteRes.appliedCount,
+            verified: noteRes.appliedCount,
+            skippedProposals: 0,
+            bySlot: noteRes.bySlot || {},
+            pagesScanned: 1,
+          };
+        }
 
         if (mode === "offline-visuals") {
           onProgress?.({ phase: "offline", status: "🔄 Mapping annotations…", detail: "Reading existing highlights", pct: 40 });
@@ -2889,6 +3272,8 @@
           let miObsGen = doc.getElementById(OBSIDIAN_GEN_ID);
           let miClear = doc.getElementById(CLEAR_ID);
           let miClearAll = doc.getElementById(CLEAR_ALL_ID);
+          let miNoteAnalyze = doc.getElementById(NOTE_ANALYZE_ID);
+          let miNoteClear = doc.getElementById(NOTE_CLEAR_ID);
 
           if (!sep) {
             sep = doc.createXULElement("menuseparator");
@@ -2996,11 +3381,58 @@
             });
             itemMenu.appendChild(miClearAll);
           }
+          if (!miNoteAnalyze) {
+            miNoteAnalyze = doc.createXULElement("menuitem");
+            miNoteAnalyze.id = NOTE_ANALYZE_ID;
+            miNoteAnalyze.className = MENU_CLASS;
+            miNoteAnalyze.setAttribute("label", "✨ Taxonomy Triage: AI Semantic-Highlight Note…");
+            miNoteAnalyze.addEventListener("command", async () => {
+              const noteTargets = await resolveTargetNotes();
+              if (!noteTargets.length) return;
+              openBatchDialog({
+                title:
+                  noteTargets.length > 1
+                    ? `✨ AI Semantic-Highlight ${noteTargets.length} Selected Notes`
+                    : `✨ AI Semantic-Highlight Note: ${noteTargets[0].title}`,
+                subtitle: "Verbatim semantic highlighting directly inside Zotero notes (protected citations, links, code, and manual highlights stay untouched).",
+                targets: noteTargets,
+                modeHint: "highlights+summary",
+                skipTriagedDefault: false,
+              });
+            });
+            itemMenu.appendChild(miNoteAnalyze);
+          }
+          if (!miNoteClear) {
+            miNoteClear = doc.createXULElement("menuitem");
+            miNoteClear.id = NOTE_CLEAR_ID;
+            miNoteClear.className = MENU_CLASS;
+            miNoteClear.setAttribute("label", "🧹 Clear [AI] Inline Highlights on Selected Note(s)");
+            miNoteClear.addEventListener("command", async () => {
+              const noteTargets = await resolveTargetNotes();
+              let stripped = 0;
+              for (const nt of noteTargets) {
+                const r = await clearAINoteHighlights(nt.note);
+                stripped += r.strippedCount || 0;
+              }
+              showProgressNote("Clear [AI] Note Highlights", [
+                stripped > 0
+                  ? `Removed ${stripped} [AI] span(s) across ${noteTargets.length} note(s). Manual highlights kept.`
+                  : "No [AI] inline highlights found in selected note(s).",
+              ]);
+            });
+            itemMenu.appendChild(miNoteClear);
+          }
 
           const pdfAtts = findAllPdfAttachmentsSync();
           const pdfCount = pdfAtts.length;
           const hasPdf = pdfCount > 0;
           const isBatch = pdfCount > 1;
+          const noteItems = findAllNoteTargetsSync();
+          const noteCount = noteItems.length;
+          const hasNotes = noteCount > 0;
+          const hasCodedNote = noteItems.some(
+            (n) => String(n.getNote?.() || "").includes('data-tnt-ai="1"') || n.hasTag?.(NOTE_AI_TAG)
+          );
           const sel = getSelectedItemsFallback();
           const sel0 = sel[0] || null;
           const parentItem = sel0 && sel0.isAttachment?.() && sel0.parentID ? Zotero.Items.get(sel0.parentID) : sel0;
@@ -3031,14 +3463,28 @@
               ? `🗑️ Batch Undo / Clear All Triage Assets (${pdfCount} PDFs)…`
               : "🗑️ Undo / Clear All Triage Assets on This PDF…"
           );
+          miNoteAnalyze.setAttribute(
+            "label",
+            noteCount > 1
+              ? `✨ Taxonomy Triage: AI Semantic-Highlight ${noteCount} Notes…`
+              : "✨ Taxonomy Triage: AI Semantic-Highlight Note…"
+          );
+          miNoteClear.setAttribute(
+            "label",
+            noteCount > 1
+              ? `🧹 Clear [AI] Inline Highlights (${noteCount} Notes)`
+              : "🧹 Clear [AI] Inline Highlights on This Note"
+          );
 
-          sep.hidden = !hasPdf && !hasExistingObs;
+          sep.hidden = !hasPdf && !hasExistingObs && !hasNotes;
           miAnalyze.hidden = !hasPdf;
           miOffline.hidden = !hasPdf;
           miObsOpen.hidden = !hasExistingObs;
           miObsGen.hidden = !hasPdf || isBatch || !hasVault;
           miClear.hidden = !hasPdf;
           miClearAll.hidden = !hasPdf;
+          miNoteAnalyze.hidden = !hasNotes;
+          miNoteClear.hidden = !hasNotes || !hasCodedNote;
         } catch (e) {
           logError(e);
         }
@@ -3387,6 +3833,12 @@
       runInteractive,
       runInteractiveBatchClear,
       runInteractiveOfflineVisualBoard,
+      getNoteCodingStatus,
+      autoHighlightNoteText,
+      applyNoteHtmlHighlights,
+      stripAINoteHtmlHighlights,
+      resolveTargetNotes,
+      clearAINoteHighlights,
     },
     hooks: {
       async onStartup() {
