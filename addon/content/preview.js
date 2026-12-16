@@ -82,7 +82,7 @@ window.TaxonomyTriagePreview = {
         head.appendChild(swatch);
 
         const title = document.createElementNS(NS, "span");
-        title.textContent = `${s.emoji || ""} ${s.name || "Slot " + s.num} (${slotHl.length})`;
+        title.textContent = `${s.name || "Slot " + s.num} (${slotHl.length})`;
         head.appendChild(title);
         card.appendChild(head);
 

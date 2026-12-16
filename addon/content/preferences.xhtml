@@ -105,6 +105,10 @@
       <button id="tpt-import-palette" label="📂 Import (.md / Pack / JSON)…"/>
       <button id="tpt-reset-palette" label="Reset Defaults"/>
     </html:div>
+    <html:div id="tpt-palette-sync-bar" class="tpt-row" style="margin-block: 4px 6px;">
+      <html:span id="tpt-palette-sync-badge" class="tpt-status" style="margin-top: 0;"></html:span>
+      <button id="tpt-palette-sync-now" label="Sync Now" hidden="true"/>
+    </html:div>
     <html:div id="tpt-palette-source-note" class="tpt-hint"></html:div>
 
     <html:table>
@@ -169,6 +173,7 @@
           <menuitem value="bento" label="Scholarly Bento Dashboard"/>
           <menuitem value="radial" label="Concept-Flow Hub (Mind-Map)"/>
           <menuitem value="flow" label="Research Arc Storyboard (Horizontal Lanes)"/>
+          <menuitem value="slides" label="🎞️ Seminar / Committee Slide Deck (16:9)"/>
         </menupopup>
       </menulist>
       <label value="Default theme:"/>
@@ -201,6 +206,9 @@
       <checkbox label="Auto-save Full Batch Triage Report Note (with embedded Methodology Pack)" preference="extensions.taxonomy-triage.batch.saveReportNote" native="true"/>
       <label value="Reports collection:"/>
       <html:input type="text" style="width: 14em" placeholder="📊 Triage Reports" preference="extensions.taxonomy-triage.batch.reportCollection"/>
+    </html:div>
+    <html:div class="tpt-row">
+      <checkbox label="Tag screened parent items with #triage-tier-1..3 (PRISMA Auto-Reading-Tier)" preference="extensions.taxonomy-triage.batch.writeReadingTierTags" native="true"/>
     </html:div>
     <html:div class="tpt-row">
       <label value="Obsidian vault name (optional override):"/>

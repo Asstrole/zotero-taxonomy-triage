@@ -51,6 +51,15 @@
         <html:span class="tpt-pill">Skipped: <html:strong id="tpt-tot-skip">0</html:strong></html:span>
         <html:span class="tpt-pill">Errors: <html:strong id="tpt-tot-err">0</html:strong></html:span>
       </html:div>
+      <html:div id="tpt-batch-preflight" class="tpt-preflight-bar" title="Estimated LLM calls, tokens, runtime, and approximate API cost before starting"></html:div>
+    </html:div>
+
+    <html:div id="tpt-batch-resume-banner" class="tpt-resume-banner" hidden="true">
+      <html:span id="tpt-batch-resume-text" class="tpt-resume-text"></html:span>
+      <html:div class="tpt-resume-btns">
+        <html:button id="tpt-batch-resume-go" type="button" class="tpt-mini-btn tpt-resume-btn">▶ Resume Remaining</html:button>
+        <html:button id="tpt-batch-resume-discard" type="button" class="tpt-mini-btn">Discard</html:button>
+      </html:div>
     </html:div>
 
     <html:div id="tpt-batch-queue-dropzone" class="tpt-queue-dropzone tpt-queue-card">
@@ -61,6 +70,7 @@
           <html:span id="tpt-batch-drop-hint" class="tpt-drop-hint" title="You can drag one or more items, PDF attachments, or entire collections from the Zotero window behind this dialog directly onto the queue list">📥 Drag &amp; drop items, PDFs, or collections from Zotero here to add</html:span>
         </html:div>
         <html:div class="tpt-queue-btns">
+          <html:button id="tpt-batch-add-items" type="button" class="tpt-mini-btn tpt-add-btn" title="Search your Zotero library and add PDFs or notes directly into this triage queue">+ Add to Triage…</html:button>
           <html:button id="tpt-batch-clear-all" type="button" class="tpt-mini-btn tpt-err-btn" title="Delete AI highlights, AI summary notes, and AI Visual Books on the checked PDFs while keeping all manual annotations and manual notes untouched">🗑️ Clear Triage (Selected)</html:button>
           <html:button id="tpt-batch-sel-all" type="button" class="tpt-mini-btn" title="Check every PDF in the queue">Select All</html:button>
           <html:button id="tpt-batch-sel-untriaged" type="button" class="tpt-mini-btn" title="Check only PDFs that do not yet have AI triage highlights or summary notes">Untriaged Only</html:button>
@@ -75,7 +85,11 @@
     <html:div id="tpt-batch-scope" class="tpt-panel">
       <html:div id="tpt-batch-slots-wrap" class="tpt-cfg-sub tpt-no-top-border">
         <html:div class="tpt-obj-head">
-          <html:span id="tpt-batch-slots-label" class="tpt-sub-label" title="Click any colored pill to include (glowing) or exclude (dimmed) that category">Active Taxonomy Categories:</html:span>
+          <html:div class="tpt-slot-title-wrap">
+            <html:span id="tpt-batch-slots-label" class="tpt-sub-label" title="Click any colored pill to include (glowing) or exclude (dimmed) that category">Active Taxonomy Categories:</html:span>
+            <html:span id="tpt-batch-sync-badge" class="tpt-sync-badge" hidden="true"></html:span>
+            <html:button id="tpt-batch-sync-now" type="button" class="tpt-mini-btn tpt-sync-now-btn" hidden="true" title="Sync Triage palette immediately with Taxonomy Note-Taker">Sync Now</html:button>
+          </html:div>
           <html:div class="tpt-obj-btns">
             <html:button id="tpt-slots-all" type="button" class="tpt-mini-btn" title="Include all taxonomy categories">All</html:button>
             <html:button id="tpt-slots-none" type="button" class="tpt-mini-btn" title="Exclude all taxonomy categories">None</html:button>
@@ -151,15 +165,16 @@
             <html:input id="tpt-batch-svg" type="checkbox"/> 🎨 Attach Visual Board (.svg)
           </html:label>
           <html:div id="tpt-layout-field" class="tpt-cfg-field tpt-layout-field">
-            <html:span title="Hover or click 👁 to preview the 3 Visual Book diagram layouts">Layout:</html:span>
-            <menulist id="tpt-batch-layout" class="tpt-menulist" tooltiptext="Choose Visual Book layout: Scholarly Bento (grid), Concept Hub (radial), or Research Flow (left-to-right pipeline)">
+            <html:span title="Hover or click 👁 to preview the 4 Visual Book diagram layouts">Layout:</html:span>
+            <menulist id="tpt-batch-layout" class="tpt-menulist" tooltiptext="Choose Visual Book layout: Scholarly Bento (grid), Concept Hub (radial), Research Flow (pipeline), or 16:9 Seminar Slide Deck">
               <menupopup>
                 <menuitem value="bento" label="Scholarly Bento"/>
                 <menuitem value="radial" label="Concept Hub"/>
                 <menuitem value="flow" label="Research Flow"/>
+                <menuitem value="slides" label="🎞️ Seminar Slide Deck (16:9)"/>
               </menupopup>
             </menulist>
-            <html:button id="tpt-layout-preview-btn" type="button" class="tpt-mini-btn tpt-eye-btn" title="Hover or click to visually compare Scholarly Bento, Concept Hub, and Research Flow layouts">👁</html:button>
+            <html:button id="tpt-layout-preview-btn" type="button" class="tpt-mini-btn tpt-eye-btn" title="Hover or click to visually compare Scholarly Bento, Concept Hub, Research Flow, and 16:9 Seminar Slide Deck layouts">👁</html:button>
             <html:div id="tpt-layout-popover" class="tpt-layout-popover" hidden="true"></html:div>
           </html:div>
           <html:div class="tpt-cfg-field">
@@ -180,8 +195,11 @@
           <html:label class="tpt-check-lbl" title="Embed your Research Objective framework brief card inside generated PDF and SVG Visual Books for context">
             <html:input id="tpt-batch-vis-brief" type="checkbox"/> 📋 Objective Brief in Visuals
           </html:label>
-          <html:label class="tpt-check-lbl" title="Automatically save a Full Batch Triage Run Report note (with model settings, Self-Audit table, and reloadable Methodology Pack) in your reports collection">
+          <html:label class="tpt-check-lbl" title="Automatically save a Full Batch Triage Run Report note (with model settings, Self-Audit table, PRISMA scorecard, and reloadable Methodology Pack) in your reports collection">
             <html:input id="tpt-batch-save-report" type="checkbox" checked="checked"/> 📊 Save Full Triage Report Note
+          </html:label>
+          <html:label class="tpt-check-lbl" title="Automatically tag screened Zotero parent items with #triage-tier-1 (Full Read), #triage-tier-2 (Skim), or #triage-tier-3 (Parked)">
+            <html:input id="tpt-batch-tier-tags" type="checkbox"/> 🏷️ Write #triage-tier-1..3 Tags
           </html:label>
         </html:div>
       </html:div>
@@ -225,7 +243,10 @@
         <html:button id="tpt-batch-pause" type="button" hidden="true" title="Pause after the current PDF finishes">⏸ Pause</html:button>
         <html:button id="tpt-batch-stop" type="button" class="tpt-danger" hidden="true" title="Cancel the remaining PDFs in the queue">⏹ Stop</html:button>
         <html:button id="tpt-batch-retry" type="button" hidden="true" title="Re-run only the PDFs that encountered an error">↻ Retry Failed</html:button>
-        <html:button id="tpt-batch-export-report" type="button" hidden="true" title="Save the complete Batch Triage Run Report + reloadable Methodology Pack as a Markdown file">📄 Export Report (.md)</html:button>
+        <html:button id="tpt-batch-export-report" type="button" hidden="true" title="Save the complete Batch Triage Run Report + PRISMA Scorecard + reloadable Methodology Pack as a Markdown file">📄 Export Report (.md)</html:button>
+        <html:button id="tpt-batch-export-matrix" type="button" hidden="true" title="Export Living Literature Matrix (.csv / .tsv) with thesis, methods, findings count, open gaps, lens alignment, and reading tier">🗂️ Matrix (.csv)</html:button>
+        <html:button id="tpt-batch-export-prisma" type="button" hidden="true" title="Export vector PRISMA Screening Summary Card (.svg)">📈 PRISMA (.svg)</html:button>
+        <html:button id="tpt-batch-export-notebooklm" type="button" hidden="true" title="Export clean flat Markdown NotebookLM Synthesis Anchor Packet strictly preserving [p. X | @citekey] anchors">📚 NotebookLM (.md)</html:button>
       </html:div>
       <html:div class="tpt-actions-right">
         <html:button id="tpt-batch-close" type="button" title="Close this workspace window">Close</html:button>

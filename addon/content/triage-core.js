@@ -58,15 +58,15 @@
   };
 
   const DEFAULT_SLOTS = [
-    { num: "1", id: "yellow",  emoji: "🟡", hex: "#FFD400", name: "Yellow",         label: "Noteworthy, Emphasis, Important, Directives",               mark: "hl-yellow" },
-    { num: "2", id: "orange",  emoji: "🟠", hex: "#F19837", name: "Orange",         label: "Questions, Ethics, Conflict, Doubt, Ambiguity, Speculation", mark: "hl-orange" },
-    { num: "3", id: "red",     emoji: "🔴", hex: "#FF6666", name: "Red",            label: "Reserved, Consequential Emphasis, Imperatives",             mark: "hl-red" },
-    { num: "4", id: "green",   emoji: "🟢", hex: "#5FB236", name: "Green",          label: "Results, Findings, Assertions, Outcomes, Effects",          mark: "hl-green" },
-    { num: "5", id: "blue",    emoji: "🔵", hex: "#2EA8E5", name: "Blue",           label: "Framework, Theories, Concepts, Variables, Terms",           mark: "hl-blue" },
-    { num: "6", id: "violet",  emoji: "🟣", hex: "#9956BE", name: "Deep Violet",    label: "Purpose, Methods, Procedures, Research Questions, Hypotheses", mark: "hl-violet" },
-    { num: "7", id: "magenta", emoji: "🌸", hex: "#E56EEE", name: "Bright Magenta", label: "Knowledge Gaps, Further Research",                          mark: "hl-magenta" },
-    { num: "8", id: "gray",    emoji: "⚫", hex: "#7E8386", name: "Slate Gray",     label: "Manavelins, Literature Abstracts, Archival Context",        mark: "hl-gray" },
-    { num: "9", id: "white",   emoji: "⚪", hex: "#FFFFFF", name: "Pure White",     label: "Crisp White Standout Emphasis",                             mark: "hl-white" },
+    { num: "1", id: "yellow",  emoji: "●", hex: "#FFD400", name: "Yellow",         label: "Noteworthy, Emphasis, Important, Directives",               mark: "hl-yellow" },
+    { num: "2", id: "orange",  emoji: "●", hex: "#F19837", name: "Orange",         label: "Questions, Ethics, Conflict, Doubt, Ambiguity, Speculation", mark: "hl-orange" },
+    { num: "3", id: "red",     emoji: "●", hex: "#FF6666", name: "Red",            label: "Reserved, Consequential Emphasis, Imperatives",             mark: "hl-red" },
+    { num: "4", id: "green",   emoji: "●", hex: "#5FB236", name: "Green",          label: "Results, Findings, Assertions, Outcomes, Effects",          mark: "hl-green" },
+    { num: "5", id: "blue",    emoji: "●", hex: "#2EA8E5", name: "Blue",           label: "Framework, Theories, Concepts, Variables, Terms",           mark: "hl-blue" },
+    { num: "6", id: "violet",  emoji: "●", hex: "#9956BE", name: "Deep Violet",    label: "Purpose, Methods, Procedures, Research Questions, Hypotheses", mark: "hl-violet" },
+    { num: "7", id: "magenta", emoji: "●", hex: "#E56EEE", name: "Bright Magenta", label: "Knowledge Gaps, Further Research",                          mark: "hl-magenta" },
+    { num: "8", id: "gray",    emoji: "●", hex: "#7E8386", name: "Slate Gray",     label: "Manavelins, Literature Abstracts, Archival Context",        mark: "hl-gray" },
+    { num: "9", id: "white",   emoji: "●", hex: "#FFFFFF", name: "Pure White",     label: "Crisp White Standout Emphasis",                             mark: "hl-white" },
   ];
 
   function validHex(v, fallback) {
@@ -81,21 +81,31 @@
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
   }
 
+  function isNearWhiteHex(hex) {
+    const [r, g, b] = hexToRgb(hex);
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.88;
+  }
+
+  function formatSlotDotHTML(hex, { includeClass = true } = {}) {
+    const norm = validHex(hex, "#888888");
+    if (includeClass && isNearWhiteHex(norm)) {
+      return `<span class="tnt-dot-glyph" style="color: ${norm};">●</span>`;
+    }
+    return `<span style="color: ${norm};">●</span>`;
+  }
+
   function nearestEmoji(hex) {
     const norm = validHex(hex, "");
-    if (!norm) return "🏷️";
-    const [r1, g1, b1] = hexToRgb(norm);
-    let best = DEFAULT_SLOTS[0];
-    let bestDist = Infinity;
-    for (const s of DEFAULT_SLOTS) {
-      const [r2, g2, b2] = hexToRgb(s.hex);
-      const d = (r1 - r2) ** 2 + (g1 - g2) ** 2 + (b1 - b2) ** 2;
-      if (d < bestDist) {
-        bestDist = d;
-        best = s;
-      }
+    return norm ? "●" : "●";
+  }
+
+  function normalizeSlotEmoji(rawEmoji) {
+    const s = String(rawEmoji || "").trim();
+    // Auto-upgrade legacy color circle emojis & historical Slot-7 flower to crisp ●
+    if (!s || /^[\u{1F338}\u{1F7E0}-\u{1F7EB}\u{1FA76}\u26AA\u26AB\u25CF\u25CB\u25AA\u25AB\uFE0F]+$/u.test(s)) {
+      return "●";
     }
-    return best.emoji;
+    return s;
   }
 
   function resolveTaxonomy({ external = null, own = null, enabled = null } = {}) {
@@ -116,7 +126,7 @@
       const label = String(item.label || "").trim();
       if (!name && !label) continue;
       const emoji = item.emoji && String(item.emoji).trim()
-        ? String(item.emoji).trim()
+        ? normalizeSlotEmoji(item.emoji)
         : nearestEmoji(hex);
       const defSlot = DEFAULT_SLOTS.find((d) => d.num === num);
       const mark =
@@ -136,6 +146,92 @@
       });
     }
     return { source, slots };
+  }
+
+  function comparePalettes(activeSlots, noteTakerSlots, { paletteSource = "auto" } = {}) {
+    const hasNoteTaker = Array.isArray(noteTakerSlots) && noteTakerSlots.length > 0;
+    if (!hasNoteTaker) {
+      return {
+        hasNoteTaker: false,
+        inSync: true,
+        diffCount: 0,
+        diffs: [],
+        status: "standalone",
+        badgeText: "🎨 Built-in / Standalone Palette",
+      };
+    }
+    if (paletteSource === "auto") {
+      return {
+        hasNoteTaker: true,
+        inSync: true,
+        diffCount: 0,
+        diffs: [],
+        status: "inherited",
+        badgeText: "🔗 Inherited from Note-Taker",
+      };
+    }
+    const ntMap = new Map();
+    for (const s of noteTakerSlots) {
+      if (s && /^[1-9]$/.test(String(s.num))) {
+        ntMap.set(String(s.num), {
+          hex: validHex(s.hex, ""),
+          name: String(s.name || "").trim(),
+          label: String(s.label || "").trim(),
+        });
+      }
+    }
+    const actMap = new Map();
+    for (const s of Array.isArray(activeSlots) ? activeSlots : []) {
+      if (s && /^[1-9]$/.test(String(s.num))) {
+        actMap.set(String(s.num), {
+          hex: validHex(s.hex, ""),
+          name: String(s.name || "").trim(),
+          label: String(s.label || "").trim(),
+        });
+      }
+    }
+    const diffs = [];
+    for (let i = 1; i <= 9; i++) {
+      const k = String(i);
+      const a = actMap.get(k);
+      const b = ntMap.get(k);
+      if (!a && !b) continue;
+      if (
+        !a ||
+        !b ||
+        a.hex !== b.hex ||
+        a.name !== b.name ||
+        a.label !== b.label
+      ) {
+        diffs.push({
+          num: k,
+          localHex: a ? a.hex : "",
+          ntHex: b ? b.hex : "",
+          localName: a ? a.name : "",
+          ntName: b ? b.name : "",
+          localLabel: a ? a.label : "",
+          ntLabel: b ? b.label : "",
+        });
+      }
+    }
+    if (!diffs.length) {
+      return {
+        hasNoteTaker: true,
+        inSync: true,
+        diffCount: 0,
+        diffs: [],
+        status: "synced",
+        badgeText: "🔗 Custom Override Matches Note-Taker",
+      };
+    }
+    return {
+      hasNoteTaker: true,
+      inSync: false,
+      diffCount: diffs.length,
+      diffs,
+      status: "drifted",
+      badgeText: `⚠️ Custom Override Differs on ${diffs.length} Slot${diffs.length === 1 ? "" : "s"}`,
+    };
   }
 
   function parsePaletteJSON(obj) {
@@ -2364,7 +2460,7 @@
       const hex = validHex(s.hex, "#888888");
       const name = String(s.name || `Slot ${s.num}`).replace(/\|/g, "/");
       const label = String(s.label || "").replace(/\|/g, "/");
-      lines.push(`> | \`${s.num}\` | ${s.emoji || "🏷️"} **${name}** (\`${hex}\`) | ${label} |`);
+      lines.push(`> | \`${s.num}\` | ${formatSlotDotHTML(hex)} **${name}** (\`${hex}\`) | ${label} |`);
     }
     return lines.join("\n");
   }
@@ -2407,7 +2503,7 @@
       const bg = `${hex.toLowerCase() === "#ffffff" ? "#999999" : hex.toLowerCase()}30`;
       const name = s.name || `Slot ${s.num}`;
       const meaning = s.label ? ` — ${escapeHtml(s.label)}` : "";
-      return `<li><p><span style="background-color: ${escapeHtml(bg)}"><span style="color: ${escapeHtml(hex)}"><strong>${escapeHtml(s.emoji || "🏷️")} ${escapeHtml(name)}</strong></span></span> <code>${escapeHtml(hex)}</code>${meaning}</p></li>`;
+      return `<li><p><span style="background-color: ${escapeHtml(bg)}">${formatSlotDotHTML(hex, { includeClass: false })} <span style="color: ${escapeHtml(hex)}"><strong>${escapeHtml(name)}</strong></span></span> <code>${escapeHtml(hex)}</code>${meaning}</p></li>`;
     });
     return `<blockquote><h2>🎨 Color Taxonomy Key</h2><ul>${rows.join("")}</ul></blockquote>`;
   }
@@ -2527,8 +2623,9 @@
       });
 
       const headingLabel = s.label ? `${s.name} — ${s.label}` : s.name;
+      const normHex = validHex(s.hex, "#FFD400");
       const lines = [
-        `> [!tnt-${s.num}]+ ${s.emoji} ${headingLabel} (${slotHl.length})`,
+        `> [!tnt-${s.num}]+ ${formatSlotDotHTML(normHex)} ${headingLabel} (${slotHl.length})`,
       ];
 
       if (slotTw.length) {
@@ -2681,7 +2778,7 @@
       const hexLower = normHex.toLowerCase();
       const bannerBg = `${hexLower === "#ffffff" ? "#999999" : hexLower}30`;
       parts.push(
-        `<blockquote><h2><span style="background-color: ${escapeHtml(bannerBg)}"><span style="color: ${escapeHtml(normHex)}">${escapeHtml(s.emoji)} ${escapeHtml(headingLabel)} (${slotHl.length})</span></span></h2>`
+        `<blockquote><h2><span style="background-color: ${escapeHtml(bannerBg)}">${formatSlotDotHTML(normHex, { includeClass: false })} <span style="color: ${escapeHtml(normHex)}">${escapeHtml(headingLabel)} (${slotHl.length})</span></span></h2>`
       );
 
       if (slotTw.length) {
@@ -2862,11 +2959,11 @@
       const hex = validHex(s.hex, "#888888");
       const name = String(s.name || `Slot ${s.num}`).replace(/\|/g, "/");
       const label = String(s.label || "").replace(/\|/g, "/");
-      lines.push(`| \`${s.num}\` | ${s.emoji || "🏷️"} **${name}** | \`${hex}\` | ${label} | ${s.enabled !== false ? "✅" : "⬜"} |`);
+      lines.push(`| \`${s.num}\` | ${formatSlotDotHTML(hex)} **${name}** | \`${hex}\` | ${label} | ${s.enabled !== false ? "✅" : "⬜"} |`);
     }
     if (payload.softSlot) {
       lines.push(
-        `| \`soft\` | ▫️ **${payload.softSlot.name.replace(/\|/g, "/")}** | \`${payload.softSlot.hex}\` | ${payload.softSlot.label.replace(/\|/g, "/")} | ${payload.softSlot.enabled ? "✅" : "⬜"} |`
+        `| \`soft\` | ${formatSlotDotHTML(payload.softSlot.hex)} **${payload.softSlot.name.replace(/\|/g, "/")}** | \`${payload.softSlot.hex}\` | ${payload.softSlot.label.replace(/\|/g, "/")} | ${payload.softSlot.enabled ? "✅" : "⬜"} |`
       );
     }
     lines.push(
@@ -2938,7 +3035,13 @@
       if (!hexMatch) continue;
       const num = numMatch[1];
       const hex = validHex(hexMatch[0], "");
-      const nameCell = cells[1].replace(/`#[0-9a-f]{6}`|\(#[0-9a-f]{6}\)/gi, "").replace(/\*\*/g, "").replace(/^[^\w]+/, "").trim();
+      const nameCell = cells[1]
+        .replace(/<[^>]+>/g, "")
+        .replace(/`#[0-9a-f]{6}`|\(#[0-9a-f]{6}\)/gi, "")
+        .replace(/\*\*/g, "")
+        .replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u25CF\u25CB\u25AA\u25AB\u2022\uFE0F\s]+/u, "")
+        .replace(/^[^\w]+/, "")
+        .trim();
       const meaningCell = (cells.length >= 4 && !/^`?#[0-9a-f]{6}`?$/i.test(cells[3]) ? cells[3] : cells[2] || "")
         .replace(/`#[0-9a-f]{6}`/gi, "")
         .trim();
@@ -3153,7 +3256,7 @@
       if (!s || !/^[1-9]$/.test(String(s.num))) continue;
       const hex = validHex(s.hex, "#888888");
       lines.push(
-        `| \`${s.num}\` | ${s.emoji || "🏷️"} **${String(s.name || "Slot " + s.num).replace(/\|/g, "/")}** | \`${hex}\` | ${String(s.label || "").replace(/\|/g, "/")} | ${s.enabled !== false ? "✅" : "⬜"} |`
+        `| \`${s.num}\` | ${formatSlotDotHTML(hex)} **${String(s.name || "Slot " + s.num).replace(/\|/g, "/")}** | \`${hex}\` | ${String(s.label || "").replace(/\|/g, "/")} | ${s.enabled !== false ? "✅" : "⬜"} |`
       );
     }
 
@@ -3298,6 +3401,127 @@
     throw new Error("Could not recognize a valid Methodology Pack, Research Objective, Triage Report, or Taxonomy Palette in the supplied text.");
   }
 
+  function estimateBatchPreflight({
+    itemCount = 0,
+    pdfCount = 0,
+    noteCount = 0,
+    totalBytes = 0,
+    pagesPerChunk = 4,
+    provider = "gemini",
+    model = "",
+    isLocal = false,
+    delayMs = 0,
+    mode = "highlights+summary",
+    activeProfileCount = 0,
+  } = {}) {
+    const nItems = Math.max(0, Number(itemCount) || (Number(pdfCount) + Number(noteCount)));
+    const nPdf = Math.max(0, Number(pdfCount) || (noteCount ? 0 : nItems));
+    const nNote = Math.max(0, Number(noteCount) || 0);
+    const fmtDur = (sec) => {
+      const s = Math.max(1, Math.round(sec));
+      if (s >= 3600) return `~${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
+      if (s >= 60) return `~${Math.floor(s / 60)}m ${s % 60}s`;
+      return `~${s}s`;
+    };
+    const fmtTok = (t) => (t >= 1000000 ? `${(t / 1000000).toFixed(1)}M` : t >= 1000 ? `${(t / 1000).toFixed(1)}k` : String(t));
+
+    if (!nItems) {
+      return {
+        itemCount: 0,
+        estPages: 0,
+        estChunks: 0,
+        estInputTokens: 0,
+        estOutputTokens: 0,
+        estTotalTokens: 0,
+        estSeconds: 0,
+        estTimeLabel: "0s",
+        costLabel: "$0",
+        summaryText: "Pre-flight: 0 items selected",
+      };
+    }
+
+    if (mode === "offline-visuals") {
+      const sec = Math.max(2, nItems * 2);
+      return {
+        itemCount: nItems,
+        estPages: 0,
+        estChunks: 0,
+        estInputTokens: 0,
+        estOutputTokens: 0,
+        estTotalTokens: 0,
+        estSeconds: sec,
+        estTimeLabel: fmtDur(sec),
+        costLabel: "$0 (Offline)",
+        summaryText: `⚡ Pre-flight: ${nItems} item${nItems === 1 ? "" : "s"} · 0 LLM tokens · ${fmtDur(sec)} · $0 (Offline)`,
+      };
+    }
+
+    const ppc = Math.max(1, Number(pagesPerChunk) || 4);
+    const avgPagesPerPdf =
+      nPdf > 0 && totalBytes > 0
+        ? Math.max(5, Math.min(45, Math.round(totalBytes / nPdf / 85000)))
+        : 14;
+    const estPages = nPdf * avgPagesPerPdf;
+    const pdfChunks = nPdf > 0 ? nPdf * Math.max(1, Math.ceil(avgPagesPerPdf / ppc)) : 0;
+    const noteChunks = nNote * 2;
+    const isResynth = mode === "resynthesize-objectives";
+    const pass1Chunks = isResynth ? 0 : pdfChunks + noteChunks;
+    const needsPass2 = mode !== "inline-only" && (mode !== "summary" || activeProfileCount > 0);
+    const pass2Calls = isResynth ? nItems : needsPass2 ? nItems : 0;
+
+    const estInputTokens = pass1Chunks * 4800 + pass2Calls * (2200 + activeProfileCount * 600);
+    const estOutputTokens = pass1Chunks * 1100 + pass2Calls * (900 + activeProfileCount * 350);
+    const estTotalTokens = estInputTokens + estOutputTokens;
+
+    const secPerChunk = isLocal ? 12 : 4.5;
+    const secPerPass2 = isLocal ? 8 : 3.5;
+    const pacingSec = Math.max(0, nItems - 1) * (Math.max(0, Number(delayMs) || 0) / 1000);
+    const estSeconds = Math.max(3, Math.round(pass1Chunks * secPerChunk + pass2Calls * secPerPass2 + pacingSec));
+    const estTimeLabel = fmtDur(estSeconds);
+
+    let costLabel = "$0 (Local)";
+    if (!isLocal) {
+      const prov = String(provider || "").toLowerCase();
+      const mod = String(model || "").toLowerCase();
+      // Approximate blended $/1M rates (input/output)
+      let inRate = 0.25;
+      let outRate = 1.0;
+      if (prov === "anthropic" || mod.includes("claude")) {
+        inRate = mod.includes("opus") ? 15 : mod.includes("haiku") ? 0.8 : 3.0;
+        outRate = mod.includes("opus") ? 75 : mod.includes("haiku") ? 4.0 : 15.0;
+      } else if (prov === "gemini" || mod.includes("gemini")) {
+        inRate = mod.includes("pro") || mod.includes("carbon") ? 1.25 : 0.15;
+        outRate = mod.includes("pro") || mod.includes("carbon") ? 5.0 : 0.6;
+      } else {
+        inRate = 0.5;
+        outRate = 1.5;
+      }
+      const usd = (estInputTokens / 1e6) * inRate + (estOutputTokens / 1e6) * outRate;
+      costLabel = usd < 0.01 ? "<$0.01" : `~$${usd.toFixed(2)}`;
+    }
+
+    const scopeBit =
+      nPdf > 0 && nNote > 0
+        ? `${nPdf} PDF${nPdf === 1 ? "" : "s"} + ${nNote} note${nNote === 1 ? "" : "s"}`
+        : nNote > 0
+        ? `${nNote} note${nNote === 1 ? "" : "s"}`
+        : `${nPdf} PDF${nPdf === 1 ? "" : "s"} (~${estPages} pp)`;
+    const summaryText = `⏱️ Pre-flight: ${scopeBit} · ${pass1Chunks + pass2Calls} LLM call${pass1Chunks + pass2Calls === 1 ? "" : "s"} · ~${fmtTok(estTotalTokens)} tok · ${estTimeLabel} · ${costLabel}`;
+
+    return {
+      itemCount: nItems,
+      estPages,
+      estChunks: pass1Chunks + pass2Calls,
+      estInputTokens,
+      estOutputTokens,
+      estTotalTokens,
+      estSeconds,
+      estTimeLabel,
+      costLabel,
+      summaryText,
+    };
+  }
+
   function formatReportElapsed(report = {}) {
     if (report && typeof report.elapsed === "string" && report.elapsed.trim()) {
       return report.elapsed.trim();
@@ -3311,6 +3535,61 @@
     if (hrs > 0) return `${hrs}h ${mins}m ${secs}s`;
     if (mins > 0) return `${mins}m ${secs}s`;
     return `${secs}s`;
+  }
+
+  function classifyBatchReportItems(items, mode = "") {
+    const list = Array.isArray(items) ? items : [];
+    const hasExplicitKind = list.some(
+      (it) => it && (it.kind != null || it.sourceKind != null || typeof it.isMarkdown === "boolean")
+    );
+    const defaultNote = !hasExplicitKind && String(mode || "").toLowerCase() === "inline-only";
+    let pdfCount = 0;
+    let noteCount = 0;
+    for (const it of list) {
+      if (!it) continue;
+      const k = String(it.kind || it.sourceKind || "").toLowerCase();
+      const isNote = k === "note" || k === "markdown" || k === "md" || it.isMarkdown === true || defaultNote;
+      if (isNote) noteCount++;
+      else pdfCount++;
+    }
+    let label = "0 items";
+    if (pdfCount > 0 && noteCount > 0) label = `${pdfCount} PDF(s) · ${noteCount} note(s)`;
+    else if (noteCount > 0) label = `${noteCount} note(s)`;
+    else if (pdfCount > 0) label = `${pdfCount} PDF(s)`;
+    return { pdfCount, noteCount, label };
+  }
+
+  function collectBatchAggregateSlots(items, report = {}) {
+    const aggSlots = {};
+    const addMap = (m) => {
+      if (!m || typeof m !== "object") return;
+      for (const [k, v] of Object.entries(m)) {
+        const n = Number(v || 0);
+        if (n > 0) aggSlots[String(k)] = (aggSlots[String(k)] || 0) + n;
+      }
+    };
+    for (const it of Array.isArray(items) ? items : []) {
+      if (!it) continue;
+      const src =
+        (it.bySlot && Object.keys(it.bySlot).length && it.bySlot) ||
+        (it.slotCounts && Object.keys(it.slotCounts).length && it.slotCounts) ||
+        (it.audit && it.audit.bySlot && Object.keys(it.audit.bySlot).length && it.audit.bySlot) ||
+        null;
+      if (src) {
+        addMap(src);
+      } else if (Array.isArray(it.spans) && it.spans.length) {
+        for (const sp of it.spans) {
+          if (sp && sp.slot != null) {
+            const k = String(sp.slot);
+            aggSlots[k] = (aggSlots[k] || 0) + 1;
+          }
+        }
+      }
+    }
+    if (!Object.keys(aggSlots).length) {
+      addMap(report.aggregateBySlot || report.slotCounts);
+    }
+    return aggSlots;
   }
 
   function formatBatchTriageReportMD(report = {}) {
@@ -3327,20 +3606,25 @@
     let totNotes = 0;
     let totVisuals = 0;
     let totErr = 0;
-    const aggSlots = {};
     for (const it of items) {
       totVer += Number(it.verified || 0);
       totSkip += Number(it.skipped || 0);
       if (it.noteCreated) totNotes++;
       totVisuals += Number(it.visualsCreated || 0);
       if (it.status === "error") totErr++;
-      if (it.bySlot && typeof it.bySlot === "object") {
-        for (const [k, v] of Object.entries(it.bySlot)) {
-          aggSlots[k] = (aggSlots[k] || 0) + Number(v || 0);
-        }
-      }
     }
+    const aggSlots = collectBatchAggregateSlots(items, report);
+    const aggSlotTotal = Object.values(aggSlots).reduce((a, b) => a + b, 0);
+    const slotShareDenom = totVer > 0 ? totVer : aggSlotTotal;
     const aggPrec = totVer + totSkip > 0 ? Math.round((1000 * totVer) / (totVer + totSkip)) / 10 : 100;
+    const itemCounts = classifyBatchReportItems(items, report.mode);
+    const perItemHeading = itemCounts.noteCount > 0 && itemCounts.pdfCount === 0
+      ? "## 2. Per-Note Self-Audit & Coverage Summary"
+      : itemCounts.noteCount > 0
+      ? "## 2. Per-Source Self-Audit & Coverage Summary"
+      : "## 2. Per-PDF Self-Audit & Coverage Summary";
+    const colLabel = itemCounts.noteCount > 0 && itemCounts.pdfCount === 0 ? "Note" : itemCounts.noteCount > 0 ? "Source" : "Paper";
+    const unitsColLabel = itemCounts.noteCount > 0 && itemCounts.pdfCount === 0 ? "Sections" : itemCounts.noteCount > 0 ? "Pages / Sec" : "Pages";
 
     const lines = [
       "---",
@@ -3367,11 +3651,11 @@
       `| **Mode** | ${report.mode || "highlights+summary"} |`,
       `| **Visual Layout / Theme** | ${report.layout || "bento"} / ${report.theme || "dark"} |`,
       `| **Elapsed Time** | ${elapsedStr} |`,
-      `| **Totals** | ${items.length} PDFs · **${totVer}** verified / **${totSkip}** dropped (**${aggPrec}%** precision) · ${totNotes} notes · ${totVisuals} visuals · ${totErr} errors |`,
+      `| **Totals** | ${itemCounts.label} · **${totVer}** verified / **${totSkip}** dropped (**${aggPrec}%** precision) · ${totNotes} summaries · ${totVisuals} visuals · ${totErr} errors |`,
       "",
-      "## 2. Per-PDF Self-Audit & Coverage Summary",
+      perItemHeading,
       "",
-      "| Paper | Pages | Verified / Drop (Prec%) | Body Cov | Slots | Lenses | Self-Audit Health |",
+      `| ${colLabel} | ${unitsColLabel} | Verified / Drop (Prec%) | Body Cov | Slots | Lenses | Self-Audit Health |`,
       "| :--- | :---: | :---: | :---: | :---: | :---: | :--- |",
     ];
 
@@ -3410,8 +3694,16 @@
     for (const s of activeSlots) {
       const cnt = aggSlots[String(s.num)] || 0;
       if (!cnt && s.enabled === false) continue;
-      const pct = totVer > 0 ? `${Math.round((1000 * cnt) / totVer) / 10}%` : "0%";
-      lines.push(`| \`${s.num}\` | ${s.emoji || "🏷️"} ${String(s.name || "").replace(/\|/g, "/")} | ${cnt} | ${pct} |`);
+      const pct = slotShareDenom > 0 ? `${Math.round((1000 * cnt) / slotShareDenom) / 10}%` : "0%";
+      const hex = validHex(s.hex, "#888888");
+      lines.push(`| \`${s.num}\` | ${formatSlotDotHTML(hex)} ${String(s.name || "").replace(/\|/g, "/")} | ${cnt} | ${pct} |`);
+    }
+
+    // Optional PRISMA Screening Scorecard (when any item carries a reading tier)
+    const hasTiers = items.some((it) => it && it.tier && it.tier.tier);
+    if (hasTiers || report.includePrismaScorecard) {
+      const prismaMd = formatPrismaScorecardMD(report);
+      if (prismaMd) lines.push("", prismaMd);
     }
 
     // Embed full reloadable Research Methodology Pack
@@ -3440,14 +3732,23 @@
       totVer += Number(it.verified || 0);
       totSkip += Number(it.skipped || 0);
     }
+    const aggSlots = collectBatchAggregateSlots(items, report);
+    const aggSlotTotal = Object.values(aggSlots).reduce((a, b) => a + b, 0);
+    const slotShareDenom = totVer > 0 ? totVer : aggSlotTotal;
     const aggPrec = totVer + totSkip > 0 ? Math.round((1000 * totVer) / (totVer + totSkip)) / 10 : 100;
+    const itemCounts = classifyBatchReportItems(items, report.mode);
+    const perItemHeadingHtml = itemCounts.noteCount > 0 && itemCounts.pdfCount === 0
+      ? "Per-Note Self-Audit &amp; Coverage"
+      : itemCounts.noteCount > 0
+      ? "Per-Source Self-Audit &amp; Coverage"
+      : "Per-PDF Self-Audit &amp; Coverage";
 
     const parts = [
       `<div data-schema-version="9">`,
       `<h1>📊 Full Triage Run Report — ${escapeHtml(scopeName)}</h1>`,
       `<p><strong>Date:</strong> ${escapeHtml(report.timestamp || report.timestampISO || dateStr)} · <strong>Model:</strong> <code>${escapeHtml(report.provider || "")} · ${escapeHtml(report.model || "")}</code> · <strong>Version:</strong> ${escapeHtml(report.pluginVersion || "")} · <strong>Mode:</strong> ${escapeHtml(report.mode || "")} · <strong>Elapsed:</strong> ${escapeHtml(formatReportElapsed(report))}</p>`,
-      `<p><strong>Totals:</strong> ${items.length} PDFs · <strong>${totVer}</strong> verified / <strong>${totSkip}</strong> dropped (${aggPrec}% precision)</p>`,
-      `<h2>Per-PDF Self-Audit &amp; Coverage</h2><ul>`,
+      `<p><strong>Totals:</strong> ${escapeHtml(itemCounts.label)} · <strong>${totVer}</strong> verified / <strong>${totSkip}</strong> dropped (${aggPrec}% precision)</p>`,
+      `<h2>${perItemHeadingHtml}</h2><ul>`,
     ];
 
     for (const it of items) {
@@ -3468,6 +3769,40 @@
       );
     }
     parts.push("</ul>");
+
+    // Aggregate Taxonomy Slot Distribution in Zotero HTML too
+    const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS);
+    const slotLis = [];
+    for (const s of activeSlots) {
+      const cnt = aggSlots[String(s.num)] || 0;
+      if (!cnt && s.enabled === false) continue;
+      const pct = slotShareDenom > 0 ? `${Math.round((1000 * cnt) / slotShareDenom) / 10}%` : "0%";
+      const hex = validHex(s.hex, "#888888");
+      slotLis.push(
+        `<li><p>${formatSlotDotHTML(hex, { includeClass: false })} <strong>${escapeHtml(s.name || "Slot " + s.num)}</strong>: ${cnt} (${pct})</p></li>`
+      );
+    }
+    if (slotLis.length) {
+      parts.push(`<h2>Aggregate Taxonomy Slot Distribution</h2><ul>${slotLis.join("")}</ul>`);
+    }
+
+    // PRISMA Screening Scorecard in Zotero HTML when reading tiers are present
+    const hasHtmlTiers = items.some((it) => it && it.tier && it.tier.tier);
+    if (hasHtmlTiers || report.includePrismaScorecard) {
+      const ps = summarizePrismaScreening(items);
+      const tierLis = items
+        .filter((it) => it && it.tier && it.tier.tier)
+        .map((it) => {
+          const t = it.tier;
+          return `<li><p>${formatSlotDotHTML(t.colorHex || "#64748B", { includeClass: false })} <strong>${escapeHtml(it.title || "Untitled")}</strong> — <strong>${escapeHtml(t.label)}</strong>${t.rationale ? `: ${escapeHtml(t.rationale)}` : ""}</p></li>`;
+        });
+      parts.push(
+        `<h2>PRISMA Screening Scorecard &amp; Reading Tiers</h2>`,
+        `<p><strong>Identified:</strong> ${ps.identified} · <strong>Screened:</strong> ${ps.screened} · ${formatSlotDotHTML("#E8590C", { includeClass: false })} <strong>Tier 1 Full Read:</strong> ${ps.tier1} · ${formatSlotDotHTML("#F59F00", { includeClass: false })} <strong>Tier 2 Skim:</strong> ${ps.tier2} · ${formatSlotDotHTML("#64748B", { includeClass: false })} <strong>Tier 3 Parked:</strong> ${ps.tier3}${ps.skipped || ps.errors ? ` · <strong>Skipped/Errors:</strong> ${ps.skipped + ps.errors}` : ""}</p>`,
+        tierLis.length ? `<ul>${tierLis.join("")}</ul>` : ""
+      );
+    }
+
     parts.push(buildZoteroTaxonomyKeyHTML(taxonomy));
     if (activeProfiles.length) parts.push(buildZoteroObjectiveBriefHTML(activeProfiles));
 
@@ -3481,6 +3816,772 @@
     }
     parts.push("</div>");
     return parts.join("");
+  }
+
+  // ── Section D Outputs: PRISMA Screening, Literature Matrix & NotebookLM ───
+
+  const LITERATURE_MATRIX_COLUMNS = [
+    "title",
+    "citekey",
+    "year",
+    "thesis",
+    "methods",
+    "findings_count",
+    "open_gaps",
+    "lens_alignment",
+    "reading_tier",
+    "audit_health",
+  ];
+
+  const READING_TIER_META = {
+    1: { tier: 1, label: "🔥 Tier 1 Full Read", shortLabel: "Tier 1", colorHex: "#E8590C", zoteroTag: "#triage-tier-1" },
+    2: { tier: 2, label: "⚡ Tier 2 Skim", shortLabel: "Tier 2", colorHex: "#F59F00", zoteroTag: "#triage-tier-2" },
+    3: { tier: 3, label: "💤 Tier 3 Parked", shortLabel: "Tier 3", colorHex: "#64748B", zoteroTag: "#triage-tier-3" },
+  };
+
+  function findSlotNumbersMatching(taxonomy, regex, fallbackNums = []) {
+    const slots = taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : DEFAULT_SLOTS;
+    const hits = new Set();
+    for (const s of slots) {
+      if (!s) continue;
+      const hay = `${s.name || ""} ${s.label || ""} ${s.id || ""}`;
+      if (regex.test(hay)) hits.add(String(s.num));
+    }
+    if (!hits.size) {
+      for (const n of fallbackNums) hits.add(String(n));
+    }
+    return hits;
+  }
+
+  function computeReadingTier(plan = null, { synthesis = null, activeProfiles = null, audit = null, taxonomy = null } = {}) {
+    const hl = Array.isArray(plan && plan.highlights) ? plan.highlights : [];
+    const verified = hl.length || Number((audit && audit.verified) || (plan && plan.stats && plan.stats.verified) || 0);
+    const bySlot = {};
+    const rawBySlot =
+      (audit && audit.bySlot && Object.keys(audit.bySlot).length && audit.bySlot) ||
+      (plan && plan.stats && plan.stats.bySlot && Object.keys(plan.stats.bySlot).length && plan.stats.bySlot) ||
+      null;
+    if (rawBySlot) {
+      for (const [k, v] of Object.entries(rawBySlot)) {
+        if (Number(v) > 0) bySlot[String(k)] = Number(v);
+      }
+    } else {
+      for (const h of hl) {
+        if (h && h.slot != null) {
+          const k = String(h.slot);
+          bySlot[k] = (bySlot[k] || 0) + 1;
+        }
+      }
+    }
+    const slotsUsed = Object.values(bySlot).filter((n) => n > 0).length || Number((audit && audit.slotsUsed) || 0);
+    const findingNums = findSlotNumbersMatching(taxonomy, /\b(?:finding|findings|result|results|empirical|evidence|outcome)\b/i, ["4"]);
+    let findingsCount = 0;
+    for (const n of findingNums) findingsCount += Number(bySlot[n] || 0);
+
+    const profiles = resolveActiveProfilesArg(null, activeProfiles);
+    const expectedLenses =
+      profiles.reduce((sum, p) => sum + ((p.lensEntries && p.lensEntries.length) || (p.lenses && p.lenses.length) || 0), 0) ||
+      Number((audit && audit.lensStats && audit.lensStats.expectedLenses) || 0);
+
+    const connList =
+      (Array.isArray(synthesis && synthesis.projectConnectionsList) && synthesis.projectConnectionsList.length
+        ? synthesis.projectConnectionsList
+        : Array.isArray(plan && plan.projectConnectionsList) && plan.projectConnectionsList.length
+        ? plan.projectConnectionsList
+        : synthesis && synthesis.projectConnections
+        ? [synthesis.projectConnections]
+        : plan && plan.projectConnections
+        ? [plan.projectConnections]
+        : []);
+    const groundedLenses =
+      connList.reduce((sum, blk) => sum + (Array.isArray(blk && blk.items) ? blk.items.length : 0), 0) ||
+      Number((audit && audit.lensStats && audit.lensStats.groundedLenses) || 0);
+
+    let tierNum = 3;
+    let score = 0;
+    let rationale = "";
+
+    if (verified === 0 && groundedLenses === 0) {
+      tierNum = 3;
+      score = 0;
+      rationale = "No verified passages or objective lens connections extracted.";
+    } else if (expectedLenses > 0) {
+      const lensRatio = groundedLenses / Math.max(1, expectedLenses);
+      score = Math.round(lensRatio * 60 + Math.min(25, verified * 1.5) + Math.min(15, slotsUsed * 3));
+      if ((groundedLenses >= 2 || (lensRatio >= 0.5 && groundedLenses >= 1)) && (verified >= 6 || (verified >= 4 && slotsUsed >= 3))) {
+        tierNum = 1;
+        rationale = `Grounds ${groundedLenses}/${expectedLenses} objective lens${expectedLenses === 1 ? "" : "es"} across ${verified} verified passages (${slotsUsed} slots${findingsCount ? `, ${findingsCount} findings` : ""}).`;
+      } else if (groundedLenses >= 1 || (verified >= 5 && slotsUsed >= 2)) {
+        tierNum = 2;
+        rationale =
+          groundedLenses >= 1
+            ? `Partial objective match (${groundedLenses}/${expectedLenses} lens${expectedLenses === 1 ? "" : "es"}, ${verified} verified passages across ${slotsUsed} slots).`
+            : `0/${expectedLenses} objective lenses grounded, but substantive taxonomy yield (${verified} passages across ${slotsUsed} slots).`;
+      } else {
+        tierNum = 3;
+        rationale = `0/${expectedLenses} objective lenses grounded with low passage yield (${verified} passage${verified === 1 ? "" : "s"}, ${slotsUsed} slot${slotsUsed === 1 ? "" : "s"}).`;
+      }
+    } else {
+      score = Math.round(Math.min(55, verified * 3.5) + Math.min(30, slotsUsed * 6) + Math.min(15, findingsCount * 4));
+      if ((verified >= 10 && slotsUsed >= 4) || (verified >= 8 && slotsUsed >= 3 && findingsCount >= 2)) {
+        tierNum = 1;
+        rationale = `High multi-slot evidence density (${verified} verified passages across ${slotsUsed} slots${findingsCount ? `, ${findingsCount} findings` : ""}).`;
+      } else if (verified >= 4 && slotsUsed >= 2) {
+        tierNum = 2;
+        rationale = `Moderate taxonomy signal (${verified} verified passages across ${slotsUsed} slots).`;
+      } else {
+        tierNum = 3;
+        rationale = `Sparse taxonomy signal (${verified} verified passage${verified === 1 ? "" : "s"} across ${slotsUsed} slot${slotsUsed === 1 ? "" : "s"}).`;
+      }
+    }
+
+    const meta = READING_TIER_META[tierNum];
+    return {
+      ...meta,
+      score,
+      rationale,
+      groundedLenses,
+      expectedLenses,
+      verified,
+      slotsUsed,
+      findingsCount,
+    };
+  }
+
+  function summarizePrismaScreening(items = []) {
+    const list = Array.isArray(items) ? items : [];
+    let identified = list.length;
+    let screened = 0;
+    let tier1 = 0;
+    let tier2 = 0;
+    let tier3 = 0;
+    let skipped = 0;
+    let errors = 0;
+    let unassigned = 0;
+
+    for (const it of list) {
+      if (!it) continue;
+      if (it.status === "error") {
+        errors++;
+        continue;
+      }
+      if (it.status === "skipped") {
+        skipped++;
+        continue;
+      }
+      screened++;
+      const tNum = Number((it.tier && it.tier.tier) || it.readingTierNum || 0);
+      if (tNum === 1) tier1++;
+      else if (tNum === 2) tier2++;
+      else if (tNum === 3) tier3++;
+      else unassigned++;
+    }
+
+    return {
+      identified,
+      screened,
+      included: tier1 + tier2,
+      parked: tier3,
+      tier1,
+      tier2,
+      tier3,
+      skipped,
+      errors,
+      unassigned,
+    };
+  }
+
+  function formatPrismaScorecardMD(report = {}) {
+    const items = Array.isArray(report.items) ? report.items : [];
+    const st = summarizePrismaScreening(items);
+    const pct = (n, d) => (d > 0 ? `${Math.round((1000 * n) / d) / 10}%` : "0%");
+    const lines = [
+      "## 4. PRISMA Screening Scorecard & Reading Tiers",
+      "",
+      "| Screening Stage | Count | Share |",
+      "| :--- | :---: | :---: |",
+      `| **Records Identified** | ${st.identified} | 100% |`,
+      `| **Records Screened** | ${st.screened} | ${pct(st.screened, st.identified)} |`,
+      `| ${formatSlotDotHTML("#E8590C")} **🔥 Tier 1 Full Read** | ${st.tier1} | ${pct(st.tier1, st.screened)} |`,
+      `| ${formatSlotDotHTML("#F59F00")} **⚡ Tier 2 Skim** | ${st.tier2} | ${pct(st.tier2, st.screened)} |`,
+      `| ${formatSlotDotHTML("#64748B")} **💤 Tier 3 Parked** | ${st.tier3} | ${pct(st.tier3, st.screened)} |`,
+    ];
+    if (st.skipped > 0 || st.errors > 0) {
+      lines.push(`| **Skipped / Errors** | ${st.skipped + st.errors} (${st.skipped} skipped · ${st.errors} err) | ${pct(st.skipped + st.errors, st.identified)} |`);
+    }
+
+    const tiered = items.filter((it) => it && it.tier && it.tier.tier);
+    if (tiered.length) {
+      lines.push(
+        "",
+        "| Paper | Reading Tier | Tag | Rationale |",
+        "| :--- | :--- | :---: | :--- |"
+      );
+      for (const it of tiered) {
+        const t = it.tier;
+        lines.push(
+          `| ${String(it.title || "Untitled").replace(/\|/g, "/")} | ${formatSlotDotHTML(t.colorHex || "#64748B")} ${t.label} | \`${t.zoteroTag}\` | ${String(t.rationale || "").replace(/\|/g, "/")} |`
+        );
+      }
+    }
+    return lines.join("\n");
+  }
+
+  function renderPrismaFlowSVG(stats = {}, { theme = "dark", title = "PRISMA Screening Summary", scopeName = "", dateISO = "" } = {}) {
+    const isLight = String(theme || "dark").toLowerCase() === "light";
+    const bg = isLight ? "#F8FAFC" : "#0F172A";
+    const cardBg = isLight ? "#FFFFFF" : "#1E293B";
+    const border = isLight ? "#CBD5E1" : "#334155";
+    const titleCol = isLight ? "#0F172A" : "#F8FAFC";
+    const mutedCol = isLight ? "#475569" : "#94A3B8";
+    const arrowCol = isLight ? "#64748B" : "#94A3B8";
+    const fontStack = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+
+    const identified = Math.max(0, Number(stats.identified || 0));
+    const screened = Math.max(0, Number(stats.screened || 0));
+    const tier1 = Math.max(0, Number(stats.tier1 || 0));
+    const tier2 = Math.max(0, Number(stats.tier2 || 0));
+    const tier3 = Math.max(0, Number(stats.tier3 || 0));
+    const skipped = Math.max(0, Number(stats.skipped || 0));
+    const errors = Math.max(0, Number(stats.errors || 0));
+    const excluded = skipped + errors;
+    const included = tier1 + tier2;
+    const pct = (n, d) => (d > 0 ? `${Math.round((100 * n) / d)}%` : "0%");
+
+    const esc = (s) =>
+      String(s || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+
+    const W = 780;
+    const H = 440;
+    const subParts = [];
+    if (scopeName) subParts.push(scopeName);
+    if (dateISO) subParts.push(dateISO);
+    subParts.push(`Included (T1+T2): ${included}/${screened || identified}`);
+    const subtitle = subParts.join(" · ");
+
+    const tiers = [
+      { x: 34, label: "Tier 1: Full Read", sub: "#triage-tier-1", count: tier1, share: pct(tier1, screened), hex: "#E8590C", tint: isLight ? "#FFF4ED" : "#2D1810" },
+      { x: 278, label: "Tier 2: Skim", sub: "#triage-tier-2", count: tier2, share: pct(tier2, screened), hex: "#F59F00", tint: isLight ? "#FFFBEB" : "#2A210D" },
+      { x: 522, label: "Tier 3: Parked", sub: "#triage-tier-3", count: tier3, share: pct(tier3, screened), hex: "#64748B", tint: isLight ? "#F1F5F9" : "#1C2433" },
+    ];
+
+    const parts = [
+      `<?xml version="1.0" encoding="UTF-8"?>`,
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">`,
+      `<rect x="0" y="0" width="${W}" height="${H}" rx="14" fill="${bg}" stroke="${border}" stroke-width="1.5"/>`,
+      `<text x="34" y="40" font-family="${fontStack}" font-size="20" font-weight="700" fill="${titleCol}">${esc(title)}</text>`,
+      `<text x="34" y="62" font-family="${fontStack}" font-size="12.5" fill="${mutedCol}">${esc(subtitle)}</text>`,
+      `<line x1="34" y1="76" x2="${W - 34}" y2="76" stroke="${border}" stroke-width="1"/>`,
+
+      // Stage 1: Records Identified
+      `<rect x="230" y="94" width="320" height="58" rx="10" fill="${cardBg}" stroke="#3B82F6" stroke-width="2"/>`,
+      `<circle cx="252" cy="123" r="6" fill="#3B82F6"/>`,
+      `<text x="268" y="119" font-family="${fontStack}" font-size="14" font-weight="700" fill="${titleCol}">Records Identified</text>`,
+      `<text x="268" y="138" font-family="${fontStack}" font-size="12" fill="${mutedCol}">Total batch queue records</text>`,
+      `<text x="530" y="131" font-family="${fontStack}" font-size="22" font-weight="700" fill="#3B82F6" text-anchor="end">${identified}</text>`,
+
+      // Arrow 1 -> 2
+      `<line x1="390" y1="152" x2="390" y2="180" stroke="${arrowCol}" stroke-width="2"/>`,
+      `<polygon points="390,186 384,176 396,176" fill="${arrowCol}"/>`,
+
+      // Stage 2: Records Screened
+      `<rect x="230" y="186" width="320" height="58" rx="10" fill="${cardBg}" stroke="#10B981" stroke-width="2"/>`,
+      `<circle cx="252" cy="215" r="6" fill="#10B981"/>`,
+      `<text x="268" y="211" font-family="${fontStack}" font-size="14" font-weight="700" fill="${titleCol}">Records Screened</text>`,
+      `<text x="268" y="230" font-family="${fontStack}" font-size="12" fill="${mutedCol}">${pct(screened, identified)} of identified records</text>`,
+      `<text x="530" y="223" font-family="${fontStack}" font-size="22" font-weight="700" fill="#10B981" text-anchor="end">${screened}</text>`,
+    ];
+
+    if (excluded > 0) {
+      parts.push(
+        `<line x1="550" y1="215" x2="582" y2="215" stroke="${arrowCol}" stroke-width="2" stroke-dasharray="4 3"/>`,
+        `<polygon points="588,215 578,210 578,220" fill="${arrowCol}"/>`,
+        `<rect x="588" y="186" width="158" height="58" rx="10" fill="${cardBg}" stroke="#EF4444" stroke-width="1.5"/>`,
+        `<circle cx="606" cy="208" r="5" fill="#EF4444"/>`,
+        `<text x="618" y="212" font-family="${fontStack}" font-size="12.5" font-weight="700" fill="${titleCol}">Skipped / Err</text>`,
+        `<text x="602" y="231" font-family="${fontStack}" font-size="11.5" fill="${mutedCol}">${skipped} skip · ${errors} err</text>`,
+        `<text x="734" y="213" font-family="${fontStack}" font-size="16" font-weight="700" fill="#EF4444" text-anchor="end">${excluded}</text>`
+      );
+    }
+
+    // Fan-out connector from Stage 2 to 3 tier cards
+    parts.push(
+      `<line x1="390" y1="244" x2="390" y2="268" stroke="${arrowCol}" stroke-width="2"/>`,
+      `<line x1="146" y1="268" x2="634" y2="268" stroke="${arrowCol}" stroke-width="2"/>`,
+      `<line x1="146" y1="268" x2="146" y2="288" stroke="${arrowCol}" stroke-width="2"/>`,
+      `<polygon points="146,294 140,284 152,284" fill="${arrowCol}"/>`,
+      `<line x1="390" y1="268" x2="390" y2="288" stroke="${arrowCol}" stroke-width="2"/>`,
+      `<polygon points="390,294 384,284 396,284" fill="${arrowCol}"/>`,
+      `<line x1="634" y1="268" x2="634" y2="288" stroke="${arrowCol}" stroke-width="2"/>`,
+      `<polygon points="634,294 628,284 640,284" fill="${arrowCol}"/>`
+    );
+
+    for (const t of tiers) {
+      parts.push(
+        `<rect x="${t.x}" y="294" width="224" height="104" rx="10" fill="${t.tint}" stroke="${t.hex}" stroke-width="2"/>`,
+        `<circle cx="${t.x + 20}" cy="318" r="6" fill="${t.hex}"/>`,
+        `<text x="${t.x + 34}" y="323" font-family="${fontStack}" font-size="14" font-weight="700" fill="${titleCol}">${esc(t.label)}</text>`,
+        `<text x="${t.x + 20}" y="364" font-family="${fontStack}" font-size="30" font-weight="700" fill="${t.hex}">${t.count}</text>`,
+        `<text x="${t.x + 204}" y="360" font-family="${fontStack}" font-size="13" font-weight="600" fill="${mutedCol}" text-anchor="end">${t.share} of screened</text>`,
+        `<text x="${t.x + 20}" y="385" font-family="${fontStack}" font-size="11.5" fill="${mutedCol}">${esc(t.sub)}</text>`
+      );
+    }
+
+    parts.push(
+      `<text x="34" y="422" font-family="${fontStack}" font-size="11.5" fill="${mutedCol}">Taxonomy PDF Triage · Objective-grounded PRISMA screening disposition</text>`,
+      `</svg>`
+    );
+
+    return { svg: parts.join("\n"), width: W, height: H, stats: { identified, screened, included, tier1, tier2, tier3, skipped, errors } };
+  }
+
+  function clipMatrixText(str, maxLen = 240) {
+    const clean = String(str || "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!clean) return "";
+    return clean.length > maxLen ? clean.slice(0, maxLen - 1).trimEnd() + "…" : clean;
+  }
+
+  function summarizeSlotEvidence(plan, slotNumSet, maxLen = 240) {
+    const tw = (Array.isArray(plan && plan.takeaways) ? plan.takeaways : [])
+      .filter((t) => t && slotNumSet.has(String(t.slot)) && String(t.text || "").trim())
+      .map((t) => String(t.text).trim());
+    if (tw.length) return clipMatrixText(tw.slice(0, 2).join(" · "), maxLen);
+    const hl = (Array.isArray(plan && plan.highlights) ? plan.highlights : [])
+      .filter((h) => h && slotNumSet.has(String(h.slot)) && String(h.text || "").trim())
+      .map((h) => String(h.text).trim());
+    if (hl.length) return clipMatrixText(hl.slice(0, 2).join(" · "), maxLen);
+    return "";
+  }
+
+  function deriveCitekeyFromItem(item = {}) {
+    const direct = String(item.citekey || item.citationKey || "").replace(/^@/, "").trim();
+    if (direct) return direct;
+    const raw = String(item.title || item.sourceName || "source")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 32);
+    return raw || "source";
+  }
+
+  function deriveYearFromItem(item = {}) {
+    const direct = String(item.year || "").trim();
+    if (/^\d{4}$/.test(direct)) return direct;
+    const hay = `${item.year || ""} ${item.citation || ""} ${item.citekey || ""} ${item.title || ""}`;
+    const m = /\b(19\d{2}|20\d{2})\b/.exec(hay);
+    return m ? m[1] : "";
+  }
+
+  function extractLiteratureMatrixRow(item = {}, { taxonomy = null, activeProfiles = null } = {}) {
+    const plan = item.plan || null;
+    const synthesis = item.synthesis || null;
+    const audit = item.audit || (plan && plan.audit) || null;
+    const tax = taxonomy || resolveTaxonomy();
+
+    const methodSlots = findSlotNumbersMatching(tax, /\b(?:method|methods|methodology|design|data|protocol|sample)\b/i, ["6"]);
+    const findingSlots = findSlotNumbersMatching(tax, /\b(?:finding|findings|result|results|empirical|evidence|outcome)\b/i, ["4"]);
+    const gapSlots = findSlotNumbersMatching(tax, /\b(?:gap|gaps|future|limitation|limitations|open|unexplored)\b/i, ["7"]);
+    const thesisSlots = findSlotNumbersMatching(tax, /\b(?:directive|claim|argument|thesis|core|key)\b/i, ["1", "3"]);
+
+    const bySlot =
+      (item.bySlot && Object.keys(item.bySlot).length && item.bySlot) ||
+      (item.slotCounts && Object.keys(item.slotCounts).length && item.slotCounts) ||
+      (audit && audit.bySlot && Object.keys(audit.bySlot).length && audit.bySlot) ||
+      (plan && plan.stats && plan.stats.bySlot) ||
+      {};
+    let findingsCount = 0;
+    if (plan && Array.isArray(plan.highlights) && plan.highlights.length) {
+      findingsCount = plan.highlights.filter((h) => h && findingSlots.has(String(h.slot))).length;
+    } else {
+      for (const n of findingSlots) findingsCount += Number(bySlot[n] || 0);
+    }
+
+    const thesis =
+      clipMatrixText(item.thesis || (synthesis && synthesis.thesis) || "", 260) ||
+      summarizeSlotEvidence(plan, thesisSlots, 240);
+    const methods = clipMatrixText(item.methods || "", 240) || summarizeSlotEvidence(plan, methodSlots, 240);
+    const openGaps = clipMatrixText(item.open_gaps || item.openGaps || "", 240) || summarizeSlotEvidence(plan, gapSlots, 240);
+
+    const connList =
+      (Array.isArray(synthesis && synthesis.projectConnectionsList) && synthesis.projectConnectionsList.length
+        ? synthesis.projectConnectionsList
+        : Array.isArray(plan && plan.projectConnectionsList) && plan.projectConnectionsList.length
+        ? plan.projectConnectionsList
+        : synthesis && synthesis.projectConnections
+        ? [synthesis.projectConnections]
+        : plan && plan.projectConnections
+        ? [plan.projectConnections]
+        : []);
+    const lensParts = [];
+    for (const blk of connList) {
+      for (const conn of Array.isArray(blk && blk.items) ? blk.items : []) {
+        if (!conn || !conn.lens) continue;
+        const cnt = Array.isArray(conn.highlightIds) ? conn.highlightIds.length : 1;
+        lensParts.push(`${conn.lens} (${cnt})`);
+      }
+    }
+    const lensAlignment = item.lens_alignment || (lensParts.length ? lensParts.join("; ") : "None");
+
+    const tier = item.tier || computeReadingTier(plan, { synthesis, activeProfiles, audit, taxonomy: tax });
+    const auditHealth =
+      item.status === "error"
+        ? `⚠️ Error: ${clipMatrixText(item.error || "failed", 60)}`
+        : item.status === "skipped"
+        ? `⏭ Skipped`
+        : (audit && audit.summaryBadge) || "✅ Healthy";
+
+    return {
+      title: String(item.title || "Untitled").trim(),
+      citekey: deriveCitekeyFromItem(item),
+      year: deriveYearFromItem(item),
+      thesis,
+      methods,
+      findings_count: findingsCount,
+      open_gaps: openGaps,
+      lens_alignment: lensAlignment,
+      reading_tier: tier.label,
+      audit_health: auditHealth,
+      _tier: tier,
+    };
+  }
+
+  function csvEscapeField(val, delimiter = ",") {
+    const s = val == null ? "" : String(val);
+    if (s.includes(delimiter) || s.includes('"') || s.includes("\n") || s.includes("\r")) {
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+  }
+
+  function formatLiteratureMatrixCSV(rows = [], { delimiter = ",", includeHeader = true } = {}) {
+    const del = delimiter === "\t" ? "\t" : ",";
+    const lines = [];
+    if (includeHeader) {
+      lines.push(LITERATURE_MATRIX_COLUMNS.map((c) => csvEscapeField(c, del)).join(del));
+    }
+    for (const r of Array.isArray(rows) ? rows : []) {
+      if (!r || typeof r !== "object") continue;
+      lines.push(LITERATURE_MATRIX_COLUMNS.map((col) => csvEscapeField(r[col] != null ? r[col] : "", del)).join(del));
+    }
+    return lines.join("\n") + "\n";
+  }
+
+  function formatObsidianLiteratureBase({ folder = "", scopeName = "Literature Matrix", dateISO = "" } = {}) {
+    const safeScope = String(scopeName || "Literature Matrix").replace(/"/g, '\\"');
+    const cleanFolder = String(folder || "").replace(/^\/+|\/+$/g, "");
+    const filterLines = [
+      '    - \'file.ext == "md"\'',
+      "    - 'note.tpt_reading_tier != null'",
+    ];
+    if (cleanFolder) {
+      filterLines.push(`    - 'file.inFolder("${cleanFolder.replace(/"/g, '\\"')}")'`);
+    }
+    return [
+      `# Taxonomy PDF Triage — Living Literature Matrix (${safeScope}${dateISO ? ` · ${dateISO}` : ""})`,
+      "filters:",
+      "  and:",
+      ...filterLines,
+      "properties:",
+      "  title:",
+      "    displayName: Title",
+      "  citekey:",
+      "    displayName: Citekey",
+      "  year:",
+      "    displayName: Year",
+      "  tpt_reading_tier:",
+      "    displayName: Reading Tier",
+      "  tpt_thesis:",
+      "    displayName: Core Thesis",
+      "  tpt_methods:",
+      "    displayName: Methods",
+      "  tpt_findings_count:",
+      "    displayName: Findings",
+      "  tpt_open_gaps:",
+      "    displayName: Open Gaps",
+      "  tpt_lens_alignment:",
+      "    displayName: Lens Alignment",
+      "  tpt_audit_health:",
+      "    displayName: Audit Health",
+      "views:",
+      "  - type: table",
+      `    name: "${safeScope}"`,
+      "    order:",
+      "      - file.name",
+      "      - citekey",
+      "      - year",
+      "      - tpt_reading_tier",
+      "      - tpt_thesis",
+      "      - tpt_methods",
+      "      - tpt_findings_count",
+      "      - tpt_open_gaps",
+      "      - tpt_lens_alignment",
+      "      - tpt_audit_health",
+      "    sort:",
+      "      - property: tpt_reading_tier",
+      "        direction: ASC",
+      "      - property: tpt_findings_count",
+      "        direction: DESC",
+      "  - type: table",
+      '    name: "Tier 1 Full Read Queue"',
+      "    filters:",
+      "      and:",
+      '        - \'note.tpt_reading_tier.contains("Tier 1")\'',
+      "    order:",
+      "      - file.name",
+      "      - citekey",
+      "      - year",
+      "      - tpt_thesis",
+      "      - tpt_lens_alignment",
+      "      - tpt_open_gaps",
+      "",
+    ].join("\n");
+  }
+
+  function formatYamlScalar(val) {
+    if (typeof val === "number" && Number.isFinite(val)) return String(val);
+    if (typeof val === "boolean") return val ? "true" : "false";
+    const s = String(val == null ? "" : val)
+      .replace(/\\/g, "\\\\")
+      .replace(/"/g, '\\"')
+      .replace(/\r?\n/g, " ")
+      .trim();
+    return `"${s}"`;
+  }
+
+  function upsertFrontmatterProperties(markdownDoc, props = {}) {
+    const src = String(markdownDoc || "");
+    const entries = Object.entries(props || {}).filter(
+      ([k, v]) => /^[A-Za-z0-9_-]+$/.test(k) && v !== undefined && v !== null && String(v).trim() !== ""
+    );
+    if (!entries.length) return src;
+
+    const fmRe = /^---(\r?\n)([\s\S]*?)(\r?\n)---(\r?\n|$)/;
+    const m = fmRe.exec(src);
+    if (!m) {
+      const yamlLines = entries.map(([k, v]) => `${k}: ${formatYamlScalar(v)}`);
+      return `---\n${yamlLines.join("\n")}\n---\n\n${src.replace(/^\r?\n+/, "")}`;
+    }
+
+    const eol = m[1] || "\n";
+    const bodyLines = m[2].split(/\r?\n/);
+    const remaining = new Map(entries);
+    const outLines = [];
+
+    for (const line of bodyLines) {
+      const keyMatch = /^([A-Za-z0-9_-]+)\s*:/.exec(line);
+      if (keyMatch && remaining.has(keyMatch[1])) {
+        const k = keyMatch[1];
+        outLines.push(`${k}: ${formatYamlScalar(remaining.get(k))}`);
+        remaining.delete(k);
+      } else {
+        outLines.push(line);
+      }
+    }
+    for (const [k, v] of remaining.entries()) {
+      outLines.push(`${k}: ${formatYamlScalar(v)}`);
+    }
+
+    const rest = src.slice(m[0].length);
+    return `---${eol}${outLines.join(eol)}${m[3]}---${m[4]}${rest}`;
+  }
+
+  function stripNotebookLMChrome(text) {
+    return String(text || "")
+      .replace(/<span[^>]*>\s*[●○▪▫•]?\s*<\/span>/gi, "")
+      .replace(/<[^>]+>/g, "")
+      .replace(/^>\s*\[![^\]]+\][+-]?\s*/gm, "")
+      .replace(/^>\s?/gm, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function formatAnchorTag(pageLabel, citekey) {
+    const ck = String(citekey || "source").replace(/^@/, "").trim() || "source";
+    const rawP = String(pageLabel || "").replace(/^p\.?\s*/i, "").trim();
+    return rawP ? `[p. ${rawP} | @${ck}]` : `[@${ck}]`;
+  }
+
+  function formatNotebookLMPacketMD(
+    items = [],
+    taxonomy = null,
+    { groupBy = "lens", scopeName = "Synthesis Packet", dateISO = "", includeTakeaways = true } = {}
+  ) {
+    const tax = taxonomy || resolveTaxonomy();
+    const slots = (tax && Array.isArray(tax.slots) ? tax.slots : DEFAULT_SLOTS).filter((s) => s.enabled !== false);
+    const slotByNum = new Map(slots.map((s) => [String(s.num), s]));
+    const dateStr = dateISO || new Date().toISOString().slice(0, 10);
+    const mode = String(groupBy || "lens").toLowerCase() === "slot" ? "slot" : "lens";
+
+    const normalizedItems = (Array.isArray(items) ? items : [])
+      .filter((it) => it && it.status !== "error" && it.status !== "skipped")
+      .map((it) => {
+        const ck = deriveCitekeyFromItem(it);
+        const yr = deriveYearFromItem(it);
+        const plan = it.plan || {};
+        const hl = Array.isArray(plan.highlights) ? plan.highlights : [];
+        const byId = new Map(hl.map((h) => [String(h.id), h]));
+        const connList =
+          (Array.isArray(it.synthesis && it.synthesis.projectConnectionsList) && it.synthesis.projectConnectionsList.length
+            ? it.synthesis.projectConnectionsList
+            : Array.isArray(plan.projectConnectionsList) && plan.projectConnectionsList.length
+            ? plan.projectConnectionsList
+            : it.synthesis && it.synthesis.projectConnections
+            ? [it.synthesis.projectConnections]
+            : plan.projectConnections
+            ? [plan.projectConnections]
+            : []);
+        return {
+          title: stripNotebookLMChrome(it.title || "Untitled"),
+          citekey: ck,
+          year: yr,
+          citation: stripNotebookLMChrome(it.citation || ""),
+          thesis: stripNotebookLMChrome(it.thesis || (it.synthesis && it.synthesis.thesis) || ""),
+          tierLabel: it.tier && it.tier.shortLabel ? it.tier.shortLabel : "",
+          highlights: hl,
+          byId,
+          takeaways: Array.isArray(plan.takeaways) ? plan.takeaways : [],
+          connList,
+        };
+      });
+
+    const lines = [
+      `# NotebookLM Synthesis Anchor Packet — ${stripNotebookLMChrome(scopeName)}`,
+      "",
+      `Generated: ${dateStr} | Sources: ${normalizedItems.length} | Grouping: ${mode === "lens" ? "Research Objective Lens" : "Taxonomy Slot"}`,
+      "Anchor Format: Every verbatim quotation carries a traceable `[p. X | @citekey]` provenance anchor.",
+      "",
+      "## Source Manifest",
+      "",
+    ];
+
+    for (const src of normalizedItems) {
+      const yrBit = src.year ? ` (${src.year})` : "";
+      const tierBit = src.tierLabel ? ` [${src.tierLabel}]` : "";
+      lines.push(`- @${src.citekey} — ${src.title}${yrBit}${tierBit}`);
+      if (src.thesis) lines.push(`  - Core Thesis: ${src.thesis} [@${src.citekey}]`);
+    }
+
+    const citedGlobalKeys = new Set();
+
+    if (mode === "lens") {
+      // Group across all sources by Research Objective -> Lens
+      const objMap = new Map();
+      for (const src of normalizedItems) {
+        for (const blk of src.connList) {
+          const objTitle = stripNotebookLMChrome(blk.projectTitle || "Research Objectives");
+          if (!objMap.has(objTitle)) objMap.set(objTitle, new Map());
+          const lensMap = objMap.get(objTitle);
+          for (const conn of Array.isArray(blk.items) ? blk.items : []) {
+            if (!conn || !conn.lens) continue;
+            const lensName = stripNotebookLMChrome(conn.lens);
+            if (!lensMap.has(lensName)) lensMap.set(lensName, []);
+            const anchoredQuotes = [];
+            for (const hid of Array.isArray(conn.highlightIds) ? conn.highlightIds : []) {
+              const h = src.byId.get(String(hid));
+              if (!h) continue;
+              citedGlobalKeys.add(`${src.citekey}::${h.id}`);
+              anchoredQuotes.push(h);
+            }
+            lensMap.get(lensName).push({
+              citekey: src.citekey,
+              title: src.title,
+              synthesisText: stripNotebookLMChrome(conn.text || ""),
+              quotes: anchoredQuotes,
+            });
+          }
+        }
+      }
+
+      if (objMap.size > 0) {
+        for (const [objTitle, lensMap] of objMap.entries()) {
+          lines.push("", `## Objective: ${objTitle}`);
+          for (const [lensName, entries] of lensMap.entries()) {
+            lines.push("", `### Lens: ${lensName}`, "");
+            for (const entry of entries) {
+              const firstPage = entry.quotes[0] ? entry.quotes[0].pageLabel : "";
+              if (entry.synthesisText) {
+                lines.push(`- Synthesis: ${entry.synthesisText} ${formatAnchorTag(firstPage, entry.citekey)}`);
+              }
+              for (const q of entry.quotes) {
+                const cleanQ = stripNotebookLMChrome(q.text);
+                if (!cleanQ) continue;
+                const slotMeta = slotByNum.get(String(q.slot));
+                const slotTag = slotMeta ? `${slotMeta.name}: ` : "";
+                lines.push(`  - ${slotTag}"${cleanQ}" ${formatAnchorTag(q.pageLabel, entry.citekey)}`);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Emit Taxonomy Slot sections (either primary in mode === "slot", or remaining unmapped passages in mode === "lens")
+    const slotBuckets = new Map();
+    for (const src of normalizedItems) {
+      for (const h of src.highlights) {
+        if (!h || !h.text) continue;
+        if (mode === "lens" && citedGlobalKeys.has(`${src.citekey}::${h.id}`)) continue;
+        const sk = String(h.slot);
+        if (!slotBuckets.has(sk)) slotBuckets.set(sk, { takeaways: [], quotes: [] });
+        slotBuckets.get(sk).quotes.push({ src, h });
+      }
+      if (includeTakeaways) {
+        for (const tw of src.takeaways) {
+          if (!tw || !tw.text) continue;
+          const sk = String(tw.slot);
+          if (!slotBuckets.has(sk)) slotBuckets.set(sk, { takeaways: [], quotes: [] });
+          const firstH = (Array.isArray(tw.highlightIds) ? tw.highlightIds : [])
+            .map((id) => src.byId.get(String(id)))
+            .find(Boolean);
+          slotBuckets.get(sk).takeaways.push({
+            src,
+            text: stripNotebookLMChrome(tw.text),
+            pageLabel: firstH ? firstH.pageLabel : "",
+          });
+        }
+      }
+    }
+
+    if (slotBuckets.size > 0) {
+      if (mode === "lens" && citedGlobalKeys.size > 0) {
+        lines.push("", "## Additional Verified Evidence (By Taxonomy Slot)");
+      }
+      const orderedKeys = [
+        ...slots.map((s) => String(s.num)).filter((k) => slotBuckets.has(k)),
+        ...[...slotBuckets.keys()].filter((k) => !slotByNum.has(k)),
+      ];
+      for (const sk of orderedKeys) {
+        const bucket = slotBuckets.get(sk);
+        if (!bucket || (!bucket.quotes.length && !bucket.takeaways.length)) continue;
+        const sMeta = slotByNum.get(sk);
+        const sHeading = sMeta
+          ? `Slot ${sMeta.num}: ${sMeta.name}${sMeta.label ? ` — ${sMeta.label}` : ""}`
+          : `Slot ${sk}`;
+        lines.push("", mode === "lens" && citedGlobalKeys.size > 0 ? `### ${sHeading}` : `## ${sHeading}`, "");
+        if (includeTakeaways && bucket.takeaways.length) {
+          for (const tw of bucket.takeaways) {
+            if (!tw.text) continue;
+            lines.push(`- Key Takeaway: ${tw.text} ${formatAnchorTag(tw.pageLabel, tw.src.citekey)}`);
+          }
+        }
+        for (const { src, h } of bucket.quotes) {
+          const cleanQ = stripNotebookLMChrome(h.text);
+          if (!cleanQ) continue;
+          const reason = stripNotebookLMChrome(h.reason || "");
+          const noteBit = reason ? ` (Note: ${reason})` : "";
+          lines.push(`- "${cleanQ}" ${formatAnchorTag(h.pageLabel, src.citekey)}${noteBit}`);
+        }
+      }
+    }
+
+    return lines.join("\n").trimEnd() + "\n";
   }
 
   // ── Zotero Web API v3 Helpers ─────────────────────────────────────────────
@@ -4642,8 +5743,12 @@
     MIN_KEY_LEN,
     validHex,
     hexToRgb,
+    isNearWhiteHex,
+    formatSlotDotHTML,
     nearestEmoji,
+    normalizeSlotEmoji,
     resolveTaxonomy,
+    comparePalettes,
     parsePaletteJSON,
     buildPaletteJSON,
     parseLensLines,
@@ -4708,6 +5813,18 @@
     parseMethodologyPack,
     formatBatchTriageReportMD,
     formatBatchTriageReportHTML,
+    estimateBatchPreflight,
+    LITERATURE_MATRIX_COLUMNS,
+    READING_TIER_META,
+    computeReadingTier,
+    summarizePrismaScreening,
+    formatPrismaScorecardMD,
+    renderPrismaFlowSVG,
+    extractLiteratureMatrixRow,
+    formatLiteratureMatrixCSV,
+    formatObsidianLiteratureBase,
+    upsertFrontmatterProperties,
+    formatNotebookLMPacketMD,
     buildWebAnnotation,
     buildZoteroVisualBookAttachment,
     parseZotLitIndexedKey,

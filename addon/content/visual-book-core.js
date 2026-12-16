@@ -541,6 +541,53 @@
       return el;
     }
 
+    function addEllipse({
+      x,
+      y,
+      width,
+      height,
+      strokeColor = "transparent",
+      backgroundColor = "transparent",
+      strokeWidth = 1.5,
+      strokeStyle = "solid",
+      fillStyle = "solid",
+      opacity = 100,
+      groupIds = [],
+      customData = undefined,
+    }) {
+      const id = ids.id("e");
+      const el = {
+        id,
+        type: "ellipse",
+        x: Math.round(x),
+        y: Math.round(y),
+        width: Math.max(4, Math.round(width)),
+        height: Math.max(4, Math.round(height)),
+        angle: 0,
+        strokeColor,
+        backgroundColor,
+        fillStyle,
+        strokeWidth,
+        strokeStyle,
+        roughness: 0,
+        opacity,
+        groupIds: [...groupIds],
+        frameId: null,
+        roundness: { type: 2 },
+        seed: ids.seed(),
+        version: 1,
+        versionNonce: ids.nonce(),
+        isDeleted: false,
+        boundElements: [],
+        updated: updatedTs,
+        link: null,
+        locked: false,
+      };
+      if (customData) el.customData = Object.assign({}, customData);
+      elements.push(el);
+      return el;
+    }
+
     function addText({
       x,
       y,
@@ -740,6 +787,7 @@
       elements,
       topLevelCards,
       addRect,
+      addEllipse,
       addText,
       addBoundPill,
       addArrow,
@@ -1005,7 +1053,7 @@
           : slotMap.get(String(n.slot || "")) || null;
       const rawHex = slotObj ? validHex(slotObj.hex, "#64748B") : "#64748B";
       const slotPal = computeSlotPalette(rawHex, T.theme);
-      const headLine = (slotObj && slotObj.emoji ? `${slotObj.emoji} ` : "") + String(n.label).trim();
+      const headLine = stripLeadingVisualGlyph(n.label) || String(n.label).trim();
       const fullText = n.sublabel ? `${headLine}\n${String(n.sublabel).trim()}` : headLine;
       const lines = wrapTextToWidth(fullText, pillW - pillPadX * 2, 14);
       const blk = measureTextBlock(lines, 14, 1.3);
@@ -1119,6 +1167,17 @@
           strokeWidth: 2,
           groupIds: [gid],
           customData: { tptParentCardId: frameRect.id, tptNodeId: n.id },
+        });
+        builder.addEllipse({
+          x: nRect.x + 8,
+          y: nRect.y + 8,
+          width: 8,
+          height: 8,
+          strokeColor: m.pal.border,
+          backgroundColor: m.rawHex,
+          strokeWidth: 1,
+          groupIds: [gid],
+          customData: { tptParentCardId: frameRect.id, tptRole: "swatch-dot", tptExcalidrawOnly: true },
         });
         const txtX = nRect.x + Math.max(pillPadX, Math.floor((nRect.width - m.blk.width) / 2));
         const txtY = nRect.y + Math.max(pillPadY, Math.floor((nRect.height - m.blk.height) / 2));
@@ -1273,7 +1332,7 @@
   }
 
   function measureCategoryCardSpec(group, width, themeName, maxQuotesPerCard = 12) {
-    const slot = group.slot || { num: "1", hex: "#FFD400", name: "Category", label: "", emoji: "🏷️" };
+    const slot = group.slot || { num: "1", hex: "#FFD400", name: "Category", label: "", emoji: "●" };
     const pal = computeSlotPalette(slot.hex, themeName);
     const padLeft = 26; // leaves room for 6px accent bar + breathing room
     const padRight = 22;
@@ -1284,11 +1343,12 @@
     const hiddenQuoteCount = Math.max(0, allQuotes.length - shownQuotes.length);
     const takeaways = Array.isArray(group.takeaways) ? group.takeaways : [];
 
-    // Header measurement
+    // Header measurement (20px reserved on left for true-color circular dot)
     const countText = `${allQuotes.length || takeaways.length}`;
     const countPillW = Math.max(36, measureLineWidth(countText, 13) + 20);
-    const titleAvailW = innerW - countPillW - 14;
-    const headerTitle = `${slot.emoji ? slot.emoji + " " : ""}${slot.name || "Slot " + slot.num}`;
+    const dotReserve = 20;
+    const titleAvailW = Math.max(80, innerW - countPillW - 14 - dotReserve);
+    const headerTitle = stripLeadingVisualGlyph(slot.name || "Slot " + slot.num) || ("Slot " + slot.num);
     const headerTitleLines = wrapTextToWidth(headerTitle, titleAvailW, 19);
     const headerTitleBlk = measureTextBlock(headerTitleLines, 19, 1.22);
 
@@ -1428,11 +1488,22 @@
       customData: { tptParentCardId: cardRect.id },
     });
 
-    // Header title
-    builder.addText({
+    // True-color vector circular swatch dot + Header title
+    builder.addEllipse({
       x: x + spec.padLeft,
+      y: y + spec.headerPadTop + 5,
+      width: 12,
+      height: 12,
+      strokeColor: pal.border,
+      backgroundColor: validHex(spec.slot.hex, pal.border),
+      strokeWidth: 1.4,
+      groupIds: [gid],
+      customData: { tptParentCardId: cardRect.id, tptRole: "swatch-dot" },
+    });
+    builder.addText({
+      x: x + spec.padLeft + 20,
       y: y + spec.headerPadTop,
-      width: Math.min(spec.headerTitleBlk.width, spec.innerW - spec.countPillW - 14),
+      width: Math.min(spec.headerTitleBlk.width, Math.max(80, spec.innerW - spec.countPillW - 34)),
       height: spec.headerTitleBlk.height,
       text: spec.headerTitleLines.join("\n"),
       fontSize: 19,
@@ -1442,8 +1513,6 @@
       customData: {
         tptParentCardId: cardRect.id,
         tptFontWeight: "bold",
-        tptSwatchColor: validHex(spec.slot.hex, pal.border),
-        tptSwatchRing: pal.border,
       },
     });
 
@@ -1799,9 +1868,10 @@
     const specs = list.map((s) => {
       const hex = validHex(s.hex, "#64748B");
       const pal = computeSlotPalette(hex, T.theme);
-      const titleLine = `${s.emoji ? s.emoji + " " : ""}${String(s.name || "Slot " + s.num).trim()} (${hex})`;
+      const cleanName = stripLeadingVisualGlyph(s.name || "Slot " + s.num) || ("Slot " + s.num);
+      const titleLine = `${cleanName} (${hex})`;
       const fullTxt = s.label ? `${titleLine}\n${String(s.label).trim()}` : titleLine;
-      const lines = wrapTextToWidth(fullTxt, itemW - itemPadX * 2 - 14, 12.5);
+      const lines = wrapTextToWidth(fullTxt, Math.max(60, itemW - itemPadX * 2 - 20), 12.5);
       const blk = measureTextBlock(lines, 12.5, 1.28);
       return { slot: s, hex, pal, lines, blk, h: Math.max(42, blk.height + itemPadY * 2) };
     });
@@ -1857,10 +1927,21 @@
           groupIds: [gid],
           customData: { tptParentCardId: cardRect.id, tptSubCard: "key-item" },
         });
-        builder.addText({
+        builder.addEllipse({
           x: pillRect.x + itemPadX,
+          y: pillRect.y + itemPadY + 3,
+          width: 10,
+          height: 10,
+          strokeColor: it.pal.border,
+          backgroundColor: it.hex,
+          strokeWidth: 1.2,
+          groupIds: [gid],
+          customData: { tptParentCardId: cardRect.id, tptRole: "swatch-dot" },
+        });
+        builder.addText({
+          x: pillRect.x + itemPadX + 16,
           y: pillRect.y + itemPadY,
-          width: Math.min(it.blk.width, itemW - itemPadX * 2),
+          width: Math.min(it.blk.width, Math.max(40, itemW - itemPadX * 2 - 16)),
           height: it.blk.height,
           text: it.lines.join("\n"),
           fontSize: 12.5,
@@ -1870,8 +1951,6 @@
           customData: {
             tptParentCardId: cardRect.id,
             tptFirstLineBold: true,
-            tptSwatchColor: it.hex,
-            tptSwatchRing: it.pal.border,
           },
         });
       }
@@ -2337,6 +2416,1277 @@
     return { width: totalW, height: curY };
   }
 
+  // ── 4th Visual Topology: Seminar / Committee Slide Deck (16:9) ────────────
+
+  const SLIDE_W = 1280;
+  const SLIDE_H = 720;
+
+  function pickSlideGroups(groups, regex, fallbackNums, usedNums) {
+    const out = [];
+    const seen = new Set();
+    for (const g of groups) {
+      if (!g || !g.slot) continue;
+      const num = String(g.slot.num || "");
+      const hay = `${g.slot.name || ""} ${g.slot.label || ""} ${g.slot.id || ""}`;
+      if (regex && regex.test(hay) && !seen.has(num)) {
+        seen.add(num);
+        out.push(g);
+      }
+    }
+    if (!out.length && Array.isArray(fallbackNums)) {
+      for (const n of fallbackNums) {
+        const g = groups.find((it) => it && it.slot && String(it.slot.num) === String(n));
+        if (g && !seen.has(String(g.slot.num))) {
+          seen.add(String(g.slot.num));
+          out.push(g);
+        }
+      }
+    }
+    if (!out.length) {
+      const next = groups.find((g) => g && g.slot && !usedNums.has(String(g.slot.num)));
+      if (next) out.push(next);
+    }
+    for (const g of out) {
+      if (g && g.slot) usedNums.add(String(g.slot.num));
+    }
+    return out;
+  }
+
+  function mergeSlideGroupBucket(groupList, fallbackTitle, fallbackHex) {
+    const list = (Array.isArray(groupList) ? groupList : []).filter(Boolean);
+    if (!list.length) {
+      return {
+        title: fallbackTitle,
+        subtitle: "",
+        hex: fallbackHex || "#64748B",
+        count: 0,
+        takeaways: [],
+        quotes: [],
+        slots: [],
+      };
+    }
+    const primary = list[0].slot || {};
+    const title =
+      list.length === 1
+        ? stripLeadingVisualGlyph(primary.name || fallbackTitle) || fallbackTitle
+        : list.map((g) => stripLeadingVisualGlyph(g.slot?.name || "")).filter(Boolean).slice(0, 2).join(" & ") || fallbackTitle;
+    const subtitle =
+      list.length === 1
+        ? String(primary.label || "").trim()
+        : list.map((g) => String(g.slot?.label || "").trim()).filter(Boolean).slice(0, 2).join(" · ");
+    const takeaways = [];
+    const quotes = [];
+    for (const g of list) {
+      const gHex = validHex(g.slot?.hex, fallbackHex || "#64748B");
+      const gName = stripLeadingVisualGlyph(g.slot?.name || "");
+      for (const tw of Array.isArray(g.takeaways) ? g.takeaways : []) {
+        const text = typeof tw === "string" ? tw : String(tw?.text || "").trim();
+        if (!text) continue;
+        takeaways.push({
+          text,
+          links: typeof tw === "object" && Array.isArray(tw.links) ? tw.links : [],
+          hex: gHex,
+          slotName: gName,
+        });
+      }
+      for (const q of Array.isArray(g.quotes) ? g.quotes : []) {
+        const text = String(q?.text || "").trim();
+        if (!text) continue;
+        quotes.push({
+          text,
+          reason: String(q?.reason || "").trim(),
+          pageLabel: String(q?.pageLabel || "").trim(),
+          linkUrl: q?.linkUrl || "",
+          hex: gHex,
+          slotName: gName,
+        });
+      }
+    }
+    return {
+      title,
+      subtitle,
+      hex: validHex(primary.hex, fallbackHex || "#64748B"),
+      count: quotes.length || takeaways.length,
+      takeaways,
+      quotes,
+      slots: list.map((g) => g.slot).filter(Boolean),
+    };
+  }
+
+  function buildSlideDeckModel(safeInput, groups) {
+    const used = new Set();
+    const frameworkGroups = pickSlideGroups(groups, /\b(?:theor|framework|concept|context|background|model)\b/i, ["5"], used);
+    const methodsGroups = pickSlideGroups(groups, /\b(?:method|methods|methodology|design|data|sample|protocol|procedure)\b/i, ["6"], used);
+    const findingsGroups = pickSlideGroups(groups, /\b(?:finding|findings|result|results|empirical|evidence|outcome)\b/i, ["4"], used);
+    const claimsGroups = pickSlideGroups(groups, /\b(?:directive|claim|claims|argument|core|key|thesis)\b/i, ["1"], used);
+    const gapsGroups = pickSlideGroups(groups, /\b(?:gap|gaps|future|open|unexplored|further)\b/i, ["7"], used);
+    const tensionsGroups = pickSlideGroups(groups, /\b(?:tension|critiq|limit|caveat|imperative|action|implication|counter)\b/i, ["2", "3"], used);
+
+    const remaining = groups.filter((g) => g && g.slot && !used.has(String(g.slot.num)));
+    const tensionsAll = tensionsGroups.length ? tensionsGroups : remaining.slice(0, 2);
+
+    const firstFallbackThesis = (() => {
+      for (const grp of [...claimsGroups, ...findingsGroups, ...groups]) {
+        if (!grp) continue;
+        if (grp.takeaways && grp.takeaways.length) {
+          const t = grp.takeaways[0];
+          const txt = typeof t === "string" ? t : String(t?.text || "").trim();
+          if (txt) return txt;
+        }
+        if (grp.quotes && grp.quotes.length && grp.quotes[0].text) {
+          return String(grp.quotes[0].text).trim();
+        }
+      }
+      return "Structured evidence overview synthesized from verified document passages.";
+    })();
+
+    const thesisText = String(safeInput.thesis || "").trim() || firstFallbackThesis;
+    const objectiveBlocks = getProjectConnectionsList(safeInput);
+    const flatObjectives = [];
+    for (const blk of objectiveBlocks) {
+      const col = validHex(blk.color, "#0D9488");
+      const pTitle = String(blk.projectTitle || "Research Objective").trim();
+      for (const it of Array.isArray(blk.items) ? blk.items : []) {
+        if (!it || !String(it.text || "").trim()) continue;
+        flatObjectives.push({
+          projectTitle: pTitle,
+          color: col,
+          lens: String(it.lens || "Lens").trim(),
+          text: String(it.text || "").trim(),
+          links: Array.isArray(it.links) ? it.links : [],
+        });
+      }
+    }
+
+    return {
+      thesisText,
+      framework: mergeSlideGroupBucket(frameworkGroups, "Theoretical Framework", "#9933FF"),
+      methods: mergeSlideGroupBucket(methodsGroups, "Research Methods", "#E67E22"),
+      findings: mergeSlideGroupBucket(findingsGroups, "Empirical Findings", "#5FB236"),
+      claims: mergeSlideGroupBucket(claimsGroups, "Core Claims & Directives", "#FFD400"),
+      gaps: mergeSlideGroupBucket(gapsGroups, "Knowledge Gaps", "#E56EEE"),
+      tensions: mergeSlideGroupBucket(tensionsAll, "Tensions & Implications", "#FF6666"),
+      flatObjectives,
+      diagram: safeInput.diagram && Array.isArray(safeInput.diagram.nodes) && safeInput.diagram.nodes.length >= 2 ? safeInput.diagram : null,
+    };
+  }
+
+  function clipLinesToBudget(lines, maxLines) {
+    if (!Array.isArray(lines) || lines.length <= maxLines) return lines || [];
+    const clipped = lines.slice(0, Math.max(1, maxLines));
+    const last = clipped[clipped.length - 1];
+    clipped[clipped.length - 1] = last.length > 3 ? last.slice(0, last.length - 1).trimEnd() + "…" : last + "…";
+    return clipped;
+  }
+
+  function renderSlideShell(builder, { slideNum, totalSlides, kicker, slideTitle, accentHex, safeInput, ox = 0, oy = 0 }) {
+    const T = builder.theme;
+    const gid = builder.ids.id("sl");
+    const accent = validHex(accentHex, T.heroAccent);
+
+    // Slide frame
+    const frame = builder.addRect({
+      x: ox,
+      y: oy,
+      width: SLIDE_W,
+      height: SLIDE_H,
+      strokeColor: T.footerBorder,
+      backgroundColor: T.canvasBg,
+      strokeWidth: 1.5,
+      roundness: null,
+      groupIds: [gid],
+      topCardKind: "slide",
+      customData: { tptSlideIndex: slideNum },
+    });
+
+    // Top 6px accent bar
+    builder.addRect({
+      x: ox,
+      y: oy,
+      width: SLIDE_W,
+      height: 6,
+      strokeColor: "transparent",
+      backgroundColor: accent,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+    });
+
+    // Header band background
+    builder.addRect({
+      x: ox + 1,
+      y: oy + 6,
+      width: SLIDE_W - 2,
+      height: 86,
+      strokeColor: "transparent",
+      backgroundColor: T.heroBg,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+    });
+
+    // Kicker + Slide Title
+    builder.addText({
+      x: ox + 44,
+      y: oy + 18,
+      width: 960,
+      height: 18,
+      text: kicker,
+      fontSize: 12,
+      lineHeight: 1.2,
+      strokeColor: accent,
+      groupIds: [gid],
+      customData: { tptFontWeight: "bold" },
+    });
+
+    builder.addText({
+      x: ox + 44,
+      y: oy + 40,
+      width: 1020,
+      height: 36,
+      text: slideTitle,
+      fontSize: 26,
+      lineHeight: 1.2,
+      strokeColor: T.heroTitle,
+      groupIds: [gid],
+      customData: { tptFontWeight: "bold" },
+    });
+
+    // Slide counter pill top-right (high-contrast on both Dark and Light themes)
+    builder.addBoundPill({
+      x: ox + SLIDE_W - 122,
+      y: oy + 32,
+      width: 78,
+      height: 30,
+      text: `${slideNum} / ${totalSlides}`,
+      fontSize: 13,
+      strokeColor: accent,
+      backgroundColor: T.badgeBg,
+      textColor: T.badgeText,
+      strokeWidth: 1.2,
+      groupIds: [gid],
+      customData: { tptFontWeight: "bold" },
+    });
+
+    // Header divider line
+    builder.addRect({
+      x: ox + 44,
+      y: oy + 92,
+      width: SLIDE_W - 88,
+      height: 1.5,
+      strokeColor: "transparent",
+      backgroundColor: T.footerBorder,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+    });
+
+    // Footer band
+    builder.addRect({
+      x: ox + 1,
+      y: oy + SLIDE_H - 48,
+      width: SLIDE_W - 2,
+      height: 47,
+      strokeColor: "transparent",
+      backgroundColor: T.footerBg,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+    });
+    builder.addRect({
+      x: ox + 44,
+      y: oy + SLIDE_H - 48,
+      width: SLIDE_W - 88,
+      height: 1,
+      strokeColor: "transparent",
+      backgroundColor: T.footerBorder,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+    });
+
+    const shortTitle = stripLeadingVisualGlyph(safeInput.title || "Untitled Document");
+    const clippedTitle = shortTitle.length > 72 ? shortTitle.slice(0, 69).trimEnd() + "…" : shortTitle;
+    const leftFooter = [clippedTitle, safeInput.citekey ? `@${String(safeInput.citekey).replace(/^@/, "")}` : ""]
+      .filter(Boolean)
+      .join("  ·  ");
+    builder.addText({
+      x: ox + 44,
+      y: oy + SLIDE_H - 32,
+      width: 820,
+      height: 18,
+      text: leftFooter,
+      fontSize: 12,
+      lineHeight: 1.2,
+      strokeColor: T.footerMuted,
+      groupIds: [gid],
+    });
+
+    const st = safeInput.stats || {};
+    const rightFooterParts = [];
+    if (typeof st.verified === "number" && st.verified > 0) rightFooterParts.push(`${st.verified} verified passages`);
+    if (safeInput.dateISO) rightFooterParts.push(safeInput.dateISO);
+    rightFooterParts.push(`Slide ${slideNum} of ${totalSlides}`);
+    const rightFooter = rightFooterParts.join("  ·  ");
+    const rfW = Math.min(360, measureLineWidth(rightFooter, 12) + 12);
+    builder.addText({
+      x: ox + SLIDE_W - 44 - rfW,
+      y: oy + SLIDE_H - 32,
+      width: rfW,
+      height: 18,
+      text: rightFooter,
+      fontSize: 12,
+      lineHeight: 1.2,
+      strokeColor: T.footerMuted,
+      groupIds: [gid],
+    });
+
+    return { frame, gid };
+  }
+
+  function renderSlidePanel(builder, bucket, x, y, width, height, { maxTakeaways = 3, maxQuotes = 3 } = {}) {
+    const T = builder.theme;
+    const gid = builder.ids.id("pnl");
+    const hex = validHex(bucket.hex, "#64748B");
+    const pal = computeSlotPalette(hex, T.theme);
+    const padL = 22;
+    const padR = 18;
+    const innerW = width - padL - padR;
+    const headerH = bucket.subtitle ? 64 : 48;
+
+    const card = builder.addRect({
+      x,
+      y,
+      width,
+      height,
+      strokeColor: pal.border,
+      backgroundColor: pal.cardBg,
+      strokeWidth: 1.8,
+      groupIds: [gid],
+      customData: { tptSlidePanel: true },
+    });
+
+    // Header band & left stripe
+    builder.addRect({
+      x: x + 7,
+      y: y + 2,
+      width: width - 9,
+      height: headerH - 2,
+      strokeColor: "transparent",
+      backgroundColor: pal.headerBg,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+      customData: { tptParentCardId: card.id },
+    });
+    builder.addRect({
+      x: x + 2,
+      y: y + 2,
+      width: 5,
+      height: height - 4,
+      strokeColor: "transparent",
+      backgroundColor: pal.border,
+      strokeWidth: 0,
+      roundness: null,
+      groupIds: [gid],
+      customData: { tptParentCardId: card.id },
+    });
+
+    // True-color vector circle swatch + panel title
+    builder.addEllipse({
+      x: x + padL,
+      y: y + 16,
+      width: 12,
+      height: 12,
+      strokeColor: pal.border,
+      backgroundColor: hex,
+      strokeWidth: 1.4,
+      groupIds: [gid],
+      customData: { tptParentCardId: card.id, tptRole: "swatch-dot" },
+    });
+    const countText = String(bucket.count || 0);
+    const pillW = Math.max(34, measureLineWidth(countText, 12) + 18);
+    const titleStr = bucket.title.length > 46 ? bucket.title.slice(0, 43).trimEnd() + "…" : bucket.title;
+    builder.addText({
+      x: x + padL + 20,
+      y: y + 12,
+      width: Math.max(80, innerW - pillW - 28),
+      height: 22,
+      text: titleStr,
+      fontSize: 16.5,
+      lineHeight: 1.2,
+      strokeColor: pal.headerText,
+      groupIds: [gid],
+      customData: { tptParentCardId: card.id, tptFontWeight: "bold" },
+    });
+    builder.addBoundPill({
+      x: x + width - padR - pillW,
+      y: y + 11,
+      width: pillW,
+      height: 24,
+      text: countText,
+      fontSize: 12,
+      strokeColor: pal.border,
+      backgroundColor: pal.pillBg,
+      textColor: pal.pillText,
+      strokeWidth: 1,
+      groupIds: [gid],
+      customData: { tptParentCardId: card.id, tptFontWeight: "bold" },
+    });
+
+    if (bucket.subtitle) {
+      const subStr = bucket.subtitle.length > 74 ? bucket.subtitle.slice(0, 71).trimEnd() + "…" : bucket.subtitle;
+      builder.addText({
+        x: x + padL,
+        y: y + 38,
+        width: innerW,
+        height: 18,
+        text: subStr,
+        fontSize: 12,
+        lineHeight: 1.2,
+        strokeColor: pal.mutedText,
+        groupIds: [gid],
+        customData: { tptParentCardId: card.id },
+      });
+    }
+
+    let curY = y + headerH + 14;
+    const bottomLimit = y + height - 14;
+
+    // Takeaways
+    const takeaways = (bucket.takeaways || []).slice(0, maxTakeaways);
+    if (takeaways.length && curY + 26 < bottomLimit) {
+      for (const tw of takeaways) {
+        const pageBit = tw.links && tw.links.length ? ` (${tw.links.map((l) => l.label).slice(0, 2).join(", ")})` : "";
+        const rawLines = wrapTextToWidth(`${tw.text}${pageBit}`, innerW, 13.5, { prefix: "• ", hangingIndent: "  " });
+        const lines = clipLinesToBudget(rawLines, 3);
+        const blk = measureTextBlock(lines, 13.5, 1.3);
+        if (curY + blk.height > bottomLimit) break;
+        builder.addText({
+          x: x + padL,
+          y: curY,
+          width: innerW,
+          height: blk.height,
+          text: lines.join("\n"),
+          fontSize: 13.5,
+          lineHeight: 1.3,
+          strokeColor: pal.bodyText,
+          link: tw.links && tw.links[0] ? tw.links[0].url : null,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id },
+        });
+        curY += blk.height + 8;
+      }
+      if (bucket.quotes && bucket.quotes.length) curY += 4;
+    }
+
+    // Anchored Quotes strictly within remaining height budget
+    const quotes = (bucket.quotes || []).slice(0, maxQuotes);
+    if (quotes.length && curY + 44 < bottomLimit) {
+      for (const q of quotes) {
+        const pfx = q.pageLabel ? ` — p. ${String(q.pageLabel).replace(/^p\.?\s*/i, "")}` : "";
+        const maxQChars = width >= 640 ? 220 : 155;
+        const trimmedQ = q.text.length > maxQChars ? q.text.slice(0, maxQChars - 1).trimEnd() + "…" : q.text;
+        const qLines = clipLinesToBudget(wrapTextToWidth(`“${trimmedQ}”${pfx}`, innerW - 22, 12.5), 4);
+        const qBlk = measureTextBlock(qLines, 12.5, 1.3);
+        const boxH = qBlk.height + 16;
+        if (curY + boxH > bottomLimit) break;
+
+        const qRect = builder.addRect({
+          x: x + padL,
+          y: curY,
+          width: innerW,
+          height: boxH,
+          strokeColor: pal.quoteBorder,
+          backgroundColor: pal.quoteBg,
+          strokeWidth: 1,
+          link: q.linkUrl || null,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id, tptSubCard: "quote" },
+        });
+        builder.addText({
+          x: qRect.x + 11,
+          y: qRect.y + 8,
+          width: innerW - 22,
+          height: qBlk.height,
+          text: qLines.join("\n"),
+          fontSize: 12.5,
+          lineHeight: 1.3,
+          strokeColor: pal.bodyText,
+          link: q.linkUrl || null,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id, tptQuoteRectId: qRect.id },
+        });
+        curY += boxH + 10;
+      }
+    }
+
+    if (!takeaways.length && !quotes.length) {
+      builder.addText({
+        x: x + padL,
+        y: curY + 8,
+        width: innerW,
+        height: 22,
+        text: "No passages classified into this category for this source.",
+        fontSize: 13,
+        lineHeight: 1.3,
+        strokeColor: pal.mutedText,
+        groupIds: [gid],
+        customData: { tptParentCardId: card.id },
+      });
+    }
+  }
+
+  function renderSlideContent(builder, slideIndex, model, safeInput, groups, slotMap, ox = 0, oy = 0) {
+    const T = builder.theme;
+    const totalSlides = 5;
+    const contentX = ox + 44;
+    const contentY = oy + 112;
+    const contentW = SLIDE_W - 88; // 1192
+
+    if (slideIndex === 0) {
+      // Slide 1: Title & Thesis
+      const { gid } = renderSlideShell(builder, {
+        slideNum: 1,
+        totalSlides,
+        kicker: "SEMINAR / COMMITTEE BRIEFING",
+        slideTitle: "Title & Core Thesis",
+        accentHex: T.heroAccent,
+        safeInput,
+        ox,
+        oy,
+      });
+
+      const titleStr = stripLeadingVisualGlyph(safeInput.title || "Untitled Document");
+      const titleLines = clipLinesToBudget(wrapTextToWidth(titleStr, contentW - 20, 30), 3);
+      const titleBlk = measureTextBlock(titleLines, 30, 1.22);
+      builder.addText({
+        x: contentX,
+        y: contentY + 4,
+        width: contentW,
+        height: titleBlk.height,
+        text: titleLines.join("\n"),
+        fontSize: 30,
+        lineHeight: 1.22,
+        strokeColor: T.heroTitle,
+        groupIds: [gid],
+        customData: { tptFontWeight: "bold" },
+      });
+
+      let curY = contentY + 4 + titleBlk.height + 10;
+      const subStr = [safeInput.citation || safeInput.subtitle || "", safeInput.citekey ? `@${String(safeInput.citekey).replace(/^@/, "")}` : ""]
+        .filter(Boolean)
+        .join("  ·  ");
+      if (subStr) {
+        const subLines = clipLinesToBudget(wrapTextToWidth(subStr, contentW, 14.5), 2);
+        const subBlk = measureTextBlock(subLines, 14.5, 1.3);
+        builder.addText({
+          x: contentX,
+          y: curY,
+          width: contentW,
+          height: subBlk.height,
+          text: subLines.join("\n"),
+          fontSize: 14.5,
+          lineHeight: 1.3,
+          strokeColor: T.heroSubtitle,
+          groupIds: [gid],
+        });
+        curY += subBlk.height + 18;
+      } else {
+        curY += 12;
+      }
+
+      // Prominent Core Thesis Card
+      const thesisCardH = Math.min(200, Math.max(132, 480 - curY + oy));
+      const thesisCard = builder.addRect({
+        x: contentX,
+        y: curY,
+        width: contentW,
+        height: thesisCardH,
+        strokeColor: T.heroAccent,
+        backgroundColor: T.thesisBg,
+        strokeWidth: 2,
+        groupIds: [gid],
+      });
+      builder.addRect({
+        x: contentX + 2,
+        y: curY + 2,
+        width: 6,
+        height: thesisCardH - 4,
+        strokeColor: "transparent",
+        backgroundColor: T.heroAccent,
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: thesisCard.id },
+      });
+      builder.addText({
+        x: contentX + 26,
+        y: curY + 18,
+        width: 240,
+        height: 18,
+        text: "CORE THESIS",
+        fontSize: 12,
+        lineHeight: 1.2,
+        strokeColor: T.heroAccent,
+        groupIds: [gid],
+        customData: { tptParentCardId: thesisCard.id, tptFontWeight: "bold" },
+      });
+      const maxThesisLines = Math.max(2, Math.floor((thesisCardH - 56) / (18 * 1.34)));
+      const thesisLines = clipLinesToBudget(wrapTextToWidth(model.thesisText, contentW - 52, 18), maxThesisLines);
+      const thesisBlk = measureTextBlock(thesisLines, 18, 1.34);
+      builder.addText({
+        x: contentX + 26,
+        y: curY + 42,
+        width: contentW - 52,
+        height: thesisBlk.height,
+        text: thesisLines.join("\n"),
+        fontSize: 18,
+        lineHeight: 1.34,
+        strokeColor: T.thesisText,
+        groupIds: [gid],
+        customData: { tptParentCardId: thesisCard.id },
+      });
+
+      // Bottom Taxonomy Coverage & Metrics Strip
+      const stripY = Math.max(curY + thesisCardH + 22, oy + 506);
+      const stripH = oy + 654 - stripY;
+      if (stripH >= 74) {
+        builder.addRect({
+          x: contentX,
+          y: stripY,
+          width: contentW,
+          height: stripH,
+          strokeColor: T.footerBorder,
+          backgroundColor: T.footerBg,
+          strokeWidth: 1.4,
+          groupIds: [gid],
+        });
+        const st = safeInput.stats || {};
+        const totalPassages = typeof st.verified === "number" ? st.verified : groups.reduce((s, g) => s + (g.quotes?.length || 0), 0);
+        const metricStr = [
+          `${totalPassages} Verified Passages`,
+          st.pagesScanned ? `${st.pagesScanned} Pages Scanned` : "",
+          `${groups.length} Active Slots`,
+          model.flatObjectives.length ? `${model.flatObjectives.length} Grounded Lenses` : "",
+          safeInput.readingTier && safeInput.readingTier.shortLabel ? safeInput.readingTier.shortLabel : "",
+        ]
+          .filter(Boolean)
+          .join("   ·   ");
+        builder.addText({
+          x: contentX + 20,
+          y: stripY + 14,
+          width: contentW - 40,
+          height: 20,
+          text: metricStr,
+          fontSize: 13.5,
+          lineHeight: 1.2,
+          strokeColor: T.heroTitle,
+          groupIds: [gid],
+          customData: { tptFontWeight: "bold" },
+        });
+
+        // True-color vector dot pills for populated slots
+        let px = contentX + 20;
+        let py = stripY + 44;
+        const maxRight = contentX + contentW - 20;
+        for (const g of groups.slice(0, 9)) {
+          const hex = validHex(g.slot?.hex, "#64748B");
+          const pal = computeSlotPalette(hex, T.theme);
+          const lbl = `${stripLeadingVisualGlyph(g.slot?.name || "Slot " + g.slot?.num)} (${(g.quotes || []).length})`;
+          const itemW = Math.min(240, Math.ceil(measureLineWidth(lbl, 12) + 34));
+          if (px + itemW > maxRight) {
+            px = contentX + 20;
+            py += 30;
+            if (py + 24 > stripY + stripH - 8) break;
+          }
+          builder.addRect({
+            x: px,
+            y: py,
+            width: itemW,
+            height: 24,
+            strokeColor: pal.border,
+            backgroundColor: pal.pillBg,
+            strokeWidth: 1,
+            groupIds: [gid],
+          });
+          builder.addEllipse({
+            x: px + 8,
+            y: py + 7,
+            width: 10,
+            height: 10,
+            strokeColor: pal.border,
+            backgroundColor: hex,
+            strokeWidth: 1.1,
+            groupIds: [gid],
+            customData: { tptRole: "swatch-dot" },
+          });
+          builder.addText({
+            x: px + 24,
+            y: py + 5,
+            width: itemW - 30,
+            height: 16,
+            text: lbl,
+            fontSize: 12,
+            lineHeight: 1.2,
+            strokeColor: pal.pillText,
+            groupIds: [gid],
+          });
+          px += itemW + 10;
+        }
+      }
+      return;
+    }
+
+    if (slideIndex === 1) {
+      // Slide 2: Framework & Methods (+ Conceptual Flow Mini-Strip)
+      const { gid } = renderSlideShell(builder, {
+        slideNum: 2,
+        totalSlides,
+        kicker: "SLIDE 2 · CONCEPTUAL ARCHITECTURE",
+        slideTitle: "Framework & Methods",
+        accentHex: model.framework.hex || "#9933FF",
+        safeInput,
+        ox,
+        oy,
+      });
+
+      const hasDiag = Boolean(model.diagram);
+      const colW = Math.floor((contentW - 28) / 2);
+      const panelH = hasDiag ? 364 : 536;
+      renderSlidePanel(builder, model.framework, contentX, contentY, colW, panelH, { maxTakeaways: hasDiag ? 2 : 3, maxQuotes: hasDiag ? 2 : 3 });
+      renderSlidePanel(builder, model.methods, contentX + colW + 28, contentY, colW, panelH, { maxTakeaways: hasDiag ? 2 : 3, maxQuotes: hasDiag ? 2 : 3 });
+
+      if (hasDiag) {
+        const diagY = contentY + panelH + 18;
+        const diagH = 154;
+        const dFrame = builder.addRect({
+          x: contentX,
+          y: diagY,
+          width: contentW,
+          height: diagH,
+          strokeColor: T.diagramBorder,
+          backgroundColor: T.diagramBg,
+          strokeWidth: 1.5,
+          groupIds: [gid],
+        });
+        builder.addText({
+          x: contentX + 20,
+          y: diagY + 12,
+          width: contentW - 40,
+          height: 20,
+          text: `CONCEPTUAL FLOW: ${stripLeadingVisualGlyph(model.diagram.title || "Synthesis")}`,
+          fontSize: 12.5,
+          lineHeight: 1.2,
+          strokeColor: T.diagramTitle,
+          groupIds: [gid],
+          customData: { tptParentCardId: dFrame.id, tptFontWeight: "bold" },
+        });
+
+        const nodes = model.diagram.nodes.slice(0, 5);
+        const nGap = 36;
+        const availW = contentW - 40;
+        const nodeW = Math.min(210, Math.floor((availW - (nodes.length - 1) * nGap) / nodes.length));
+        const totalRowW = nodes.length * nodeW + (nodes.length - 1) * nGap;
+        let nx = contentX + Math.floor((contentW - totalRowW) / 2);
+        const ny = diagY + 46;
+        const nodeH = 88;
+        const rects = [];
+
+        for (const n of nodes) {
+          const sObj = typeof n.slot === "object" && n.slot ? n.slot : slotMap.get(String(n.slot || "")) || null;
+          const nHex = validHex(sObj && sObj.hex, T.heroAccent);
+          const nPal = computeSlotPalette(nHex, T.theme);
+          const nRect = builder.addRect({
+            x: nx,
+            y: ny,
+            width: nodeW,
+            height: nodeH,
+            strokeColor: nPal.border,
+            backgroundColor: nPal.headerBg,
+            strokeWidth: 1.6,
+            groupIds: [gid],
+            customData: { tptParentCardId: dFrame.id },
+          });
+          builder.addEllipse({
+            x: nx + 10,
+            y: ny + 12,
+            width: 10,
+            height: 10,
+            strokeColor: nPal.border,
+            backgroundColor: nHex,
+            strokeWidth: 1.1,
+            groupIds: [gid],
+            customData: { tptParentCardId: dFrame.id, tptRole: "swatch-dot" },
+          });
+          const lblLines = clipLinesToBudget(wrapTextToWidth(stripLeadingVisualGlyph(n.label || ""), nodeW - 34, 13), 2);
+          builder.addText({
+            x: nx + 26,
+            y: ny + 10,
+            width: nodeW - 34,
+            height: 36,
+            text: lblLines.join("\n"),
+            fontSize: 13,
+            lineHeight: 1.22,
+            strokeColor: nPal.headerText,
+            groupIds: [gid],
+            customData: { tptParentCardId: dFrame.id, tptFontWeight: "bold" },
+          });
+          if (n.sublabel) {
+            const subL = clipLinesToBudget(wrapTextToWidth(String(n.sublabel).trim(), nodeW - 20, 11), 2);
+            builder.addText({
+              x: nx + 10,
+              y: ny + 48,
+              width: nodeW - 20,
+              height: 30,
+              text: subL.join("\n"),
+              fontSize: 11,
+              lineHeight: 1.24,
+              strokeColor: nPal.mutedText,
+              groupIds: [gid],
+              customData: { tptParentCardId: dFrame.id },
+            });
+          }
+          rects.push({ rect: nRect, border: nPal.border });
+          nx += nodeW + nGap;
+        }
+        for (let i = 0; i < rects.length - 1; i++) {
+          const a = rects[i].rect;
+          const b = rects[i + 1].rect;
+          builder.addArrow({
+            startX: a.x + a.width + 4,
+            startY: a.y + Math.floor(a.height / 2),
+            endX: b.x - 4,
+            endY: b.y + Math.floor(b.height / 2),
+            strokeColor: rects[i].border || T.arrowNeutral,
+            strokeWidth: 2,
+            startRect: a,
+            endRect: b,
+            groupIds: [gid],
+          });
+        }
+      }
+      return;
+    }
+
+    if (slideIndex === 2) {
+      // Slide 3: Key Findings
+      renderSlideShell(builder, {
+        slideNum: 3,
+        totalSlides,
+        kicker: "SLIDE 3 · EMPIRICAL EVIDENCE & CLAIMS",
+        slideTitle: "Key Findings",
+        accentHex: model.findings.hex || "#5FB236",
+        safeInput,
+        ox,
+        oy,
+      });
+
+      const hasClaims = model.claims.count > 0 && model.claims.title !== model.findings.title;
+      if (hasClaims) {
+        const leftW = 708;
+        const rightW = contentW - leftW - 28;
+        renderSlidePanel(builder, model.findings, contentX, contentY, leftW, 536, { maxTakeaways: 3, maxQuotes: 4 });
+        renderSlidePanel(builder, model.claims, contentX + leftW + 28, contentY, rightW, 536, { maxTakeaways: 3, maxQuotes: 3 });
+      } else {
+        renderSlidePanel(builder, model.findings, contentX, contentY, contentW, 536, { maxTakeaways: 4, maxQuotes: 5 });
+      }
+      return;
+    }
+
+    if (slideIndex === 3) {
+      // Slide 4: Gaps & Implications
+      renderSlideShell(builder, {
+        slideNum: 4,
+        totalSlides,
+        kicker: "SLIDE 4 · CRITICAL EVALUATION",
+        slideTitle: "Gaps & Implications",
+        accentHex: model.gaps.hex || "#E56EEE",
+        safeInput,
+        ox,
+        oy,
+      });
+      const colW = Math.floor((contentW - 28) / 2);
+      renderSlidePanel(builder, model.gaps, contentX, contentY, colW, 536, { maxTakeaways: 3, maxQuotes: 3 });
+      renderSlidePanel(builder, model.tensions, contentX + colW + 28, contentY, colW, 536, { maxTakeaways: 3, maxQuotes: 3 });
+      return;
+    }
+
+    // Slide 5: Why It Matters
+    const firstObjColor = model.flatObjectives[0]?.color || T.objective.border;
+    const { gid } = renderSlideShell(builder, {
+      slideNum: 5,
+      totalSlides,
+      kicker: "SLIDE 5 · RESEARCH SIGNIFICANCE & SYNTHESIS",
+      slideTitle: "Why It Matters",
+      accentHex: firstObjColor,
+      safeInput,
+      ox,
+      oy,
+    });
+
+    const footerStripH = 74;
+    const gridAvailH = 536 - footerStripH - 16; // 446
+
+    if (model.flatObjectives.length) {
+      const items = model.flatObjectives.slice(0, 6);
+      const cols = items.length === 1 ? 1 : 2;
+      const rowsCount = Math.ceil(items.length / cols);
+      const gapX = 24;
+      const gapY = 18;
+      const cardW = cols === 1 ? contentW : Math.floor((contentW - gapX) / 2);
+      const cardH = Math.floor((gridAvailH - (rowsCount - 1) * gapY) / rowsCount);
+
+      for (let idx = 0; idx < items.length; idx++) {
+        const it = items[idx];
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const cx = contentX + col * (cardW + gapX);
+        const cy = contentY + row * (cardH + gapY);
+        const pal = computeSlotPalette(it.color, T.theme);
+        const firstLink = it.links && it.links[0] ? it.links[0].url : null;
+        const pageStr = it.links && it.links.length ? ` (${it.links.map((l) => l.label).slice(0, 3).join(", ")})` : "";
+
+        const card = builder.addRect({
+          x: cx,
+          y: cy,
+          width: cardW,
+          height: cardH,
+          strokeColor: pal.border,
+          backgroundColor: pal.cardBg,
+          strokeWidth: 1.6,
+          link: firstLink,
+          groupIds: [gid],
+        });
+        builder.addRect({
+          x: cx + 2,
+          y: cy + 2,
+          width: 5,
+          height: cardH - 4,
+          strokeColor: "transparent",
+          backgroundColor: pal.border,
+          strokeWidth: 0,
+          roundness: null,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id },
+        });
+        builder.addEllipse({
+          x: cx + 18,
+          y: cy + 16,
+          width: 10,
+          height: 10,
+          strokeColor: pal.border,
+          backgroundColor: it.color,
+          strokeWidth: 1.1,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id, tptRole: "swatch-dot" },
+        });
+        const hdr = `${it.lens}  ·  ${it.projectTitle}`;
+        const hdrClipped = hdr.length > 56 ? hdr.slice(0, 53).trimEnd() + "…" : hdr;
+        builder.addText({
+          x: cx + 35,
+          y: cy + 12,
+          width: cardW - 50,
+          height: 20,
+          text: hdrClipped,
+          fontSize: 13.5,
+          lineHeight: 1.2,
+          strokeColor: pal.headerText,
+          link: firstLink,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id, tptFontWeight: "bold" },
+        });
+
+        const maxBodyLines = Math.max(2, Math.floor((cardH - 48) / (13 * 1.3)));
+        const bodyLines = clipLinesToBudget(wrapTextToWidth(`${it.text}${pageStr}`, cardW - 36, 13), maxBodyLines);
+        const bodyBlk = measureTextBlock(bodyLines, 13, 1.3);
+        builder.addText({
+          x: cx + 18,
+          y: cy + 38,
+          width: cardW - 36,
+          height: bodyBlk.height,
+          text: bodyLines.join("\n"),
+          fontSize: 13,
+          lineHeight: 1.3,
+          strokeColor: pal.bodyText,
+          link: firstLink,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id },
+        });
+      }
+    } else {
+      // Fallback: Cross-Slot Synthesis cards across top active groups
+      const showGroups = groups.slice(0, 6);
+      const cols = showGroups.length <= 1 ? 1 : 2;
+      const rowsCount = Math.max(1, Math.ceil(showGroups.length / cols));
+      const gapX = 24;
+      const gapY = 18;
+      const cardW = cols === 1 ? contentW : Math.floor((contentW - gapX) / 2);
+      const cardH = Math.floor((gridAvailH - (rowsCount - 1) * gapY) / rowsCount);
+
+      for (let idx = 0; idx < showGroups.length; idx++) {
+        const g = showGroups[idx];
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const cx = contentX + col * (cardW + gapX);
+        const cy = contentY + row * (cardH + gapY);
+        const hex = validHex(g.slot?.hex, "#64748B");
+        const pal = computeSlotPalette(hex, T.theme);
+        const topText =
+          (g.takeaways && g.takeaways[0] && (typeof g.takeaways[0] === "string" ? g.takeaways[0] : g.takeaways[0].text)) ||
+          (g.quotes && g.quotes[0] && `“${g.quotes[0].text}”`) ||
+          "Verified passages captured.";
+        const topLink = (g.quotes && g.quotes[0] && g.quotes[0].linkUrl) || null;
+
+        const card = builder.addRect({
+          x: cx,
+          y: cy,
+          width: cardW,
+          height: cardH,
+          strokeColor: pal.border,
+          backgroundColor: pal.cardBg,
+          strokeWidth: 1.5,
+          link: topLink,
+          groupIds: [gid],
+        });
+        builder.addEllipse({
+          x: cx + 16,
+          y: cy + 16,
+          width: 10,
+          height: 10,
+          strokeColor: pal.border,
+          backgroundColor: hex,
+          strokeWidth: 1.1,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id, tptRole: "swatch-dot" },
+        });
+        builder.addText({
+          x: cx + 34,
+          y: cy + 12,
+          width: cardW - 50,
+          height: 20,
+          text: `${stripLeadingVisualGlyph(g.slot?.name || "Slot")} (${(g.quotes || []).length})`,
+          fontSize: 13.5,
+          lineHeight: 1.2,
+          strokeColor: pal.headerText,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id, tptFontWeight: "bold" },
+        });
+        const maxBodyLines = Math.max(2, Math.floor((cardH - 46) / (12.5 * 1.3)));
+        const lines = clipLinesToBudget(wrapTextToWidth(topText, cardW - 34, 12.5), maxBodyLines);
+        const blk = measureTextBlock(lines, 12.5, 1.3);
+        builder.addText({
+          x: cx + 16,
+          y: cy + 38,
+          width: cardW - 34,
+          height: blk.height,
+          text: lines.join("\n"),
+          fontSize: 12.5,
+          lineHeight: 1.3,
+          strokeColor: pal.bodyText,
+          link: topLink,
+          groupIds: [gid],
+          customData: { tptParentCardId: card.id },
+        });
+      }
+    }
+
+    // Bottom Source & Provenance Strip
+    const srcY = contentY + gridAvailH + 16;
+    const srcLink = buildZoteroSelectLink(safeInput) || normalizeExcalidrawLink(safeInput.sourceNotePath) || normalizeExcalidrawLink(safeInput.pdfPath);
+    builder.addRect({
+      x: contentX,
+      y: srcY,
+      width: contentW,
+      height: footerStripH,
+      strokeColor: T.footerBorder,
+      backgroundColor: T.footerBg,
+      strokeWidth: 1.4,
+      link: srcLink,
+      groupIds: [gid],
+    });
+    const citeLine = safeInput.citation || safeInput.subtitle || safeInput.title || "Source Document";
+    const clippedCite = citeLine.length > 120 ? citeLine.slice(0, 117).trimEnd() + "…" : citeLine;
+    builder.addText({
+      x: contentX + 20,
+      y: srcY + 14,
+      width: contentW - 40,
+      height: 20,
+      text: `Source: ${clippedCite}`,
+      fontSize: 13,
+      lineHeight: 1.25,
+      strokeColor: T.footerText,
+      link: srcLink,
+      groupIds: [gid],
+      customData: { tptFontWeight: "bold" },
+    });
+    const provLine = [
+      safeInput.modelLabel ? `Model: ${safeInput.modelLabel}` : "Taxonomy PDF Triage",
+      safeInput.dateISO ? `Generated: ${safeInput.dateISO}` : "",
+      "Verify verbatim quotations and print page numbers before citing.",
+    ]
+      .filter(Boolean)
+      .join("  ·  ");
+    builder.addText({
+      x: contentX + 20,
+      y: srcY + 40,
+      width: contentW - 40,
+      height: 18,
+      text: provLine,
+      fontSize: 12,
+      lineHeight: 1.25,
+      strokeColor: T.footerMuted,
+      link: srcLink,
+      groupIds: [gid],
+    });
+  }
+
+  function layoutSlides(builder, input, groups, slotMap) {
+    const model = buildSlideDeckModel(input, groups);
+    const gap = 36;
+    for (let i = 0; i < 5; i++) {
+      renderSlideContent(builder, i, model, input, groups, slotMap, 0, i * (SLIDE_H + gap));
+    }
+    return { width: SLIDE_W, height: 5 * SLIDE_H + 4 * gap };
+  }
+
+  function formatSlideDotMd(hex) {
+    const c = validHex(hex, "#64748B");
+    const isWhite = c.toUpperCase() === "#FFFFFF";
+    return isWhite
+      ? `<span class="tnt-dot-glyph" style="color: ${c};">●</span>`
+      : `<span style="color: ${c};">●</span>`;
+  }
+
+  function renderSlideDeckMarpMD(input, opts = {}) {
+    const safeInput = input && typeof input === "object" ? input : {};
+    const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
+    const groups = (Array.isArray(safeInput.groups) ? safeInput.groups : []).filter(
+      (g) => g && ((Array.isArray(g.quotes) && g.quotes.length) || (Array.isArray(g.takeaways) && g.takeaways.length))
+    );
+    const model = buildSlideDeckModel(safeInput, groups);
+    const title = stripLeadingVisualGlyph(safeInput.title || "Untitled Document");
+    const citekey = safeInput.citekey ? `@${String(safeInput.citekey).replace(/^@/, "")}` : "";
+    const dateISO = safeInput.dateISO || new Date().toISOString().slice(0, 10);
+
+    const fmtBucketBullets = (bucket, maxTw = 3, maxQ = 3) => {
+      const out = [`### ${formatSlideDotMd(bucket.hex)} ${bucket.title}${bucket.subtitle ? ` — *${bucket.subtitle}*` : ""}`];
+      const tws = (bucket.takeaways || []).slice(0, maxTw);
+      for (const tw of tws) {
+        const pg = tw.links && tw.links.length ? ` (${tw.links.map((l) => l.label).slice(0, 2).join(", ")})` : "";
+        out.push(`- ${tw.text}${pg}`);
+      }
+      const qs = (bucket.quotes || []).slice(0, maxQ);
+      for (const q of qs) {
+        const pg = q.pageLabel ? ` — p. ${String(q.pageLabel).replace(/^p\.?\s*/i, "")}` : "";
+        out.push(`> “${q.text}”${pg}`);
+      }
+      if (!tws.length && !qs.length) out.push("- *No passages captured for this category.*");
+      return out.join("\n");
+    };
+
+    const slotPills = groups
+      .map((g) => `${formatSlideDotMd(g.slot?.hex)} **${stripLeadingVisualGlyph(g.slot?.name || "Slot")}** (${(g.quotes || []).length})`)
+      .join(" · ");
+
+    const slide1 = [
+      `# ${title}`,
+      safeInput.citation || safeInput.subtitle ? `*${safeInput.citation || safeInput.subtitle}*` : "",
+      citekey ? `**Citekey:** \`${citekey}\` · **Generated:** ${dateISO}` : `**Generated:** ${dateISO}`,
+      "",
+      "## Core Thesis",
+      `> ${model.thesisText}`,
+      "",
+      slotPills ? `**Evidence Map:** ${slotPills}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const diagLines = model.diagram
+      ? [
+          "",
+          `### Conceptual Flow — ${stripLeadingVisualGlyph(model.diagram.title || "Synthesis")}`,
+          model.diagram.nodes
+            .slice(0, 5)
+            .map((n) => `**${stripLeadingVisualGlyph(n.label || "")}**`)
+            .join(" → "),
+        ].join("\n")
+      : "";
+
+    const slide2 = [
+      "## Framework & Methods",
+      "",
+      fmtBucketBullets(model.framework, 2, 2),
+      "",
+      fmtBucketBullets(model.methods, 2, 2),
+      diagLines,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const slide3 = [
+      "## Key Findings",
+      "",
+      fmtBucketBullets(model.findings, 3, 3),
+      model.claims.count > 0 && model.claims.title !== model.findings.title ? `\n${fmtBucketBullets(model.claims, 2, 2)}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const slide4 = [
+      "## Gaps & Implications",
+      "",
+      fmtBucketBullets(model.gaps, 3, 2),
+      "",
+      fmtBucketBullets(model.tensions, 3, 2),
+    ].join("\n");
+
+    const objLines = model.flatObjectives.length
+      ? model.flatObjectives.slice(0, 6).map((it) => {
+          const pg = it.links && it.links.length ? ` (${it.links.map((l) => l.label).slice(0, 3).join(", ")})` : "";
+          return `- ${formatSlideDotMd(it.color)} **${it.lens}** (*${it.projectTitle}*): ${it.text}${pg}`;
+        })
+      : groups.slice(0, 6).map((g) => {
+          const lead =
+            (g.takeaways && g.takeaways[0] && (typeof g.takeaways[0] === "string" ? g.takeaways[0] : g.takeaways[0].text)) ||
+            (g.quotes && g.quotes[0] && `“${g.quotes[0].text}”`) ||
+            "Verified passages captured.";
+          return `- ${formatSlideDotMd(g.slot?.hex)} **${stripLeadingVisualGlyph(g.slot?.name || "Slot")}**: ${lead}`;
+        });
+
+    const slide5 = [
+      "## Why It Matters",
+      "",
+      ...objLines,
+      "",
+      "---",
+      `<sub>${safeInput.citation || title}${safeInput.modelLabel ? ` · ${safeInput.modelLabel}` : ""} · Verify print page numbers before citing.</sub>`,
+    ].join("\n");
+
+    const frontmatter = [
+      "---",
+      "marp: true",
+      "paginate: true",
+      "size: 16:9",
+      `theme: ${themeName === "dark" ? "default" : "default"}`,
+      themeName === "dark" ? "class: invert" : "",
+      `title: ${yamlQuote(title)}`,
+      citekey ? `citekey: ${yamlQuote(citekey.replace(/^@/, ""))}` : "",
+      `generated: ${yamlQuote(dateISO)}`,
+      "tpt_slide_deck: true",
+      "---",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const markdown = `${frontmatter}\n\n${slide1}\n\n---\n\n${slide2}\n\n---\n\n${slide3}\n\n---\n\n${slide4}\n\n---\n\n${slide5}\n`;
+    return {
+      markdown,
+      slideCount: 5,
+      meta: { layout: "slides", theme: themeName, groupCount: groups.length, slideCount: 5 },
+    };
+  }
+
   // ── Full Excalidraw .excalidraw.md Assembler ──────────────────────────────
 
   function yamlQuote(v) {
@@ -2346,7 +3696,7 @@
   function buildCanvasLayout(input, opts = {}) {
     const safeInput = input && typeof input === "object" ? input : {};
     const layoutRaw = String(opts.layout || "bento").toLowerCase();
-    const layout = layoutRaw === "radial" || layoutRaw === "flow" ? layoutRaw : "bento";
+    const layout = layoutRaw === "radial" || layoutRaw === "flow" || layoutRaw === "slides" ? layoutRaw : "bento";
     const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
     const maxQuotesPerCard = opts.maxQuotesPerCard === Infinity ? Infinity : Math.max(1, Number(opts.maxQuotesPerCard) || 12);
 
@@ -2375,6 +3725,8 @@
       bounds = layoutRadial(builder, safeInput, groups, slotMap, layoutOpts);
     } else if (layout === "flow") {
       bounds = layoutFlow(builder, safeInput, groups, slotMap, layoutOpts);
+    } else if (layout === "slides") {
+      bounds = layoutSlides(builder, safeInput, groups, slotMap, layoutOpts);
     } else {
       bounds = layoutBento(builder, safeInput, groups, slotMap, layoutOpts);
     }
@@ -2500,6 +3852,13 @@
 
   const EMOJI_STRIP_RE = /[\u{1F000}-\u{1FAFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u{FE0E}\u{FE0F}\u{200D}]+/gu;
 
+  function stripLeadingVisualGlyph(str) {
+    return String(str || "")
+      .replace(/<span[^>]*>\s*[\u25CF\u25CB\u25AA\u25AB\u2022]?\s*<\/span>/gi, "")
+      .replace(/^[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2300}-\u{23FF}\u{2B00}-\u{2BFF}\u25CF\u25CB\u25AA\u25AB\u25C8\u2022\uFE0E\uFE0F\u200D\s]+/u, "")
+      .trim();
+  }
+
   function escapeXml(s) {
     return String(s || "")
       .replace(/&/g, "&amp;")
@@ -2511,6 +3870,7 @@
 
   function cleanVectorLine(line, { isFirstLine = false, hasSwatch = false } = {}) {
     let s = String(line || "");
+    s = s.replace(/<span[^>]*>\s*[\u25CF\u25CB\u25AA\u25AB\u2022]?\s*<\/span>/gi, "");
     s = s.replace(/\uFF03/g, "#");
     s = s.replace(/\u275D\s*/g, ""); // ❝ (quote already starts with “)
     s = s.replace(/\u25B8\s*/g, "\u2022 "); // ▸ -> •
@@ -2518,6 +3878,7 @@
     s = s.replace(/\u2605\s*/g, "\u2022 "); // ★ -> •
     s = s.replace(/\u2726\s*/g, "\u2022 "); // ✦ -> •
     s = s.replace(/\u25C8\s*/g, ""); // ◈ (rendered via vector swatch dot)
+    s = s.replace(/[\u25CF\u25CB\u25AA\u25AB]\s*/g, ""); // ● ○ ▪ ▫ (rendered via vector circle dot)
     s = s.replace(EMOJI_STRIP_RE, "");
     if (isFirstLine && hasSwatch) {
       s = s.replace(/^\s+/, "");
@@ -2632,6 +3993,28 @@
         const opAttr = el.opacity != null && el.opacity < 100 ? ` opacity="${(el.opacity / 100).toFixed(2)}"` : "";
         const rectTag = `<rect x="${el.x}" y="${el.y}" width="${el.width}" height="${el.height}"${rx > 0 ? ` rx="${rx}" ry="${rx}"` : ""} fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}"${stroke !== "none" ? ` stroke-width="${el.strokeWidth}"` : ""}${opAttr}${clipAttr}/>`;
         bodyParts.push(wrapLink(uri, rectTag));
+        continue;
+      }
+
+      if (el.type === "ellipse") {
+        if (el.customData && el.customData.tptExcalidrawOnly) continue;
+        const fill = el.backgroundColor && el.backgroundColor !== "transparent" ? el.backgroundColor : "none";
+        const stroke =
+          el.strokeColor && el.strokeColor !== "transparent" && el.strokeWidth > 0 ? el.strokeColor : "none";
+        const cx = el.x + el.width / 2;
+        const cy = el.y + el.height / 2;
+        const rx = el.width / 2;
+        const ry = el.height / 2;
+        const opAttr = el.opacity != null && el.opacity < 100 ? ` opacity="${(el.opacity / 100).toFixed(2)}"` : "";
+        if (Math.abs(rx - ry) < 0.25) {
+          bodyParts.push(
+            `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${rx.toFixed(1)}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}"${stroke !== "none" ? ` stroke-width="${el.strokeWidth}"` : ""}${opAttr}/>`
+          );
+        } else {
+          bodyParts.push(
+            `<ellipse cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}" fill="${escapeXml(fill)}" stroke="${escapeXml(stroke)}"${stroke !== "none" ? ` stroke-width="${el.strokeWidth}"` : ""}${opAttr}/>`
+          );
+        }
         continue;
       }
 
@@ -2927,17 +4310,8 @@
     ].join(" ");
   }
 
-  function renderVisualBookPDF(input, opts = {}) {
-    const { builder, bounds, layout, themeName, groups, safeInput } = buildCanvasLayout(input, opts);
+  function renderBuilderToPdfPage(builder, { pageW, pageH, scale, pad = 0, opts = {} }) {
     const T = builder.theme;
-    const pad = Math.max(16, Number(opts.padding) || 40);
-    const canvasW = bounds.width + pad * 2;
-    const canvasH = bounds.height + pad * 2;
-    // Standard 96->72 DPI (0.75 pt/px) clamped strictly within PDF 1.4's 14400 pt page limit
-    const scale = Math.min(0.75, 14000 / Math.max(canvasW, canvasH, 1));
-    const pageW = Math.round(canvasW * scale * 100) / 100;
-    const pageH = Math.round(canvasH * scale * 100) / 100;
-
     const px = (cx) => (cx + pad) * scale;
     const py = (cy) => pageH - (cy + pad) * scale;
     const ps = (len) => len * scale;
@@ -2945,7 +4319,7 @@
     const byId = new Map(builder.elements.map((e) => [e.id, e]));
     const ops = [];
 
-    // Background fill covering entire poster page
+    // Background fill covering entire page
     ops.push(`${pdfRgb(T.canvasBg)} rg 0 0 ${pdfNum(pageW)} ${pdfNum(pageH)} re f`);
 
     // Collect clickable link annotations (deduplicated against overlapping identical URIs)
@@ -3000,6 +4374,21 @@
         continue;
       }
 
+      if (el.type === "ellipse") {
+        if (el.customData && el.customData.tptExcalidrawOnly) continue;
+        const hasFill = Boolean(el.backgroundColor && el.backgroundColor !== "transparent");
+        const hasStroke = Boolean(el.strokeColor && el.strokeColor !== "transparent" && el.strokeWidth > 0);
+        if (!hasFill && !hasStroke) continue;
+        const cx = px(el.x + el.width / 2);
+        const cy = py(el.y + el.height / 2);
+        const r = ps(Math.min(el.width, el.height) / 2);
+        if (hasFill) ops.push(`${pdfRgb(el.backgroundColor)} rg`);
+        if (hasStroke) ops.push(`${pdfRgb(el.strokeColor)} RG ${pdfNum(Math.max(0.5, ps(el.strokeWidth)))} w`);
+        const paintOp = hasFill && hasStroke ? "B" : hasFill ? "f" : "S";
+        ops.push(`${pdfCirclePath(cx, cy, r)} ${paintOp}`);
+        continue;
+      }
+
       if (el.type === "arrow") {
         const g = computeArrowGeometry(el);
         const stroke = el.strokeColor || T.arrowNeutral;
@@ -3013,7 +4402,6 @@
         if (g.ctrl) {
           const qx = px(g.ctrl[0]);
           const qy = py(g.ctrl[1]);
-          // Exact degree elevation from quadratic Bezier (p0, q, e1) to cubic Bezier (p0, c1, c2, e1)
           const c1x = p0x + (2 / 3) * (qx - p0x);
           const c1y = p0y + (2 / 3) * (qy - p0y);
           const c2x = e1x + (2 / 3) * (qx - e1x);
@@ -3022,7 +4410,6 @@
         } else {
           ops.push(`${pdfNum(p0x)} ${pdfNum(p0y)} m ${pdfNum(e1x)} ${pdfNum(e1y)} l S`);
         }
-        // Vector filled arrowhead
         ops.push(
           `${pdfNum(px(g.p2[0]))} ${pdfNum(py(g.p2[1]))} m ${pdfNum(px(g.leftWing[0]))} ${pdfNum(py(g.leftWing[1]))} l ${pdfNum(px(g.rightWing[0]))} ${pdfNum(py(g.rightWing[1]))} l h f Q`
         );
@@ -3135,44 +4522,55 @@
       }
     }
 
-    const contentStream = ops.join("\n") + "\n";
-    const titleLiteral = encodePdfInfoUtf16Hex(cleanVectorLine(safeInput.title || "Taxonomy Visual Book"));
-    const subjectLiteral = encodePdfInfoUtf16Hex(
-      cleanVectorLine(`${layout} layout (${themeName} theme) — Taxonomy PDF Triage`)
-    );
+    return { contentStream: ops.join("\n") + "\n", linkAnnots, pageW, pageH };
+  }
 
-    // Assemble PDF 1.4 objects with exact single-byte offsets
-    // Obj 1: Catalog, Obj 2: Info, Obj 3: Pages, Obj 4: Font Regular (/F1), Obj 5: Font Bold (/F2),
-    // Obj 6: Content Stream, Obj 7: Page, Obj 8..: Link Annotations
-    const annotStartId = 8;
-    const annotRefs = linkAnnots.map((_, i) => `${annotStartId + i} 0 R`).join(" ");
-    const pageDictParts = [
-      "/Type /Page",
-      "/Parent 3 0 R",
-      `/MediaBox [0 0 ${pdfNum(pageW)} ${pdfNum(pageH)}]`,
-      "/Resources << /Font << /F1 4 0 R /F2 5 0 R >> >>",
-      "/Contents 6 0 R",
-    ];
-    if (linkAnnots.length) {
-      pageDictParts.push(`/Annots [${annotRefs}]`);
-    }
+  function assembleMultiPagePdf(pageSpecs, { title = "Taxonomy Visual Book", subject = "Taxonomy PDF Triage" } = {}) {
+    const titleLiteral = encodePdfInfoUtf16Hex(cleanVectorLine(title));
+    const subjectLiteral = encodePdfInfoUtf16Hex(cleanVectorLine(subject));
 
+    // Reserve Obj 1..5: Catalog, Info, Pages (patched after building kids), Font F1, Font F2
     const objects = [
       "<< /Type /Catalog /Pages 3 0 R >>",
       `<< /Title ${titleLiteral} /Subject ${subjectLiteral} /Creator (Taxonomy PDF Triage) /Producer (TaxonomyVisualBookCore PDF 1.4) >>`,
-      "<< /Type /Pages /Kids [7 0 R] /Count 1 >>",
+      "", // placeholder for Obj 3 (/Pages)
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
-      `<< /Length ${contentStream.length} >>\nstream\n${contentStream}endstream`,
-      `<< ${pageDictParts.join(" ")} >>`,
     ];
 
-    for (const a of linkAnnots) {
-      const r = a.rect.map(pdfNum).join(" ");
-      objects.push(
-        `<< /Type /Annot /Subtype /Link /Rect [${r}] /Border [0 0 0] /A << /S /URI /URI ${encodePdfUriLiteral(a.uri)} >> >>`
-      );
+    const pageObjIds = [];
+    let totalLinks = 0;
+
+    for (const pg of pageSpecs) {
+      const streamObjId = objects.length + 1;
+      objects.push(`<< /Length ${pg.contentStream.length} >>\nstream\n${pg.contentStream}endstream`);
+
+      const pageObjId = objects.length + 1;
+      pageObjIds.push(pageObjId);
+      const annotStartId = pageObjId + 1;
+      const annots = Array.isArray(pg.linkAnnots) ? pg.linkAnnots : [];
+      totalLinks += annots.length;
+      const annotRefs = annots.map((_, i) => `${annotStartId + i} 0 R`).join(" ");
+
+      const pageDictParts = [
+        "/Type /Page",
+        "/Parent 3 0 R",
+        `/MediaBox [0 0 ${pdfNum(pg.pageW)} ${pdfNum(pg.pageH)}]`,
+        "/Resources << /Font << /F1 4 0 R /F2 5 0 R >> >>",
+        `/Contents ${streamObjId} 0 R`,
+      ];
+      if (annots.length) pageDictParts.push(`/Annots [${annotRefs}]`);
+      objects.push(`<< ${pageDictParts.join(" ")} >>`);
+
+      for (const a of annots) {
+        const r = a.rect.map(pdfNum).join(" ");
+        objects.push(
+          `<< /Type /Annot /Subtype /Link /Rect [${r}] /Border [0 0 0] /A << /S /URI /URI ${encodePdfUriLiteral(a.uri)} >> >>`
+        );
+      }
     }
+
+    objects[2] = `<< /Type /Pages /Kids [${pageObjIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${pageObjIds.length} >>`;
 
     const chunks = [];
     let byteOffset = 0;
@@ -3181,10 +4579,8 @@
       byteOffset += s.length;
     };
 
-    // Binary header marker per PDF 1.4 spec Section 3.4.1
     pushStr("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
-
-    const offsets = [0]; // index 0 = free object
+    const offsets = [0];
     for (let i = 0; i < objects.length; i++) {
       offsets.push(byteOffset);
       pushStr(`${i + 1} 0 obj\n${objects[i]}\nendobj\n`);
@@ -3196,9 +4592,7 @@
     for (let i = 1; i < offsets.length; i++) {
       pushStr(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
     }
-    pushStr(
-      `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info 2 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`
-    );
+    pushStr(`trailer\n<< /Size ${objects.length + 1} /Root 1 0 R /Info 2 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
 
     const bytes = new Uint8Array(byteOffset);
     let pos = 0;
@@ -3208,12 +4602,78 @@
       }
     }
 
+    return { bytes, pageCount: pageObjIds.length, linkCount: totalLinks };
+  }
+
+  function renderSlideDeckPDF(input, opts = {}) {
+    const safeInput = input && typeof input === "object" ? input : {};
+    const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
+    const groups = (Array.isArray(safeInput.groups) ? safeInput.groups : []).filter(
+      (g) => g && ((Array.isArray(g.quotes) && g.quotes.length) || (Array.isArray(g.takeaways) && g.takeaways.length))
+    );
+    const slotMap = new Map();
+    for (const g of groups) {
+      if (g.slot && g.slot.num != null) slotMap.set(String(g.slot.num), g.slot);
+    }
+    const model = buildSlideDeckModel(safeInput, groups);
+    const scale = 0.75; // 1280x720 -> 960x540 pt exact 16:9 widescreen PDF
+    const pageW = Math.round(SLIDE_W * scale * 100) / 100;
+    const pageH = Math.round(SLIDE_H * scale * 100) / 100;
+
+    const seedBase =
+      opts.seedBase != null
+        ? Number(opts.seedBase)
+        : parseInt(computeContentHash(`${safeInput.title || ""}|slides|${themeName}`).slice(0, 8), 16);
+
+    const pageSpecs = [];
+    for (let i = 0; i < 5; i++) {
+      const b = createCanvasBuilder(themeName, seedBase + i * 97);
+      renderSlideContent(b, i, model, safeInput, groups, slotMap, 0, 0);
+      pageSpecs.push(renderBuilderToPdfPage(b, { pageW, pageH, scale, pad: 0, opts }));
+    }
+
+    const pdf = assembleMultiPagePdf(pageSpecs, {
+      title: safeInput.title || "Seminar Slide Deck",
+      subject: `Seminar Slide Deck (16:9, ${themeName} theme) — Taxonomy PDF Triage`,
+    });
+
     return {
-      bytes,
+      bytes: pdf.bytes,
       widthPt: pageW,
       heightPt: pageH,
+      pageCount: pdf.pageCount,
+      bounds: { width: SLIDE_W, height: SLIDE_H },
+      linkCount: pdf.linkCount,
+      meta: { layout: "slides", theme: themeName, groupCount: groups.length, slideCount: pdf.pageCount },
+    };
+  }
+
+  function renderVisualBookPDF(input, opts = {}) {
+    if (String(opts.layout || "").toLowerCase() === "slides") {
+      return renderSlideDeckPDF(input, opts);
+    }
+    const { builder, bounds, layout, themeName, groups, safeInput } = buildCanvasLayout(input, opts);
+    const pad = Math.max(16, Number(opts.padding) || 40);
+    const canvasW = bounds.width + pad * 2;
+    const canvasH = bounds.height + pad * 2;
+    // Standard 96->72 DPI (0.75 pt/px) clamped strictly within PDF 1.4's 14400 pt page limit
+    const scale = Math.min(0.75, 14000 / Math.max(canvasW, canvasH, 1));
+    const pageW = Math.round(canvasW * scale * 100) / 100;
+    const pageH = Math.round(canvasH * scale * 100) / 100;
+
+    const pageSpec = renderBuilderToPdfPage(builder, { pageW, pageH, scale, pad, opts });
+    const pdf = assembleMultiPagePdf([pageSpec], {
+      title: safeInput.title || "Taxonomy Visual Book",
+      subject: `${layout} layout (${themeName} theme) — Taxonomy PDF Triage`,
+    });
+
+    return {
+      bytes: pdf.bytes,
+      widthPt: pageW,
+      heightPt: pageH,
+      pageCount: 1,
       bounds,
-      linkCount: linkAnnots.length,
+      linkCount: pdf.linkCount,
       meta: { layout, theme: themeName, groupCount: groups.length },
     };
   }
@@ -3468,7 +4928,7 @@
             hex: validHex(slotObj.hex, "#64748B"),
             name: slotObj.name || "Highlighted",
             label: slotObj.label || "",
-            emoji: slotObj.emoji || "🎨",
+            emoji: slotObj.emoji || "●",
           },
           takeaways: [],
           quotes: [],
@@ -3667,6 +5127,8 @@
     renderVisualBookFile,
     renderVisualBoardSVG,
     renderVisualBookPDF,
+    renderSlideDeckPDF,
+    renderSlideDeckMarpMD,
     buildVisualBookFromPlan,
     extractMarkdownHighlightsForOfflineBook,
     matchHexToActiveSlot,

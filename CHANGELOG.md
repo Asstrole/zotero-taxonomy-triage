@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.9.0 — 2026-12-16
+
+- **Universal True-Color Circular Dot Standard & Shared Core Parity (`cmp -s`):**
+  - Synced canonical `triage-core.js` and `visual-book-core.js` byte-for-byte with Obsidian `1.9.0`, standardizing all outputs, Zotero HTML summaries, legends, reports, SVG boards, and PDF Visual Books on exact-hex circular dots (`<span style="color: #HEX;">●</span>` / vector `<circle>`), with backwards-compatible legacy import parsing.
+- **Confirmed Batch Report Fixes, `+ Add to Triage…` Live Queue Picker & Palette Sync Badge:**
+  - Fixed `formatBatchTriageReportMD` & `HTML` Markdown/note `slotCounts` (eliminating `0 | 0%` distributions) and dynamic `PDF(s)` / `note(s)` totals.
+  - Added **`+ Add to Triage…`** live multi-select queue picker next to `🗑️ Clear Triage (Selected)` inside `batch.xhtml` (reusing `source-picker.xhtml`, full parity with Obsidian).
+  - Added a live **Palette Sync Badge** in Preferences & Workspace (`🔗 Inherited from Note-Taker` vs. `⚠️ Custom Override Differs on N Slot(s) [Sync Now]`).
+- **Pre-Flight Estimator, Crash-Safe Checkpointing & Per-Row 9-Color Sparkbars:**
+  - Added live **Pre-Flight Token / Time / Cost Estimator**, crash-safe per-item queue checkpointing (`batch.checkpoint`) with 1-click *Resume N Remaining*, and **per-row 9-color stacked distribution sparkbars** on completed rows.
+- **4 High-ROI New Triage Outputs:**
+  1. **Living Literature Matrix (`.csv`):** 1-click post-batch export with `title`, `citekey`, `year`, `thesis`, `methods`, `findings_count`, `open_gaps`, `lens_alignment`, `reading_tier`, and `audit_health`.
+  2. **PRISMA Screening Scorecard, Auto-Reading-Tier & Optional `#triage-tier-1..3` Parent Tags:** Objective-grounded tier badges (`🔥 T1`, `⚡ T2`, `💤 T3`) with rationale, optional automatic Zotero parent tagging (`#triage-tier-1..3`), report scorecard section, and 1-click vector **PRISMA Screening Summary Card (`.svg`)** export.
+  3. **NotebookLM / Synthesis Anchor Packet (`.md`):** 1-click clean flat Markdown export stripping all HTML/callout chrome while strictly preserving `[p. X | @citekey]` verbatim anchors.
+  4. **4th Visual Topology — `🎞️ Seminar / Committee Slide Deck`:** Paginated 5-slide 16:9 pure-JS vector PDF (`960 × 540 pt`) attached directly to Zotero items, plus the 4th wireframe card inside the interactive hover **Layout Preview Popover**.
+
 ## v1.8.2 — 2026-12-15
 
 - **Opt-In `🔀 Layer Over Manual` (Permit Orthogonal Layering on Manual Highlights):**

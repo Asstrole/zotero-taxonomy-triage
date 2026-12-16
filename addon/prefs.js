@@ -64,7 +64,7 @@ pref("extensions.taxonomy-triage.toolbar.button", true);
 // ── Visual Boards, Shareable PDF Export & Obsidian Bridge ───────────────────
 pref("extensions.taxonomy-triage.visualBoard.svgDefault", false);
 pref("extensions.taxonomy-triage.visualBoard.pdfDefault", true);
-// "bento" | "radial" | "flow"
+// "bento" | "radial" | "flow" | "slides"
 pref("extensions.taxonomy-triage.visualBoard.layout", "bento");
 // "dark" | "light"
 pref("extensions.taxonomy-triage.visualBoard.theme", "dark");
@@ -79,6 +79,8 @@ pref("extensions.taxonomy-triage.note.includeTaxonomyKey", "off");
 pref("extensions.taxonomy-triage.note.includeObjectiveBrief", "off");
 pref("extensions.taxonomy-triage.batch.saveReportNote", true);
 pref("extensions.taxonomy-triage.batch.reportCollection", "📊 Triage Reports");
+pref("extensions.taxonomy-triage.batch.checkpoint", "");
+pref("extensions.taxonomy-triage.batch.writeReadingTierTags", false);
 
 // ── Research Objectives / Project Lenses (Opt-In, Empty By Default) ─────────
 pref("extensions.taxonomy-triage.objectives.json", "[]");

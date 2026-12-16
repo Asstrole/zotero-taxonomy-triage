@@ -226,6 +226,32 @@ window.TaxonomyTriagePrefs = {
     const tax = api?.resolveTaxonomy ? api.resolveTaxonomy() : { source: "built-in", slots: [] };
     const isInherited = tax.source === "taxonomy-notetaker";
 
+    const syncBadge = document.getElementById("tpt-palette-sync-badge");
+    const syncBtn = document.getElementById("tpt-palette-sync-now");
+    if (syncBadge && api?.getPaletteSyncStatus) {
+      const sync = api.getPaletteSyncStatus();
+      syncBadge.textContent = sync.badgeText;
+      syncBadge.style.background =
+        sync.status === "drifted"
+          ? "rgba(245, 158, 11, 0.22)"
+          : sync.status === "inherited" || sync.status === "synced"
+          ? "rgba(34, 197, 94, 0.16)"
+          : "rgba(148, 163, 184, 0.14)";
+      if (syncBtn) {
+        syncBtn.hidden = sync.status !== "drifted";
+        if (!syncBtn._tptBound) {
+          syncBtn._tptBound = true;
+          syncBtn.addEventListener("command", () => {
+            api.syncPaletteFromNoteTaker?.();
+            const srcSel = document.getElementById("tpt-palette-source");
+            if (srcSel) srcSel.value = "auto";
+            this.renderTaxonomyTable();
+            this.setStatus("tpt-palette-status", "Synced palette immediately from Taxonomy Note-Taker.");
+          });
+        }
+      }
+    }
+
     if (noteEl) {
       noteEl.textContent = isInherited
         ? "Inheriting live custom slots from Taxonomy Note-Taker (edit colors/names in Taxonomy Note-Taker settings, or toggle participation below)."

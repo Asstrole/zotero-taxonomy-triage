@@ -105,6 +105,26 @@
     return TriageCore.resolveTaxonomy({ external, own, enabled });
   }
 
+  function getPaletteSyncStatus() {
+    const mode = String(getPref("palette.source", "auto") || "auto");
+    const ntSlots = Zotero.TaxonomyNotetaker || hasCustomTntPrefs() ? readSlotListFromPrefix(TNT_PREF) : null;
+    const tax = resolveTaxonomy();
+    return TriageCore.comparePalettes(tax.slots, ntSlots, { paletteSource: mode });
+  }
+
+  function syncPaletteFromNoteTaker() {
+    if (Zotero.TaxonomyNotetaker || hasCustomTntPrefs()) {
+      const ntSlots = readSlotListFromPrefix(TNT_PREF);
+      for (const s of ntSlots) {
+        setPref(`color.${s.num}.hex`, TriageCore.validHex(s.hex, "#FFD400"));
+        setPref(`color.${s.num}.name`, String(s.name || ""));
+        setPref(`color.${s.num}.label`, String(s.label || ""));
+      }
+    }
+    setPref("palette.source", "auto");
+    return resolveTaxonomy();
+  }
+
   function getResearchProfiles() {
     try {
       const raw = String(getPref("objectives.json", "[]") || "[]");
@@ -1553,6 +1573,7 @@
       includeNoteObjectiveBrief = null,
       synthesisOverride = null,
       llmOverride = null,
+      writeReadingTierTags = null,
       onStatus = null,
       isCancelled = null,
       onRetry = null,
@@ -1675,6 +1696,29 @@
       synthesis,
       activeProfiles,
     });
+    const readingTier = TriageCore.computeReadingTier(plan, {
+      synthesis,
+      activeProfiles,
+      audit: finalAudit,
+      taxonomy,
+    });
+    const shouldWriteTierTags =
+      writeReadingTierTags !== null ? Boolean(writeReadingTierTags) : Boolean(getPref("batch.writeReadingTierTags", false));
+    if (shouldWriteTierTags && parent && typeof parent.addTag === "function") {
+      try {
+        for (const tTag of ["#triage-tier-1", "#triage-tier-2", "#triage-tier-3"]) {
+          if (parent.hasTag?.(tTag) && tTag !== readingTier.zoteroTag) {
+            parent.removeTag(tTag);
+          }
+        }
+        if (readingTier.zoteroTag && !parent.hasTag?.(readingTier.zoteroTag)) {
+          parent.addTag(readingTier.zoteroTag);
+        }
+        await parent.saveTx();
+      } catch (e) {
+        logError(e);
+      }
+    }
 
     const linkFor = (h) => {
       const annKey = annKeyMap.get(h.id) || null;
@@ -1809,6 +1853,21 @@
       await targetNote.saveTx();
     }
 
+    let parentCitekey = "";
+    let parentYear = "";
+    if (parent && typeof parent.getField === "function") {
+      try {
+        parentCitekey = String(parent.getField("citationKey") || "").trim();
+        if (!parentCitekey) {
+          const extra = String(parent.getField("extra") || "");
+          const cm = /^Citation Key:\s*(\S+)/im.exec(extra);
+          if (cm) parentCitekey = cm[1].trim();
+        }
+        const dm = /\b(19|20)\d{2}\b/.exec(String(parent.getField("date") || ""));
+        if (dm) parentYear = dm[0];
+      } catch (_) {}
+    }
+
     if (typeof onStatus === "function") onStatus("Done", 100);
     return {
       createdAnnotations,
@@ -1818,6 +1877,12 @@
       pagesScanned: plan.pagesScanned || 0,
       bySlot: (plan.stats && plan.stats.bySlot) || finalAudit.bySlot || {},
       audit: finalAudit,
+      tier: readingTier,
+      plan,
+      synthesis,
+      citekey: parentCitekey,
+      year: parentYear,
+      citation: (typeof meta !== "undefined" && meta && meta.citation) || "",
       noteID: targetNote ? targetNote.id : null,
       noteKey: targetNote ? targetNote.key : null,
       noteUpdated,
@@ -2241,12 +2306,24 @@
     initialQuery = "",
     onAttachKeys = null,
     modal = false,
+    windowTitle = "",
+    heading = "",
+    targetBadgeText = "",
+    attachedBadgeText = "",
+    attachedNoun = "",
+    itemNoun = "",
   } = {}) {
     const win = parentWin || Zotero.getMainWindow();
     const io = {
       objectiveName: String(objectiveName || ""),
       existingKeys: Array.isArray(existingKeys) ? existingKeys.slice() : [],
       initialQuery: String(initialQuery || ""),
+      windowTitle: String(windowTitle || ""),
+      heading: String(heading || ""),
+      targetBadgeText: String(targetBadgeText || ""),
+      attachedBadgeText: String(attachedBadgeText || ""),
+      attachedNoun: String(attachedNoun || ""),
+      itemNoun: String(itemNoun || ""),
       onSearch: async (q) => searchLibrarySources(q, { limit: 60 }),
       onAttachKeys: async (keys) => (typeof onAttachKeys === "function" ? onAttachKeys(keys) : { added: 0, updated: 0, attachedKeys: [] }),
     };
@@ -2791,6 +2868,7 @@
       "   • Scholarly Bento: Multi-column grid of color-coded cards — great for fast scanning.",
       "   • Concept Hub: Central thesis node with radial spokes — great for theory & conceptual mapping.",
       "   • Research Flow: Left-to-right pipeline (Context → Methods → Findings → Gaps) — great for empirical studies.",
+      "   • Seminar Slide Deck (16:9): Paginated 5-slide committee PDF (Title & Thesis, Framework & Methods, Key Findings, Gaps & Implications, Why It Matters).",
       "",
       "3. EXECUTION CONTROLS",
       "   • Pacing: Pause between consecutive PDFs to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama, 2s+ for Gemini / Claude.",
@@ -2836,6 +2914,8 @@
       subtitle,
       targets,
       taxonomy,
+      getPaletteSyncStatus: () => getPaletteSyncStatus(),
+      onSyncPaletteFromNoteTaker: () => syncPaletteFromNoteTaker(),
       modeHint,
       skipTriagedDefault,
       defaultDelayMs,
@@ -2860,12 +2940,78 @@
         permitLayering: !!getPref("note.permitLayering", false),
       },
       saveReportNoteDefault: getPref("batch.saveReportNote", true) !== false,
+      writeReadingTierTagsDefault: Boolean(getPref("batch.writeReadingTierTags", false)),
       reportCollection: String(getPref("batch.reportCollection", "📊 Triage Reports") || "📊 Triage Reports"),
+      pagesPerChunk: Number(getPref("chunk.pages", 4) || 4),
+      savedCheckpoint: (() => {
+        try {
+          const raw = String(getPref("batch.checkpoint", "") || "").trim();
+          return raw ? JSON.parse(raw) : null;
+        } catch (_) {
+          return null;
+        }
+      })(),
+      onSaveCheckpoint: (cp) => {
+        try {
+          setPref("batch.checkpoint", cp ? JSON.stringify(cp) : "");
+        } catch (_) {}
+      },
+      onResolveCheckpointKeys: async (keys) => {
+        const libID = Zotero.getMainWindow()?.ZoteroPane?.getSelectedLibraryID?.() || Zotero.Libraries.userLibraryID;
+        const items = [];
+        for (const k of Array.isArray(keys) ? keys : []) {
+          try {
+            const it = await Zotero.Items.getByLibraryAndKeyAsync(libID, k);
+            if (it) items.push(it);
+          } catch (_) {}
+        }
+        const pdfs = await resolveTargetPDFs(items);
+        const notes = await resolveTargetNotes(items);
+        return [...pdfs, ...notes];
+      },
+      estimatePreflight: (opts) => TriageCore.estimateBatchPreflight(opts),
       onSaveBatchReportNote: async (reportData) => saveBatchTriageReportNote(reportData),
       onExportBatchReportMD: async (parentWin, reportData) => {
         const md = TriageCore.formatBatchTriageReportMD(reportData);
         const fname = `Triage Report — ${reportData.scopeName || "Batch"} (${reportData.dateISO || new Date().toISOString().slice(0, 10)}).md`;
         return saveTextFileViaPicker(parentWin, fname, md, { title: "Save Full Triage Report (.md)" });
+      },
+      onExportLiteratureMatrix: async (parentWin, reportData) => {
+        const items = Array.isArray(reportData?.items) ? reportData.items.filter((it) => it && it.status === "done") : [];
+        const rows = items.map((it) =>
+          TriageCore.extractLiteratureMatrixRow(it, {
+            taxonomy: reportData?.taxonomy,
+            activeProfiles: reportData?.activeProfiles,
+          })
+        );
+        const csv = TriageCore.formatLiteratureMatrixCSV(rows, { delimiter: "," });
+        const fname = `Literature Matrix — ${reportData?.scopeName || "Batch"} (${reportData?.dateISO || new Date().toISOString().slice(0, 10)}).csv`;
+        return saveTextFileViaPicker(parentWin, fname, csv, { title: "Save Living Literature Matrix (.csv)" });
+      },
+      onExportPrismaSvg: async (parentWin, reportData) => {
+        const stats = TriageCore.summarizePrismaScreening(reportData?.items || []);
+        const svgRes = TriageCore.renderPrismaFlowSVG(stats, {
+          theme: reportData?.theme || "dark",
+          title: "PRISMA Screening Summary",
+          scopeName: reportData?.scopeName || "Batch",
+          dateISO: reportData?.dateISO || new Date().toISOString().slice(0, 10),
+        });
+        const fname = `PRISMA Summary — ${reportData?.scopeName || "Batch"} (${reportData?.dateISO || new Date().toISOString().slice(0, 10)}).svg`;
+        return saveTextFileViaPicker(parentWin, fname, svgRes.svg, { title: "Save PRISMA Screening Summary Card (.svg)" });
+      },
+      onExportNotebookLMPacket: async (parentWin, reportData) => {
+        const items = Array.isArray(reportData?.items) ? reportData.items.filter((it) => it && it.status === "done") : [];
+        const hasLens = items.some((it) => {
+          const list = it.synthesis?.projectConnectionsList || it.plan?.projectConnectionsList || [];
+          return list.some((blk) => Array.isArray(blk.items) && blk.items.length);
+        });
+        const md = TriageCore.formatNotebookLMPacketMD(items, reportData?.taxonomy, {
+          groupBy: hasLens ? "lens" : "slot",
+          scopeName: reportData?.scopeName || "Synthesis Batch",
+          dateISO: reportData?.dateISO || new Date().toISOString().slice(0, 10),
+        });
+        const fname = `NotebookLM Packet — ${reportData?.scopeName || "Batch"} (${reportData?.dateISO || new Date().toISOString().slice(0, 10)}).md`;
+        return saveTextFileViaPicker(parentWin, fname, md, { title: "Save NotebookLM Synthesis Anchor Packet (.md)" });
       },
       onShowAuditDetails: (parentWin, itemTitle, auditText) => {
         Services.prompt.alert(parentWin || win, `Self-Audit Health — ${itemTitle}`, auditText);
@@ -2883,6 +3029,40 @@
         }),
       onResolveDroppedTargets: async ({ itemIDs, collectionIDs }) =>
         resolveDroppedZoteroPDFs({ itemIDs, collectionIDs }),
+      onOpenAddToQueuePicker: (parentWin, existingKeys, onAddedTargets) => {
+        const libID = Zotero.getMainWindow()?.ZoteroPane?.getSelectedLibraryID?.() || Zotero.Libraries.userLibraryID;
+        return openContextSourcePicker({
+          parentWin,
+          existingKeys,
+          windowTitle: "Add PDFs & Notes to Triage Queue — Taxonomy PDF Triage",
+          heading: "➕ Add PDFs & Notes to Triage Queue",
+          targetBadgeText: "Triage Queue",
+          attachedBadgeText: "✓ In Queue",
+          attachedNoun: "in queue",
+          itemNoun: "item",
+          modal: false,
+          onAttachKeys: async (keys) => {
+            const items = [];
+            for (const key of keys || []) {
+              try {
+                const it = await Zotero.Items.getByLibraryAndKeyAsync(libID, key);
+                if (it) items.push(it);
+              } catch (_) {}
+            }
+            const pdfTargets = await resolveTargetPDFs(items);
+            const noteTargets = await resolveTargetNotes(items);
+            const resolved = [...pdfTargets, ...noteTargets];
+            const res = typeof onAddedTargets === "function" ? onAddedTargets(resolved) : { added: resolved.length };
+            const attachedKeys = [];
+            for (const t of resolved) {
+              if (t.att?.key) attachedKeys.push(t.att.key);
+              if (t.parent?.key) attachedKeys.push(t.parent.key);
+              if (t.note?.key) attachedKeys.push(t.note.key);
+            }
+            return { added: Number(res?.added || 0), updated: 0, attachedKeys };
+          },
+        });
+      },
       onSingleInteractivePreview:
         targets.length === 1 && targets[0] && targets[0].att
           ? (parentWin) => {
@@ -2937,6 +3117,7 @@
           theme,
           includeVisualTaxonomyKey,
           includeVisualObjectiveBrief,
+          writeReadingTierTags,
           profileIds,
           isCancelled,
           onProgress,
@@ -2948,6 +3129,7 @@
         if (theme) setPref("visualBoard.theme", theme);
         if (typeof includeVisualTaxonomyKey === "boolean") setPref("visualBoard.includeTaxonomyKey", includeVisualTaxonomyKey);
         if (typeof includeVisualObjectiveBrief === "boolean") setPref("visualBoard.includeObjectiveBrief", includeVisualObjectiveBrief);
+        if (typeof writeReadingTierTags === "boolean") setPref("batch.writeReadingTierTags", writeReadingTierTags);
         if (runOpts.noteStyle) setPref("note.style", runOpts.noteStyle);
         if (runOpts.noteLayeredMode) setPref("note.layeredMode", runOpts.noteLayeredMode);
         if (runOpts.noteDensity) setPref("note.density", runOpts.noteDensity);
@@ -3021,6 +3203,7 @@
             theme,
             includeVisualTaxonomyKey,
             includeVisualObjectiveBrief,
+            writeReadingTierTags,
             profileIds,
             llmOverride,
             synthesisOverride,
@@ -3096,6 +3279,7 @@
           theme,
           includeVisualTaxonomyKey,
           includeVisualObjectiveBrief,
+          writeReadingTierTags,
           profileIds,
           llmOverride,
           synthesisOverride,
@@ -3862,6 +4046,8 @@
       TriageCore,
       VisualBookCore,
       resolveTaxonomy,
+      getPaletteSyncStatus,
+      syncPaletteFromNoteTaker,
       exportPaletteJSON,
       importPaletteJSON,
       getResearchProfiles,

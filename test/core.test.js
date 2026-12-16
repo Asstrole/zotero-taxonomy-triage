@@ -335,7 +335,7 @@ describe("triage-core", () => {
     });
     assert.ok(md.includes(core.SUMMARY_START));
     assert.ok(md.includes(core.SUMMARY_END));
-    assert.ok(md.includes("> [!tnt-4]+ 🟢 Green — Results, Findings, Assertions, Outcomes, Effects (1)"));
+    assert.ok(md.includes('> [!tnt-4]+ <span style="color: #5FB236;">●</span> Green — Results, Findings, Assertions, Outcomes, Effects (1)'));
     assert.ok(md.includes("[[study.pdf#page=1|p. 101]]"));
 
     const doc = "# Notes\n\n" + md + "\n\nTail";
@@ -462,7 +462,7 @@ describe("triage-core", () => {
       tax,
       { title: "Test", provider: "openai", model: "qwen2.5:7b", dateISO: "2026-12-13" }
     );
-    assert.ok(html.includes('<blockquote><h2><span style="background-color: #5fb23630"><span style="color: #5FB236">'));
+    assert.ok(html.includes('<blockquote><h2><span style="background-color: #5fb23630"><span style="color: #5FB236;">●</span> <span style="color: #5FB236">'));
     assert.ok(html.includes("</ul></blockquote>"));
 
     const ollamaOpts = core.effectiveChunkOpts(
@@ -1224,5 +1224,163 @@ describe("triage-core", () => {
     // 4. Lossless rollback restores EXACT original manual highlights!
     assert.equal(core.stripAIMarkdownHighlights(resLayer.text), note, "Stripping layered AI spans must leave manual highlights 100% identical");
     assert.equal(core.stripAIMarkdownHighlights(resTextInColor.text), note, "Stripping orthogonal AI underlines must restore exact original note");
+  });
+
+  it("v1.9.0 true-color dots, fixed Markdown batch slotCounts, palette drift, preflight, Literature Matrix (.csv/.tsv/.base + FM), PRISMA Scorecard/SVG, and NotebookLM packet", () => {
+    const tax = core.resolveTaxonomy();
+
+    // 1. True-color dot standard & zero 🌸 in defaults/outputs
+    for (const s of core.DEFAULT_SLOTS) {
+      assert.equal(s.emoji, "●");
+      assert.ok(!String(s.emoji).includes("🌸"));
+    }
+    assert.equal(core.formatSlotDotHTML("#E56EEE"), '<span style="color: #E56EEE;">●</span>');
+    assert.ok(core.formatSlotDotHTML("#FFFFFF").includes('class="tnt-dot-glyph"'));
+    assert.equal(core.formatSlotDotHTML("#FFFFFF", { includeClass: false }), '<span style="color: #FFFFFF;">●</span>');
+    assert.equal(core.nearestEmoji("#E56EEE"), "●");
+
+    // Backwards-compatible import of legacy 🌸 codebook
+    const legacyParsed = core.parseTaxonomyCodebookMD(
+      "| Slot | Color | Meaning |\n| :---: | :--- | :--- |\n| `7` | 🌸 **Bright Magenta** (`#E56EEE`) | Future Gaps |"
+    );
+    assert.equal(legacyParsed.slots[0].hex, "#E56EEE");
+    assert.equal(legacyParsed.slots[0].label, "Future Gaps");
+
+    // 2. Fixed Markdown inline-only batch report slotCounts & dynamic PDF(s)/note(s) totals
+    const mdOnlyReport = core.formatBatchTriageReportMD({
+      scopeName: "Literature Notes Batch",
+      dateISO: "2026-12-16",
+      provider: "gemini",
+      model: "gemini-3.8-flash",
+      mode: "inline-only",
+      taxonomy: tax,
+      items: [
+        { title: "Note A", kind: "note", status: "done", pagesScanned: 2, verified: 3, skipped: 0, bySlot: { "1": 2, "7": 1 } },
+        { title: "Note B", kind: "note", status: "done", pagesScanned: 1, verified: 2, skipped: 1, slotCounts: { "4": 2 } },
+      ],
+    });
+    assert.ok(mdOnlyReport.includes("2 note(s)"), "Markdown-only batch must format totals as '2 note(s)' instead of 'PDFs'");
+    assert.ok(!mdOnlyReport.includes("2 PDF(s)"), "Must not hardcode PDFs for note-only batch");
+    assert.ok(mdOnlyReport.includes("## 2. Per-Note Self-Audit & Coverage Summary"));
+    assert.ok(mdOnlyReport.includes('| `1` | <span style="color: #FFD400;">●</span> Yellow | 2 | 40% |'));
+    assert.ok(mdOnlyReport.includes('| `4` | <span style="color: #5FB236;">●</span> Green | 2 | 40% |'));
+    assert.ok(mdOnlyReport.includes('| `7` | <span style="color: #E56EEE;">●</span> Bright Magenta | 1 | 20% |'));
+    assert.ok(!mdOnlyReport.includes("🌸"), "Batch report MD must never emit 🌸");
+
+    const mixedHtml = core.formatBatchTriageReportHTML({
+      scopeName: "Mixed Corpus",
+      dateISO: "2026-12-16",
+      mode: "summary+visuals",
+      taxonomy: tax,
+      items: [
+        { title: "Paper 1", kind: "pdf", status: "done", verified: 4, skipped: 0, bySlot: { "4": 4 } },
+        { title: "Note 1", kind: "note", status: "done", verified: 2, skipped: 0, bySlot: { "7": 2 } },
+      ],
+    });
+    assert.ok(mixedHtml.includes("1 PDF(s) · 1 note(s)"), "Mixed batch HTML must report both PDFs and notes");
+    assert.ok(mixedHtml.includes('<span style="color: #E56EEE;">●</span>'), "Zotero HTML must use true-color dot spans");
+    assert.ok(!mixedHtml.includes("🌸"));
+
+    // 3. Palette drift comparison & Pre-Flight estimator
+    const altSlots = tax.slots.map((s) => (s.num === "7" ? { ...s, hex: "#FF00AA", label: "Changed Gap" } : s));
+    const inherited = core.comparePalettes(tax.slots, altSlots, { paletteSource: "auto" });
+    assert.equal(inherited.inSync, true);
+    const diff = core.comparePalettes(altSlots, tax.slots, { paletteSource: "own" });
+    assert.equal(diff.inSync, false);
+    assert.equal(diff.diffCount, 1);
+    assert.equal(diff.diffs[0].num, "7");
+    const pf = core.estimateBatchPreflight({ itemCount: 5, pdfCount: 5, totalBytes: 5 * 850000, provider: "gemini", model: "gemini-3.8-flash" });
+    assert.ok(pf.estTotalTokens > 0 && pf.estSeconds > 0 && pf.summaryText.includes("Pre-flight:"));
+
+    // 4. PRISMA Screening Scorecard, Auto-Reading-Tier & Vector PRISMA SVG
+    const activeProfiles = [
+      { id: "p1", name: "Digital Authenticity", enabled: true, objective: "Trace provenance cues", lenses: ["Provenance", "Intent"] },
+    ];
+    const planHigh = {
+      highlights: [
+        { id: "h1", slot: "4", pageLabel: "12", text: "Empirical cohort finding showed strong provenance weighting.", reason: "Main result" },
+        { id: "h2", slot: "4", pageLabel: "13", text: "Second finding confirmed stability across viewers.", reason: "Replication" },
+        { id: "h3", slot: "6", pageLabel: "9", text: "Mixed-method think-aloud elicitation protocol with 42 participants.", reason: "Method" },
+        { id: "h4", slot: "7", pageLabel: "21", text: "Longitudinal platform migration remains an unexplored gap.", reason: "Gap" },
+        { id: "h5", slot: "1", pageLabel: "2", text: "Core claim on relational legitimacy.", reason: "Claim" },
+        { id: "h6", slot: "5", pageLabel: "5", text: "Grounded in socio-material boundary object theory.", reason: "Theory" },
+      ],
+      takeaways: [
+        { slot: "6", text: "Think-aloud interviews (N=42).", highlightIds: ["h3"] },
+        { slot: "7", text: "Longitudinal custody changes unstudied.", highlightIds: ["h4"] },
+      ],
+      skipped: [],
+    };
+    const synthHigh = {
+      thesis: "Provenance records operate as relational authenticating cues.",
+      projectConnectionsList: [
+        {
+          profileId: "p1",
+          projectTitle: "Digital Authenticity",
+          color: "#0D9488",
+          items: [
+            { lens: "Provenance", text: "Directly anchors provenance weighting.", highlightIds: ["h1", "h2"] },
+            { lens: "Intent", text: "Links relational legitimacy to artistic intent.", highlightIds: ["h5"] },
+          ],
+        },
+      ],
+    };
+    const tier1 = core.computeReadingTier(planHigh, { synthesis: synthHigh, activeProfiles, taxonomy: tax });
+    assert.equal(tier1.tier, 1);
+    assert.equal(tier1.zoteroTag, "#triage-tier-1");
+    assert.ok(tier1.label.includes("Tier 1 Full Read"));
+
+    const tier3 = core.computeReadingTier({ highlights: [{ id: "x1", slot: "1", pageLabel: "1", text: "Minor passing mention." }], skipped: [] }, { activeProfiles, taxonomy: tax });
+    assert.equal(tier3.tier, 3);
+    assert.equal(tier3.zoteroTag, "#triage-tier-3");
+
+    const batchItems = [
+      { title: 'Study, "Alpha"', citekey: "alpha2025", year: "2025", status: "done", plan: planHigh, synthesis: synthHigh, tier: tier1, audit: { summaryBadge: "✅ Healthy · 90% cov · 5 slots" } },
+      { title: "Study Beta", citekey: "beta2024", year: "2024", status: "done", plan: { highlights: [{ id: "b1", slot: "1", pageLabel: "4", text: "Brief note." }], skipped: [] }, tier: tier3, audit: { summaryBadge: "⚠️ 1 check" } },
+      { title: "Scanned PDF", status: "skipped" },
+    ];
+    const prismaStats = core.summarizePrismaScreening(batchItems);
+    assert.deepEqual({ identified: prismaStats.identified, screened: prismaStats.screened, tier1: prismaStats.tier1, tier3: prismaStats.tier3, skipped: prismaStats.skipped }, { identified: 3, screened: 2, tier1: 1, tier3: 1, skipped: 1 });
+    const prismaSvg = core.renderPrismaFlowSVG(prismaStats, { theme: "dark", scopeName: "Test Batch", dateISO: "2026-12-16" });
+    assert.ok(prismaSvg.svg.startsWith("<?xml") && prismaSvg.svg.includes("PRISMA Screening Summary") && prismaSvg.svg.includes("#triage-tier-1"));
+
+    // 5. Living Literature Matrix (.csv, .tsv, Obsidian .base, non-destructive YAML frontmatter hydration)
+    const rows = batchItems.filter((i) => i.status === "done").map((it) => core.extractLiteratureMatrixRow(it, { taxonomy: tax, activeProfiles }));
+    assert.equal(rows[0].citekey, "alpha2025");
+    assert.equal(rows[0].year, "2025");
+    assert.equal(rows[0].findings_count, 2);
+    assert.ok(rows[0].methods.includes("Think-aloud interviews"));
+    assert.ok(rows[0].open_gaps.includes("Longitudinal"));
+    assert.ok(rows[0].lens_alignment.includes("Provenance (2)"));
+    assert.ok(rows[0].reading_tier.includes("Tier 1"));
+
+    const csv = core.formatLiteratureMatrixCSV(rows, { delimiter: "," });
+    assert.ok(csv.startsWith("title,citekey,year,thesis,methods,findings_count,open_gaps,lens_alignment,reading_tier,audit_health\n"));
+    assert.ok(csv.includes('"Study, ""Alpha"""'), "RFC-4180 CSV must quote & double-escape commas and quotes");
+    const tsv = core.formatLiteratureMatrixCSV(rows, { delimiter: "\t" });
+    assert.ok(tsv.split("\n")[0].includes("title\tcitekey\tyear"));
+
+    const baseYaml = core.formatObsidianLiteratureBase({ scopeName: "Dissertation Matrix", dateISO: "2026-12-16" });
+    assert.ok(baseYaml.includes("views:") && baseYaml.includes("tpt_reading_tier") && baseYaml.includes("Tier 1 Full Read Queue"));
+
+    const existingNote = "---\ntitle: Original\ntags:\n  - lit\ntpt_reading_tier: old\n---\n\nBody text.\n";
+    const hydrated = core.upsertFrontmatterProperties(existingNote, { tpt_reading_tier: tier1.label, tpt_findings_count: 2, citekey: "alpha2025" });
+    assert.ok(hydrated.includes("title: Original") && hydrated.includes("  - lit"), "Existing frontmatter keys & arrays preserved");
+    assert.ok(hydrated.includes(`tpt_reading_tier: "${tier1.label}"`) && !hydrated.includes("tpt_reading_tier: old"), "Existing key updated in place");
+    assert.ok(hydrated.includes("tpt_findings_count: 2") && hydrated.includes('citekey: "alpha2025"'));
+    const prepended = core.upsertFrontmatterProperties("# Plain Note\nBody", { tpt_reading_tier: tier1.label });
+    assert.ok(prepended.startsWith("---\ntpt_reading_tier:"));
+
+    // 6. NotebookLM Synthesis Anchor Packet (strict [p. X | @citekey] anchors, zero UI callout/HTML chrome)
+    const nlmLens = core.formatNotebookLMPacketMD(batchItems, tax, { groupBy: "lens", scopeName: "Test Synthesis", dateISO: "2026-12-16" });
+    assert.ok(nlmLens.includes("## Objective: Digital Authenticity"));
+    assert.ok(nlmLens.includes("### Lens: Provenance"));
+    assert.ok(nlmLens.includes("[p. 12 | @alpha2025]"), "Verbatim quote must carry exact [p. X | @citekey] anchor");
+    assert.ok(nlmLens.includes("[p. 21 | @alpha2025]"), "Unmapped slot passages must also be retained with anchors");
+    assert.ok(!nlmLens.includes("> [!tnt-"), "NotebookLM packet must strip Obsidian callout chrome");
+    assert.ok(!/<span|<mark/i.test(nlmLens), "NotebookLM packet must strip HTML span/mark tags");
+
+    const nlmSlot = core.formatNotebookLMPacketMD(batchItems, tax, { groupBy: "slot", scopeName: "Test Synthesis", dateISO: "2026-12-16" });
+    assert.ok(nlmSlot.includes("## Slot 4: Green") && nlmSlot.includes("[p. 12 | @alpha2025]"));
   });
 });

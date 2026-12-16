@@ -56,7 +56,8 @@ window.TaxonomyTriageSourcePicker = (function () {
     if (!node) return;
     const q = String(el("tpt-picker-query")?.value || "").trim();
     const selBit = selectedKeys.size > 0 ? ` · ${selectedKeys.size} selected` : "";
-    const attBit = attachedKeys.size > 0 ? ` · ${attachedKeys.size} attached` : "";
+    const attWord = io?.attachedNoun || "attached";
+    const attBit = attachedKeys.size > 0 ? ` · ${attachedKeys.size} ${attWord}` : "";
     node.textContent = q
       ? `${visibleHits.length} match${visibleHits.length === 1 ? "" : "es"}${selBit}${attBit}`
       : `${visibleHits.length} selected & recent item${visibleHits.length === 1 ? "" : "s"}${selBit}${attBit}`;
@@ -148,7 +149,7 @@ window.TaxonomyTriageSourcePicker = (function () {
       if (isAttached) {
         const attBadge = document.createElementNS(NS, "span");
         attBadge.className = "tpt-pick-badge tpt-badge-attached";
-        attBadge.textContent = "✓ Attached";
+        attBadge.textContent = io?.attachedBadgeText || "✓ Attached";
         row.appendChild(attBadge);
       }
 
@@ -240,13 +241,20 @@ window.TaxonomyTriageSourcePicker = (function () {
       for (const k of unique) selectedKeys.delete(k);
       renderList();
 
-      const targetName = io?.objectiveName ? `"${io.objectiveName}"` : "objective";
+      const targetName = io?.targetBadgeText
+        ? io.targetBadgeText
+        : io?.objectiveName
+        ? `"${io.objectiveName}"`
+        : "objective";
+      const noun = io?.itemNoun || "source";
       if (addedCount > 0 && updatedCount > 0) {
-        setStatus(`✅ Added ${addedCount} new and refreshed ${updatedCount} existing source(s) on ${targetName}. Keep searching or click Done.`);
+        setStatus(`✅ Added ${addedCount} new and refreshed ${updatedCount} existing ${noun}(s) on ${targetName}. Keep searching or click Done.`);
       } else if (addedCount > 0) {
-        setStatus(`✅ Added ${addedCount} source${addedCount === 1 ? "" : "s"} to ${targetName}. Keep searching to add more or click Done.`);
+        setStatus(`✅ Added ${addedCount} ${noun}${addedCount === 1 ? "" : "s"} to ${targetName}. Keep searching to add more or click Done.`);
       } else if (updatedCount > 0) {
-        setStatus(`✅ Refreshed ${updatedCount} already-attached source${updatedCount === 1 ? "" : "s"} on ${targetName}.`);
+        setStatus(`✅ Refreshed ${updatedCount} already-present ${noun}${updatedCount === 1 ? "" : "s"} on ${targetName}.`);
+      } else {
+        setStatus(`No new ${noun}s were added (already present or no PDF/note attached).`);
       }
 
       if (closeAfter) {
@@ -269,9 +277,18 @@ window.TaxonomyTriageSourcePicker = (function () {
     attachedKeys = new Set(Array.isArray(io.existingKeys) ? io.existingKeys.filter(Boolean) : []);
     selectedKeys = new Set();
 
+    if (io.windowTitle) {
+      try { document.title = String(io.windowTitle); } catch (_) {}
+    }
+    const headingEl = el("tpt-picker-heading");
+    if (headingEl && io.heading) headingEl.textContent = String(io.heading);
+
     const targetBadge = el("tpt-picker-target-badge");
     if (targetBadge) {
-      if (io.objectiveName) {
+      if (io.targetBadgeText) {
+        targetBadge.textContent = String(io.targetBadgeText);
+        targetBadge.hidden = false;
+      } else if (io.objectiveName) {
         targetBadge.textContent = `Objective: ${io.objectiveName}`;
         targetBadge.hidden = false;
       } else {

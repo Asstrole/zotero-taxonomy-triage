@@ -151,7 +151,7 @@ function makeRichFixtureInput() {
         ],
       },
       {
-        slot: { num: "7", hex: "#E56EEE", name: "Open Questions", label: "Future directions and research gaps", emoji: "🌸" },
+        slot: { num: "7", hex: "#E56EEE", name: "Open Questions", label: "Future directions and research gaps", emoji: "●" },
         takeaways: [],
         quotes: [
           {
@@ -837,6 +837,52 @@ describe("pure-JS vector SVG & self-contained PDF 1.4 Visual Book renderers", ()
         const pdfOut = vb.renderVisualBookPDF(richInput, { layout, theme });
         assert.ok(pdfOut.bytes instanceof Uint8Array && pdfOut.bytes.length > 2000);
       }
+    }
+  });
+
+  it("v1.9.0 4th Visual Topology: renders paginated 5-slide 16:9 Seminar Slide Deck PDF, SVG storyboard, Excalidraw & Marp .md", () => {
+    const input = makeRichFixtureInput();
+    input.citekey = "sample2025";
+    input.readingTier = { tier: 1, label: "🔥 Tier 1 Full Read", shortLabel: "Tier 1" };
+
+    for (const theme of ["dark", "light"]) {
+      const pdf = vb.renderVisualBookPDF(input, { layout: "slides", theme });
+      assert.ok(pdf.bytes instanceof Uint8Array && pdf.bytes.length > 4000, `${theme}: Slide deck PDF must be non-trivial`);
+      assert.equal(pdf.pageCount, 5, `${theme}: Slide deck must have exactly 5 pages`);
+      assert.equal(pdf.widthPt, 960, `${theme}: 16:9 widthPt must be 960 pt`);
+      assert.equal(pdf.heightPt, 540, `${theme}: 16:9 heightPt must be 540 pt`);
+
+      const pdfStr = Buffer.from(pdf.bytes).toString("latin1");
+      assert.ok(pdfStr.startsWith("%PDF-1.4\n"), "Valid PDF 1.4 header");
+      assert.ok(pdfStr.includes("/Count 5"), "Pages dict must declare /Count 5");
+      assert.ok(pdfStr.includes("/MediaBox [0 0 960 540]"), "Every slide must declare exact 16:9 MediaBox");
+      assert.ok(pdfStr.includes("Title & Core Thesis"));
+      assert.ok(pdfStr.includes("Framework & Methods"));
+      assert.ok(pdfStr.includes("Key Findings"));
+      assert.ok(pdfStr.includes("Gaps & Implications"));
+      assert.ok(pdfStr.includes("Why It Matters"));
+      assert.ok(!pdfStr.includes("🌸"), "PDF stream must contain zero flower emojis");
+
+      // Verify exact byte-offset xref integrity
+      const startxrefMatch = /startxref\n(\d+)\n%%EOF/.exec(pdfStr);
+      assert.ok(startxrefMatch, "startxref must be present");
+      const xrefPos = Number(startxrefMatch[1]);
+      assert.equal(pdfStr.slice(xrefPos, xrefPos + 4), "xref", "startxref offset must land on exact 'xref' byte");
+
+      // Storyboard SVG & Excalidraw support for layout="slides"
+      const svgOut = vb.renderVisualBoardSVG(input, { layout: "slides", theme });
+      assert.ok(svgOut.svg.includes("<circle ") && svgOut.svg.includes("Title &amp; Core Thesis") && !svgOut.svg.includes("🌸"));
+      const excOut = vb.renderVisualBookFile(input, { layout: "slides", theme });
+      assert.equal(excOut.meta.layout, "slides");
+      assert.ok(excOut.topLevelCards.filter((c) => c.kind === "slide").length === 5);
+
+      // Marp / Obsidian Slides Markdown export
+      const marp = vb.renderSlideDeckMarpMD(input, { theme });
+      assert.equal(marp.slideCount, 5);
+      assert.ok(marp.markdown.includes("marp: true") && marp.markdown.includes("size: 16:9"));
+      assert.ok(marp.markdown.includes("## Framework & Methods") && marp.markdown.includes("## Why It Matters"));
+      assert.ok(marp.markdown.includes('<span style="color: #'), "Marp deck must emit true-color circular dot spans");
+      assert.ok(!marp.markdown.includes("🌸"), "Marp deck must contain zero flower emojis");
     }
   });
 });
