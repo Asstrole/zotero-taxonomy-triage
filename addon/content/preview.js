@@ -136,6 +136,7 @@ window.TaxonomyTriagePreview = {
     const chkSvg = document.getElementById("tpt-chk-svg");
     const chkHtmlBrief = document.getElementById("tpt-chk-html-brief");
     const chkDefenseQA = document.getElementById("tpt-chk-defense-qa");
+    const chkRefiQda = document.getElementById("tpt-chk-refi-qda");
     const chkVisKey = document.getElementById("tpt-chk-vis-key");
     const chkVisBrief = document.getElementById("tpt-chk-vis-brief");
     const selLayout = document.getElementById("tpt-sel-layout");
@@ -179,6 +180,7 @@ window.TaxonomyTriagePreview = {
     if (chkSvg) chkSvg.checked = Boolean(vbOpts.svgDefault);
     if (chkHtmlBrief) chkHtmlBrief.checked = Boolean(vbOpts.htmlBriefDefault);
     if (chkDefenseQA) chkDefenseQA.checked = Boolean(vbOpts.defenseQADefault);
+    if (chkRefiQda) chkRefiQda.checked = Boolean(vbOpts.refiQdaDefault);
     if (chkVisKey) chkVisKey.checked = Boolean(vbOpts.includeTaxonomyKey);
     if (chkVisBrief) chkVisBrief.checked = Boolean(vbOpts.includeObjectiveBrief);
     if (selLayout && vbOpts.layout) setMenuValue(selLayout, vbOpts.layout);
@@ -290,6 +292,7 @@ window.TaxonomyTriagePreview = {
         attachSvg: chkSvg ? chkSvg.checked : false,
         attachHtmlBrief: chkHtmlBrief ? chkHtmlBrief.checked : false,
         attachDefenseQA: chkDefenseQA ? chkDefenseQA.checked : false,
+        exportRefiQda: chkRefiQda ? chkRefiQda.checked : false,
         includeVisualTaxonomyKey: chkVisKey ? chkVisKey.checked : false,
         includeVisualObjectiveBrief: chkVisBrief ? chkVisBrief.checked : false,
         layout: (selLayout && (selLayout.value || selLayout.getAttribute?.("value"))) || "bento",
@@ -299,6 +302,25 @@ window.TaxonomyTriagePreview = {
       };
       window.close();
     };
+
+    const btnExportRefiQda = document.getElementById("tpt-btn-export-refi-qda");
+    if (btnExportRefiQda) {
+      btnExportRefiQda.disabled = verifiedCount === 0 || typeof io.onExportRefiQdaNow !== "function";
+      btnExportRefiQda.addEventListener("click", async () => {
+        if (typeof io.onExportRefiQdaNow !== "function") return;
+        btnExportRefiQda.disabled = true;
+        try {
+          await io.onExportRefiQdaNow(window, {
+            slots: [...selected],
+            profileIds: [...selectedProfileIds].filter(Boolean),
+          });
+        } catch (e) {
+          try { window.alert(`REFI-QDA export failed: ${e.message || e}`); } catch (_) {}
+        } finally {
+          btnExportRefiQda.disabled = verifiedCount === 0;
+        }
+      });
+    }
 
     const btnCancel = document.getElementById("tpt-btn-cancel");
     const btnSummary = document.getElementById("tpt-btn-summary");

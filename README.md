@@ -1,11 +1,11 @@
-<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Zotero 7+ (<code>v1.11.0</code>)</h1>
+<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Zotero 7+ (<code>v1.12.0</code>)</h1>
 
 Optional, **verbatim-grounded AI first-pass PDF & Zotero Note highlighter**, **colored visual summary note builder**, **5-pack Curated Discipline Methodology gallery**, and **standalone pure-vector Visual Board (`.svg`) & Shareable PDF Visual Book + 16:9 Seminar Slide Deck (`.pdf`) generator** for Zotero 7+ (zero Obsidian required). Reads your live custom color taxonomy from **[Taxonomy Note-Taker](https://github.com/Asstrole/zotero-taxonomy-notetaker)** (or uses a built-in 9-slot scholarly palette), verifies every proposed quote word-for-word against PDF.js text-layer coordinates, supports opt-in **Research Objectives / Project Lenses**, attaches standalone `.pdf` and/or `.svg` Visual Books directly to your Zotero items, includes an **in-app 60-Second Zero-Download Live Playground (`🧪`)**, builds **100% Offline Visual Boards from existing PDF annotations**, and optionally launches **1-click Obsidian Excalidraw Visual Books**.
 
 > **Asstrole Researcher Suite (4-Layer Local-First Architecture):**
 > - **Layer 0 · [ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge):** Unified Zotero 7 ⇄ Obsidian split-pane PDF & note bridge.
 > - **Layer 1 · [Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker) & [for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker):** Keyboard-first semantic note palette (`Alt+1..9`), customizable swatches & tools, note fonts (`F`), 60-Second Playground, and colored summary cards (`v1.10.0`).
-> - **Layer 2 · [Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage):** Byte-identical verbatim-grounded AI triage & Visual Book engine (`triage-core.js` + `visual-book-core.js`) with native Excalidraw + Shareable PDF Visual Books (`v1.11.0`).
+> - **Layer 2 · [Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book & REFI-QDA `.qdpx` engine (`triage-core.js` + `visual-book-core.js`) with native Excalidraw + Shareable PDF Visual Books (`v1.12.0`).
 > - **Layer 3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, and 5-Zone Panoramic Murals (`v1.1.0`), directly harvesting Zotero 7 collections via `http://localhost:23119`.
 
 ![Researcher Suite 4-Layer Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
@@ -25,7 +25,20 @@ Optional, **verbatim-grounded AI first-pass PDF & Zotero Note highlighter**, **c
 
 ---
 
-## What's New in `v1.11.0` (Standalone Interactive Advisor HTML Briefs & Grounded Defense / Viva Prep Q&A Decks)
+## What's New in `v1.12.0` (Bidirectional REFI-QDA `.qdpx` / `.qdc` & Qualitative Coded-Excerpt `.csv` Bridge)
+
+- **🔬 Bidirectional REFI-QDA 1.0 Project Export (`.qdpx`) & Codebook Export (`.qdc`):**
+  - Export triaged Zotero PDFs and Notes directly into standards-compliant **REFI-QDA 1.0 (`.qdpx`)** archives (`xmlns="urn:QDA-XML:project:1.0"`) for institutional CAQDAS tools (**NVivo, ATLAS.ti, MAXQDA, and Taguette**) — packaged via a zero-dependency **pure-JS CRC-32 ZIP writer/reader** right inside byte-identical `triage-core.js`!
+  - **Codebook & Lenses (`<CodeBook><Codes>`):** Maps every active Taxonomy Slot (`1..9`) plus optional Research Objective lenses into `<Code guid="..." name="..." isCodable="true" color="#HEX">` entries with `<Description>` populated from each slot's semantic rubric.
+  - **Exact PDF Coordinates, Verbatim Offsets & Zotero Provenance:** Emits `<PDFSource>` + `<PDFSelection page="..." firstX="..." firstY="..." secondX="..." secondY="...">` directly from verified PDF.js `rects` alongside a companion `<TextSource>` verbatim transcript (so tools without PDF-rect support still import 100% of coded passages!), plus `<TextSource>` + `<PlainTextSelection startPosition="..." endPosition="...">` for triaged Zotero Notes, with `[AI]` / manual rationales and `zotero://` deep links preserved via `<NoteRef>`.
+- **📊 Qualitative Coded-Excerpt Table Exporter (`.csv` / `.tsv`):**
+  - Exports a strict RFC-4180 flat table (`Source_Title, Citekey, Year, Page, Slot_Num, Slot_Name, Slot_Hex, Code_Origin, Verbatim_Excerpt, Rationale_or_Memo, Provenance_URI`) via native file picker from both the **Batch Triage Workspace** and **Single-Paper Preview Dialog** — ready for R, SPSS, Excel, or reflexive thematic analysis.
+- **📂 Import Colleague `.qdc` / `.qdpx` Codebooks Into Taxonomy Palette:**
+  - Upgraded **Preferences → `📂 Import Shared Taxonomy (.md / .qdc / .qdpx)…`** to read colleague `.qdc` XML and `.qdpx` archives (supporting both STORE and RFC-1951 DEFLATE compression in pure JS) with a **slot-by-slot confirmation preview** and automatic sync to **[Taxonomy Note-Taker](https://github.com/Asstrole/zotero-taxonomy-notetaker)** (`tnt-palette-v1`), plus 1-click **`🔬 Export REFI-QDA (.qdc)`**.
+
+---
+
+## Highlights From `v1.11.0` (Standalone Interactive Advisor HTML Briefs & Grounded Defense / Viva Prep Q&A Decks)
 
 - **🌐 Standalone Interactive Advisor / Committee HTML Brief (`.html` — Single-Paper & Batch):**
   - Generate a **100% offline, single-file interactive briefing document** (zero external CDNs, zero extra LLM calls) attached directly to Zotero items as `#ai-advisor-brief-html` (double-click in Zotero to open in any browser!) or exported for an entire batch via **`🌐 Advisor Brief (.html)`** in the Workspace footer.
@@ -70,6 +83,7 @@ Optional, **verbatim-grounded AI first-pass PDF & Zotero Note highlighter**, **c
 | **Living Literature Matrix (`.csv`), PRISMA Tiers (`#triage-tier-1..3`) & NotebookLM Packet (`.md`)** | Every screened paper receives an Objective-grounded **Auto-Reading-Tier** (`🔥 Tier 1 Full Read`, `⚡ Tier 2 Skim`, `💤 Tier 3 Parked` with rationale; optionally tagged `#triage-tier-1..3` on parent Zotero items). After any batch run, export 1-click **🗂️ Matrix (.csv)**, **📈 PRISMA (.svg)** vector screening summary card, and **📚 NotebookLM (.md)** flat synthesis packet strictly preserving `[p. X | @citekey]` verbatim anchors. |
 | **Standalone Interactive Advisor HTML Brief (`.html`, `#ai-advisor-brief-html`)** | 100% offline single-file HTML brief (single-paper & full batch, zero extra LLM calls, zero external CDNs). Attaches cleanly to parent Zotero items or saves via file picker with OLED near-black `#05070a` default, `☀️ Light / 🌙 Dark` toggle, light `@media print` stylesheet, clickable true-color slot filters, instant search, collapsible verbatim quote drawers with `zotero://open-pdf/...` links, zoomable embedded SVG Visual Book, and batch PRISMA + sparkbar executive table. |
 | **Defense / Qualifying Exam / Viva Prep Q&A Deck (`.md` + Anki `.tsv`)** | Generates verbatim-grounded critique & recall flashcards across 4 doctoral archetypes (*Operationalization*, *Methodological Scrutiny*, *Empirical Finding*, *Gap & Committee Defense*) with a strict grounding guard dropping any card missing a surviving `highlightId` + printed page number, plus a 100% offline fallback. Attaches `#ai-defense-qa-md` / `#ai-defense-qa-tsv` or saves combined batch decks as Obsidian Spaced Repetition `.md` (`#flashcards/triage`) and Anki `.tsv`. |
+| **Bidirectional REFI-QDA (`.qdpx` / `.qdc`) & Coded Excerpts (`.csv`) Bridge** | Zero-dependency pure-JS REFI-QDA 1.0 archive builder & parser (STORE + RFC-1951 DEFLATE) exporting Taxonomy Codebooks, Research Objective lenses, verified PDF.js `<PDFSelection>` coordinates + companion verbatim transcripts, Zotero Note `<PlainTextSelection>` offsets, and `<NoteRef>` rationales for **NVivo, ATLAS.ti, MAXQDA, and Taguette**, plus RFC-4180 Coded Excerpts (`.csv`) via native file picker and `.qdc`/`.qdpx` colleague codebook import with confirmation preview. |
 | **100% Offline Visual Boards (Zero AI)** | Click the **`🎨`** PDF Reader toolbar button or right-click any PDF/item → **🎨 Build Offline Visual Book (PDF / SVG) from Existing Annotations** to generate standalone PDF/SVG Visual Books from your manual PDF annotations with zero LLM calls. |
 | **Source-Primed Research Objectives & 5 Built-In Discipline Presets** | Define reusable frameworks or novel working constructs (`⤢ Expand / ⤡ Compact`, `📋 Duplicate`, `📦 Archive / ♻️ Restore`), assign a **custom block color** per objective, attach **Zotero library articles or notes**, and click **✨ Distill Sources into Framework Brief**, or import any of the **5 Curated Discipline Methodology Presets** in 1 click. |
 | **Unified Frosted-Glass Stay-Open Workspace & Full Batch Reports** | Single PDFs, multi-selections, notes, and collections launch into one non-modal stay-open **Triage Workspace** featuring **`+ Add to Triage…`**, drag-and-drop from Zotero, live **Provider / Model Switcher**, **Pre-Flight Estimator**, **crash-safe checkpointing & Resume**, **per-row 9-color stacked sparkbars**, **4-Card SVG Layout Preview Popover**, clickable **Self-Audit** & **PRISMA Tier** pills, **Milestone Shimmer**, **WebAudio Rhodes Focus Chime**, and auto-saved `#triage-report` notes. |
@@ -107,10 +121,32 @@ Optional, **verbatim-grounded AI first-pass PDF & Zotero Note highlighter**, **c
 3. Press **`Alt+Shift+E`** (or click **`✨`** 5 times) to unlock the 4 **Atelier Collector Visual Book Themes** (*1890s Cyanotype*, *Illuminated Parchment*, *Swiss Bauhaus*, *Obsidian Synthwave*).
 4. Click **`🧪 Try 60-Second Live Playground`** to test live coding immediately, or click the **`🎨`** toolbar button inside any annotated PDF to generate a 100% offline PDF/SVG Visual Book.
 
-### 2. Stay-Open Collection Batch Triage → Matrix, PRISMA, HTML Briefs & Defense Q&A Decks
+### 2. Stay-Open Collection Batch Triage → Matrix, PRISMA, HTML Briefs, Defense Q&A & REFI-QDA
 1. Right-click any Zotero collection → **🧠 Taxonomy PDF Triage: Batch Analyze Collection…** (or select `2+` items → **Batch Analyze N PDFs…**).
-2. Choose your **Provider / Model** in the header, check your active **🎯 Research Objectives**, pick a **Layout** (`Scholarly Bento`, `Concept Hub`, `Research Flow`, or `🎞️ Seminar Slide Deck (16:9)`), optionally check **`🌐 Export Standalone HTML Brief (.html)`** and/or **`🎓 Export Defense / Exam Prep Q&A Deck (.md / Anki .tsv)`**, and click **▶ Start Batch**.
-3. When the batch finishes (with optional Rhodes Focus Chime and Milestone Shimmer on your 10th/50th/100th paper), click **🗂️ Matrix (.csv)**, **📈 PRISMA (.svg)**, **📚 NotebookLM (.md)**, **🌐 Advisor Brief (.html)**, **🎓 Defense Q&A (.md)**, or **🎓 Anki Deck (.tsv)** right in the Workspace footer.
+2. Choose your **Provider / Model** in the header, check your active **🎯 Research Objectives**, pick a **Layout** (`Scholarly Bento`, `Concept Hub`, `Research Flow`, or `🎞️ Seminar Slide Deck (16:9)`), optionally check **`🌐 Export Standalone HTML Brief (.html)`**, **`🎓 Export Defense / Exam Prep Q&A Deck (.md / Anki .tsv)`**, and/or **`🔬 Export REFI-QDA Project (.qdpx) & Excerpts (.csv)`**, and click **▶ Start Batch**.
+3. When the batch finishes (with optional Rhodes Focus Chime and Milestone Shimmer on your 10th/50th/100th paper), click **🗂️ Matrix (.csv)**, **📈 PRISMA (.svg)**, **📚 NotebookLM (.md)**, **🌐 Advisor Brief (.html)**, **🎓 Defense Q&A (.md)**, **🎓 Anki Deck (.tsv)**, **🔬 REFI-QDA (.qdpx)**, or **📊 Excerpts (.csv)** right in the Workspace footer.
+
+---
+
+## Interoperating with NVivo, ATLAS.ti & MAXQDA (REFI-QDA `.qdpx`)
+
+Taxonomy PDF Triage implements the open **REFI-QDA 1.0** exchange standard (`urn:QDA-XML:project:1.0` and `urn:QDA-XML:codebook:1.0`) inside byte-identical pure-JS `triage-core.js` with zero external libraries or system binaries — bridging Zotero 7 PDF/Note coding directly with institutional qualitative analysis software.
+
+### Exporting Zotero PDFs & Notes to CAQDAS (`.qdpx` + `.csv`)
+1. **From Single-Paper Preview Dialog:** Click **`🔬 Export .qdpx / .csv…`** directly in the action bar, or check **`🔬 Export REFI-QDA Project (.qdpx) & Excerpts (.csv)`** so the native file picker saves both files right after highlights and `zotero://open-pdf/...&annotation=...` links are written.
+2. **From the Batch Triage Workspace:** Check **`🔬 Export REFI-QDA Project (.qdpx) & Excerpts (.csv)`** for automatic prompt on batch completion, or click **`🔬 REFI-QDA (.qdpx)`** and **`📊 Excerpts (.csv)`** in the post-batch footer at any time.
+3. **Importing into Institutional Software:**
+   - **NVivo 12/14/15:** *File → Open Project* (or *Import → Project*) → select **REFI-QDA Project (`.qdpx`)**. Your active Taxonomy color slots, Research Objective sub-codes, coded passages, and `[AI]` rationale memos import cleanly.
+   - **ATLAS.ti 9/22/24:** *File → New → Import Project Bundle* → choose **QDPX (REFI-QDA Project)**.
+   - **MAXQDA 2020/2022/24:** *Home → Open Project → REFI-QDA Project (`.qdpx`)* (or *Codes → Import Code System (`.qdc`)* for codebook-only sharing).
+   - **Taguette:** Import the `.qdpx` archive directly — every PDF includes a verbatim companion `<TextSource>` transcript with exact `startPosition`/`endPosition` offsets alongside `<PDFSource>` coordinates so 100% of coded passages load cleanly.
+   - **R / SPSS / Excel:** Open the accompanying **Coded Excerpts (`.csv`)** table (`Source_Title, Citekey, Year, Page, Slot_Num, Slot_Name, Slot_Hex, Code_Origin, Verbatim_Excerpt, Rationale_or_Memo, Provenance_URI`), complete with clickable `zotero://open-pdf/...` and `zotero://note/...` provenance URIs.
+
+### Importing a Colleague's CAQDAS Codebook (`.qdc` / `.qdpx` → Taxonomy Palette)
+1. Have your collaborator export their code system from NVivo, ATLAS.ti, MAXQDA, or Taguette as **REFI-QDA Codebook (`.qdc`)** or **REFI-QDA Project (`.qdpx`)**.
+2. Open **Edit → Settings → Taxonomy PDF Triage** and click **`📂 Import Shared Taxonomy (.md / .qdc / .qdpx)…`**.
+3. Pick **🔬 Load `.qdc` / `.qdpx` / `.md` / `.json` File from Disk…** (or paste `.qdc` XML directly), review the **slot-by-slot confirmation preview** showing mapped `#HEX` colors, slot names, and descriptions (plus any overflow notice if > 9 top-level codes exist), and confirm. Imported slots conform to `tnt-palette-v1` and sync automatically with **Zotero Taxonomy Note-Taker** when installed.
+4. Click **`🔬 Export REFI-QDA (.qdc)`** in Preferences anytime to hand your active Taxonomy Codebook + Research Objectives back to colleagues as a standalone `.qdc` file.
 
 ---
 

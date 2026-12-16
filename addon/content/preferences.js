@@ -33,6 +33,7 @@ window.TaxonomyTriagePrefs = {
       bindBtn("tpt-test-conn", this.testConnection);
       bindBtn("tpt-fetch-models", this.fetchModels);
       bindBtn("tpt-export-codebook-md", this.exportPaletteCodebookMD);
+      bindBtn("tpt-export-codebook-qdc", this.exportPaletteCodebookQDC);
       bindBtn("tpt-export-palette", this.exportPalette);
       bindBtn("tpt-import-palette", this.importPalette);
       bindBtn("tpt-reset-palette", this.resetPalette);
@@ -504,6 +505,20 @@ window.TaxonomyTriagePrefs = {
     }
   },
 
+  async exportPaletteCodebookQDC() {
+    try {
+      const api = Zotero.TaxonomyTriage?.api;
+      if (!api?.exportRefiQdaCodebookViaPicker) return;
+      const path = await api.exportRefiQdaCodebookViaPicker(window);
+      if (path) {
+        this.setStatus("tpt-palette-status", `Exported REFI-QDA Codebook (.qdc) to ${path}`);
+      }
+    } catch (e) {
+      Zotero.logError(e);
+      this.setStatus("tpt-palette-status", `Export REFI-QDA (.qdc) failed: ${e.message || e}`);
+    }
+  },
+
   exportPalette() {
     try {
       const api = Zotero.TaxonomyTriage?.api;
@@ -526,37 +541,61 @@ window.TaxonomyTriagePrefs = {
       const picked = { value: 0 };
       const ok = Services.prompt.select(
         window,
-        "Import Taxonomy Palette (.md / Pack / JSON)",
-        "Choose how you want to import (accepts Taxonomy Codebook .md, Full Methodology Pack, Triage Report, or Palette JSON):",
-        ["📄 Load .md / .json File from Disk…", "📋 Paste Markdown or JSON Text…"],
+        "Import Shared Taxonomy (.md / Pack / JSON / .qdc / .qdpx)",
+        "Choose how you want to import (accepts REFI-QDA .qdc/.qdpx codebooks from NVivo/ATLAS.ti/MAXQDA/Taguette, Taxonomy Codebook .md, Full Methodology Pack, Triage Report, or Palette JSON):",
+        ["🔬 Load .qdc / .qdpx / .md / .json File from Disk…", "📋 Paste Markdown, REFI-QDA XML, or JSON Text…"],
         picked
       );
       if (!ok) return;
-      let rawText = "";
+      let res = null;
       if (picked.value === 0) {
-        const f = await api.loadTextFileViaPicker(window, { title: "Import Taxonomy Codebook or Methodology Pack" });
+        const loader = api.loadTaxonomyFileViaPicker || api.loadTextFileViaPicker;
+        const f = await loader(window, { title: "Import Shared Taxonomy (.qdc / .qdpx / .md / .json)" });
         if (!f) return;
-        rawText = f.text;
+        if (f.isBinary && f.bytes && api.importFromRefiQdaBytes) {
+          res = api.importFromRefiQdaBytes(f.bytes, {
+            scope: "ask",
+            parentWin: window,
+            confirmPreview: true,
+            syncNoteTaker: true,
+          });
+        } else {
+          res = api.importFromMethodologyText(f.text || "", {
+            scope: "ask",
+            parentWin: window,
+            confirmPreview: true,
+            syncNoteTaker: true,
+          });
+        }
       } else {
         const input = { value: "" };
         const pOk = Services.prompt.prompt(
           window,
-          "Import Taxonomy Palette / Codebook / Pack",
-          "Paste Taxonomy Codebook Markdown, Full Methodology Pack, or Palette JSON:",
+          "Import Shared Taxonomy / REFI-QDA Codebook / Pack",
+          "Paste Taxonomy Codebook Markdown, REFI-QDA .qdc/.qde XML, Full Methodology Pack, or Palette JSON:",
           input,
           null,
           {}
         );
         if (!pOk || !input.value.trim()) return;
-        rawText = input.value.trim();
+        res = api.importFromMethodologyText(input.value.trim(), {
+          scope: "ask",
+          parentWin: window,
+          confirmPreview: true,
+          syncNoteTaker: true,
+        });
       }
-      const res = api.importFromMethodologyText(rawText, { scope: "ask", parentWin: window });
+      if (!res || res.cancelled) {
+        this.setStatus("tpt-palette-status", "Import cancelled.");
+        return;
+      }
       this.renderTaxonomyTable();
       this.renderProfilesSection();
       const parts = [];
       if (res.importedSlots) parts.push(`${res.importedSlots} palette slot(s)`);
       if (res.importedObjectives) parts.push(`${res.importedObjectives} research objective(s)`);
-      this.setStatus("tpt-palette-status", `Imported ${parts.join(" and ") || "0 items"} (source: ${res.kind}).`);
+      const ovNote = res.overflowCount ? ` (${res.overflowCount} extra code(s) omitted)` : "";
+      this.setStatus("tpt-palette-status", `Imported ${parts.join(" and ") || "0 items"} (source: ${res.kind})${ovNote}.`);
     } catch (e) {
       Zotero.logError(e);
       this.setStatus("tpt-palette-status", `Import failed: ${e.message || e}`);

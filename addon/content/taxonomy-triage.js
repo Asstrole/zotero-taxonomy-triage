@@ -549,17 +549,60 @@
     return fp.file.path;
   }
 
-  async function loadTextFileViaPicker(win, { title = "Import Methodology Pack, Objective, or Taxonomy (.md / .json)" } = {}) {
+  async function saveBinaryFileViaPicker(win, defaultName, bytes, { title = "Save Binary File", filterLabel = "REFI-QDA Project (*.qdpx)", filterMask = "*.qdpx" } = {}) {
+    const w = win || Zotero.getMainWindow();
+    const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
+    fp.init(w.browsingContext || w, title, fp.modeSave);
+    const rawName = String(defaultName || "Export").trim();
+    const extMatch = /(\.[a-z0-9]{1,8})$/i.exec(rawName);
+    const ext = extMatch ? extMatch[1] : ".qdpx";
+    const stem = extMatch ? rawName.slice(0, -ext.length) : rawName;
+    fp.defaultString = TriageCore.sanitizeFileName(stem || "Export") + ext;
+    fp.appendFilter(filterLabel, filterMask);
+    fp.appendFilters(fp.filterAll);
+    const rv = await new Promise((resolve) => fp.open(resolve));
+    if (rv !== fp.returnOK && rv !== fp.returnReplace) return null;
+    if (!fp.file || !fp.file.path) return null;
+    const u8 =
+      bytes instanceof Uint8Array
+        ? bytes
+        : bytes instanceof ArrayBuffer
+        ? new Uint8Array(bytes)
+        : new Uint8Array(bytes || 0);
+    await IOUtils.write(fp.file.path, u8);
+    return fp.file.path;
+  }
+
+  async function loadTextFileViaPicker(win, { title = "Import Methodology Pack, Objective, or Taxonomy (.md / .json / .qdc)" } = {}) {
     const w = win || Zotero.getMainWindow();
     const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
     fp.init(w.browsingContext || w, title, fp.modeOpen);
-    fp.appendFilter("Markdown & JSON (*.md; *.json; *.txt)", "*.md; *.json; *.txt");
+    fp.appendFilter("Taxonomy, Pack & REFI-QDA (*.md; *.json; *.qdc; *.qde; *.xml; *.txt)", "*.md; *.json; *.qdc; *.qde; *.xml; *.txt");
     fp.appendFilters(fp.filterAll);
     const rv = await new Promise((resolve) => fp.open(resolve));
     if (rv !== fp.returnOK) return null;
     if (!fp.file || !fp.file.path) return null;
     const text = await IOUtils.readUTF8(fp.file.path);
     return { path: fp.file.path, text };
+  }
+
+  async function loadTaxonomyFileViaPicker(win, { title = "Import Shared Taxonomy (.md / Pack / JSON / .qdc / .qdpx)" } = {}) {
+    const w = win || Zotero.getMainWindow();
+    const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
+    fp.init(w.browsingContext || w, title, fp.modeOpen);
+    fp.appendFilter("Shared Taxonomy & REFI-QDA (*.qdpx; *.qdc; *.md; *.json; *.xml; *.txt)", "*.qdpx; *.qdc; *.md; *.json; *.xml; *.txt");
+    fp.appendFilter("REFI-QDA Codebook / Project (*.qdc; *.qdpx)", "*.qdc; *.qdpx");
+    fp.appendFilters(fp.filterAll);
+    const rv = await new Promise((resolve) => fp.open(resolve));
+    if (rv !== fp.returnOK) return null;
+    if (!fp.file || !fp.file.path) return null;
+    const bytes = await IOUtils.read(fp.file.path);
+    const isZip = bytes && bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+    if (isZip || /\.qdpx$/i.test(fp.file.path)) {
+      return { path: fp.file.path, isBinary: true, bytes };
+    }
+    const text = await IOUtils.readUTF8(fp.file.path);
+    return { path: fp.file.path, isBinary: false, text };
   }
 
   async function findOrCreateCollectionByName(libraryID, name) {
@@ -647,15 +690,54 @@
     return results;
   }
 
-  function importFromMethodologyText(rawText, { scope = "ask", parentWin = null } = {}) {
-    const parsed = TriageCore.parseMethodologyPack(rawText);
-    const hasPal = Boolean(parsed.palette && parsed.palette.slots && parsed.palette.slots.length);
-    const hasObj = Boolean(parsed.objectives && parsed.objectives.length);
+  function applyParsedMethodologyImport(
+    parsed,
+    { scope = "ask", parentWin = null, confirmPreview = false, syncNoteTaker = false } = {}
+  ) {
+    const hasPal = Boolean(parsed && parsed.palette && parsed.palette.slots && parsed.palette.slots.length);
+    const hasObj = Boolean(parsed && parsed.objectives && parsed.objectives.length);
     let importPal = hasPal;
     let importObj = hasObj;
+    const w = parentWin || Zotero.getMainWindow();
+
+    const isRefiQda = parsed.kind === "refi-qda-codebook" || parsed.kind === "refi-qda-archive";
+    if (confirmPreview && hasPal) {
+      const refiMeta = parsed.refiQda || (isRefiQda ? parsed : null);
+      const previewLines = [
+        `Source: ${parsed.title || parsed.kind}${refiMeta && refiMeta.origin ? ` (${refiMeta.origin})` : ""}`,
+        `Mapped ${parsed.palette.slots.length} Taxonomy Color Slot(s):`,
+        "",
+        ...parsed.palette.slots.map(
+          (s) => `• Slot ${s.num} [${s.hex}] ${s.name}${s.label ? ` — ${s.label.slice(0, 72)}` : ""}`
+        ),
+      ];
+      if (refiMeta && refiMeta.overflowCount > 0) {
+        previewLines.push(
+          "",
+          `Note: Mapped top 9 of ${refiMeta.totalTopLevelCodes} top-level REFI-QDA codes (${refiMeta.overflowCount} omitted).`
+        );
+      }
+      if (hasObj) {
+        previewLines.push("", `Also detected ${parsed.objectives.length} Research Objective(s).`);
+      }
+      previewLines.push("", "Overwrite your active Taxonomy Palette slots with this mapping?");
+      const confirmed = Services.prompt.confirm(
+        w,
+        "Confirm Shared Taxonomy Import",
+        previewLines.join("\n")
+      );
+      if (!confirmed) {
+        return {
+          cancelled: true,
+          kind: parsed.kind,
+          importedObjectives: 0,
+          importedSlots: 0,
+          profiles: getResearchProfiles(),
+        };
+      }
+    }
 
     if (hasPal && hasObj && scope === "ask") {
-      const w = parentWin || Zotero.getMainWindow();
       const flags =
         Services.prompt.BUTTON_POS_0 * Services.prompt.BUTTON_TITLE_IS_STRING +
         Services.prompt.BUTTON_POS_1 * Services.prompt.BUTTON_TITLE_IS_STRING +
@@ -702,14 +784,141 @@
         ? parsed.palette.raw
         : TriageCore.buildPaletteJSON(parsed.palette.slots);
       importPaletteJSON(palPayload);
+      if (isRefiQda) {
+        const enabledNums = parsed.palette.slots.map((s) => String(s.num)).filter((n) => /^[1-9]$/.test(n));
+        if (enabledNums.length) setPref("slots.enabled", enabledNums.join(","));
+      }
+      if (syncNoteTaker) {
+        try {
+          syncPaletteAcrossSuite({ pushOwn: true });
+        } catch (_) {}
+      }
       importedSlots = parsed.palette.slots.length;
     }
     return {
       kind: parsed.kind,
       importedObjectives,
       importedSlots,
+      overflowCount: Number(parsed.overflowCount || parsed.refiQda?.overflowCount || 0),
       profiles: getResearchProfiles(),
     };
+  }
+
+  function importFromMethodologyText(rawText, { scope = "ask", parentWin = null, confirmPreview = false, syncNoteTaker = false } = {}) {
+    const parsed = TriageCore.parseMethodologyPack(rawText);
+    const shouldConfirm = confirmPreview || parsed.kind === "refi-qda-codebook";
+    return applyParsedMethodologyImport(parsed, {
+      scope,
+      parentWin,
+      confirmPreview: shouldConfirm,
+      syncNoteTaker: syncNoteTaker || parsed.kind === "refi-qda-codebook",
+    });
+  }
+
+  function importFromRefiQdaBytes(bytes, { scope = "ask", parentWin = null, confirmPreview = true, syncNoteTaker = true } = {}) {
+    const parsed = TriageCore.parseRefiQdaArchive(bytes);
+    return applyParsedMethodologyImport(parsed, {
+      scope,
+      parentWin,
+      confirmPreview,
+      syncNoteTaker,
+    });
+  }
+
+  async function exportRefiQdaCodebookViaPicker(win) {
+    const tax = resolveTaxonomy();
+    const activeProfs = getResearchProfiles().filter((p) => p && !p.archived && p.enabled !== false);
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const xml = TriageCore.buildRefiQdaCodebookXML(tax, {
+      activeProfiles: activeProfs,
+      origin: `Taxonomy PDF Triage for Zotero ${addonVersion}`,
+      dateISO,
+    });
+    return saveTextFileViaPicker(win, `Taxonomy Codebook (${dateISO}).qdc`, xml, {
+      title: "Save REFI-QDA Codebook (.qdc)",
+      filterLabel: "REFI-QDA Codebook (*.qdc)",
+      filterMask: "*.qdc",
+    });
+  }
+
+  async function exportRefiQdaViaPicker(
+    win,
+    data,
+    { scopeName = "", taxonomy = null, activeProfiles = [], exportQdpx = true, exportCsv = true } = {}
+  ) {
+    const effTax = taxonomy || (data && data.taxonomy) || resolveTaxonomy();
+    const dateISO = (data && data.dateISO) || new Date().toISOString().slice(0, 10);
+    const baseLabel = String(scopeName || (data && (data.scopeName || data.title)) || "QDA Project").trim();
+    let qdpxPath = null;
+    let csvPath = null;
+    let qdpxRes = null;
+    let rows = [];
+
+    if (exportQdpx) {
+      qdpxRes = TriageCore.exportRefiQdaQDPX(data, {
+        projectName: baseLabel,
+        scopeName: baseLabel,
+        taxonomy: effTax,
+        activeProfiles,
+        dateISO,
+        origin: `Taxonomy PDF Triage for Zotero ${addonVersion}`,
+      });
+      qdpxPath = await saveBinaryFileViaPicker(
+        win,
+        `REFI-QDA — ${baseLabel} (${dateISO}).qdpx`,
+        qdpxRes.bytes,
+        {
+          title: "Save REFI-QDA Project (.qdpx)",
+          filterLabel: "REFI-QDA Project (*.qdpx)",
+          filterMask: "*.qdpx",
+        }
+      );
+    }
+
+    if (exportCsv) {
+      rows = TriageCore.buildCodedExcerptsRows(data, {
+        taxonomy: effTax,
+        activeProfiles,
+      });
+      const csv = TriageCore.formatCodedExcerptsCSV(rows, { delimiter: "," });
+      csvPath = await saveTextFileViaPicker(
+        win,
+        `Coded Excerpts — ${baseLabel} (${dateISO}).csv`,
+        csv,
+        {
+          title: "Save Qualitative Coded Excerpts (.csv)",
+          filterLabel: "CSV Files (*.csv)",
+          filterMask: "*.csv",
+        }
+      );
+    }
+
+    return { qdpxPath, csvPath, qdpxRes, rows };
+  }
+
+  function extractParentCitekey(parent) {
+    if (!parent || typeof parent.getField !== "function") return "";
+    try {
+      let ck = String(parent.getField("citationKey") || "").trim();
+      if (!ck) {
+        const extra = String(parent.getField("extra") || "");
+        const cm = /^Citation Key:\s*(\S+)/im.exec(extra);
+        if (cm) ck = cm[1].trim();
+      }
+      return ck;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function extractParentYear(parent) {
+    if (!parent || typeof parent.getField !== "function") return "";
+    try {
+      const dm = /\b(19|20)\d{2}\b/.exec(String(parent.getField("date") || ""));
+      return dm ? dm[0] : "";
+    } catch (_) {
+      return "";
+    }
   }
 
   function stripHtmlToPlain(html) {
@@ -3271,10 +3480,48 @@
         pdfDefault: getPref("visualBoard.pdfDefault", true) !== false,
         htmlBriefDefault: !!getPref("advisorBrief.default", false),
         defenseQADefault: !!getPref("defenseQA.default", false),
+        refiQdaDefault: !!getPref("refiQda.default", false),
         layout: String(getPref("visualBoard.layout", "bento") || "bento"),
         theme: String(getPref("visualBoard.theme", "dark") || "dark"),
         includeTaxonomyKey: !!getPref("visualBoard.includeTaxonomyKey", false),
         includeObjectiveBrief: !!getPref("visualBoard.includeObjectiveBrief", false),
+      },
+      onExportRefiQdaNow: async (parentWin, { slots = [], profileIds = [] } = {}) => {
+        const parent = att && att.parentItem ? att.parentItem : att;
+        const zPrefix = att ? zoteroLibraryLinkPrefix(att.libraryID) : "library";
+        const metaTitle = (parent && parent.getField?.("title")) || (att && att.getField?.("title")) || "Document";
+        const metaCitekey = parent ? extractParentCitekey(parent) : "";
+        const metaYear = parent ? extractParentYear(parent) : "";
+        const filteredPlan = Object.assign({}, plan, {
+          highlights: (plan?.highlights || [])
+            .filter((h) => !slots.length || slots.includes(String(h.slot)))
+            .map((h) =>
+              Object.assign({}, h, {
+                zoteroUri:
+                  h.zoteroUri ||
+                  (att && att.key ? `zotero://open-pdf/${zPrefix}/items/${att.key}?page=${(h.pageIndex || 0) + 1}` : ""),
+              })
+            ),
+        });
+        const activeProfs = getActiveResearchProfiles(profileIds);
+        return exportRefiQdaViaPicker(
+          parentWin,
+          {
+            title: metaTitle,
+            citekey: metaCitekey,
+            year: metaYear,
+            provenanceUri: att && att.key ? `zotero://open-pdf/${zPrefix}/items/${att.key}` : "",
+            plan: filteredPlan,
+            taxonomy,
+          },
+          {
+            scopeName: metaTitle,
+            taxonomy,
+            activeProfiles: activeProfs,
+            exportQdpx: true,
+            exportCsv: true,
+          }
+        );
       },
       themeOptions: getVisualThemeOptions(getPref("visualBoard.theme", "dark")),
       onBrowsePresets: (parentWin) => {
@@ -3450,6 +3697,7 @@
         pdfDefault: getPref("visualBoard.pdfDefault", true) !== false,
         htmlBriefDefault: !!getPref("advisorBrief.default", false),
         defenseQADefault: !!getPref("defenseQA.default", false),
+        refiQdaDefault: !!getPref("refiQda.default", false),
         layout: String(getPref("visualBoard.layout", "bento") || "bento"),
         theme: String(getPref("visualBoard.theme", "dark") || "dark"),
         includeTaxonomyKey: !!getPref("visualBoard.includeTaxonomyKey", false),
@@ -3597,6 +3845,34 @@
           filterMask: "*.tsv",
         });
       },
+      onExportRefiQdaQDPX: async (parentWin, reportData) => {
+        const res = await exportRefiQdaViaPicker(parentWin, reportData, {
+          scopeName: reportData?.scopeName || "Batch QDA Project",
+          taxonomy: reportData?.taxonomy,
+          activeProfiles: reportData?.activeProfiles || [],
+          exportQdpx: true,
+          exportCsv: false,
+        });
+        return res.qdpxPath;
+      },
+      onExportCodedExcerptsCSV: async (parentWin, reportData) => {
+        const res = await exportRefiQdaViaPicker(parentWin, reportData, {
+          scopeName: reportData?.scopeName || "Batch Coded Excerpts",
+          taxonomy: reportData?.taxonomy,
+          activeProfiles: reportData?.activeProfiles || [],
+          exportQdpx: false,
+          exportCsv: true,
+        });
+        return res.csvPath;
+      },
+      onExportRefiQdaBundle: async (parentWin, reportData) =>
+        exportRefiQdaViaPicker(parentWin, reportData, {
+          scopeName: reportData?.scopeName || "Batch QDA Project",
+          taxonomy: reportData?.taxonomy,
+          activeProfiles: reportData?.activeProfiles || [],
+          exportQdpx: true,
+          exportCsv: true,
+        }),
       onShowAuditDetails: (parentWin, itemTitle, auditText) => {
         Services.prompt.alert(parentWin || win, `Self-Audit Health — ${itemTitle}`, auditText);
       },
@@ -3713,6 +3989,7 @@
         if (typeof attachPdf === "boolean") setPref("visualBoard.pdfDefault", attachPdf);
         if (typeof attachHtmlBrief === "boolean") setPref("advisorBrief.default", attachHtmlBrief);
         if (typeof attachDefenseQA === "boolean") setPref("defenseQA.default", attachDefenseQA);
+        if (typeof runOpts.exportRefiQda === "boolean") setPref("refiQda.default", runOpts.exportRefiQda);
         if (layout) setPref("visualBoard.layout", layout);
         if (theme) setPref("visualBoard.theme", theme);
         if (typeof includeVisualTaxonomyKey === "boolean") setPref("visualBoard.includeTaxonomyKey", includeVisualTaxonomyKey);
@@ -3749,6 +4026,16 @@
           target.note.setNote(noteRes.html);
           if (typeof target.note.addTag === "function") target.note.addTag(NOTE_AI_TAG);
           await target.note.saveTx();
+          const notePlainText = stripHtmlToPlain(cleaned);
+          const notePlan = TriageCore.markdownSpansToTriagePlan(
+            notePlainText,
+            Array.isArray(noteRes.spans) ? noteRes.spans : [],
+            { slots: filteredSlots }
+          );
+          const libType = target.note.libraryID && target.note.libraryID !== Zotero.Libraries.userLibraryID
+            ? `g/${Zotero.Libraries.get(target.note.libraryID)?.id || target.note.libraryID}`
+            : "u";
+          const noteUri = target.note.key ? `zotero://note/${libType}/${target.note.key}/` : "";
           onProgress?.({ phase: "done", status: "✅ Done", detail: `${noteRes.appliedCount} inline AI span(s)`, pct: 100 });
           return {
             createdAnnotations: noteRes.appliedCount,
@@ -3756,6 +4043,9 @@
             skippedProposals: 0,
             bySlot: noteRes.bySlot || {},
             pagesScanned: 1,
+            plan: notePlan,
+            sourceText: notePlainText,
+            provenanceUri: noteUri,
           };
         }
 
@@ -4003,6 +4293,7 @@
       if (typeof io.result.attachPdf === "boolean") setPref("visualBoard.pdfDefault", io.result.attachPdf);
       if (typeof io.result.attachHtmlBrief === "boolean") setPref("advisorBrief.default", io.result.attachHtmlBrief);
       if (typeof io.result.attachDefenseQA === "boolean") setPref("defenseQA.default", io.result.attachDefenseQA);
+      if (typeof io.result.exportRefiQda === "boolean") setPref("refiQda.default", io.result.exportRefiQda);
       if (io.result.layout) setPref("visualBoard.layout", io.result.layout);
       if (io.result.theme) setPref("visualBoard.theme", io.result.theme);
       if (typeof io.result.includeVisualTaxonomyKey === "boolean") {
@@ -4052,6 +4343,35 @@
       if (res.svgAttachmentKey) lines.push("Attached 🎨 Visual Taxonomy Board (.svg).");
       if (res.htmlBriefAttachmentKey) lines.push("Attached 🌐 Standalone Advisor Brief (.html).");
       if (res.qaMdAttachmentKey || res.qaTsvAttachmentKey) lines.push("Attached 🎓 Defense / Exam Prep Q&A Deck (.md & Anki .tsv).");
+      if (io.result.exportRefiQda) {
+        try {
+          const parentItem = att.parentItem || att;
+          const docTitle = parentItem.getField?.("title") || att.getField?.("title") || "Document";
+          const activeProfs = getActiveResearchProfiles(io.result.profileIds || []);
+          const expRes = await exportRefiQdaViaPicker(
+            win,
+            {
+              title: docTitle,
+              citekey: res.citekey || "",
+              year: res.year || "",
+              plan: res.plan || plan,
+              synthesis: res.synthesis || null,
+              taxonomy,
+            },
+            {
+              scopeName: docTitle,
+              taxonomy,
+              activeProfiles: activeProfs,
+              exportQdpx: true,
+              exportCsv: true,
+            }
+          );
+          if (expRes.qdpxPath) lines.push(`Exported 🔬 REFI-QDA Project (.qdpx): ${expRes.qdpxPath}`);
+          if (expRes.csvPath) lines.push(`Exported 📊 Coded Excerpts (.csv): ${expRes.csvPath}`);
+        } catch (qdaErr) {
+          logError(qdaErr);
+        }
+      }
       if (res.synthesisError) {
         lines.push(`Synthesis note: ${res.synthesisError}`);
       } else {
@@ -4702,11 +5022,16 @@
       getProviderSwitcherState,
       switchActiveProviderModel,
       saveTextFileViaPicker,
+      saveBinaryFileViaPicker,
       loadTextFileViaPicker,
+      loadTaxonomyFileViaPicker,
       saveResearchObjectiveAsZoteroNote,
       saveBatchTriageReportNote,
       listSavedMethodologyNotes,
       importFromMethodologyText,
+      importFromRefiQdaBytes,
+      exportRefiQdaCodebookViaPicker,
+      exportRefiQdaViaPicker,
       buildPlanFromExistingAnnotations,
       searchLibrarySources,
       getSelectedItems: getSelectedItemsFallback,

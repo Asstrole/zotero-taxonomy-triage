@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.12.0 · 2026-12-16
+
+- **🔬 Bidirectional REFI-QDA 1.0 (`.qdpx` / `.qdc`) & Qualitative Coded-Excerpt (`.csv`) Bridge (`triage-core.js` — `cmp -s` Byte-Identical with Obsidian `1.12.0`):**
+  - Added pure-JS zero-dependency IEEE CRC-32 (`crc32Bytes`), STORE ZIP writer (`buildZipBytes`), RFC-1951 raw DEFLATE decompressor (`inflateRawBytes`), and Central-Directory ZIP reader (`readZipEntries`).
+  - Added standards-compliant REFI-QDA 1.0 XML emitters (`buildRefiQdaCodebookXML`, `buildRefiQdaProject`, `exportRefiQdaQDPX`) exporting active Taxonomy Slots (`1..9`), optional Research Objective lenses, verified PDF.js `<PDFSelection>` coordinates + companion verbatim `<TextSource>` transcripts, Zotero Note `<PlainTextSelection>` exact character offsets, and `<NoteRef>` rationales with `zotero://` deep links for **NVivo, ATLAS.ti, MAXQDA, and Taguette**.
+  - Added flat RFC-4180 Qualitative Coded Excerpts table exporter (`buildCodedExcerptsRows`, `formatCodedExcerptsCSV`) with 11 analysis-ready columns (`Source_Title, Citekey, Year, Page, Slot_Num, Slot_Name, Slot_Hex, Code_Origin, Verbatim_Excerpt, Rationale_or_Memo, Provenance_URI`).
+  - Added bidirectional REFI-QDA `.qdc` / `.qdpx` codebook importer (`parseRefiQdaCodebookXML`, `parseRefiQdaArchive`) supporting STORE & DEFLATE archives, sub-code descriptions, and >9 overflow notices.
+- **Zotero 7 UI & Note-Taker Compatibility:**
+  - Added `saveBinaryFileViaPicker` (`IOUtils.write`), `loadTaxonomyFileViaPicker` (`IOUtils.read` ZIP/text auto-detection), `exportRefiQdaViaPicker`, `exportRefiQdaCodebookViaPicker`, `importFromRefiQdaBytes`, and `extensions.taxonomy-triage.refiQda.default`.
+  - Wired **`🔬 Export REFI-QDA Project (.qdpx) & Excerpts (.csv)`** into **Single-Paper Preview Dialog** (checkbox + direct **`🔬 Export .qdpx / .csv…`** button), **Batch Triage Workspace** (checkbox + post-batch **`🔬 REFI-QDA (.qdpx)`** & **`📊 Excerpts (.csv)`** file-picker buttons), and **Preferences**.
+  - Upgraded **Preferences → `📂 Import Shared Taxonomy (.md / .qdc / .qdpx)…`** with slot-by-slot confirmation preview and automatic **Taxonomy Note-Taker** palette sync (`tnt-palette-v1`), plus **`🔬 Export REFI-QDA (.qdc)`**.
+
 ## v1.11.1 · 2026-12-16
 
 - **Post-Audit Shared Core Hardening (`triage-core.js` — `cmp -s` Byte-Identical with Obsidian `1.11.1`):**

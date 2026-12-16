@@ -3390,6 +3390,22 @@
       }
     }
 
+    // 4b. REFI-QDA 1.0 Codebook (.qdc) or Project (.qde) XML
+    if (s.startsWith("<") && /<(?:[a-zA-Z0-9_-]+:)?(?:CodeBook|Project)\b/i.test(s) && /<(?:[a-zA-Z0-9_-]+:)?Code\b/i.test(s)) {
+      try {
+        const qda = parseRefiQdaCodebookXML(s);
+        if (qda && qda.palette && qda.palette.slots && qda.palette.slots.length) {
+          return {
+            kind: "refi-qda-codebook",
+            palette: qda.palette,
+            objectives: Array.isArray(qda.objectives) ? qda.objectives : [],
+            title: qda.title || "REFI-QDA Codebook",
+            refiQda: qda,
+          };
+        }
+      } catch (_) {}
+    }
+
     // 5. Fallback: Markdown Taxonomy legend table
     try {
       const pal = parseTaxonomyCodebookMD(s);
@@ -3398,7 +3414,7 @@
       }
     } catch (_) {}
 
-    throw new Error("Could not recognize a valid Methodology Pack, Research Objective, Triage Report, or Taxonomy Palette in the supplied text.");
+    throw new Error("Could not recognize a valid Methodology Pack, Research Objective, Triage Report, REFI-QDA Codebook (.qdc/.qdpx), or Taxonomy Palette in the supplied text.");
   }
 
   function estimateBatchPreflight({
@@ -5544,6 +5560,8 @@
         pageIndex: Math.max(0, ln - 1),
         pageLabel: `L${ln}`,
         line: ln,
+        start: typeof sp.start === "number" ? sp.start : null,
+        end: typeof sp.end === "number" ? sp.end : null,
         text: sp.text,
         reason: sp.reason || "",
         emphasis: sp.emphasis || "base",
@@ -5575,6 +5593,7 @@
       bodyPages: Math.max(1, Math.min(totalLines, chunksScanned || 1)),
       totalPages: Math.max(1, chunksScanned || 1),
       sourceKind: "markdown",
+      sourceText: src,
     };
 
     const verifiedCount = highlights.length;
@@ -7999,6 +8018,1647 @@
     return stripFlowerGlyph(lines.join("\n")) + "\n";
   }
 
+  // ── Wave 4B Output #7: Bidirectional REFI-QDA 1.0 (.qdpx / .qdc) & Qualitative Coded-Excerpt Bridge ──
+
+  const REFI_QDA_PROJECT_NS = "urn:QDA-XML:project:1.0";
+  const REFI_QDA_CODEBOOK_NS = "urn:QDA-XML:codebook:1.0";
+
+  const CODED_EXCERPTS_COLUMNS = [
+    "Source_Title",
+    "Citekey",
+    "Year",
+    "Page",
+    "Slot_Num",
+    "Slot_Name",
+    "Slot_Hex",
+    "Code_Origin",
+    "Verbatim_Excerpt",
+    "Rationale_or_Memo",
+    "Provenance_URI",
+  ];
+
+  function utf8EncodeBytes(str) {
+    const s = String(str == null ? "" : str);
+    if (typeof TextEncoder !== "undefined") {
+      return new TextEncoder().encode(s);
+    }
+    const out = [];
+    for (let i = 0; i < s.length; i++) {
+      let cp = s.charCodeAt(i);
+      if (cp >= 0xd800 && cp <= 0xdbff && i + 1 < s.length) {
+        const lo = s.charCodeAt(i + 1);
+        if (lo >= 0xdc00 && lo <= 0xdfff) {
+          cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00);
+          i++;
+        }
+      }
+      if (cp < 0x80) {
+        out.push(cp);
+      } else if (cp < 0x800) {
+        out.push(0xc0 | (cp >> 6), 0x80 | (cp & 0x3f));
+      } else if (cp < 0x10000) {
+        out.push(0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+      } else {
+        out.push(
+          0xf0 | (cp >> 18),
+          0x80 | ((cp >> 12) & 0x3f),
+          0x80 | ((cp >> 6) & 0x3f),
+          0x80 | (cp & 0x3f)
+        );
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  function utf8DecodeBytes(bytes) {
+    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
+    if (typeof TextDecoder !== "undefined") {
+      return new TextDecoder("utf-8").decode(u8);
+    }
+    let out = "";
+    let i = 0;
+    while (i < u8.length) {
+      const b0 = u8[i++];
+      if (b0 < 0x80) {
+        out += String.fromCharCode(b0);
+      } else if ((b0 & 0xe0) === 0xc0 && i < u8.length) {
+        const b1 = u8[i++];
+        out += String.fromCharCode(((b0 & 0x1f) << 6) | (b1 & 0x3f));
+      } else if ((b0 & 0xf0) === 0xe0 && i + 1 < u8.length) {
+        const b1 = u8[i++];
+        const b2 = u8[i++];
+        out += String.fromCharCode(((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f));
+      } else if ((b0 & 0xf8) === 0xf0 && i + 2 < u8.length) {
+        const b1 = u8[i++];
+        const b2 = u8[i++];
+        const b3 = u8[i++];
+        let cp = ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
+        cp -= 0x10000;
+        out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+      } else {
+        out += "\uFFFD";
+      }
+    }
+    return out;
+  }
+
+  let CRC32_TABLE = null;
+  function getCrc32Table() {
+    if (CRC32_TABLE) return CRC32_TABLE;
+    const tbl = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      tbl[n] = c >>> 0;
+    }
+    CRC32_TABLE = tbl;
+    return tbl;
+  }
+
+  function crc32Bytes(data) {
+    const u8 =
+      typeof data === "string"
+        ? utf8EncodeBytes(data)
+        : data instanceof Uint8Array
+        ? data
+        : new Uint8Array(data || 0);
+    const tbl = getCrc32Table();
+    let crc = 0xffffffff;
+    for (let i = 0; i < u8.length; i++) {
+      crc = tbl[(crc ^ u8[i]) & 0xff] ^ (crc >>> 8);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+
+  function toDosDateTime(dateInput) {
+    const d = dateInput instanceof Date && !Number.isNaN(dateInput.getTime())
+      ? dateInput
+      : new Date(Date.UTC(2026, 0, 1, 0, 0, 0));
+    const yr = Math.max(1980, Math.min(2107, d.getUTCFullYear()));
+    const dosTime =
+      ((d.getUTCHours() & 0x1f) << 11) |
+      ((d.getUTCMinutes() & 0x3f) << 5) |
+      ((d.getUTCSeconds() >> 1) & 0x1f);
+    const dosDate =
+      (((yr - 1980) & 0x7f) << 9) |
+      (((d.getUTCMonth() + 1) & 0x0f) << 5) |
+      (d.getUTCDate() & 0x1f);
+    return { dosTime, dosDate };
+  }
+
+  function writeU16LE(buf, off, val) {
+    buf[off] = val & 0xff;
+    buf[off + 1] = (val >>> 8) & 0xff;
+  }
+
+  function writeU32LE(buf, off, val) {
+    buf[off] = val & 0xff;
+    buf[off + 1] = (val >>> 8) & 0xff;
+    buf[off + 2] = (val >>> 16) & 0xff;
+    buf[off + 3] = (val >>> 24) & 0xff;
+  }
+
+  function readU16LE(buf, off) {
+    return buf[off] | (buf[off + 1] << 8);
+  }
+
+  function readU32LE(buf, off) {
+    return (buf[off] | (buf[off + 1] << 8) | (buf[off + 2] << 16) | (buf[off + 3] << 24)) >>> 0;
+  }
+
+  /**
+   * Pure-JS zero-dependency STORE (method 0) ZIP archive writer with IEEE CRC-32 & UTF-8 filenames.
+   * Safe for Obsidian mobile (`isDesktopOnly: false`), Desktop, Zotero 7, and Node.
+   */
+  function buildZipBytes(entries = [], { date = null } = {}) {
+    const { dosTime, dosDate } = toDosDateTime(date);
+    const prepared = [];
+    let localTotal = 0;
+    let cdTotal = 0;
+
+    for (const raw of Array.isArray(entries) ? entries : []) {
+      if (!raw || !raw.name) continue;
+      const cleanName = String(raw.name)
+        .replace(/\\/g, "/")
+        .replace(/^\/+/, "");
+      if (!cleanName) continue;
+      const nameBytes = utf8EncodeBytes(cleanName);
+      const dataBytes =
+        typeof raw.data === "string"
+          ? utf8EncodeBytes(raw.data)
+          : raw.data instanceof Uint8Array
+          ? raw.data
+          : raw.data instanceof ArrayBuffer
+          ? new Uint8Array(raw.data)
+          : new Uint8Array(0);
+      const crc = crc32Bytes(dataBytes);
+      const localOffset = localTotal;
+      localTotal += 30 + nameBytes.length + dataBytes.length;
+      cdTotal += 46 + nameBytes.length;
+      prepared.push({
+        name: cleanName,
+        nameBytes,
+        dataBytes,
+        crc,
+        localOffset,
+      });
+    }
+
+    const totalSize = localTotal + cdTotal + 22;
+    const out = new Uint8Array(totalSize);
+    let pos = 0;
+
+    // 1. Local file headers + raw STORE payloads
+    for (const item of prepared) {
+      const nLen = item.nameBytes.length;
+      const dLen = item.dataBytes.length;
+      writeU32LE(out, pos, 0x04034b50); // Local file header signature
+      writeU16LE(out, pos + 4, 20); // Version needed (2.0)
+      writeU16LE(out, pos + 6, 0x0800); // General purpose flag: UTF-8 filename
+      writeU16LE(out, pos + 8, 0); // Compression method: 0 (STORE)
+      writeU16LE(out, pos + 10, dosTime);
+      writeU16LE(out, pos + 12, dosDate);
+      writeU32LE(out, pos + 14, item.crc);
+      writeU32LE(out, pos + 18, dLen);
+      writeU32LE(out, pos + 22, dLen);
+      writeU16LE(out, pos + 26, nLen);
+      writeU16LE(out, pos + 28, 0); // Extra field length
+      pos += 30;
+      out.set(item.nameBytes, pos);
+      pos += nLen;
+      out.set(item.dataBytes, pos);
+      pos += dLen;
+    }
+
+    const cdStart = pos;
+
+    // 2. Central directory headers
+    for (const item of prepared) {
+      const nLen = item.nameBytes.length;
+      const dLen = item.dataBytes.length;
+      const isDir = item.name.endsWith("/");
+      const extAttr = isDir ? 0x41ed0010 : 0x81a40000;
+      writeU32LE(out, pos, 0x02014b50); // Central directory signature
+      writeU16LE(out, pos + 4, (3 << 8) | 20); // Version made by: Unix + 2.0
+      writeU16LE(out, pos + 6, 20); // Version needed
+      writeU16LE(out, pos + 8, 0x0800); // UTF-8 filename flag
+      writeU16LE(out, pos + 10, 0); // Method: STORE
+      writeU16LE(out, pos + 12, dosTime);
+      writeU16LE(out, pos + 14, dosDate);
+      writeU32LE(out, pos + 16, item.crc);
+      writeU32LE(out, pos + 20, dLen);
+      writeU32LE(out, pos + 24, dLen);
+      writeU16LE(out, pos + 28, nLen);
+      writeU16LE(out, pos + 30, 0); // Extra length
+      writeU16LE(out, pos + 32, 0); // Comment length
+      writeU16LE(out, pos + 34, 0); // Disk number start
+      writeU16LE(out, pos + 36, 0); // Internal file attributes
+      writeU32LE(out, pos + 38, extAttr); // External file attributes
+      writeU32LE(out, pos + 42, item.localOffset);
+      pos += 46;
+      out.set(item.nameBytes, pos);
+      pos += nLen;
+    }
+
+    const cdSize = pos - cdStart;
+
+    // 3. End of Central Directory record (EOCD)
+    writeU32LE(out, pos, 0x06054b50);
+    writeU16LE(out, pos + 4, 0); // Disk number
+    writeU16LE(out, pos + 6, 0); // Start disk
+    writeU16LE(out, pos + 8, prepared.length);
+    writeU16LE(out, pos + 10, prepared.length);
+    writeU32LE(out, pos + 12, cdSize);
+    writeU32LE(out, pos + 16, cdStart);
+    writeU16LE(out, pos + 20, 0); // Comment length
+
+    return out;
+  }
+
+  /**
+   * Pure-JS RFC 1951 raw DEFLATE decompressor so `.qdpx` archives exported by
+   * NVivo, ATLAS.ti, MAXQDA, and Taguette (which use method 8 DEFLATE) import cleanly
+   * with zero Node `zlib` or browser `DecompressionStream` dependencies.
+   */
+  const INFLATE_LEN_BASE = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
+    35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258,
+  ];
+  const INFLATE_LEN_EXTRA = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2,
+    3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+  ];
+  const INFLATE_DIST_BASE = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
+    257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+  ];
+  const INFLATE_DIST_EXTRA = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6,
+    7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
+  ];
+  const INFLATE_CL_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+
+  function buildHuffmanTable(lengths) {
+    let maxBits = 0;
+    const blCount = new Int32Array(16);
+    for (let i = 0; i < lengths.length; i++) {
+      const len = lengths[i] || 0;
+      if (len > 0) {
+        if (len > 15) throw new Error("Invalid Huffman code length");
+        blCount[len]++;
+        if (len > maxBits) maxBits = len;
+      }
+    }
+    const nextCode = new Int32Array(16);
+    let code = 0;
+    for (let bits = 1; bits <= maxBits; bits++) {
+      code = (code + blCount[bits - 1]) << 1;
+      nextCode[bits] = code;
+    }
+    const map = new Map();
+    for (let sym = 0; sym < lengths.length; sym++) {
+      const len = lengths[sym] || 0;
+      if (len > 0) {
+        const c = nextCode[len]++;
+        map.set((len << 16) | c, sym);
+      }
+    }
+    return { map, maxBits };
+  }
+
+  let FIXED_LIT_TABLE = null;
+  let FIXED_DIST_TABLE = null;
+  function getFixedHuffmanTables() {
+    if (!FIXED_LIT_TABLE) {
+      const litLens = new Int32Array(288);
+      for (let i = 0; i <= 143; i++) litLens[i] = 8;
+      for (let i = 144; i <= 255; i++) litLens[i] = 9;
+      for (let i = 256; i <= 279; i++) litLens[i] = 7;
+      for (let i = 280; i <= 287; i++) litLens[i] = 8;
+      FIXED_LIT_TABLE = buildHuffmanTable(litLens);
+      const distLens = new Int32Array(32);
+      for (let i = 0; i < 32; i++) distLens[i] = 5;
+      FIXED_DIST_TABLE = buildHuffmanTable(distLens);
+    }
+    return { lit: FIXED_LIT_TABLE, dist: FIXED_DIST_TABLE };
+  }
+
+  function inflateRawBytes(input) {
+    const src = input instanceof Uint8Array ? input : new Uint8Array(input || 0);
+    let bytePos = 0;
+    let bitBuf = 0;
+    let bitCount = 0;
+
+    const readBits = (n) => {
+      while (bitCount < n) {
+        if (bytePos >= src.length) throw new Error("Unexpected end of DEFLATE stream");
+        bitBuf |= src[bytePos++] << bitCount;
+        bitCount += 8;
+      }
+      const val = bitBuf & ((1 << n) - 1);
+      bitBuf >>>= n;
+      bitCount -= n;
+      return val;
+    };
+
+    const decodeSym = (tbl) => {
+      let code = 0;
+      for (let len = 1; len <= tbl.maxBits; len++) {
+        code = (code << 1) | readBits(1);
+        const sym = tbl.map.get((len << 16) | code);
+        if (sym !== undefined) return sym;
+      }
+      throw new Error("Invalid Huffman code in DEFLATE stream");
+    };
+
+    const out = [];
+    let bfinal = 0;
+    while (!bfinal) {
+      bfinal = readBits(1);
+      const btype = readBits(2);
+      if (btype === 0) {
+        bitBuf = 0;
+        bitCount = 0;
+        if (bytePos + 4 > src.length) throw new Error("Truncated stored DEFLATE block");
+        const len = src[bytePos] | (src[bytePos + 1] << 8);
+        const nlen = src[bytePos + 2] | (src[bytePos + 3] << 8);
+        bytePos += 4;
+        if (((len ^ nlen) & 0xffff) !== 0xffff) {
+          throw new Error("Corrupt stored DEFLATE block length");
+        }
+        if (bytePos + len > src.length) throw new Error("Truncated stored DEFLATE payload");
+        for (let i = 0; i < len; i++) out.push(src[bytePos++]);
+      } else if (btype === 1 || btype === 2) {
+        let litTbl;
+        let distTbl;
+        if (btype === 1) {
+          const fixed = getFixedHuffmanTables();
+          litTbl = fixed.lit;
+          distTbl = fixed.dist;
+        } else {
+          const hlit = readBits(5) + 257;
+          const hdist = readBits(5) + 1;
+          const hclen = readBits(4) + 4;
+          const clLens = new Int32Array(19);
+          for (let i = 0; i < hclen; i++) {
+            clLens[INFLATE_CL_ORDER[i]] = readBits(3);
+          }
+          const clTbl = buildHuffmanTable(clLens);
+          const totalLens = hlit + hdist;
+          const allLens = new Int32Array(totalLens);
+          let idx = 0;
+          while (idx < totalLens) {
+            const sym = decodeSym(clTbl);
+            if (sym < 16) {
+              allLens[idx++] = sym;
+            } else if (sym === 16) {
+              if (idx === 0) throw new Error("Invalid repeat-previous length code");
+              const rep = 3 + readBits(2);
+              const prev = allLens[idx - 1];
+              for (let r = 0; r < rep && idx < totalLens; r++) allLens[idx++] = prev;
+            } else if (sym === 17) {
+              const rep = 3 + readBits(3);
+              for (let r = 0; r < rep && idx < totalLens; r++) allLens[idx++] = 0;
+            } else if (sym === 18) {
+              const rep = 11 + readBits(7);
+              for (let r = 0; r < rep && idx < totalLens; r++) allLens[idx++] = 0;
+            } else {
+              throw new Error("Invalid code-length symbol in DEFLATE stream");
+            }
+          }
+          litTbl = buildHuffmanTable(allLens.subarray(0, hlit));
+          distTbl = buildHuffmanTable(allLens.subarray(hlit, totalLens));
+        }
+
+        while (true) {
+          const sym = decodeSym(litTbl);
+          if (sym < 256) {
+            out.push(sym);
+          } else if (sym === 256) {
+            break;
+          } else if (sym <= 285) {
+            const lIdx = sym - 257;
+            const len = INFLATE_LEN_BASE[lIdx] + (INFLATE_LEN_EXTRA[lIdx] ? readBits(INFLATE_LEN_EXTRA[lIdx]) : 0);
+            const dSym = decodeSym(distTbl);
+            if (dSym > 29) throw new Error("Invalid distance symbol in DEFLATE stream");
+            const dist = INFLATE_DIST_BASE[dSym] + (INFLATE_DIST_EXTRA[dSym] ? readBits(INFLATE_DIST_EXTRA[dSym]) : 0);
+            if (dist <= 0 || dist > out.length) throw new Error("Invalid back-reference distance in DEFLATE stream");
+            for (let k = 0; k < len; k++) {
+              out.push(out[out.length - dist]);
+            }
+          } else {
+            throw new Error("Invalid literal/length symbol in DEFLATE stream");
+          }
+        }
+      } else {
+        throw new Error("Invalid DEFLATE block type (3)");
+      }
+    }
+    return new Uint8Array(out);
+  }
+
+  /**
+   * Pure-JS zero-dependency ZIP reader supporting STORE (0) and DEFLATE (8)
+   * with full Central Directory parsing and IEEE CRC-32 verification.
+   */
+  function readZipEntries(input) {
+    const u8 =
+      input instanceof Uint8Array
+        ? input
+        : input instanceof ArrayBuffer
+        ? new Uint8Array(input)
+        : ArrayBuffer.isView(input)
+        ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+        : null;
+    if (!u8 || u8.length < 22) {
+      throw new Error("Invalid ZIP/QDPX archive: file is too small");
+    }
+
+    // Locate End of Central Directory (EOCD) signature 0x06054b50
+    const minOff = Math.max(0, u8.length - 65557);
+    let eocdOff = -1;
+    for (let i = u8.length - 22; i >= minOff; i--) {
+      if (readU32LE(u8, i) === 0x06054b50) {
+        const commentLen = readU16LE(u8, i + 20);
+        if (i + 22 + commentLen <= u8.length) {
+          eocdOff = i;
+          break;
+        }
+      }
+    }
+    if (eocdOff < 0) {
+      throw new Error("Invalid ZIP/QDPX archive: End of Central Directory not found");
+    }
+
+    const totalEntries = readU16LE(u8, eocdOff + 10);
+    const cdSize = readU32LE(u8, eocdOff + 12);
+    const cdOffset = readU32LE(u8, eocdOff + 16);
+    if (cdOffset + cdSize > u8.length) {
+      throw new Error("Invalid ZIP/QDPX archive: Central Directory out of bounds");
+    }
+
+    const entries = [];
+    const byName = new Map();
+    let ptr = cdOffset;
+    for (let idx = 0; idx < totalEntries; idx++) {
+      if (ptr + 46 > u8.length || readU32LE(u8, ptr) !== 0x02014b50) {
+        throw new Error(`Invalid ZIP Central Directory header at entry ${idx}`);
+      }
+      const method = readU16LE(u8, ptr + 10);
+      const expectedCrc = readU32LE(u8, ptr + 16);
+      const compSize = readU32LE(u8, ptr + 20);
+      const uncompSize = readU32LE(u8, ptr + 24);
+      const nameLen = readU16LE(u8, ptr + 28);
+      const extraLen = readU16LE(u8, ptr + 30);
+      const commentLen = readU16LE(u8, ptr + 32);
+      const localOff = readU32LE(u8, ptr + 42);
+      const name = utf8DecodeBytes(u8.subarray(ptr + 46, ptr + 46 + nameLen)).replace(/\\/g, "/");
+      ptr += 46 + nameLen + extraLen + commentLen;
+
+      if (localOff + 30 > u8.length || readU32LE(u8, localOff) !== 0x04034b50) {
+        throw new Error(`Invalid ZIP Local File Header for "${name}"`);
+      }
+      const lNameLen = readU16LE(u8, localOff + 26);
+      const lExtraLen = readU16LE(u8, localOff + 28);
+      const dataStart = localOff + 30 + lNameLen + lExtraLen;
+      const dataEnd = dataStart + compSize;
+      if (dataEnd > u8.length) {
+        throw new Error(`Truncated ZIP entry payload for "${name}"`);
+      }
+
+      const rawSlice = u8.subarray(dataStart, dataEnd);
+      let data;
+      if (method === 0) {
+        data = rawSlice.slice();
+      } else if (method === 8) {
+        data = inflateRawBytes(rawSlice);
+      } else {
+        throw new Error(`Unsupported ZIP compression method (${method}) for "${name}"`);
+      }
+
+      if (data.length !== uncompSize) {
+        throw new Error(`ZIP size mismatch for "${name}" (expected ${uncompSize}, got ${data.length})`);
+      }
+      const actualCrc = crc32Bytes(data);
+      if (actualCrc !== expectedCrc) {
+        throw new Error(`ZIP CRC-32 mismatch for "${name}" (expected 0x${expectedCrc.toString(16)}, got 0x${actualCrc.toString(16)})`);
+      }
+
+      const entry = {
+        name,
+        method,
+        crc32: actualCrc,
+        size: data.length,
+        data,
+        text() {
+          return utf8DecodeBytes(this.data);
+        },
+      };
+      entries.push(entry);
+      byName.set(name, entry);
+      byName.set(name.toLowerCase(), entry);
+    }
+
+    return {
+      entries,
+      byName,
+      getBytes(name) {
+        const hit = byName.get(name) || byName.get(String(name || "").toLowerCase());
+        return hit ? hit.data : null;
+      },
+      getText(name) {
+        const hit = byName.get(name) || byName.get(String(name || "").toLowerCase());
+        return hit ? hit.text() : null;
+      },
+    };
+  }
+
+  function deterministicUuid(seed) {
+    const bytes = utf8EncodeBytes(String(seed || "refi-qda"));
+    const seeds = [0x811c9dc5, 0x9e3779b9, 0x85ebca6b, 0xc2b2ae35];
+    const out = new Uint8Array(16);
+    for (let r = 0; r < 4; r++) {
+      let h = seeds[r] >>> 0;
+      for (let i = 0; i < bytes.length; i++) {
+        h ^= bytes[i] ^ ((r + 1) * 31);
+        h = Math.imul(h, 0x01000193) >>> 0;
+      }
+      h ^= h >>> 16;
+      h = Math.imul(h, 0x7feb352d) >>> 0;
+      h ^= h >>> 15;
+      h = Math.imul(h, 0x846ca68b) >>> 0;
+      h ^= h >>> 16;
+      out[r * 4] = (h >>> 24) & 0xff;
+      out[r * 4 + 1] = (h >>> 16) & 0xff;
+      out[r * 4 + 2] = (h >>> 8) & 0xff;
+      out[r * 4 + 3] = h & 0xff;
+    }
+    // RFC 4122 version 5 & variant 1 bits
+    out[6] = (out[6] & 0x0f) | 0x50;
+    out[8] = (out[8] & 0x3f) | 0x80;
+    const hex = Array.from(out, (b) => b.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+  }
+
+  function escapeXml(str) {
+    return stripFlowerGlyph(str == null ? "" : String(str))
+      .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&apos;");
+  }
+
+  function unescapeXml(str) {
+    return String(str == null ? "" : str)
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+      .replace(/&#x([0-9a-f]+);/gi, (_, h) => {
+        const cp = parseInt(h, 16);
+        return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+      })
+      .replace(/&#(\d+);/g, (_, d) => {
+        const cp = parseInt(d, 10);
+        return Number.isFinite(cp) ? String.fromCodePoint(cp) : "";
+      })
+      .replace(/&apos;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&gt;/g, ">")
+      .replace(/&lt;/g, "<")
+      .replace(/&amp;/g, "&");
+  }
+
+  function normalizeRefiColor(raw, fallback = "") {
+    const s = String(raw || "").trim();
+    if (!s) return fallback;
+    if (/^#[0-9a-f]{6}$/i.test(s)) return s.toUpperCase();
+    if (/^[0-9a-f]{6}$/i.test(s)) return `#${s.toUpperCase()}`;
+    if (/^#[0-9a-f]{3}$/i.test(s)) {
+      return `#${s[1]}${s[1]}${s[2]}${s[2]}${s[3]}${s[3]}`.toUpperCase();
+    }
+    if (/^#[0-9a-f]{8}$/i.test(s)) {
+      // Handle both #RRGGBBAA and #AARRGGBB (NVivo/Windows sometimes emits #FFRRGGBB)
+      if (/^#FF[0-9a-f]{6}$/i.test(s)) return `#${s.slice(3, 9).toUpperCase()}`;
+      return `#${s.slice(1, 7).toUpperCase()}`;
+    }
+    const rgb = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/i.exec(s);
+    if (rgb) {
+      const toH = (v) => Math.max(0, Math.min(255, Number(v) || 0)).toString(16).padStart(2, "0");
+      return `#${toH(rgb[1])}${toH(rgb[2])}${toH(rgb[3])}`.toUpperCase();
+    }
+    return fallback;
+  }
+
+  function formatRefiIsoDateTime(dateInput) {
+    const d = dateInput instanceof Date && !Number.isNaN(dateInput.getTime())
+      ? dateInput
+      : typeof dateInput === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())
+      ? new Date(`${dateInput.trim()}T00:00:00Z`)
+      : typeof dateInput === "string" && !Number.isNaN(Date.parse(dateInput))
+      ? new Date(dateInput)
+      : new Date();
+    return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+  }
+
+  function resolveRefiActiveSlots(taxonomy) {
+    const raw =
+      taxonomy && Array.isArray(taxonomy.slots) && taxonomy.slots.length
+        ? taxonomy.slots
+        : Array.isArray(taxonomy) && taxonomy.length
+        ? taxonomy
+        : DEFAULT_SLOTS;
+    const enabled = raw.filter((s) => s && s.enabled !== false && /^[1-9]$/.test(String(s.num)));
+    const list = enabled.length ? enabled : raw.filter((s) => s && /^[1-9]$/.test(String(s.num)));
+    return list.map((s) => ({
+      num: String(s.num),
+      hex: validHex(s.hex, "#38BDF8"),
+      name: stripFlowerGlyph(s.name || `Slot ${s.num}`).trim() || `Slot ${s.num}`,
+      label: stripFlowerGlyph(s.label || "").trim(),
+      emoji: "●",
+      enabled: s.enabled !== false,
+    }));
+  }
+
+  function normalizeRefiInputItems(data = {}, opts = {}) {
+    const src = data && typeof data === "object" ? data : {};
+    const options = opts && typeof opts === "object" ? opts : {};
+    const rawItems = Array.isArray(src.items)
+      ? src.items
+      : Array.isArray(data)
+      ? data
+      : [src];
+    const taxonomy = options.taxonomy || src.taxonomy || resolveTaxonomy();
+    const activeSlots = resolveRefiActiveSlots(taxonomy);
+    const slotByNum = new Map(activeSlots.map((s) => [s.num, s]));
+    for (const d of DEFAULT_SLOTS) {
+      if (!slotByNum.has(d.num)) slotByNum.set(d.num, d);
+    }
+    const activeProfiles = normalizeResearchProfiles(options.activeProfiles || src.activeProfiles || []);
+
+    const items = [];
+    for (let idx = 0; idx < rawItems.length; idx++) {
+      const it = rawItems[idx];
+      if (!it || typeof it !== "object") continue;
+      if (it.status === "error" || it.status === "skipped") continue;
+      const plan = it.plan && typeof it.plan === "object" ? it.plan : {};
+      const synthesis = it.synthesis && typeof it.synthesis === "object" ? it.synthesis : {};
+      const highlights = Array.isArray(plan.highlights)
+        ? plan.highlights
+        : Array.isArray(it.highlights)
+        ? it.highlights
+        : [];
+      const linkForFn =
+        typeof it.linkFor === "function"
+          ? it.linkFor
+          : typeof options.linkFor === "function"
+          ? options.linkFor
+          : null;
+
+      const connList =
+        (Array.isArray(synthesis.projectConnectionsList) && synthesis.projectConnectionsList.length
+          ? synthesis.projectConnectionsList
+          : Array.isArray(plan.projectConnectionsList) && plan.projectConnectionsList.length
+          ? plan.projectConnectionsList
+          : synthesis.projectConnections
+          ? [synthesis.projectConnections]
+          : plan.projectConnections
+          ? [plan.projectConnections]
+          : []);
+
+      // Map highlightId -> [{ profileId, projectTitle, lens }]
+      const lensByHighlightId = new Map();
+      for (const blk of connList) {
+        if (!blk || !Array.isArray(blk.items)) continue;
+        for (const conn of blk.items) {
+          if (!conn || !conn.lens) continue;
+          const ids = Array.isArray(conn.highlightIds) ? conn.highlightIds : [];
+          for (const hid of ids) {
+            const k = String(hid);
+            if (!lensByHighlightId.has(k)) lensByHighlightId.set(k, []);
+            lensByHighlightId.get(k).push({
+              profileId: String(blk.profileId || ""),
+              projectTitle: String(blk.projectTitle || "").trim(),
+              lens: String(conn.lens || "").trim(),
+            });
+          }
+        }
+      }
+
+      const rawSourceText =
+        typeof it.sourceText === "string"
+          ? it.sourceText
+          : typeof plan.sourceText === "string"
+          ? plan.sourceText
+          : "";
+      const hasPdfRects = highlights.some((h) => Array.isArray(h && h.rects) && h.rects.length > 0);
+      const declaredKind = String(it.sourceKind || plan.sourceKind || it.kind || "").toLowerCase();
+      const isTextNote =
+        declaredKind === "markdown" ||
+        declaredKind === "note" ||
+        declaredKind === "text" ||
+        (!hasPdfRects && Boolean(rawSourceText) && declaredKind !== "pdf");
+
+      const pageTexts = Array.isArray(it.pageTexts)
+        ? it.pageTexts
+        : Array.isArray(plan.pageTexts)
+        ? plan.pageTexts
+        : Array.isArray(it.pages)
+        ? it.pages.map((p) => ({
+            pageIndex: p.pageIndex || 0,
+            label: p.label != null ? String(p.label) : String((p.pageIndex || 0) + 1),
+            text: typeof p.text === "string" ? p.text : pageDisplayText(p),
+          }))
+        : null;
+
+      const title = stripFlowerGlyph(it.title || plan.title || `Source ${idx + 1}`).trim() || `Source ${idx + 1}`;
+      const citekey = deriveCitekeyFromItem(it);
+      const year = deriveYearFromItem(it);
+      const pdfPath = String(it.pdfPath || it.path || it.filePath || "").trim();
+      const baseUri = String(it.provenanceUri || it.zoteroUri || (pdfPath ? `[[${pdfPath}]]` : "")).trim();
+
+      const resolveProvenanceUri = (h) => {
+        if (h && h.zoteroUri) return String(h.zoteroUri).trim();
+        if (h && h.linkUrl) return String(h.linkUrl).trim();
+        if (h && h.provenanceUri) return String(h.provenanceUri).trim();
+        if (linkForFn) {
+          try {
+            const u = linkForFn(h, it);
+            if (u) return String(u).trim();
+          } catch (_) {}
+        }
+        if (pdfPath) {
+          const pNum = h && h.pageLabel ? String(h.pageLabel).replace(/^L/i, "") : h && typeof h.pageIndex === "number" ? String(h.pageIndex + 1) : "";
+          return isTextNote
+            ? `[[${pdfPath}]]`
+            : pNum
+            ? `[[${pdfPath}#page=${pNum}]]`
+            : `[[${pdfPath}]]`;
+        }
+        return baseUri;
+      };
+
+      const resolveOrigin = (h) => {
+        if (!h) return "AI";
+        const explicit = String(h.codeOrigin || h.origin || "").trim().toLowerCase();
+        if (explicit === "manual" || explicit === "human" || explicit === "researcher") return "Manual";
+        if (explicit === "ai" || explicit === "llm" || explicit === "auto") return "AI";
+        if (h.isManual === true || h.manual === true) return "Manual";
+        return "AI";
+      };
+
+      items.push({
+        idx,
+        title,
+        citekey,
+        year,
+        pdfPath,
+        baseUri,
+        isTextNote,
+        sourceKind: isTextNote ? "text" : "pdf",
+        sourceText: rawSourceText,
+        pageTexts,
+        thesis: stripFlowerGlyph(it.thesis || synthesis.thesis || "").trim(),
+        audit: it.audit || plan.audit || null,
+        highlights,
+        lensByHighlightId,
+        resolveProvenanceUri,
+        resolveOrigin,
+      });
+    }
+
+    return { items, taxonomy, activeSlots, slotByNum, activeProfiles };
+  }
+
+  function buildRefiCodebookEntries(activeSlots, activeProfiles = [], nsPrefix = "refi-qda") {
+    const slotCodeGuids = new Map();
+    const lensCodeGuids = new Map();
+    const lines = [];
+
+    for (const s of activeSlots) {
+      const guid = deterministicUuid(`${nsPrefix}|code|slot|${s.num}|${s.name}`);
+      slotCodeGuids.set(s.num, guid);
+      const desc = s.label ? `Slot ${s.num}: ${s.label}` : `Slot ${s.num}`;
+      lines.push(
+        `      <Code guid="${guid}" name="${escapeXml(s.name)}" isCodable="true" color="${escapeXml(s.hex)}">`,
+        `        <Description>${escapeXml(desc)}</Description>`,
+        `      </Code>`
+      );
+    }
+
+    for (const prof of activeProfiles) {
+      if (!prof || prof.archived || prof.enabled === false) continue;
+      const pName = stripFlowerGlyph(prof.name || prof.id || "Research Objective").trim();
+      if (!pName) continue;
+      const pHex = validHex(prof.color, DEFAULT_OBJECTIVE_COLOR);
+      const pGuid = deterministicUuid(`${nsPrefix}|code|objective|${prof.id || pName}`);
+      const pDescParts = ["[Research Objective]"];
+      if (prof.objective) pDescParts.push(stripFlowerGlyph(prof.objective));
+      if (prof.contextBrief) pDescParts.push(`Framework Brief: ${stripFlowerGlyph(prof.contextBrief)}`);
+      const lenses = Array.isArray(prof.lensEntries) && prof.lensEntries.length
+        ? prof.lensEntries
+        : parseLensLines(prof.lenses || []);
+
+      lines.push(
+        `      <Code guid="${pGuid}" name="${escapeXml(`Objective: ${pName}`)}" isCodable="true" color="${escapeXml(pHex)}">`,
+        `        <Description>${escapeXml(pDescParts.join(" "))}</Description>`
+      );
+      for (const l of lenses) {
+        const lName = stripFlowerGlyph(l.name || "").trim();
+        if (!lName) continue;
+        const lGuid = deterministicUuid(`${nsPrefix}|code|lens|${prof.id || pName}|${lName}`);
+        lensCodeGuids.set(`${String(prof.id || "")}::${lName.toLowerCase()}`, lGuid);
+        lensCodeGuids.set(`::${lName.toLowerCase()}`, lGuid);
+        lines.push(
+          `        <Code guid="${lGuid}" name="${escapeXml(lName)}" isCodable="true" color="${escapeXml(pHex)}">`
+        );
+        if (l.description) {
+          lines.push(`          <Description>${escapeXml(stripFlowerGlyph(l.description))}</Description>`);
+        }
+        lines.push(`        </Code>`);
+      }
+      lines.push(`      </Code>`);
+    }
+
+    return { xmlLines: lines, slotCodeGuids, lensCodeGuids };
+  }
+
+  function buildRefiQdaCodebookXML(
+    taxonomy = null,
+    { activeProfiles = [], origin = "Taxonomy PDF Triage", dateISO = "" } = {}
+  ) {
+    const activeSlots = resolveRefiActiveSlots(taxonomy || resolveTaxonomy());
+    const normProfs = normalizeResearchProfiles(activeProfiles || []);
+    const { xmlLines } = buildRefiCodebookEntries(activeSlots, normProfs);
+    const out = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      `<CodeBook xmlns="${REFI_QDA_CODEBOOK_NS}" origin="${escapeXml(origin)}">`,
+      "  <Codes>",
+      ...xmlLines.map((ln) => ln.replace(/^  /, "")),
+      "  </Codes>",
+      "</CodeBook>",
+    ];
+    return out.join("\n") + "\n";
+  }
+
+  function findExactOrNormalizedSpan(haystack, needle, cursor = 0) {
+    const src = String(haystack || "");
+    const q = String(needle || "");
+    if (!src || !q) return null;
+    let idx = src.indexOf(q, Math.max(0, cursor));
+    if (idx < 0 && cursor > 0) idx = src.indexOf(q);
+    if (idx >= 0) return { start: idx, end: idx + q.length };
+
+    // Case-insensitive exact-length fallback
+    const lowerSrc = src.toLowerCase();
+    const lowerQ = q.toLowerCase();
+    idx = lowerSrc.indexOf(lowerQ, Math.max(0, cursor));
+    if (idx < 0 && cursor > 0) idx = lowerSrc.indexOf(lowerQ);
+    if (idx >= 0) return { start: idx, end: idx + q.length };
+
+    // Whitespace-collapsed offset-mapped match
+    const normChars = [];
+    const normMap = [];
+    let prevWs = false;
+    for (let i = 0; i < src.length; i++) {
+      const ch = src[i];
+      if (/\s/.test(ch)) {
+        if (!prevWs) {
+          normChars.push(" ");
+          normMap.push(i);
+          prevWs = true;
+        }
+      } else {
+        normChars.push(ch.toLowerCase());
+        normMap.push(i);
+        prevWs = false;
+      }
+    }
+    const normSrc = normChars.join("");
+    const normQ = q.replace(/\s+/g, " ").trim().toLowerCase();
+    if (!normQ) return null;
+    const nIdx = normSrc.indexOf(normQ);
+    if (nIdx >= 0) {
+      const start = normMap[nIdx];
+      const endPosIdx = nIdx + normQ.length - 1;
+      const end = (normMap[endPosIdx] != null ? normMap[endPosIdx] : start) + 1;
+      return { start, end };
+    }
+    return null;
+  }
+
+  function boundingBoxForRects(rects) {
+    if (!Array.isArray(rects) || !rects.length) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    let count = 0;
+    for (const r of rects) {
+      if (!Array.isArray(r) || r.length < 4) continue;
+      const x1 = Number(r[0]);
+      const y1 = Number(r[1]);
+      const x2 = Number(r[2]);
+      const y2 = Number(r[3]);
+      if (![x1, y1, x2, y2].every(Number.isFinite)) continue;
+      minX = Math.min(minX, x1, x2);
+      minY = Math.min(minY, y1, y2);
+      maxX = Math.max(maxX, x1, x2);
+      maxY = Math.max(maxY, y1, y2);
+      count++;
+    }
+    if (!count) return null;
+    return {
+      firstX: Math.round(minX),
+      firstY: Math.round(minY),
+      secondX: Math.round(maxX),
+      secondY: Math.round(maxY),
+    };
+  }
+
+  /**
+   * Builds a standards-compliant REFI-QDA 1.0 XML project (`project.qde`) +
+   * UTF-8 `/sources/*.txt` companion files for NVivo, ATLAS.ti, MAXQDA, and Taguette.
+   */
+  function buildRefiQdaProject(data = {}, opts = {}) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const { items, activeSlots, slotByNum, activeProfiles } = normalizeRefiInputItems(data, options);
+    const creationDateTime = formatRefiIsoDateTime(options.dateTime || options.dateISO || (data && data.dateISO));
+    const origin = String(options.origin || "Taxonomy PDF Triage").trim();
+    const projectName = stripFlowerGlyph(
+      options.projectName ||
+        options.scopeName ||
+        (data && (data.scopeName || data.title)) ||
+        (items.length === 1 ? items[0].title : "Taxonomy Triage QDA Project")
+    ).trim() || "Taxonomy Triage QDA Project";
+
+    const aiUserGuid = deterministicUuid("refi-qda|user|tpt-ai");
+    const manualUserGuid = deterministicUuid("refi-qda|user|tpt-manual");
+    const { xmlLines: codeLines, slotCodeGuids, lensCodeGuids } = buildRefiCodebookEntries(
+      activeSlots,
+      activeProfiles,
+      "refi-qda"
+    );
+
+    const sourceXmlBlocks = [];
+    const noteXmlBlocks = [];
+    const files = [];
+    let pdfSourceCount = 0;
+    let textSourceCount = 0;
+    let pdfSelectionCount = 0;
+    let textSelectionCount = 0;
+    let noteCount = 0;
+
+    const addNote = (seed, name, content, userGuid) => {
+      const cleanContent = stripFlowerGlyph(content || "").trim();
+      if (!cleanContent) return "";
+      const nGuid = deterministicUuid(seed);
+      noteCount++;
+      noteXmlBlocks.push(
+        `    <Note guid="${nGuid}" name="${escapeXml(name)}" creatingUser="${userGuid}" creationDateTime="${creationDateTime}" modifiedUser="${userGuid}" modifiedDateTime="${creationDateTime}">`,
+        `      <PlainTextContent>${escapeXml(cleanContent)}</PlainTextContent>`,
+        `    </Note>`
+      );
+      return nGuid;
+    };
+
+    const resolveTargetCodeGuids = (h, item) => {
+      const targets = [];
+      const sNum = String(h && h.slot != null ? h.slot : "1");
+      const sGuid = slotCodeGuids.get(sNum);
+      if (sGuid) targets.push(sGuid);
+      if (h && h.secondarySlot) {
+        const secGuid = slotCodeGuids.get(String(h.secondarySlot));
+        if (secGuid && !targets.includes(secGuid)) targets.push(secGuid);
+      }
+      const linkedLenses = (h && h.id && item.lensByHighlightId.get(String(h.id))) || [];
+      for (const ln of linkedLenses) {
+        const lGuid =
+          lensCodeGuids.get(`${ln.profileId}::${ln.lens.toLowerCase()}`) ||
+          lensCodeGuids.get(`::${ln.lens.toLowerCase()}`);
+        if (lGuid && !targets.includes(lGuid)) targets.push(lGuid);
+      }
+      return targets;
+    };
+
+    const renderCodingsAndNote = (indent, seedBase, targetGuids, noteGuid, userGuid) => {
+      const out = [];
+      for (let cIdx = 0; cIdx < targetGuids.length; cIdx++) {
+        const cGuid = deterministicUuid(`${seedBase}|coding|${cIdx}|${targetGuids[cIdx]}`);
+        out.push(
+          `${indent}<Coding guid="${cGuid}" creatingUser="${userGuid}" creationDateTime="${creationDateTime}">`,
+          `${indent}  <CodeRef targetGUID="${targetGuids[cIdx]}"/>`,
+          `${indent}</Coding>`
+        );
+      }
+      if (noteGuid) {
+        out.push(`${indent}<NoteRef targetGUID="${noteGuid}"/>`);
+      }
+      return out;
+    };
+
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const metaDescParts = [];
+      if (item.citekey) metaDescParts.push(`Citekey: @${item.citekey}`);
+      if (item.year) metaDescParts.push(`Year: ${item.year}`);
+      if (item.baseUri) metaDescParts.push(`Provenance: ${item.baseUri}`);
+      if (item.thesis) metaDescParts.push(`Core Thesis: ${item.thesis}`);
+      const metaDesc = metaDescParts.join(" | ");
+
+      // Pre-create rationale notes per highlight so PDFSelection and TextSource companion share NoteRefs cleanly
+      const hlMeta = item.highlights.map((h, hIdx) => {
+        const originLabel = item.resolveOrigin(h);
+        const userGuid = originLabel === "Manual" ? manualUserGuid : aiUserGuid;
+        const pageStr = String(h.pageLabel || (typeof h.pageIndex === "number" ? h.pageIndex + 1 : 1));
+        const slotObj = slotByNum.get(String(h.slot)) || DEFAULT_SLOTS[0];
+        const rawReason = stripFlowerGlyph(h.reason || h.comment || "").trim();
+        const provenanceUri = item.resolveProvenanceUri(h);
+        const noteBodyParts = [];
+        if (rawReason) {
+          const prefixed = originLabel === "AI" && !/^\[AI\]/i.test(rawReason) ? `[AI] ${rawReason}` : rawReason;
+          noteBodyParts.push(prefixed);
+        }
+        if (provenanceUri) {
+          noteBodyParts.push(`Provenance: ${provenanceUri}`);
+        }
+        const noteGuid = rawReason
+          ? addNote(
+              `refi-qda|note|${i}|${hIdx}|${h.id || hIdx}`,
+              `${slotObj.name} (${item.citekey ? `@${item.citekey} ` : ""}p. ${pageStr})`,
+              noteBodyParts.join("\n"),
+              userGuid
+            )
+          : "";
+        return {
+          h,
+          hIdx,
+          originLabel,
+          userGuid,
+          pageStr,
+          slotObj,
+          rawReason,
+          provenanceUri,
+          noteGuid,
+          targetGuids: resolveTargetCodeGuids(h, item),
+        };
+      });
+
+      if (item.isTextNote) {
+        // Markdown / Zotero Note -> <TextSource> with exact verbatim UTF-8 plain text + <PlainTextSelection>
+        const srcGuid = deterministicUuid(`refi-qda|textsource|${i}|${item.title}|${item.citekey}`);
+        const internalFile = `${srcGuid}.txt`;
+        const cleanNoteBase = String(item.sourceText || "").replace(/\r\n/g, "\n");
+        let finalText = cleanNoteBase;
+        let cursor = 0;
+        const selections = [];
+        const fallbackBlocks = [];
+
+        for (const m of hlMeta) {
+          const excerpt = stripFlowerGlyph(m.h.text || m.h.quote || "").trim();
+          if (!excerpt) continue;
+          let span = null;
+          if (
+            typeof m.h.start === "number" &&
+            typeof m.h.end === "number" &&
+            m.h.start >= 0 &&
+            m.h.end > m.h.start &&
+            m.h.end <= cleanNoteBase.length &&
+            cleanNoteBase.slice(m.h.start, m.h.end) === excerpt
+          ) {
+            span = { start: m.h.start, end: m.h.end };
+          } else if (cleanNoteBase) {
+            span = findExactOrNormalizedSpan(cleanNoteBase, excerpt, cursor);
+          }
+
+          if (span) {
+            cursor = Math.max(cursor, span.end);
+            selections.push({ meta: m, start: span.start, end: span.end, excerpt: cleanNoteBase.slice(span.start, span.end) });
+          } else {
+            fallbackBlocks.push({ meta: m, excerpt });
+          }
+        }
+
+        if (fallbackBlocks.length) {
+          const chunks = finalText ? [finalText.trimEnd(), "", "--- Coded Excerpts ---"] : [`Title: ${item.title}`];
+          if (!finalText && metaDesc) chunks.push(metaDesc);
+          let buf = chunks.join("\n");
+          for (const fb of fallbackBlocks) {
+            buf += `\n\n[${fb.meta.pageStr} | ${fb.meta.slotObj.name}]\n`;
+            const start = buf.length;
+            buf += fb.excerpt;
+            const end = buf.length;
+            selections.push({ meta: fb.meta, start, end, excerpt: fb.excerpt });
+          }
+          finalText = buf + "\n";
+        } else if (!finalText.endsWith("\n")) {
+          finalText += "\n";
+        }
+
+        files.push({ name: `sources/${internalFile}`, data: finalText });
+        textSourceCount++;
+
+        const block = [
+          `    <TextSource guid="${srcGuid}" name="${escapeXml(item.title)}" plainTextPath="internal://${internalFile}" creatingUser="${aiUserGuid}" creationDateTime="${creationDateTime}" modifiedUser="${aiUserGuid}" modifiedDateTime="${creationDateTime}">`,
+        ];
+        if (metaDesc) {
+          block.push(`      <Description>${escapeXml(metaDesc)}</Description>`);
+        }
+        for (const sel of selections) {
+          const selGuid = deterministicUuid(`refi-qda|ptsel|${i}|${sel.meta.hIdx}|${sel.start}|${sel.end}`);
+          const selName = `${sel.meta.slotObj.name} (${sel.meta.pageStr})`;
+          textSelectionCount++;
+          block.push(
+            `      <PlainTextSelection guid="${selGuid}" name="${escapeXml(selName)}" startPosition="${sel.start}" endPosition="${sel.end}" creatingUser="${sel.meta.userGuid}" creationDateTime="${creationDateTime}" modifiedUser="${sel.meta.userGuid}" modifiedDateTime="${creationDateTime}">`,
+            ...renderCodingsAndNote("        ", `refi-qda|ptsel|${i}|${sel.meta.hIdx}`, sel.meta.targetGuids, sel.meta.noteGuid, sel.meta.userGuid),
+            `      </PlainTextSelection>`
+          );
+        }
+        block.push(`    </TextSource>`);
+        sourceXmlBlocks.push(block.join("\n"));
+      } else {
+        // PDF Source -> 1) <PDFSource> + <PDFSelection> mapped directly from verified PDF.js rects
+        const pdfGuid = deterministicUuid(`refi-qda|pdfsource|${i}|${item.title}|${item.citekey}`);
+        const relPdfPath = item.pdfPath
+          ? `relative://${item.pdfPath.replace(/\\/g, "/").replace(/^\/+/, "")}`
+          : `relative://${sanitizeFileName(item.title)}.pdf`;
+        pdfSourceCount++;
+
+        const pdfBlock = [
+          `    <PDFSource guid="${pdfGuid}" name="${escapeXml(item.title)}" path="${escapeXml(relPdfPath)}" creatingUser="${aiUserGuid}" creationDateTime="${creationDateTime}" modifiedUser="${aiUserGuid}" modifiedDateTime="${creationDateTime}">`,
+        ];
+        if (metaDesc) {
+          pdfBlock.push(`      <Description>${escapeXml(metaDesc)}</Description>`);
+        }
+        for (const m of hlMeta) {
+          const bbox = boundingBoxForRects(m.h.rects);
+          if (!bbox) continue;
+          const page0 = Math.max(0, Math.round(Number(m.h.pageIndex || 0)));
+          const selGuid = deterministicUuid(`refi-qda|pdfsel|${i}|${m.hIdx}|${page0}|${bbox.firstX}|${bbox.firstY}`);
+          const excerpt = stripFlowerGlyph(m.h.text || m.h.quote || "").trim();
+          const selName = `${m.slotObj.name} (p. ${m.pageStr})`;
+          pdfSelectionCount++;
+          pdfBlock.push(
+            `      <PDFSelection guid="${selGuid}" name="${escapeXml(selName)}" page="${page0}" firstX="${bbox.firstX}" firstY="${bbox.firstY}" secondX="${bbox.secondX}" secondY="${bbox.secondY}" creatingUser="${m.userGuid}" creationDateTime="${creationDateTime}" modifiedUser="${m.userGuid}" modifiedDateTime="${creationDateTime}">`,
+            `        <Description>${escapeXml(`p. ${m.pageStr}: ${excerpt}`)}</Description>`,
+            ...renderCodingsAndNote("        ", `refi-qda|pdfsel|${i}|${m.hIdx}`, m.targetGuids, m.noteGuid, m.userGuid),
+            `      </PDFSelection>`
+          );
+        }
+        pdfBlock.push(`    </PDFSource>`);
+        sourceXmlBlocks.push(pdfBlock.join("\n"));
+
+        // 2) Companion <TextSource> transcript with 100% exact verbatim character offsets
+        //    (ensures Taguette, QualCoder, and QDA tools without PDF-rect support import 100% of coded passages cleanly!)
+        const txtGuid = deterministicUuid(`refi-qda|pdftranscript|${i}|${item.title}|${item.citekey}`);
+        const internalFile = `${txtGuid}.txt`;
+        const headerLines = [`Title: ${item.title}`];
+        if (item.citekey) headerLines.push(`Citekey: @${item.citekey}`);
+        if (item.year) headerLines.push(`Year: ${item.year}`);
+        if (item.baseUri) headerLines.push(`Provenance: ${item.baseUri}`);
+        if (item.thesis) headerLines.push(`Core Thesis: ${item.thesis}`);
+        headerLines.push("----------------------------------------");
+
+        let transcript = headerLines.join("\n");
+        const companionSelections = [];
+
+        if (Array.isArray(item.pageTexts) && item.pageTexts.length) {
+          const pageOffsets = new Map();
+          for (const pt of item.pageTexts) {
+            const pIdx = Number(pt.pageIndex || 0);
+            const pLbl = pt.label != null ? String(pt.label) : String(pIdx + 1);
+            transcript += `\n\n[Page ${pLbl}]\n`;
+            const pStart = transcript.length;
+            const cleanPg = stripFlowerGlyph(pt.text || "").replace(/\r\n/g, "\n");
+            transcript += cleanPg;
+            pageOffsets.set(pIdx, { start: pStart, text: cleanPg });
+          }
+          const unmatched = [];
+          for (const m of hlMeta) {
+            const excerpt = stripFlowerGlyph(m.h.text || m.h.quote || "").trim();
+            if (!excerpt) continue;
+            const pgInfo = pageOffsets.get(Number(m.h.pageIndex || 0));
+            const localSpan = pgInfo ? findExactOrNormalizedSpan(pgInfo.text, excerpt, 0) : null;
+            if (localSpan && pgInfo) {
+              companionSelections.push({
+                meta: m,
+                start: pgInfo.start + localSpan.start,
+                end: pgInfo.start + localSpan.end,
+              });
+            } else {
+              unmatched.push({ meta: m, excerpt });
+            }
+          }
+          if (unmatched.length) {
+            transcript += "\n\n--- Verified Coded Passages ---";
+            for (const u of unmatched) {
+              transcript += `\n\n[Page ${u.meta.pageStr} | ${u.meta.slotObj.name}]\n`;
+              const start = transcript.length;
+              transcript += u.excerpt;
+              const end = transcript.length;
+              companionSelections.push({ meta: u.meta, start, end });
+            }
+          }
+        } else {
+          for (const m of hlMeta) {
+            const excerpt = stripFlowerGlyph(m.h.text || m.h.quote || "").trim();
+            if (!excerpt) continue;
+            transcript += `\n\n[Page ${m.pageStr} | Slot ${m.slotObj.num}: ${m.slotObj.name}]\n`;
+            const start = transcript.length;
+            transcript += excerpt;
+            const end = transcript.length;
+            companionSelections.push({ meta: m, start, end });
+          }
+        }
+        transcript += "\n";
+
+        files.push({ name: `sources/${internalFile}`, data: transcript });
+        textSourceCount++;
+
+        const txtBlock = [
+          `    <TextSource guid="${txtGuid}" name="${escapeXml(`${item.title} (Coded Transcript)`)}" plainTextPath="internal://${internalFile}" creatingUser="${aiUserGuid}" creationDateTime="${creationDateTime}" modifiedUser="${aiUserGuid}" modifiedDateTime="${creationDateTime}">`,
+        ];
+        if (metaDesc) {
+          txtBlock.push(`      <Description>${escapeXml(`Companion verbatim transcript for ${item.title}. ${metaDesc}`)}</Description>`);
+        }
+        for (const sel of companionSelections) {
+          const selGuid = deterministicUuid(`refi-qda|pdfptsel|${i}|${sel.meta.hIdx}|${sel.start}|${sel.end}`);
+          const selName = `${sel.meta.slotObj.name} (p. ${sel.meta.pageStr})`;
+          textSelectionCount++;
+          txtBlock.push(
+            `      <PlainTextSelection guid="${selGuid}" name="${escapeXml(selName)}" startPosition="${sel.start}" endPosition="${sel.end}" creatingUser="${sel.meta.userGuid}" creationDateTime="${creationDateTime}" modifiedUser="${sel.meta.userGuid}" modifiedDateTime="${creationDateTime}">`,
+            ...renderCodingsAndNote("        ", `refi-qda|pdfptsel|${i}|${sel.meta.hIdx}`, sel.meta.targetGuids, sel.meta.noteGuid, sel.meta.userGuid),
+            `      </PlainTextSelection>`
+          );
+        }
+        txtBlock.push(`    </TextSource>`);
+        sourceXmlBlocks.push(txtBlock.join("\n"));
+      }
+    }
+
+    const qdeLines = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      `<Project xmlns="${REFI_QDA_PROJECT_NS}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="${escapeXml(projectName)}" origin="${escapeXml(origin)}" creatingUserGUID="${aiUserGuid}" creationDateTime="${creationDateTime}" modifiedUserGUID="${aiUserGuid}" modifiedDateTime="${creationDateTime}">`,
+      "  <Users>",
+      `    <User guid="${aiUserGuid}" name="Taxonomy PDF Triage (AI)" id="tpt-ai"/>`,
+      `    <User guid="${manualUserGuid}" name="Researcher (Manual)" id="tpt-manual"/>`,
+      "  </Users>",
+      "  <CodeBook>",
+      "    <Codes>",
+      ...codeLines,
+      "    </Codes>",
+      "  </CodeBook>",
+      "  <Sources>",
+      ...sourceXmlBlocks,
+      "  </Sources>",
+    ];
+    if (noteXmlBlocks.length) {
+      qdeLines.push("  <Notes>", ...noteXmlBlocks, "  </Notes>");
+    }
+    qdeLines.push(
+      `  <Description>${escapeXml(`Exported by ${origin} (${items.length} document${items.length === 1 ? "" : "s"}, ${activeSlots.length} active taxonomy slots, ${pdfSelectionCount} PDF selections, ${textSelectionCount} plain-text selections).`)}</Description>`,
+      "</Project>"
+    );
+
+    const projectQde = qdeLines.join("\n") + "\n";
+    const allFiles = [{ name: "project.qde", data: projectQde }, ...files];
+
+    return {
+      projectName,
+      creationDateTime,
+      projectQde,
+      files: allFiles,
+      stats: {
+        documentCount: items.length,
+        codeCount: activeSlots.length,
+        objectiveCodeCount: activeProfiles.filter((p) => p && !p.archived && p.enabled !== false).length,
+        pdfSourceCount,
+        textSourceCount,
+        sourceCount: pdfSourceCount + textSourceCount,
+        pdfSelectionCount,
+        textSelectionCount,
+        selectionCount: pdfSelectionCount + textSelectionCount,
+        noteCount,
+      },
+    };
+  }
+
+  function exportRefiQdaQDPX(data = {}, opts = {}) {
+    const proj = buildRefiQdaProject(data, opts);
+    const zipDate = opts && opts.date instanceof Date
+      ? opts.date
+      : new Date(proj.creationDateTime);
+    const bytes = buildZipBytes(proj.files, { date: zipDate });
+    const dateISO = String((opts && opts.dateISO) || (data && data.dateISO) || proj.creationDateTime.slice(0, 10));
+    const fileName = `${sanitizeFileName(proj.projectName)} (${dateISO}).qdpx`;
+    return {
+      bytes,
+      projectQde: proj.projectQde,
+      files: proj.files,
+      stats: proj.stats,
+      projectName: proj.projectName,
+      fileName,
+    };
+  }
+
+  function parseXmlAttributes(attrStr) {
+    const attrs = {};
+    const re = /([a-zA-Z0-9_:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    let m;
+    while ((m = re.exec(String(attrStr || ""))) !== null) {
+      const fullKey = m[1];
+      const localKey = fullKey.includes(":") ? fullKey.split(":").pop() : fullKey;
+      const val = unescapeXml(m[2] != null ? m[2] : m[3] != null ? m[3] : "");
+      attrs[localKey] = val;
+      attrs[localKey.toLowerCase()] = val;
+    }
+    return attrs;
+  }
+
+  /**
+   * Parses a REFI-QDA 1.0 Codebook (`.qdc`) or Project (`project.qde`) XML document,
+   * extracting hierarchical `<Code>` entries and mapping top-level codes into a
+   * Taxonomy Note-Taker & Triage compatible `tnt-palette-v1` palette (slots 1..9).
+   */
+  function parseRefiQdaCodebookXML(xmlText) {
+    const raw = String(xmlText || "").trim();
+    if (!raw) throw new Error("Empty REFI-QDA XML input");
+
+    // Extract root metadata
+    const rootMatch = /<(?:[a-zA-Z0-9_-]+:)?(Project|CodeBook)\b([^>]*)>/i.exec(raw);
+    if (!rootMatch) {
+      throw new Error("Not a valid REFI-QDA XML document (missing <Project> or <CodeBook> root element)");
+    }
+    const rootTag = rootMatch[1];
+    const rootAttrs = parseXmlAttributes(rootMatch[2]);
+    const title = stripFlowerGlyph(rootAttrs.name || "REFI-QDA Codebook").trim() || "REFI-QDA Codebook";
+    const origin = stripFlowerGlyph(rootAttrs.origin || "").trim();
+
+    // Narrow to <Codes>...</Codes> when present so <Code> elsewhere cannot interfere
+    const codesBlockMatch = /<(?:[a-zA-Z0-9_-]+:)?Codes\b[^>]*>([\s\S]*?)<\/(?:[a-zA-Z0-9_-]+:)?Codes\s*>/i.exec(raw);
+    const scopeXml = codesBlockMatch ? codesBlockMatch[1] : raw;
+
+    // Walk nested <Code> and <Description> tokens deterministically
+    const tokenRe = /<(\/?)\s*(?:[a-zA-Z0-9_-]+:)?(Code|Description)\b([^>]*?)(\/?)>/gi;
+    const stack = [];
+    const topLevelCodes = [];
+    let descOpen = null;
+    let m;
+
+    while ((m = tokenRe.exec(scopeXml)) !== null) {
+      const isClose = m[1] === "/";
+      const tag = m[2].toLowerCase();
+      const attrRaw = m[3] || "";
+      const isSelfClose = m[4] === "/";
+
+      if (tag === "code") {
+        if (!isClose) {
+          const attrs = parseXmlAttributes(attrRaw);
+          const node = {
+            guid: attrs.guid || "",
+            name: stripFlowerGlyph(attrs.name || "").trim(),
+            color: normalizeRefiColor(attrs.color, ""),
+            isCodable: String(attrs.iscodable || "true").toLowerCase() !== "false",
+            description: "",
+            children: [],
+          };
+          if (stack.length === 0) {
+            topLevelCodes.push(node);
+          } else {
+            stack[stack.length - 1].children.push(node);
+          }
+          if (!isSelfClose) {
+            stack.push(node);
+          }
+        } else if (stack.length > 0) {
+          stack.pop();
+        }
+      } else if (tag === "description") {
+        if (!isClose && !isSelfClose) {
+          if (stack.length > 0) {
+            descOpen = { node: stack[stack.length - 1], start: tokenRe.lastIndex };
+          }
+        } else if (isClose && descOpen) {
+          const inner = scopeXml.slice(descOpen.start, m.index);
+          if (!descOpen.node.description) {
+            descOpen.node.description = stripFlowerGlyph(unescapeXml(inner)).trim();
+          }
+          descOpen = null;
+        }
+      }
+    }
+
+    if (!topLevelCodes.length) {
+      throw new Error("No <Code> elements found in REFI-QDA codebook XML");
+    }
+
+    // Separate exported Objective wrapper codes (when present) from taxonomy slot codes
+    const objectiveNodes = [];
+    const taxonomyCandidates = [];
+    for (const node of topLevelCodes) {
+      const isObjWrapper =
+        /^Objective:\s+/i.test(node.name) ||
+        /^\[Research Objective\]/i.test(node.description || "");
+      if (isObjWrapper) {
+        objectiveNodes.push(node);
+      } else {
+        taxonomyCandidates.push(node);
+      }
+    }
+
+    const candidates = taxonomyCandidates.length ? taxonomyCandidates : topLevelCodes;
+
+    // Preserve explicit "Slot N:" numbering when re-importing a Triage-exported codebook;
+    // otherwise map top-level colleague codes cleanly into slots 1..9 in document order.
+    const slotAssignments = new Map();
+    const unnumbered = [];
+    for (const node of candidates) {
+      const slotHint = /^Slot\s+([1-9])\s*[:\-–—]\s*(.*)$/i.exec(node.description || "");
+      if (slotHint && !slotAssignments.has(slotHint[1])) {
+        slotAssignments.set(slotHint[1], {
+          node,
+          cleanedDesc: slotHint[2].trim(),
+        });
+      } else {
+        unnumbered.push({ node, cleanedDesc: node.description || "" });
+      }
+    }
+
+    const overflowNames = [];
+    let nextSlotNum = 1;
+    for (const item of unnumbered) {
+      while (nextSlotNum <= 9 && slotAssignments.has(String(nextSlotNum))) {
+        nextSlotNum++;
+      }
+      if (nextSlotNum <= 9) {
+        slotAssignments.set(String(nextSlotNum), item);
+        nextSlotNum++;
+      } else {
+        overflowNames.push(item.node.name || "(unnamed)");
+      }
+    }
+
+    const slots = [];
+    const slotsMap = {};
+    for (let n = 1; n <= 9; n++) {
+      const k = String(n);
+      const assigned = slotAssignments.get(k);
+      if (!assigned) continue;
+      const def = DEFAULT_SLOTS[n - 1] || DEFAULT_SLOTS[0];
+      const hex = normalizeRefiColor(assigned.node.color, def.hex);
+      const name = assigned.node.name || def.name;
+      let label = assigned.cleanedDesc;
+      if (!label && assigned.node.children.length) {
+        label = `Sub-codes: ${assigned.node.children.map((c) => c.name).filter(Boolean).join(", ")}`;
+      }
+      if (!label) label = name;
+      slotsMap[k] = { hex, name, label };
+      slots.push({
+        num: k,
+        hex,
+        name,
+        label,
+        emoji: "●",
+        mark: def.mark || `hl-slot-${k}`,
+        enabled: true,
+        guid: assigned.node.guid || "",
+        subCodes: assigned.node.children.map((c) => c.name).filter(Boolean),
+      });
+    }
+
+    if (!slots.length) {
+      throw new Error("Could not map any valid REFI-QDA codes into Taxonomy slots");
+    }
+
+    const objectives = objectiveNodes.map((objNode, idx) => {
+      const cleanName = objNode.name.replace(/^Objective:\s*/i, "").trim() || `Objective ${idx + 1}`;
+      const cleanDesc = (objNode.description || "").replace(/^\[Research Objective\]\s*/i, "").trim();
+      const lenses = objNode.children
+        .filter((c) => c && c.name)
+        .map((c) => (c.description ? `${c.name}: ${c.description}` : c.name));
+      return {
+        id: objNode.guid || `refi_obj_${idx + 1}`,
+        name: cleanName,
+        enabled: true,
+        color: normalizeRefiColor(objNode.color, DEFAULT_OBJECTIVE_COLOR),
+        objective: cleanDesc,
+        lenses,
+      };
+    });
+
+    const rawPal = buildPaletteJSON(slots);
+    for (const s of slots) {
+      if (rawPal.slots[s.num]) rawPal.slots[s.num].enabled = true;
+    }
+
+    return {
+      kind: "refi-qda-codebook",
+      rootTag,
+      title,
+      origin,
+      topLevelCodes,
+      codes: candidates,
+      palette: {
+        slots,
+        slotsMap,
+        raw: rawPal,
+      },
+      objectives: objectives.length ? normalizeResearchProfiles(objectives) : [],
+      totalTopLevelCodes: candidates.length,
+      mappedCount: slots.length,
+      overflowCount: overflowNames.length,
+      overflowNames,
+    };
+  }
+
+  function parseRefiQdaArchive(zipBytes) {
+    const zip = readZipEntries(zipBytes);
+    const xmlEntry =
+      zip.entries.find((e) => /(?:^|\/)project\.qde$/i.test(e.name)) ||
+      zip.entries.find((e) => /\.qdc$/i.test(e.name)) ||
+      zip.entries.find((e) => /\.qde$/i.test(e.name)) ||
+      zip.entries.find((e) => /\.xml$/i.test(e.name));
+    if (!xmlEntry) {
+      throw new Error("No REFI-QDA project.qde or .qdc codebook XML found inside archive");
+    }
+    const parsed = parseRefiQdaCodebookXML(xmlEntry.text());
+    const sourceFileCount = zip.entries.filter((e) => /^sources\//i.test(e.name) && !e.name.endsWith("/")).length;
+    return {
+      ...parsed,
+      kind: "refi-qda-archive",
+      xmlEntryName: xmlEntry.name,
+      archiveEntryCount: zip.entries.length,
+      sourceFileCount,
+    };
+  }
+
+  /**
+   * Builds flat qualitative coded-excerpt rows ready for R, SPSS, Excel, or reflexive thematic analysis.
+   */
+  function buildCodedExcerptsRows(data = {}, opts = {}) {
+    const { items, slotByNum } = normalizeRefiInputItems(data, opts);
+    const rows = [];
+    for (const item of items) {
+      for (const h of item.highlights) {
+        if (!h) continue;
+        const excerpt = stripFlowerGlyph(h.text || h.quote || "").trim();
+        if (!excerpt) continue;
+        const slotNum = String(h.slot != null ? h.slot : "1");
+        const slotObj = slotByNum.get(slotNum) || DEFAULT_SLOTS[0];
+        const pageStr = String(h.pageLabel || (typeof h.pageIndex === "number" ? h.pageIndex + 1 : ""));
+        const originLabel = item.resolveOrigin(h);
+        const rawMemo = stripFlowerGlyph(h.reason || h.comment || "").replace(/^\[AI\]\s*/i, "").trim();
+        const linkedLenses = (h.id && item.lensByHighlightId.get(String(h.id))) || [];
+        const lensNote = linkedLenses.length
+          ? `[Lens: ${linkedLenses.map((l) => l.lens).join(", ")}]`
+          : "";
+        const memo = [rawMemo, lensNote].filter(Boolean).join(" ").trim();
+        rows.push({
+          Source_Title: item.title,
+          Citekey: item.citekey,
+          Year: item.year,
+          Page: pageStr,
+          Slot_Num: slotNum,
+          Slot_Name: slotObj.name || `Slot ${slotNum}`,
+          Slot_Hex: validHex(slotObj.hex, "#38BDF8"),
+          Code_Origin: originLabel,
+          Verbatim_Excerpt: excerpt,
+          Rationale_or_Memo: memo,
+          Provenance_URI: item.resolveProvenanceUri(h),
+        });
+      }
+    }
+    return rows;
+  }
+
+  function formatCodedExcerptsCSV(
+    dataOrRows,
+    { delimiter = ",", includeHeader = true, includeBom = false, ...restOpts } = {}
+  ) {
+    const del = delimiter === "\t" ? "\t" : ",";
+    const isPrebuiltRows =
+      Array.isArray(dataOrRows) &&
+      dataOrRows.length > 0 &&
+      dataOrRows[0] &&
+      typeof dataOrRows[0] === "object" &&
+      Object.prototype.hasOwnProperty.call(dataOrRows[0], "Verbatim_Excerpt");
+    const rows = isPrebuiltRows ? dataOrRows : buildCodedExcerptsRows(dataOrRows, restOpts);
+
+    const lines = [];
+    if (includeHeader) {
+      lines.push(CODED_EXCERPTS_COLUMNS.map((c) => csvEscapeField(c, del)).join(del));
+    }
+    for (const r of rows) {
+      if (!r || typeof r !== "object") continue;
+      lines.push(
+        CODED_EXCERPTS_COLUMNS.map((col) => csvEscapeField(r[col] != null ? r[col] : "", del)).join(del)
+      );
+    }
+    const body = stripFlowerGlyph(lines.join("\n")) + "\n";
+    return includeBom ? "\uFEFF" + body : body;
+  }
+
   return {
     DEFAULT_SLOTS,
     DEFAULT_OBJECTIVE_COLOR,
@@ -8135,5 +9795,19 @@
     generateDefenseQADeck,
     formatDefenseQAMarkdown,
     formatDefenseQAAnkiTSV,
+    REFI_QDA_PROJECT_NS,
+    REFI_QDA_CODEBOOK_NS,
+    CODED_EXCERPTS_COLUMNS,
+    crc32Bytes,
+    buildZipBytes,
+    inflateRawBytes,
+    readZipEntries,
+    buildRefiQdaCodebookXML,
+    buildRefiQdaProject,
+    exportRefiQdaQDPX,
+    parseRefiQdaCodebookXML,
+    parseRefiQdaArchive,
+    buildCodedExcerptsRows,
+    formatCodedExcerptsCSV,
   };
 });

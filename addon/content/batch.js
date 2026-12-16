@@ -818,6 +818,7 @@ window.TaxonomyTriageBatch = (function () {
       "tpt-batch-tier-tags",
       "tpt-batch-html-brief",
       "tpt-batch-defense-qa",
+      "tpt-batch-refi-qda",
       "tpt-batch-note-style",
       "tpt-batch-note-layered",
       "tpt-batch-note-density",
@@ -997,6 +998,7 @@ window.TaxonomyTriageBatch = (function () {
     const writeReadingTierTags = !!el("tpt-batch-tier-tags")?.checked;
     const attachHtmlBrief = !!el("tpt-batch-html-brief")?.checked;
     const attachDefenseQA = !!el("tpt-batch-defense-qa")?.checked;
+    const exportRefiQda = !!el("tpt-batch-refi-qda")?.checked;
     const noteStyle = getMenuValue(el("tpt-batch-note-style"), "layered");
     const noteLayeredMode = getMenuValue(el("tpt-batch-note-layered"), "same-color");
     const noteDensity = getMenuValue(el("tpt-batch-note-density"), "balanced");
@@ -1070,12 +1072,16 @@ window.TaxonomyTriageBatch = (function () {
     const btnExpHtmlBrief = el("tpt-batch-export-html-brief");
     const btnExpQaMd = el("tpt-batch-export-qa-md");
     const btnExpQaTsv = el("tpt-batch-export-qa-tsv");
+    const btnExpQdpx = el("tpt-batch-export-qdpx");
+    const btnExpExcerptsCsv = el("tpt-batch-export-excerpts-csv");
     if (btnExpMatrix) btnExpMatrix.hidden = true;
     if (btnExpPrisma) btnExpPrisma.hidden = true;
     if (btnExpNlm) btnExpNlm.hidden = true;
     if (btnExpHtmlBrief) btnExpHtmlBrief.hidden = true;
     if (btnExpQaMd) btnExpQaMd.hidden = true;
     if (btnExpQaTsv) btnExpQaTsv.hidden = true;
+    if (btnExpQdpx) btnExpQdpx.hidden = true;
+    if (btnExpExcerptsCsv) btnExpExcerptsCsv.hidden = true;
     setOverallProgress(0);
 
     const effPdf = !!el("tpt-batch-pdf")?.checked;
@@ -1142,6 +1148,7 @@ window.TaxonomyTriageBatch = (function () {
             attachSvg: effSvg,
             attachHtmlBrief,
             attachDefenseQA,
+            exportRefiQda,
             layout,
             theme,
             includeVisualTaxonomyKey,
@@ -1265,6 +1272,8 @@ window.TaxonomyTriageBatch = (function () {
               audit: res?.audit || null,
               tier: res?.tier || null,
               plan: res?.plan || null,
+              sourceText: res?.sourceText || "",
+              provenanceUri: res?.provenanceUri || "",
               synthesis: res?.synthesis || null,
               visualBookSvg: res?.visualBookSvg || "",
             });
@@ -1405,6 +1414,14 @@ window.TaxonomyTriageBatch = (function () {
       if (btnExpHtmlBrief && doneCount > 0) btnExpHtmlBrief.hidden = false;
       if (btnExpQaMd && doneCount > 0) btnExpQaMd.hidden = false;
       if (btnExpQaTsv && doneCount > 0) btnExpQaTsv.hidden = false;
+      if (btnExpQdpx && doneCount > 0) btnExpQdpx.hidden = false;
+      if (btnExpExcerptsCsv && doneCount > 0) btnExpExcerptsCsv.hidden = false;
+
+      if (exportRefiQda && !cancelled && doneCount > 0 && typeof io.onExportRefiQdaBundle === "function") {
+        try {
+          await io.onExportRefiQdaBundle(window, lastReportData);
+        } catch (_) {}
+      }
 
       let savedReportNoteInfo = null;
       if (
@@ -1632,6 +1649,8 @@ window.TaxonomyTriageBatch = (function () {
     if (chkHtmlBrief) chkHtmlBrief.checked = Boolean(vbOpts.htmlBriefDefault);
     const chkDefenseQA = el("tpt-batch-defense-qa");
     if (chkDefenseQA) chkDefenseQA.checked = Boolean(vbOpts.defenseQADefault);
+    const chkRefiQda = el("tpt-batch-refi-qda");
+    if (chkRefiQda) chkRefiQda.checked = Boolean(vbOpts.refiQdaDefault);
 
     const noteOpts = io.noteOpts || {};
     const selNoteStyle = el("tpt-batch-note-style");
@@ -2364,6 +2383,34 @@ window.TaxonomyTriageBatch = (function () {
         } catch (e) {
           const st = el("tpt-batch-status-line");
           if (st) st.textContent = `Anki Deck (.tsv) export failed: ${e.message || e}`;
+        }
+      });
+    }
+    const btnExpQdpxInit = el("tpt-batch-export-qdpx");
+    if (btnExpQdpxInit && typeof io.onExportRefiQdaQDPX === "function") {
+      btnExpQdpxInit.addEventListener("click", async () => {
+        if (!lastReportData) return;
+        try {
+          const path = await io.onExportRefiQdaQDPX(window, lastReportData);
+          const st = el("tpt-batch-status-line");
+          if (path && st) st.textContent = `Exported REFI-QDA 1.0 Project (.qdpx) to ${path}`;
+        } catch (e) {
+          const st = el("tpt-batch-status-line");
+          if (st) st.textContent = `REFI-QDA (.qdpx) export failed: ${e.message || e}`;
+        }
+      });
+    }
+    const btnExpExcerptsInit = el("tpt-batch-export-excerpts-csv");
+    if (btnExpExcerptsInit && typeof io.onExportCodedExcerptsCSV === "function") {
+      btnExpExcerptsInit.addEventListener("click", async () => {
+        if (!lastReportData) return;
+        try {
+          const path = await io.onExportCodedExcerptsCSV(window, lastReportData);
+          const st = el("tpt-batch-status-line");
+          if (path && st) st.textContent = `Exported Qualitative Coded Excerpts (.csv) to ${path}`;
+        } catch (e) {
+          const st = el("tpt-batch-status-line");
+          if (st) st.textContent = `Coded Excerpts (.csv) export failed: ${e.message || e}`;
         }
       });
     }

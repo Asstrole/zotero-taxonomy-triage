@@ -130,9 +130,10 @@
         </menupopup>
       </menulist>
       <button id="tpt-export-codebook-md" label="📄 Export Codebook (.md)"/>
+      <button id="tpt-export-codebook-qdc" label="🔬 Export REFI-QDA (.qdc)"/>
       <button id="tpt-export-palette" label="Copy Palette JSON"/>
       <button id="tpt-browse-presets-pal" label="📚 Discipline Presets…"/>
-      <button id="tpt-import-palette" label="📂 Import (.md / Pack / JSON)…"/>
+      <button id="tpt-import-palette" label="📂 Import Shared Taxonomy (.md / .qdc / .qdpx)…"/>
       <button id="tpt-reset-palette" label="Reset Defaults"/>
     </html:div>
     <html:div id="tpt-palette-sync-bar" class="tpt-row" style="margin-block: 4px 6px;">
@@ -255,6 +256,9 @@
     </html:div>
     <html:div class="tpt-row">
       <checkbox label="🎓 Export Verbatim-Grounded Defense / Exam Prep Q&amp;A Deck (.md + Anki .tsv) by default" preference="extensions.taxonomy-triage.defenseQA.default" native="true"/>
+    </html:div>
+    <html:div class="tpt-row">
+      <checkbox label="🔬 Export REFI-QDA Project (.qdpx) &amp; Coded Excerpts (.csv) via file picker by default" preference="extensions.taxonomy-triage.refiQda.default" native="true"/>
     </html:div>
     <html:div class="tpt-row">
       <label value="Obsidian vault name (optional override):"/>

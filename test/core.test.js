@@ -1871,4 +1871,421 @@ describe("triage-core", () => {
     assert.ok(batchHtml.includes("--kpi-gold:#b45309"), "Light & print themes must switch KPI gold to WCAG-readable #b45309");
     assert.ok(batchHtml.includes("color:var(--kpi-gold)"), "Verified Passages KPI must use var(--kpi-gold)");
   });
+
+  it("v1.12.0 Wave 4B: pure-JS ZIP writer/reader verifies magic bytes, IEEE CRC-32, corrupt-CRC rejection & RFC-1951 DEFLATE", () => {
+    const zlib = require("node:zlib");
+
+    // 1. Canonical IEEE 802.3 CRC-32 check value ("123456789" -> 0xCBF43926)
+    assert.equal(core.crc32Bytes("123456789"), 0xcbf43926);
+
+    // 2. Pure-JS STORE ZIP build & round-trip extraction (including UTF-8 filenames & empty entry)
+    const sampleXml = '<?xml version="1.0" encoding="utf-8"?><CodeBook xmlns="urn:QDA-XML:codebook:1.0"/>\n';
+    const sampleTxt = "Verbatim qualitative excerpt with café, naïve & em-dash — verified.\n";
+    const zipBytes = core.buildZipBytes([
+      { name: "project.qde", data: sampleXml },
+      { name: "sources/café-note.txt", data: sampleTxt },
+      { name: "sources/empty.txt", data: "" },
+    ]);
+    assert.ok(zipBytes instanceof Uint8Array);
+    // ZIP Local File Header magic: PK\x03\x04
+    assert.equal(zipBytes[0], 0x50);
+    assert.equal(zipBytes[1], 0x4b);
+    assert.equal(zipBytes[2], 0x03);
+    assert.equal(zipBytes[3], 0x04);
+    // UTF-8 filename bit 11 (0x0800) set in general purpose flag
+    const gpFlag = zipBytes[6] | (zipBytes[7] << 8);
+    assert.equal(gpFlag & 0x0800, 0x0800);
+
+    const parsedZip = core.readZipEntries(zipBytes);
+    assert.equal(parsedZip.entries.length, 3);
+    assert.equal(parsedZip.getText("project.qde"), sampleXml);
+    assert.equal(parsedZip.getText("sources/café-note.txt"), sampleTxt);
+    assert.equal(parsedZip.getText("sources/empty.txt"), "");
+    assert.equal(parsedZip.entries[0].crc32, core.crc32Bytes(sampleXml));
+
+    // 3. Corrupt byte inside payload must throw CRC-32 mismatch error
+    const tampered = zipBytes.slice();
+    const firstPayloadByte = 30 + "project.qde".length + 5;
+    tampered[firstPayloadByte] ^= 0xff;
+    assert.throws(() => core.readZipEntries(tampered), /CRC-32 mismatch/i);
+
+    // 4. Pure-JS RFC-1951 DEFLATE decompression on real DEFLATE-compressed ZIP entries (NVivo/ATLAS.ti/MAXQDA compat)
+    const buildDeflateZip = (entries) => {
+      const chunks = [];
+      const cdChunks = [];
+      let offset = 0;
+      for (const e of entries) {
+        const nameB = Buffer.from(e.name, "utf8");
+        const rawB = Buffer.from(e.data, "utf8");
+        const compB = zlib.deflateRawSync(rawB);
+        const crc = core.crc32Bytes(new Uint8Array(rawB));
+        const lh = Buffer.alloc(30 + nameB.length);
+        lh.writeUInt32LE(0x04034b50, 0);
+        lh.writeUInt16LE(20, 4);
+        lh.writeUInt16LE(0x0800, 6);
+        lh.writeUInt16LE(8, 8); // DEFLATE
+        lh.writeUInt32LE(crc, 14);
+        lh.writeUInt32LE(compB.length, 18);
+        lh.writeUInt32LE(rawB.length, 22);
+        lh.writeUInt16LE(nameB.length, 26);
+        nameB.copy(lh, 30);
+        chunks.push(lh, compB);
+
+        const cd = Buffer.alloc(46 + nameB.length);
+        cd.writeUInt32LE(0x02014b50, 0);
+        cd.writeUInt16LE(20, 4);
+        cd.writeUInt16LE(20, 6);
+        cd.writeUInt16LE(0x0800, 8);
+        cd.writeUInt16LE(8, 10);
+        cd.writeUInt32LE(crc, 16);
+        cd.writeUInt32LE(compB.length, 20);
+        cd.writeUInt32LE(rawB.length, 24);
+        cd.writeUInt16LE(nameB.length, 28);
+        cd.writeUInt32LE(offset, 42);
+        nameB.copy(cd, 46);
+        cdChunks.push(cd);
+        offset += lh.length + compB.length;
+      }
+      const cdBuf = Buffer.concat(cdChunks);
+      const eocd = Buffer.alloc(22);
+      eocd.writeUInt32LE(0x06054b50, 0);
+      eocd.writeUInt16LE(entries.length, 8);
+      eocd.writeUInt16LE(entries.length, 10);
+      eocd.writeUInt32LE(cdBuf.length, 12);
+      eocd.writeUInt32LE(offset, 16);
+      return new Uint8Array(Buffer.concat([...chunks, cdBuf, eocd]));
+    };
+
+    const bigXml = core.buildRefiQdaCodebookXML(core.resolveTaxonomy(), {
+      origin: "External CAQDAS Test " + "long-description-token ".repeat(40),
+    });
+    const deflZip = buildDeflateZip([{ name: "project.qde", data: bigXml }]);
+    const extracted = core.readZipEntries(deflZip);
+    assert.equal(extracted.entries[0].method, 8);
+    assert.equal(extracted.getText("project.qde"), bigXml);
+    const parsedDefl = core.parseRefiQdaArchive(deflZip);
+    assert.equal(parsedDefl.palette.slots.length, 9);
+  });
+
+  it("v1.12.0 Wave 4B: REFI-QDA 1.0 .qdpx emits valid schema, UUIDs, exact PDF rects, verbatim offsets, NoteRefs & XML escaping", () => {
+    const tax = core.resolveTaxonomy();
+    const profiles = core.normalizeResearchProfiles([
+      {
+        id: "obj1",
+        name: "Civic Trust & Governance",
+        color: "#FFD400",
+        objective: "Examine institutional & relational trust.",
+        lenses: ["Relational Trust: Reciprocal care across cohorts"],
+      },
+    ]);
+
+    const mdText = "Intro paragraph.\n\nCommunity stewardship relies on transparent <rules> & \"shared\" norms.\n\nEnd.";
+    const mdSpanStart = mdText.indexOf("Community stewardship");
+    const mdSpanText = 'Community stewardship relies on transparent <rules> & "shared" norms.';
+    const mdPlan = core.markdownSpansToTriagePlan(
+      mdText,
+      [{ slot: "5", start: mdSpanStart, end: mdSpanStart + mdSpanText.length, text: mdSpanText, reason: "Core framework & definition" }],
+      tax
+    );
+    assert.equal(mdPlan.sourceText, mdText);
+    assert.equal(mdPlan.highlights[0].start, mdSpanStart);
+    assert.equal(mdPlan.highlights[0].end, mdSpanStart + mdSpanText.length);
+
+    const pdfExcerpt1 = "Survey responses from 212 gardeners indicate higher neighbor trust.";
+    const pdfExcerpt2 = 'Future work should test rural settings & "edge" <cases> \u{1F338}.';
+    const batchData = {
+      scopeName: "Mixed Pilot <Study> & Corpus",
+      dateISO: "2026-12-16",
+      taxonomy: tax,
+      activeProfiles: profiles,
+      items: [
+        {
+          title: "Urban Gardens & Trust",
+          citekey: "gardens2024",
+          year: "2024",
+          status: "done",
+          pdfPath: "Papers/gardens2024.pdf",
+          plan: {
+            highlights: [
+              {
+                id: "c0_h1",
+                slot: "4",
+                pageIndex: 0,
+                pageLabel: "101",
+                text: pdfExcerpt1,
+                reason: "Main empirical finding",
+                rects: [[54.2, 620.4, 290.6, 645.1], [54.1, 600.2, 210.3, 618.4]],
+                zoteroUri: "zotero://open-pdf/library/items/PDFKEY1?page=1&annotation=ANN1",
+              },
+              {
+                id: "c0_h2",
+                slot: "7",
+                pageIndex: 2,
+                pageLabel: "103",
+                text: pdfExcerpt2,
+                reason: "Open gap noted by author",
+                isManual: true,
+                rects: [[310.0, 500.0, 540.0, 522.0]],
+              },
+            ],
+          },
+          synthesis: {
+            thesis: "Shared plots sustain neighborly reciprocity.",
+            projectConnectionsList: [
+              {
+                profileId: "obj1",
+                projectTitle: "Civic Trust & Governance",
+                items: [{ lens: "Relational Trust", text: "Empirical support", highlightIds: ["c0_h1"] }],
+              },
+            ],
+          },
+        },
+        {
+          title: "Field Memo 01",
+          citekey: "memo2026",
+          year: "2026",
+          status: "done",
+          pdfPath: "Notes/Field_Memo_01.md",
+          sourceKind: "markdown",
+          plan: mdPlan,
+        },
+      ],
+    };
+
+    const qdpx = core.exportRefiQdaQDPX(batchData, { taxonomy: tax, activeProfiles: profiles, dateISO: "2026-12-16" });
+    const zip = core.readZipEntries(qdpx.bytes);
+    const qde = zip.getText("project.qde");
+    assert.ok(qde, "Archive must contain project.qde");
+    assert.ok(qde.includes('xmlns="urn:QDA-XML:project:1.0"'), "Must declare REFI-QDA 1.0 project namespace");
+    assert.ok(!qde.includes("\u{1F338}"), "Must contain zero flower glyphs");
+    assert.ok(qde.includes("&lt;Study&gt; &amp; Corpus"), "Must XML-escape title entities");
+    assert.ok(qde.includes('color="#5FB236"') && qde.includes('color="#E56EEE"'), "Must preserve exact taxonomy hex colors");
+
+    // Every guid & targetGUID must be a valid RFC-4122 UUID
+    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+    const definedGuids = new Set();
+    for (const gm of qde.matchAll(/\bguid="([^"]+)"/g)) {
+      assert.match(gm[1], uuidRe, `Invalid guid UUID: ${gm[1]}`);
+      definedGuids.add(gm[1]);
+    }
+    assert.ok(definedGuids.size >= 15);
+    for (const tm of qde.matchAll(/\btargetGUID="([^"]+)"/g)) {
+      assert.match(tm[1], uuidRe, `Invalid targetGUID UUID: ${tm[1]}`);
+      assert.ok(definedGuids.has(tm[1]), `Dangling targetGUID ${tm[1]} not found in project.qde`);
+    }
+
+    // Verify PDFSelection coordinates mapped accurately from verified PDF.js rects
+    assert.ok(
+      qde.includes('<PDFSelection ') &&
+      qde.includes('page="0" firstX="54" firstY="600" secondX="291" secondY="645"'),
+      "Must emit rounded bounding-box PDFSelection coordinates from verified rects"
+    );
+    assert.ok(qde.includes('page="2" firstX="310" firstY="500" secondX="540" secondY="522"'));
+
+    // Verify exact startPosition/endPosition substring fidelity across EVERY TextSource in archive
+    const expectedExcerpts = [
+      pdfExcerpt1,
+      'Future work should test rural settings & "edge" <cases> ●.',
+      mdSpanText,
+    ];
+    const matchedExcerpts = [];
+    const tsRe = /<TextSource\b[^>]*plainTextPath="internal:\/\/([^"]+)"[^>]*>([\s\S]*?)<\/TextSource>/g;
+    let tsm;
+    while ((tsm = tsRe.exec(qde)) !== null) {
+      const srcTxt = zip.getText(`sources/${tsm[1]}`);
+      assert.ok(typeof srcTxt === "string" && srcTxt.length > 0, `Missing internal source sources/${tsm[1]}`);
+      const selRe = /<PlainTextSelection\b[^>]*startPosition="(\d+)"[^>]*endPosition="(\d+)"[^>]*>/g;
+      let sm;
+      while ((sm = selRe.exec(tsm[2])) !== null) {
+        const start = Number(sm[1]);
+        const end = Number(sm[2]);
+        assert.ok(end > start && end <= srcTxt.length);
+        matchedExcerpts.push(srcTxt.slice(start, end));
+      }
+    }
+    assert.deepEqual(matchedExcerpts, expectedExcerpts);
+
+    // Verify Research Objective lens cross-coding produced 2 <Coding> entries on c0_h1
+    assert.ok(qde.includes('name="Objective: Civic Trust &amp; Governance"'));
+    assert.ok(qde.includes('name="Relational Trust"'));
+    assert.equal(qdpx.stats.pdfSourceCount, 1);
+    assert.equal(qdpx.stats.textSourceCount, 2);
+    assert.equal(qdpx.stats.pdfSelectionCount, 2);
+    assert.equal(qdpx.stats.textSelectionCount, 3);
+    assert.equal(qdpx.stats.noteCount, 3);
+  });
+
+  it("v1.12.0 Wave 4B: REFI-QDA .qdc & .qdpx codebook import round-trips cleanly and handles external CAQDAS sub-codes & >9 overflow", () => {
+    const customSlots = core.DEFAULT_SLOTS.map((s) =>
+      s.num === "4"
+        ? { ...s, hex: "#22C55E", name: "Empirical Evidence", label: "Quantitative & qualitative outcomes" }
+        : s
+    );
+    const tax = core.resolveTaxonomy({ own: customSlots });
+    const profiles = core.normalizeResearchProfiles([
+      { id: "p1", name: "Policy Lens", color: "#38BDF8", objective: "Track governance shifts", lenses: ["Accountability: Formal oversight"] },
+    ]);
+
+    // 1. Standalone .qdc round-trip + auto-detection in parseMethodologyPack
+    const qdcXml = core.buildRefiQdaCodebookXML(tax, { activeProfiles: profiles });
+    assert.ok(qdcXml.includes('xmlns="urn:QDA-XML:codebook:1.0"'));
+    const parsedPack = core.parseMethodologyPack(qdcXml);
+    assert.equal(parsedPack.kind, "refi-qda-codebook");
+    assert.equal(parsedPack.palette.slots.length, 9);
+    const s4 = parsedPack.palette.slots.find((s) => s.num === "4");
+    assert.equal(s4.hex, "#22C55E");
+    assert.equal(s4.name, "Empirical Evidence");
+    assert.equal(s4.label, "Quantitative & qualitative outcomes");
+    assert.equal(parsedPack.objectives.length, 1);
+    assert.equal(parsedPack.objectives[0].name, "Policy Lens");
+
+    // 2. Full .qdpx archive round-trip
+    const qdpx = core.exportRefiQdaQDPX({ title: "Roundtrip Test", plan: { highlights: [] } }, { taxonomy: tax, activeProfiles: profiles });
+    const archiveParsed = core.parseRefiQdaArchive(qdpx.bytes);
+    assert.equal(archiveParsed.kind, "refi-qda-archive");
+    assert.equal(archiveParsed.palette.slots.length, 9);
+    assert.equal(archiveParsed.palette.slots.find((s) => s.num === "4").name, "Empirical Evidence");
+
+    // 3. External colleague NVivo/ATLAS.ti/MAXQDA .qdc codebook (11 top-level codes, #RGB, #FFRRGGBB, missing color, nested sub-codes)
+    const colleagueQdc = `<?xml version="1.0" encoding="utf-8"?>
+<CodeBook xmlns="urn:QDA-XML:codebook:1.0" origin="NVivo 14">
+  <Codes>
+    <Code guid="11111111-1111-4111-8111-111111111101" name="Agency &amp; Power" isCodable="true" color="#f0a">
+      <Description>Institutional &amp; personal agency</Description>
+    </Code>
+    <Code guid="11111111-1111-4111-8111-111111111102" name="Affect" isCodable="true" color="#FF12AB34">
+      <Code guid="11111111-1111-4111-8111-111111111199" name="Joy" isCodable="true" color="#00FF00"/>
+      <Code guid="11111111-1111-4111-8111-111111111198" name="Dread" isCodable="true" color="#FF0000"/>
+    </Code>
+    <Code guid="11111111-1111-4111-8111-111111111103" name="No Color Code" isCodable="true"/>
+    <Code guid="11111111-1111-4111-8111-111111111104" name="Code 4" isCodable="true" color="#112233"/>
+    <Code guid="11111111-1111-4111-8111-111111111105" name="Code 5" isCodable="true" color="#223344"/>
+    <Code guid="11111111-1111-4111-8111-111111111106" name="Code 6" isCodable="true" color="#334455"/>
+    <Code guid="11111111-1111-4111-8111-111111111107" name="Code 7" isCodable="true" color="#445566"/>
+    <Code guid="11111111-1111-4111-8111-111111111108" name="Code 8" isCodable="true" color="#556677"/>
+    <Code guid="11111111-1111-4111-8111-111111111109" name="Code 9" isCodable="true" color="#667788"/>
+    <Code guid="11111111-1111-4111-8111-111111111110" name="Overflow Ten" isCodable="true" color="#778899"/>
+    <Code guid="11111111-1111-4111-8111-111111111111" name="Overflow Eleven" isCodable="true" color="#8899AA"/>
+  </Codes>
+</CodeBook>`;
+    const parsedExt = core.parseRefiQdaCodebookXML(colleagueQdc);
+    assert.equal(parsedExt.origin, "NVivo 14");
+    assert.equal(parsedExt.totalTopLevelCodes, 11);
+    assert.equal(parsedExt.mappedCount, 9);
+    assert.equal(parsedExt.overflowCount, 2);
+    assert.deepEqual(parsedExt.overflowNames, ["Overflow Ten", "Overflow Eleven"]);
+    assert.equal(parsedExt.palette.slots[0].name, "Agency & Power");
+    assert.equal(parsedExt.palette.slots[0].hex, "#FF00AA");
+    assert.equal(parsedExt.palette.slots[0].label, "Institutional & personal agency");
+    assert.equal(parsedExt.palette.slots[1].hex, "#12AB34");
+    assert.equal(parsedExt.palette.slots[1].label, "Sub-codes: Joy, Dread");
+    assert.match(parsedExt.palette.slots[2].hex, /^#[0-9A-F]{6}$/);
+    // Must validate cleanly under parsePaletteJSON (Note-Taker tnt-palette-v1 schema compat!)
+    const tntValid = core.parsePaletteJSON(parsedExt.palette.raw);
+    assert.equal(Object.keys(tntValid).length, 9);
+  });
+
+  it("v1.12.0 Wave 4B: Qualitative Coded-Excerpt Table (.csv / .tsv) enforces exact 11 columns & strict RFC-4180 quoting", () => {
+    const tax = core.resolveTaxonomy();
+    const trickyQuote = 'Participants said, "trust grows slowly,\nline two stays quoted" in urban sites.';
+    const trickyMemo = 'Manual memo with "quotes", commas, and\nmultiline note.';
+    const data = {
+      items: [
+        {
+          title: 'Study A: "Fieldwork", Vol. 2',
+          citekey: "smith2025",
+          year: "2025",
+          status: "done",
+          plan: {
+            highlights: [
+              {
+                id: "h1",
+                slot: "4",
+                pageIndex: 3,
+                pageLabel: "14",
+                text: trickyQuote,
+                reason: "[AI] Empirical quote with, comma",
+                zoteroUri: "zotero://open-pdf/library/items/ATT1?page=4&annotation=ANN1",
+              },
+              {
+                id: "h2",
+                slot: "2",
+                pageIndex: 4,
+                pageLabel: "15",
+                text: "Manual ethical reflection excerpt.",
+                reason: trickyMemo,
+                isManual: true,
+                zoteroUri: "zotero://open-pdf/library/items/ATT1?page=5&annotation=ANN2",
+              },
+            ],
+          },
+        },
+      ],
+    };
+
+    const csv = core.formatCodedExcerptsCSV(data, { taxonomy: tax });
+    assert.ok(!csv.includes("\u{1F338}"), "CSV must contain zero flower glyphs");
+
+    // Strict RFC-4180 CSV parser verifying exact fields despite embedded commas, quotes & newlines
+    const parseRfc4180 = (text) => {
+      const rows = [];
+      let row = [];
+      let field = "";
+      let inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        if (inQuotes) {
+          if (ch === '"') {
+            if (text[i + 1] === '"') {
+              field += '"';
+              i++;
+            } else {
+              inQuotes = false;
+            }
+          } else {
+            field += ch;
+          }
+        } else if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ",") {
+          row.push(field);
+          field = "";
+        } else if (ch === "\n") {
+          row.push(field);
+          if (row.length > 1 || row[0] !== "") rows.push(row);
+          row = [];
+          field = "";
+        } else if (ch !== "\r") {
+          field += ch;
+        }
+      }
+      if (field || row.length) {
+        row.push(field);
+        rows.push(row);
+      }
+      return rows;
+    };
+
+    const parsedRows = parseRfc4180(csv);
+    assert.equal(parsedRows.length, 3, "Header + 2 data rows despite embedded newlines");
+    assert.deepEqual(parsedRows[0], core.CODED_EXCERPTS_COLUMNS);
+    assert.equal(parsedRows[1].length, 11);
+    assert.equal(parsedRows[1][0], 'Study A: "Fieldwork", Vol. 2');
+    assert.equal(parsedRows[1][1], "smith2025");
+    assert.equal(parsedRows[1][2], "2025");
+    assert.equal(parsedRows[1][3], "14");
+    assert.equal(parsedRows[1][4], "4");
+    assert.equal(parsedRows[1][6], "#5FB236");
+    assert.equal(parsedRows[1][7], "AI");
+    assert.equal(parsedRows[1][8], trickyQuote);
+    assert.equal(parsedRows[1][9], "Empirical quote with, comma");
+    assert.equal(parsedRows[1][10], "zotero://open-pdf/library/items/ATT1?page=4&annotation=ANN1");
+
+    assert.equal(parsedRows[2][7], "Manual");
+    assert.equal(parsedRows[2][9], trickyMemo);
+
+    // TSV & UTF-8 BOM option check
+    const tsv = core.formatCodedExcerptsCSV(data, { taxonomy: tax, delimiter: "\t", includeBom: true });
+    assert.ok(tsv.startsWith("\uFEFFSource_Title\tCitekey\tYear\t"));
+  });
 });
