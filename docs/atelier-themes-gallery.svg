@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 420" width="1120" height="420" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif">
+  <rect x="0" y="0" width="1120" height="420" rx="14" fill="#0F1523" stroke="#2B3954" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="24" y="35" fill="#F8FAFC" font-size="15.2" font-weight="700">Unlockable "Atelier" Collector Themes (SVG · PDF 1.4 · Excalidraw · Murals)</text>
+  <text x="24" y="56" fill="#94A3B8" font-size="11.5">WCAG contrast-verified archival palettes · True-color semantic dots · Toggleable anytime in Settings</text>
+  <rect x="752" y="18" width="346" height="36" rx="18" fill="#1E293B" stroke="#FBBF24" stroke-width="1.2"/>
+  <text x="925" y="40" text-anchor="middle" fill="#FDE68A" font-size="11.3" font-weight="700">Easter Egg: Alt+Shift+E or 5x Sparkle Click</text>
+
+  <!-- 1. 1890s Blueprint Cyanotype -->
+  <g transform="translate(22, 76)">
+    <rect x="0" y="0" width="526" height="154" rx="4" fill="#0A2948" stroke="#68ACE3" stroke-width="1.8"/>
+    <!-- Architectural grid lines -->
+    <line x1="0" y1="38" x2="526" y2="38" stroke="#184C80" stroke-width="0.8"/>
+    <line x1="0" y1="76" x2="526" y2="76" stroke="#143E6B" stroke-width="0.7"/>
+    <line x1="0" y1="114" x2="526" y2="114" stroke="#143E6B" stroke-width="0.7"/>
+    <line x1="175" y1="38" x2="175" y2="154" stroke="#143E6B" stroke-width="0.7"/>
+    <line x1="350" y1="38" x2="350" y2="154" stroke="#143E6B" stroke-width="0.7"/>
+    <!-- Corner drafting ticks -->
+    <path d="M 8 18 L 8 8 L 18 8 M 508 8 L 518 8 L 518 18 M 8 136 L 8 146 L 18 146 M 508 146 L 518 146 L 518 136" fill="none" stroke="#8ED0FC" stroke-width="1.4"/>
+    <text x="20" y="26" fill="#F5FBFF" font-size="13.5" font-weight="700">1. 1890s Blueprint Cyanotype</text>
+    <text x="506" y="26" text-anchor="end" fill="#AED8F5" font-size="10.8">Prussian Drafting Paper · Chalk Ink</text>
+
+    <rect x="18" y="50" width="238" height="88" fill="#103A64" stroke="#68ACE3" stroke-width="1.2"/>
+    <circle cx="32" cy="66" r="4.5" fill="#5FB236"/>
+    <text x="43" y="70" fill="#F5FBFF" font-size="11.2" font-weight="700">Slot 4 · Empirical Findings</text>
+    <text x="28" y="90" fill="#EAF6FF" font-size="10.4">"Source-locked provenance cut</text>
+    <text x="28" y="106" fill="#EAF6FF" font-size="10.4">automation bias to 14%." [p. 9]</text>
+    <text x="28" y="126" fill="#AED8F5" font-size="9.8">FIG. 04 · SCALE 1:1 · VERBATIM</text>
+
+    <rect x="270" y="50" width="238" height="88" fill="#103A64" stroke="#8ED0FC" stroke-width="1.2"/>
+    <circle cx="284" cy="66" r="4.5" fill="#E56EEE"/>
+    <text x="295" y="70" fill="#F5FBFF" font-size="11.2" font-weight="700">Slot 7 · Open Knowledge Gap</text>
+    <text x="280" y="90" fill="#EAF6FF" font-size="10.4">"Longitudinal clinical forcing across</text>
+    <text x="280" y="106" fill="#EAF6FF" font-size="10.4">shift handoffs remains untested."</text>
+    <text x="280" y="126" fill="#8ED0FC" font-size="9.8">zotero://open-pdf/...?page=16</text>
+  </g>
+
+  <!-- 2. Illuminated Manuscript Parchment -->
+  <g transform="translate(572, 76)">
+    <rect x="0" y="0" width="526" height="154" rx="8" fill="#F3E7CE" stroke="#9E2A2B" stroke-width="2"/>
+    <rect x="6" y="6" width="514" height="142" rx="5" fill="none" stroke="#C59B27" stroke-width="1"/>
+    <!-- Gold-leaf corner medallions -->
+    <circle cx="14" cy="14" r="4" fill="#C59B27"/>
+    <circle cx="512" cy="14" r="4" fill="#C59B27"/>
+    <circle cx="14" cy="140" r="4" fill="#C59B27"/>
+    <circle cx="512" cy="140" r="4" fill="#C59B27"/>
+    <text x="24" y="28" fill="#241608" font-size="13.5" font-weight="700">2. Illuminated Manuscript Parchment</text>
+    <text x="502" y="28" text-anchor="end" fill="#6E1D1B" font-size="10.8" font-weight="600">Archival Vellum · Rubric &amp; Gold Leaf</text>
+    <line x1="20" y1="38" x2="506" y2="38" stroke="#9E2A2B" stroke-width="1"/>
+
+    <rect x="20" y="50" width="234" height="86" rx="5" fill="#FCF7EB" stroke="#C7AF84" stroke-width="1.2"/>
+    <circle cx="34" cy="66" r="4.5" fill="#2EA8E5"/>
+    <text x="45" y="70" fill="#241608" font-size="11.2" font-weight="700">Slot 5 · Theoretical Framework</text>
+    <text x="30" y="90" fill="#291A0A" font-size="10.4">"Epistemic vigilance requires</text>
+    <text x="30" y="106" fill="#291A0A" font-size="10.4">inspectable warrant chains." [p. 4]</text>
+    <text x="30" y="125" fill="#6E1D1B" font-size="9.8" font-weight="600">FOLIO IV · RUBRICATED ANCHOR</text>
+
+    <rect x="270" y="50" width="236" height="86" rx="5" fill="#FCF7EB" stroke="#9E7322" stroke-width="1.3"/>
+    <circle cx="284" cy="66" r="5" fill="#C59B27"/>
+    <text x="296" y="70" fill="#241608" font-size="11.2" font-weight="700">Why It Matters · Objective Lens</text>
+    <text x="280" y="90" fill="#291A0A" font-size="10.4"> Grounds calibrated reliance lens</text>
+    <text x="280" y="106" fill="#291A0A" font-size="10.4">with primary archival citations.</text>
+    <text x="280" y="125" fill="#5C4024" font-size="9.8">Gold-Leaf Medallion · WCAG AAA</text>
+  </g>
+
+  <!-- 3. Swiss Bauhaus Grid -->
+  <g transform="translate(22, 248)">
+    <rect x="0" y="0" width="526" height="154" fill="#F2F0E8" stroke="#111111" stroke-width="2.4"/>
+    <!-- Geometric primary header accents -->
+    <rect x="0" y="0" width="16" height="154" fill="#D92B2B"/>
+    <rect x="16" y="0" width="510" height="36" fill="#FFFFFF" stroke="#111111" stroke-width="1.6"/>
+    <rect x="442" y="0" width="42" height="36" fill="#1B4DB8"/>
+    <rect x="484" y="0" width="42" height="36" fill="#F2B705"/>
+    <line x1="442" y1="0" x2="442" y2="36" stroke="#111111" stroke-width="1.6"/>
+    <line x1="484" y1="0" x2="484" y2="36" stroke="#111111" stroke-width="1.6"/>
+    <text x="28" y="23" fill="#111111" font-size="13.5" font-weight="800">3. SWISS BAUHAUS GRID</text>
+    <text x="430" y="23" text-anchor="end" fill="#3F3F46" font-size="10.5" font-weight="700">MODERNIST · ZERO-RADIUS</text>
+
+    <rect x="28" y="48" width="232" height="92" fill="#FFFFFF" stroke="#111111" stroke-width="1.8"/>
+    <circle cx="42" cy="64" r="4.5" fill="#9956BE"/>
+    <text x="53" y="68" fill="#111111" font-size="11.2" font-weight="800">SLOT 6 · METHODS</text>
+    <text x="38" y="88" fill="#111111" font-size="10.4">"Randomized 2x2 factorial trial</text>
+    <text x="38" y="104" fill="#111111" font-size="10.4">across N=340 auditors." [p. 6]</text>
+    <rect x="38" y="114" width="96" height="18" fill="#111111"/>
+    <text x="86" y="127" text-anchor="middle" fill="#FFFFFF" font-size="9.5" font-weight="700">TIER 1 · FULL</text>
+
+    <rect x="274" y="48" width="236" height="92" fill="#FFFFFF" stroke="#111111" stroke-width="1.8"/>
+    <circle cx="288" cy="64" r="4.5" fill="#D92B2B"/>
+    <text x="299" y="68" fill="#111111" font-size="11.2" font-weight="800">SLOT 2 · CRITICAL TENSION</text>
+    <text x="284" y="88" fill="#111111" font-size="10.4">"Fluent prose masked factual</text>
+    <text x="284" y="104" fill="#111111" font-size="10.4">errors in 29% of trials." [p. 11]</text>
+    <text x="284" y="127" fill="#153B8F" font-size="9.8" font-weight="700">CLICKABLE PDF &amp; NOTE URI -&gt;</text>
+  </g>
+
+  <!-- 4. Obsidian Synthwave -->
+  <g transform="translate(572, 248)">
+    <rect x="0" y="0" width="526" height="154" rx="10" fill="#0B0719" stroke="#00F0FF" stroke-width="1.6"/>
+    <line x1="0" y1="38" x2="526" y2="38" stroke="#FF2A85" stroke-width="1.1"/>
+    <line x1="0" y1="126" x2="526" y2="126" stroke="#2B1959" stroke-width="0.9"/>
+    <line x1="263" y1="38" x2="263" y2="154" stroke="#2B1959" stroke-width="0.9"/>
+    <text x="20" y="25" fill="#F8F5FF" font-size="13.5" font-weight="700">4. Obsidian Synthwave</text>
+    <text x="506" y="25" text-anchor="end" fill="#00F0FF" font-size="10.8" font-weight="600">Midnight Indigo · Cyan / Magenta Hairlines</text>
+
+    <rect x="18" y="50" width="236" height="88" rx="7" fill="#171030" stroke="#00F0FF" stroke-width="1.2"/>
+    <circle cx="32" cy="66" r="4.5" fill="#00F0FF"/>
+    <text x="43" y="70" fill="#F8F5FF" font-size="11.2" font-weight="700">Swanson A-B-C Bridge</text>
+    <text x="28" y="90" fill="#EFEAFF" font-size="10.4">Uncited pivot: calibration friction</text>
+    <text x="28" y="106" fill="#EFEAFF" font-size="10.4">links Provenance &lt;-&gt; Clinical Forcing</text>
+    <text x="28" y="126" fill="#FFB800" font-size="9.8" font-weight="600">NOVEL CROSS-CLUSTER TRIAD</text>
+
+    <rect x="272" y="50" width="236" height="88" rx="7" fill="#171030" stroke="#FF2A85" stroke-width="1.2"/>
+    <circle cx="286" cy="66" r="4.5" fill="#FF2A85"/>
+    <text x="297" y="70" fill="#F8F5FF" font-size="11.2" font-weight="700">UV Blacklight Ready</text>
+    <text x="282" y="90" fill="#EFEAFF" font-size="10.4">High-contrast dark seminar slides</text>
+    <text x="282" y="106" fill="#EFEAFF" font-size="10.4">&amp; 5-Zone Panoramic Murals.</text>
+    <text x="282" y="126" fill="#FFD1E6" font-size="9.8">SVG · PDF 1.4 · EXCALIDRAW</text>
+  </g>
+</svg>

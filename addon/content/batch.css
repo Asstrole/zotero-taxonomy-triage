@@ -1140,3 +1140,98 @@ window, html, body {
   background-color: transparent !important;
   box-shadow: none !important;
 }
+
+/* ── v1.10.0 Prismatic Unlock Shimmer, Milestone Constellation Shimmer & Chime Badge ── */
+.tpt-sparkle-btn {
+  padding: 2px 8px;
+  font-size: 13px;
+}
+
+@keyframes tptBatchPrismatic {
+  0% { box-shadow: inset 0 0 0 2px rgba(56, 189, 248, 0.7), 0 0 18px rgba(56, 189, 248, 0.35); }
+  40% { box-shadow: inset 0 0 0 2px rgba(232, 121, 249, 0.8), 0 0 24px rgba(232, 121, 249, 0.45); }
+  75% { box-shadow: inset 0 0 0 2px rgba(250, 204, 21, 0.8), 0 0 24px rgba(250, 204, 21, 0.45); }
+  100% { box-shadow: none; }
+}
+
+.is-prismatic-shimmer {
+  animation: tptBatchPrismatic 1.5s ease-out;
+}
+
+.tpt-complete-banner {
+  position: relative;
+  overflow: hidden;
+  flex-wrap: wrap;
+}
+
+.tpt-complete-badge.is-clickable {
+  cursor: pointer;
+  user-select: none;
+  transition: transform 120ms ease, filter 120ms ease;
+}
+
+.tpt-complete-badge.is-clickable:hover {
+  filter: brightness(1.08);
+  transform: translateY(-0.5px);
+}
+
+@keyframes tptMilestoneGoldSweep {
+  0% { box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.3); }
+  40% { box-shadow: inset 0 0 0 1.5px rgba(250, 204, 21, 0.94), 0 0 22px rgba(250, 204, 21, 0.38); border-color: rgba(250, 204, 21, 0.94); }
+  100% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08); }
+}
+
+@keyframes tptMilestoneArc {
+  0% { stroke-dashoffset: 320; opacity: 0.15; }
+  45% { opacity: 0.95; }
+  100% { stroke-dashoffset: 0; opacity: 0; }
+}
+
+.tpt-complete-banner.is-milestone-shimmer {
+  animation: tptMilestoneGoldSweep 2.1s ease-out;
+}
+
+.tpt-milestone-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.tpt-milestone-path {
+  fill: none;
+  stroke: #facc15;
+  stroke-width: 1.6;
+  stroke-dasharray: 320;
+  stroke-dashoffset: 320;
+  animation: tptMilestoneArc 2.1s ease-out forwards;
+}
+
+.tpt-milestone-star {
+  fill: #fde047;
+  opacity: 0.88;
+}
+
+.tpt-milestone-aphorism {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.48);
+  color: #fef3c7;
+  font-size: 12px;
+  font-style: italic;
+}
+
+.tpt-milestone-aphorism[hidden] {
+  display: none;
+}
+
+.tpt-milestone-aphorism-text {
+  flex: 1 1 auto;
+}

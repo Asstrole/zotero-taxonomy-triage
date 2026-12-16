@@ -4,10 +4,13 @@
 
 window.TaxonomyTriagePrefs = {
   PREF: "extensions.taxonomy-triage.",
+  _sparkleTaps: [],
 
   init() {
     try {
+      this.renderSuiteHealthStrip();
       this.initProviderControls();
+      this.populateThemeSelect();
       this.renderTaxonomyTable();
       this.renderProfilesSection();
 
@@ -19,6 +22,14 @@ window.TaxonomyTriagePrefs = {
         }
       };
 
+      bindBtn("tpt-suite-sparkle", this.onSparkleTap);
+      bindBtn("tpt-suite-sync-palette", this.syncSuitePalette);
+      bindBtn("tpt-suite-presets", this.browseDisciplinePresets);
+      bindBtn("tpt-suite-playground", this.launchPlayground);
+      bindBtn("tpt-suite-quickstart", this.showQuickStart);
+      bindBtn("tpt-browse-presets-pal", this.browseDisciplinePresets);
+      bindBtn("tpt-browse-presets-obj", this.browseDisciplinePresets);
+      bindBtn("tpt-preview-chime", this.previewFocusChime);
       bindBtn("tpt-test-conn", this.testConnection);
       bindBtn("tpt-fetch-models", this.fetchModels);
       bindBtn("tpt-export-codebook-md", this.exportPaletteCodebookMD);
@@ -45,6 +56,30 @@ window.TaxonomyTriagePrefs = {
         srcMenu._tptBound = true;
         srcMenu.addEventListener("command", () => {
           setTimeout(() => this.renderTaxonomyTable(), 20);
+        });
+      }
+
+      const atelierCb = document.getElementById("tpt-atelier-show-cb");
+      if (atelierCb && !atelierCb._tptBound) {
+        atelierCb._tptBound = true;
+        atelierCb.addEventListener("command", () => {
+          setTimeout(() => {
+            const on = Boolean(Zotero.Prefs.get(this.PREF + "atelier.showThemes", true));
+            Zotero.TaxonomyTriage?.api?.setShowAtelierThemes?.(on);
+            this.populateThemeSelect();
+          }, 20);
+        });
+      }
+
+      if (!window._tptPrefEpochBound) {
+        window._tptPrefEpochBound = true;
+        window.addEventListener("keydown", (ev) => {
+          if (ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && String(ev.key || "").toUpperCase() === "E") {
+            Zotero.TaxonomyTriage?.api?.unlockAtelierThemes?.({ win: window, silent: false });
+            this.triggerStripShimmer();
+            this.populateThemeSelect();
+            this.renderSuiteHealthStrip();
+          }
         });
       }
     } catch (e) {
@@ -198,6 +233,115 @@ window.TaxonomyTriagePrefs = {
 
   showObjectivesGuide() {
     Zotero.TaxonomyTriage?.api?.showObjectivesGuide?.(window);
+  },
+
+  showQuickStart() {
+    Zotero.TaxonomyTriage?.api?.showQuickStartGuide?.(window);
+  },
+
+  previewFocusChime() {
+    Zotero.TaxonomyTriage?.api?.playStudioFocusChime?.({ win: window, force: true });
+  },
+
+  triggerStripShimmer() {
+    const strip = document.getElementById("tpt-suite-strip");
+    if (!strip) return;
+    strip.classList.remove("is-prismatic-shimmer");
+    void strip.offsetWidth;
+    strip.classList.add("is-prismatic-shimmer");
+    setTimeout(() => strip.classList.remove("is-prismatic-shimmer"), 1550);
+  },
+
+  onSparkleTap() {
+    const now = Date.now();
+    this._sparkleTaps = (this._sparkleTaps || []).filter((t) => now - t <= 2200);
+    this._sparkleTaps.push(now);
+    if (this._sparkleTaps.length >= 5) {
+      this._sparkleTaps = [];
+      Zotero.TaxonomyTriage?.api?.unlockAtelierThemes?.({ win: window, silent: false });
+      this.triggerStripShimmer();
+      this.populateThemeSelect();
+      this.renderSuiteHealthStrip();
+    }
+  },
+
+  renderSuiteHealthStrip() {
+    const NS = "http://www.w3.org/1999/xhtml";
+    const api = Zotero.TaxonomyTriage?.api;
+    const pillsWrap = document.getElementById("tpt-suite-pills");
+    const provSpan = document.getElementById("tpt-suite-provider");
+    if (!pillsWrap || !api?.getSuiteHealthStatus) return;
+    const st = api.getSuiteHealthStatus();
+    while (pillsWrap.firstChild) pillsWrap.removeChild(pillsWrap.firstChild);
+    for (const c of st.companions || []) {
+      const pill = document.createElementNS(NS, "span");
+      pill.className = "tpt-suite-pill" + (c.active ? " is-active" : "");
+      pill.title = c.tooltip || "";
+      const dot = document.createElementNS(NS, "span");
+      dot.className = "tpt-suite-dot";
+      pill.appendChild(dot);
+      const txt = document.createElementNS(NS, "span");
+      txt.textContent = `${c.label}${c.version ? ` v${c.version}` : ""}`;
+      pill.appendChild(txt);
+      pillsWrap.appendChild(pill);
+    }
+    if (provSpan) {
+      provSpan.textContent = `AI: ${st.providerSummary} · Triaged: ${st.totalTriaged}`;
+    }
+  },
+
+  populateThemeSelect() {
+    const api = Zotero.TaxonomyTriage?.api;
+    const sel = document.getElementById("tpt-default-theme");
+    const showRow = document.getElementById("tpt-atelier-show-row");
+    if (showRow && api?.isAtelierUnlocked) {
+      showRow.hidden = !api.isAtelierUnlocked();
+    }
+    if (!sel || !api?.getVisualThemeOptions) return;
+    const cur = String(Zotero.Prefs.get(this.PREF + "visualBoard.theme", true) || "dark");
+    const opts = api.getVisualThemeOptions(cur, { verbose: true });
+    let popup = sel.menupopup || sel.querySelector("menupopup");
+    if (!popup) {
+      popup = document.createXULElement("menupopup");
+      sel.appendChild(popup);
+    }
+    while (popup.firstChild) popup.removeChild(popup.firstChild);
+    const valid = new Set();
+    for (const [val, lbl] of opts) {
+      valid.add(val);
+      const mi = document.createXULElement("menuitem");
+      mi.setAttribute("value", val);
+      mi.setAttribute("label", lbl);
+      popup.appendChild(mi);
+    }
+    const target = valid.has(cur) ? cur : "dark";
+    try { sel.value = target; } catch (_) {}
+  },
+
+  syncSuitePalette() {
+    const api = Zotero.TaxonomyTriage?.api;
+    if (!api?.syncPaletteAcrossSuite) return;
+    api.syncPaletteAcrossSuite();
+    this.renderTaxonomyTable();
+    this.renderSuiteHealthStrip();
+    this.setStatus("tpt-palette-status", "Synchronized 9-slot semantic palette across Zotero Researcher Suite.");
+  },
+
+  browseDisciplinePresets() {
+    const api = Zotero.TaxonomyTriage?.api;
+    if (!api?.browseDisciplinePresetsDialog) return;
+    const picked = api.browseDisciplinePresetsDialog(window);
+    if (picked) {
+      this.renderTaxonomyTable();
+      this.renderProfilesSection();
+      this.setStatus("tpt-objectives-status", `Imported "${picked.pack.title}" (${picked.scope}).`);
+    }
+  },
+
+  async launchPlayground() {
+    const api = Zotero.TaxonomyTriage?.api;
+    if (!api?.launchLivePlayground) return;
+    await api.launchLivePlayground(window);
   },
 
   setStatus(id, msg) {

@@ -12,7 +12,8 @@
         <html:div id="tpt-batch-subtitle" class="tpt-muted"></html:div>
       </html:div>
       <html:div id="tpt-batch-header-tools">
-        <html:button id="tpt-batch-quickstart" type="button" class="tpt-mini-btn tpt-help-btn" title="Open a plain-English 60-second walkthrough of Pass 1, Pass 2, Visual Layouts, Pacing, and Research Objectives">? Quick Start</html:button>
+        <html:button id="tpt-batch-sparkle" type="button" class="tpt-mini-btn tpt-sparkle-btn" title="AI Triage Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)">✨</html:button>
+        <html:button id="tpt-batch-quickstart" type="button" class="tpt-mini-btn tpt-help-btn" title="Open a plain-English 60-second walkthrough of the Live Playground, Pass 1 &amp; 2, Visual Layouts, Pacing, and Presets">? Quick Start</html:button>
         <html:div id="tpt-batch-model-wrap" class="tpt-provider-switcher">
           <menulist id="tpt-batch-provider" class="tpt-menulist" tooltiptext="Switch which AI provider processes this run (Gemini, Claude, or OpenAI-compatible / Local Ollama)">
             <menupopup>
@@ -33,8 +34,9 @@
     <html:div id="tpt-batch-progress-panel">
       <html:div class="tpt-prog-kicker">Triage Progress</html:div>
       <html:div id="tpt-batch-complete-banner" class="tpt-complete-banner" hidden="true">
-        <html:span id="tpt-batch-complete-badge" class="tpt-complete-badge">✅ COMPLETE</html:span>
+        <html:span id="tpt-batch-complete-badge" class="tpt-complete-badge is-clickable">✅ COMPLETE</html:span>
         <html:span id="tpt-batch-complete-text" class="tpt-complete-text"></html:span>
+        <html:div id="tpt-batch-milestone-aphorism" class="tpt-milestone-aphorism" hidden="true"></html:div>
       </html:div>
       <html:div class="tpt-prog-top">
         <html:span id="tpt-batch-status-line">Ready</html:span>
@@ -104,6 +106,7 @@
         <html:div class="tpt-obj-head">
           <html:span class="tpt-sub-label tpt-obj-kicker" title="Checked Research Objectives generate dedicated color-coded 'Why It Matters' synthesis blocks grounded in each paper's verified evidence">🎯 Research Objectives / Project Lenses:</html:span>
           <html:div class="tpt-obj-btns">
+            <html:button id="tpt-batch-obj-presets" type="button" class="tpt-mini-btn" title="Browse 5 zero-PII starter Methodology Packs (Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, Biomedical)">📚 Browse Discipline Presets…</html:button>
             <html:button id="tpt-batch-obj-manage" type="button" class="tpt-mini-btn" title="Open the full Research Objectives editor to create, edit, duplicate, archive, export, or import frameworks and Methodology Packs">⚙️ Manage / Create / Import Objectives…</html:button>
             <html:button id="tpt-batch-obj-guide" type="button" class="tpt-mini-btn" title="Show a worked example explaining how Pass 1 verbatim highlights feed Pass 2 Research Objective conceptual synthesis">? Guide</html:button>
           </html:div>

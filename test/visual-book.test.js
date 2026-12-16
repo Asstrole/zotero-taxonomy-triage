@@ -355,7 +355,7 @@ describe("visual-book-core geometry, themes, and topologies", () => {
       "> > Longitudinal interviews were conducted across four seasonal waves.",
       "> Key methodological justification.",
       "",
-      "> [!tnt-7]+ 🌸 Bright Magenta — Knowledge Gaps, Further Research (1)",
+      '> [!tnt-7]+ <span style="color: #E56EEE;">●</span> Bright Magenta — Knowledge Gaps, Further Research (1)',
       "> **Verified passages**",
       '> - "Cross-regional replication remains an open empirical question." — [[paper.pdf#page=18|p. 18]]',
     ].join("\n");
@@ -861,7 +861,7 @@ describe("pure-JS vector SVG & self-contained PDF 1.4 Visual Book renderers", ()
       assert.ok(pdfStr.includes("Key Findings"));
       assert.ok(pdfStr.includes("Gaps & Implications"));
       assert.ok(pdfStr.includes("Why It Matters"));
-      assert.ok(!pdfStr.includes("🌸"), "PDF stream must contain zero flower emojis");
+      assert.ok(!pdfStr.includes("\u{1F338}"), "PDF stream must contain zero flower emojis");
 
       // Verify exact byte-offset xref integrity
       const startxrefMatch = /startxref\n(\d+)\n%%EOF/.exec(pdfStr);
@@ -871,7 +871,7 @@ describe("pure-JS vector SVG & self-contained PDF 1.4 Visual Book renderers", ()
 
       // Storyboard SVG & Excalidraw support for layout="slides"
       const svgOut = vb.renderVisualBoardSVG(input, { layout: "slides", theme });
-      assert.ok(svgOut.svg.includes("<circle ") && svgOut.svg.includes("Title &amp; Core Thesis") && !svgOut.svg.includes("🌸"));
+      assert.ok(svgOut.svg.includes("<circle ") && svgOut.svg.includes("Title &amp; Core Thesis") && !svgOut.svg.includes("\u{1F338}"));
       const excOut = vb.renderVisualBookFile(input, { layout: "slides", theme });
       assert.equal(excOut.meta.layout, "slides");
       assert.ok(excOut.topLevelCards.filter((c) => c.kind === "slide").length === 5);
@@ -882,7 +882,87 @@ describe("pure-JS vector SVG & self-contained PDF 1.4 Visual Book renderers", ()
       assert.ok(marp.markdown.includes("marp: true") && marp.markdown.includes("size: 16:9"));
       assert.ok(marp.markdown.includes("## Framework & Methods") && marp.markdown.includes("## Why It Matters"));
       assert.ok(marp.markdown.includes('<span style="color: #'), "Marp deck must emit true-color circular dot spans");
-      assert.ok(!marp.markdown.includes("🌸"), "Marp deck must contain zero flower emojis");
+      assert.ok(!marp.markdown.includes("\u{1F338}"), "Marp deck must contain zero flower emojis");
+    }
+  });
+
+  it("v1.10.0 Atelier Collector Themes: renders zero-overlap Excalidraw, SVG & PDF 1.4 with WCAG contrast across cyanotype, parchment, bauhaus & synthwave", () => {
+    assert.deepEqual(vb.ATELIER_THEME_IDS, ["cyanotype", "parchment", "bauhaus", "synthwave"]);
+    assert.equal(vb.VISUAL_BOOK_THEMES.length, 6);
+
+    const sampleHexes = ["#FFD400", "#F19837", "#FF6666", "#5FB236", "#2EA8E5", "#9956BE", "#E56EEE", "#7E8386", "#FFFFFF", "#000000"];
+
+    for (const theme of vb.ATELIER_THEME_IDS) {
+      const T = vb.getCanvasTheme(theme);
+      assert.equal(T.theme, theme);
+      assert.equal(T.isAtelier, true);
+
+      // WCAG AA/AAA theme-level contrast checks
+      assert.ok(vb.contrastRatio(T.heroTitle, T.heroBg) >= 7.0, `${theme}: heroTitle contrast < 7:1`);
+      assert.ok(vb.contrastRatio(T.heroSubtitle, T.heroBg) >= 4.5, `${theme}: heroSubtitle contrast < 4.5:1`);
+      assert.ok(vb.contrastRatio(T.thesisText, T.thesisBg) >= 7.0, `${theme}: thesisText contrast < 7:1`);
+      assert.ok(vb.contrastRatio(T.badgeText, T.badgeBg) >= 4.5, `${theme}: badgeText contrast < 4.5:1`);
+      assert.ok(vb.contrastRatio(T.linkBadgeText, T.linkBadgeBg) >= 4.5, `${theme}: linkBadgeText contrast < 4.5:1`);
+      assert.ok(vb.contrastRatio(T.diagramTitle, T.diagramHeaderBg) >= 7.0, `${theme}: diagramTitle contrast < 7:1`);
+      assert.ok(vb.contrastRatio(T.footerText, T.footerBg) >= 4.5, `${theme}: footerText contrast < 4.5:1`);
+      assert.ok(vb.contrastRatio(T.objective.headerText, T.objective.headerBg) >= 4.5, `${theme}: objective headerText contrast < 4.5:1`);
+      assert.ok(vb.contrastRatio(T.objective.bodyText, T.objective.quoteBg) >= 7.0, `${theme}: objective bodyText contrast < 7:1`);
+      assert.ok(vb.contrastRatio(T.objective.pillText, T.objective.pillBg) >= 4.5, `${theme}: objective pillText contrast < 4.5:1`);
+
+      // WCAG contrast across all 10 slot colors (including pure #FFFFFF and #000000)
+      for (const hex of sampleHexes) {
+        const pal = vb.computeSlotPalette(hex, theme);
+        assert.ok(vb.contrastRatio(pal.headerText, pal.headerBg) >= 4.5, `${theme}/${hex}: headerText contrast < 4.5:1`);
+        assert.ok(vb.contrastRatio(pal.bodyText, pal.cardBg) >= 7.0, `${theme}/${hex}: bodyText vs cardBg contrast < 7:1`);
+        assert.ok(vb.contrastRatio(pal.bodyText, pal.quoteBg) >= 7.0, `${theme}/${hex}: bodyText vs quoteBg contrast < 7:1`);
+        assert.ok(vb.contrastRatio(pal.mutedText, pal.cardBg) >= 4.5, `${theme}/${hex}: mutedText vs cardBg contrast < 4.5:1`);
+        assert.ok(vb.contrastRatio(pal.pillText, pal.pillBg) >= 4.5, `${theme}/${hex}: pillText vs pillBg contrast < 4.5:1`);
+      }
+
+      const input = makeRichFixtureInput();
+      for (const layout of ["bento", "radial", "flow", "slides"]) {
+        const res = vb.renderVisualBookFile(input, { layout, theme });
+        assert.equal(res.meta.theme, theme);
+        assert.match(res.markdown, new RegExp(`tpt_theme: "${theme}"`));
+
+        const drawing = parseDrawingFromMarkdown(res.markdown);
+        assert.equal(drawing.appState.theme, T.excalidrawTheme);
+        assert.equal(drawing.appState.viewBackgroundColor, T.canvasBg);
+
+        if (layout !== "slides") {
+          const ornaments = drawing.elements.filter((e) => e.customData?.tptRole === "atelier-ornament");
+          assert.ok(ornaments.length >= 6, `${layout}/${theme}: expected Atelier backdrop ornaments`);
+          const firstTopIdx = drawing.elements.findIndex((e) => e.customData?.tptRole === "top-card");
+          const lastOrnIdx = drawing.elements.map((e) => e.customData?.tptRole).lastIndexOf("atelier-ornament");
+          assert.ok(lastOrnIdx < firstTopIdx, `${layout}/${theme}: Atelier backdrop must render behind top-level cards`);
+        }
+
+        if (theme === "parchment" && layout !== "slides") {
+          const medallions = drawing.elements.filter((e) => e.customData?.tptRole === "gold-medallion");
+          assert.ok(medallions.length >= 1, "parchment theme must render gold-leaf objective medallion");
+        }
+
+        // Zero overlapping top-level cards across all 4 layouts
+        const topCards = drawing.elements.filter((e) => e.type === "rectangle" && e.customData?.tptRole === "top-card");
+        for (let i = 0; i < topCards.length; i++) {
+          for (let j = i + 1; j < topCards.length; j++) {
+            assert.equal(
+              rectsOverlap(topCards[i], topCards[j]),
+              false,
+              `[${layout}/${theme}] Top-level cards overlapped: ${topCards[i].customData.tptKind} vs ${topCards[j].customData.tptKind}`
+            );
+          }
+        }
+
+        const svgOut = vb.renderVisualBoardSVG(input, { layout, theme });
+        assert.equal(svgOut.meta.theme, theme);
+        assert.ok(svgOut.svg.includes(T.canvasBg), `${layout}/${theme}: SVG must use theme canvasBg`);
+
+        const pdfOut = vb.renderVisualBookPDF(input, { layout, theme });
+        assert.equal(pdfOut.meta.theme, theme);
+        assert.equal(pdfOut.pageCount, layout === "slides" ? 5 : 1);
+        assert.ok(pdfOut.bytes instanceof Uint8Array && pdfOut.bytes.length > 2500);
+      }
     }
   });
 });

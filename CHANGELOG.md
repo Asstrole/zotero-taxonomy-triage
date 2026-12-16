@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.10.0 · 2026-12-16
+
+- **4 Unlockable "Atelier" Collector Visual Book Themes (`visual-book-core.js`, `cmp -s` Byte-Identical):**
+  - Synced canonical `visual-book-core.js` and `triage-core.js` byte-for-byte with Obsidian `1.10.0`, adding 4 WCAG contrast-verified collector themes across `.pdf` Visual Books, `.svg` Visual Boards, and 16:9 Seminar Slide Decks: **📐 1890s Blueprint Cyanotype**, **📜 Illuminated Manuscript Parchment**, **🟥 Swiss Bauhaus Grid**, and **🌃 Obsidian Synthwave**.
+  - **Scholar Unlock Easter Egg (*Epoché!*):** Rapid 5× click on any **`✨`** sparkle button (in Settings, Stay-Open Workspace, or Preview) or pressing **`Alt+Shift+E`** triggers a 1.5s prismatic shimmer and unlocks all 4 Atelier themes across Zotero Triage and Note-Taker (with a Settings show/hide toggle).
+- **5 Built-In Curated Discipline Methodology Packs (`📚 Browse Discipline Presets…`):**
+  - Added 5 zero-PII starter Methodology Packs accessible from `Tools -> Taxonomy PDF Triage: 📚 Browse Discipline Methodology Presets…`, Settings, Workspace, Preview, and Research Objectives dialogs (*Experimental & Cognitive Psychology*, *Qualitative Phenomenology & RTA*, *Legal, Governance & Policy Analysis*, *Computer Science, AI & HCI*, and *Biomedical & Clinical Evidence Synthesis*), supporting selective **Full Pack**, **Objectives Only**, or **Taxonomy Only** import.
+- **Milestone Constellation Shimmer & Pure-WebAudio Studio Focus Chime:**
+  - Completing your **10th, 50th, 100th, 250th, or 500th** triaged paper illuminates a 2-second golden constellation shimmer across the `✅ COMPLETE` workspace banner with a rotating philosophy-of-science aphorism (dismissible & toggleable).
+  - Added a zero-file **Pure-WebAudio Studio Focus Chime** synthesizing a warm 2-note Rhodes pentatonic chord (`C5+G5 -> E5+A5`, muted by default; toggleable by clicking `#tpt-batch-complete-badge` or in Settings).
+- **In-App 60-Second Live Playground (`🧪`) & Unified Suite Health Strip:**
+  - Added 1-click **`🧪 Try 60-Second Live Playground`** creating a self-contained CC-BY 4.0 Zotero sample note (`#taxonomy-playground`) and upgraded Settings with a passive Suite Health Strip (`Note-Taker · PDF Triage · Obsidian Bridge`) and 1-click Cross-Suite Palette Sync.
+
 ## v1.9.0 — 2026-12-16
 
 - **Universal True-Color Circular Dot Standard & Shared Core Parity (`cmp -s`):**

@@ -671,6 +671,19 @@ window.TaxonomyTriageObjectives = (function () {
     el("tpt-obj-add")?.addEventListener("click", () => {
       addObjective();
     });
+    el("tpt-obj-presets")?.addEventListener("click", () => {
+      if (!api?.browseDisciplinePresetsDialog) return;
+      const picked = api.browseDisciplinePresetsDialog(window);
+      if (picked) {
+        renderCards();
+        if (io && typeof io.onChanged === "function") {
+          try {
+            io.onChanged(api.getResearchProfiles());
+          } catch (_) {}
+        }
+        setStatus(`Imported "${picked.pack.title}" (${picked.scope}).`);
+      }
+    });
     el("tpt-obj-import")?.addEventListener("click", () => {
       importAnything();
     });

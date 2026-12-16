@@ -7,6 +7,8 @@
   const TNT_PREF = "extensions.taxonomy-notetaker.";
   const MENU_CLASS = "tpt-injected-menu";
   const TOOLS_ITEM_ID = "tpt-tools-settings-item";
+  const TOOLS_PLAYGROUND_ID = "tpt-tools-playground-item";
+  const TOOLS_PRESETS_ID = "tpt-tools-presets-item";
   const SEP_ID = "tpt-sep";
   const ANALYZE_ID = "tpt-analyze";
   const OFFLINE_VB_ID = "tpt-offline-vb";
@@ -30,6 +32,7 @@
   let readerAnnMenuHandler = null;
   let readerToolbarHandler = null;
   const itemMenuListeners = [];
+  const winKeyListeners = [];
 
   function log(msg) {
     Zotero.debug(`[Taxonomy PDF Triage] ${msg}`);
@@ -123,6 +126,324 @@
     }
     setPref("palette.source", "auto");
     return resolveTaxonomy();
+  }
+
+  // ── v1.10.0 Atelier Collector Themes, Milestones, Focus Chime, Presets & Playground ──
+
+  function isAtelierUnlocked() {
+    try {
+      if (getPref("atelier.unlocked", false)) return true;
+      if (Zotero.Prefs.get(TNT_PREF + "atelier.unlocked", true)) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  function isAtelierThemesVisible(currentTheme = "") {
+    const cur = String(currentTheme || "").toLowerCase();
+    const atelierIds = Array.isArray(VisualBookCore.ATELIER_THEME_IDS)
+      ? VisualBookCore.ATELIER_THEME_IDS
+      : ["cyanotype", "parchment", "bauhaus", "synthwave"];
+    if (atelierIds.includes(cur)) return true;
+    let showPref = true;
+    try {
+      const v = getPref("atelier.showThemes", undefined);
+      if (typeof v === "boolean") showPref = v;
+      else {
+        const ntV = Zotero.Prefs.get(TNT_PREF + "atelier.showThemes", true);
+        if (typeof ntV === "boolean") showPref = ntV;
+      }
+    } catch (_) {}
+    return isAtelierUnlocked() && showPref !== false;
+  }
+
+  function getVisualThemeOptions(currentTheme = "", { verbose = false } = {}) {
+    const opts = [
+      ["dark", verbose ? "Dark canvas" : "Dark"],
+      ["light", verbose ? "Light paper canvas" : "Light"],
+    ];
+    if (isAtelierThemesVisible(currentTheme)) {
+      opts.push(
+        ["cyanotype", "📐 1890s Blueprint Cyanotype"],
+        ["parchment", "📜 Illuminated Manuscript Parchment"],
+        ["bauhaus", "🟥 Swiss Bauhaus Grid"],
+        ["synthwave", "🌃 Obsidian Synthwave"]
+      );
+    }
+    return opts;
+  }
+
+  function setShowAtelierThemes(show) {
+    const flag = Boolean(show);
+    setPref("atelier.showThemes", flag);
+    try {
+      Zotero.Prefs.set(TNT_PREF + "atelier.showThemes", flag, true);
+    } catch (_) {}
+    if (!flag) {
+      const cur = String(getPref("visualBoard.theme", "dark") || "dark").toLowerCase();
+      if (["cyanotype", "parchment", "bauhaus", "synthwave"].includes(cur)) {
+        setPref("visualBoard.theme", "dark");
+      }
+    }
+    return flag;
+  }
+
+  function unlockAtelierThemes({ win = null, silent = false } = {}) {
+    const wasUnlocked = isAtelierUnlocked();
+    setPref("atelier.unlocked", true);
+    setPref("atelier.showThemes", true);
+    try {
+      Zotero.Prefs.set(TNT_PREF + "atelier.unlocked", true, true);
+      Zotero.Prefs.set(TNT_PREF + "atelier.showThemes", true, true);
+    } catch (_) {}
+    if (!silent) {
+      showProgressNote("✨ Epoché! Atelier Collector Themes", [
+        wasUnlocked
+          ? "4 Atelier Collector Visual Book Themes are active (Cyanotype · Parchment · Bauhaus · Synthwave)."
+          : "Unlocked 4 museum-grade Atelier Collector Visual Book Themes across Zotero!",
+      ]);
+    }
+    void win;
+    return true;
+  }
+
+  function playStudioFocusChime({ win = null, force = false } = {}) {
+    if (!force && !getPref("batch.focusChime", false)) return false;
+    try {
+      const w = win || Zotero.getMainWindow();
+      const Ctx = w && (w.AudioContext || w.webkitAudioContext);
+      if (typeof Ctx !== "function") return false;
+      const ctx = new Ctx();
+      if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+        ctx.resume().catch(() => {});
+      }
+      const now = ctx.currentTime;
+      const playRhodesDyad = (freqs, startOffset, durationSec, peakGain) => {
+        const t0 = now + startOffset;
+        const master = ctx.createGain();
+        master.gain.setValueAtTime(0.0001, t0);
+        master.gain.linearRampToValueAtTime(peakGain, t0 + 0.018);
+        master.gain.exponentialRampToValueAtTime(0.0008, t0 + durationSec);
+        master.connect(ctx.destination);
+        for (const f of freqs) {
+          const osc = ctx.createOscillator();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(f, t0);
+          const bodyGain = ctx.createGain();
+          bodyGain.gain.setValueAtTime(0.5, t0);
+          osc.connect(bodyGain);
+          bodyGain.connect(master);
+          osc.start(t0);
+          osc.stop(t0 + durationSec + 0.04);
+
+          const tine = ctx.createOscillator();
+          tine.type = "triangle";
+          tine.frequency.setValueAtTime(f * 3, t0);
+          const tineGain = ctx.createGain();
+          tineGain.gain.setValueAtTime(0.045, t0);
+          tineGain.gain.exponentialRampToValueAtTime(0.0004, t0 + 0.095);
+          tine.connect(tineGain);
+          tineGain.connect(master);
+          tine.start(t0);
+          tine.stop(t0 + 0.12);
+        }
+      };
+      playRhodesDyad([523.25, 783.99], 0.0, 1.05, 0.11);
+      playRhodesDyad([659.25, 880.0], 0.21, 1.35, 0.12);
+      if (w && typeof w.setTimeout === "function") {
+        w.setTimeout(() => {
+          try {
+            if (typeof ctx.close === "function") ctx.close();
+          } catch (_) {}
+        }, 1800);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function getFocusChimeEnabled() {
+    return Boolean(getPref("batch.focusChime", false));
+  }
+
+  function setFocusChimeEnabled(on, { win = null, preview = false } = {}) {
+    const flag = Boolean(on);
+    setPref("batch.focusChime", flag);
+    if (flag && preview) {
+      playStudioFocusChime({ win, force: true });
+    }
+    return flag;
+  }
+
+  function recordTriagedAndCheckMilestone(addedCount = 1) {
+    const inc = Math.max(0, Math.floor(Number(addedCount) || 0));
+    if (!inc) return null;
+    const prev = Math.max(0, Math.floor(Number(getPref("milestone.totalTriaged", 0)) || 0));
+    const next = prev + inc;
+    setPref("milestone.totalTriaged", next);
+    let shown = [];
+    try {
+      const parsed = JSON.parse(String(getPref("milestone.shown", "[]") || "[]"));
+      if (Array.isArray(parsed)) shown = parsed;
+    } catch (_) {}
+    const hit =
+      typeof TriageCore.resolveTriageMilestone === "function"
+        ? TriageCore.resolveTriageMilestone(prev, next, shown, next)
+        : null;
+    if (hit && !shown.includes(hit.milestone)) {
+      shown.push(hit.milestone);
+      setPref("milestone.shown", JSON.stringify(shown));
+    }
+    if (!hit || getPref("milestone.enabled", true) === false) return null;
+    return hit;
+  }
+
+  function syncPaletteAcrossSuite({ pushOwn = false } = {}) {
+    const hasTnt = Boolean(Zotero.TaxonomyNotetaker || hasCustomTntPrefs());
+    if (!pushOwn && String(getPref("palette.source", "auto") || "auto") === "auto" && hasTnt) {
+      syncPaletteFromNoteTaker();
+      return { direction: "from-notetaker", slots: resolveTaxonomy().slots };
+    }
+    const tax = resolveTaxonomy();
+    for (const s of tax.slots || []) {
+      const hex = TriageCore.validHex(s.hex, "#FFD400");
+      setPref(`color.${s.num}.hex`, hex);
+      setPref(`color.${s.num}.name`, String(s.name || ""));
+      setPref(`color.${s.num}.label`, String(s.label || ""));
+      try {
+        Zotero.Prefs.set(`${TNT_PREF}color.${s.num}.hex`, hex, true);
+        Zotero.Prefs.set(`${TNT_PREF}color.${s.num}.name`, String(s.name || ""), true);
+        Zotero.Prefs.set(`${TNT_PREF}color.${s.num}.label`, String(s.label || ""), true);
+      } catch (_) {}
+    }
+    return { direction: "to-notetaker", slots: tax.slots };
+  }
+
+  function getSuiteHealthStatus() {
+    const ntActive = Boolean(Zotero.TaxonomyNotetaker);
+    const ntVersion = Zotero.TaxonomyNotetaker?.version || "";
+    const vaultName = getObsidianVaultName();
+    const cfg = getLlmConfig();
+    let providerSummary = "";
+    if (cfg.provider === "anthropic") {
+      providerSummary = `Anthropic Claude (${cfg.model})`;
+    } else if (cfg.provider === "openai") {
+      providerSummary = `${TriageCore.isLocalLLM(cfg) ? "Local LLM" : "OpenAI-Compatible"} (${cfg.model})`;
+    } else {
+      providerSummary = `Google Gemini (${cfg.model})`;
+    }
+    return {
+      companions: [
+        {
+          id: "notetaker",
+          label: "Note-Taker",
+          active: ntActive,
+          version: ntVersion,
+          tooltip: ntActive
+            ? "Zotero Taxonomy Note-Taker active (live 9-slot semantic palette & Summary Cards)"
+            : "Optional: install Zotero Taxonomy Note-Taker for Alt+1..9 note coding & ✨ Zing selection bar",
+        },
+        {
+          id: "triage",
+          label: "PDF Triage",
+          active: true,
+          version: addonVersion,
+          tooltip: "Zotero Taxonomy PDF Triage active (verbatim PDF & note triage, PDF/SVG Visual Books)",
+        },
+        {
+          id: "bridge",
+          label: vaultName ? `Obsidian (${vaultName})` : "Obsidian Bridge",
+          active: Boolean(vaultName),
+          version: "",
+          tooltip: vaultName
+            ? `1-click Excalidraw Visual Book bridge configured for Obsidian vault "${vaultName}"`
+            : "Optional: enter your Obsidian vault name below to enable 1-click Excalidraw Visual Book launching",
+        },
+      ],
+      providerSummary,
+      totalTriaged: Math.max(0, Math.floor(Number(getPref("milestone.totalTriaged", 0)) || 0)),
+      atelierUnlocked: isAtelierUnlocked(),
+    };
+  }
+
+  function browseDisciplinePresetsDialog(parentWin = null) {
+    const w = parentWin || Zotero.getMainWindow();
+    const packs = typeof TriageCore.getBuiltinDisciplinePacks === "function" ? TriageCore.getBuiltinDisciplinePacks() : [];
+    if (!packs.length) return null;
+    const labels = packs.map(
+      (p) => `${p.icon || "📚"} ${p.title} — ${(p.slots || []).length} slots · ${(p.objectives || []).length} pre-primed objectives`
+    );
+    const picked = { value: 0 };
+    const ok = Services.prompt.select(
+      w,
+      "Browse Curated Discipline Methodology Presets",
+      "Select a zero-PII starter Methodology Pack (9 tailored color slots + 2 pre-primed Research Objectives):",
+      labels,
+      picked
+    );
+    if (!ok || !packs[picked.value]) return null;
+    const pack = packs[picked.value];
+    const slotPreview = (pack.slots || []).map((s) => `  ${s.num}. ${s.name} (${s.hex})`).join("\n");
+    const objPreview = (pack.objectives || []).map((o) => `  • ${o.name}`).join("\n");
+    const flags =
+      Services.prompt.BUTTON_POS_0 * Services.prompt.BUTTON_TITLE_IS_STRING +
+      Services.prompt.BUTTON_POS_1 * Services.prompt.BUTTON_TITLE_IS_STRING +
+      Services.prompt.BUTTON_POS_2 * Services.prompt.BUTTON_TITLE_IS_STRING;
+    const choice = Services.prompt.confirmEx(
+      w,
+      `${pack.icon || "📚"} ${pack.title}`,
+      `${pack.summary || ""}\n\n9 Semantic Slots:\n${slotPreview}\n\nPre-Primed Objectives:\n${objPreview}\n\nChoose what to import:`,
+      flags,
+      "Import Both (Full Pack)",
+      "Objectives Only",
+      "Taxonomy Only",
+      null,
+      {}
+    );
+    const scope = choice === 1 ? "objectives" : choice === 2 ? "palette" : "both";
+    const md = TriageCore.buildDisciplinePackMarkdown(pack.id);
+    const res = importFromMethodologyText(md, { scope, parentWin: w });
+    if (scope !== "objectives") {
+      syncPaletteAcrossSuite({ pushOwn: true });
+    }
+    return { pack, scope, result: res, profiles: getResearchProfiles(), taxonomy: resolveTaxonomy() };
+  }
+
+  async function launchLivePlayground(parentWin = null) {
+    void parentWin;
+    const mainWin = Zotero.getMainWindow();
+    const zp = mainWin && mainWin.ZoteroPane;
+    const libID =
+      (zp && typeof zp.getSelectedLibraryIDs === "function"
+        ? zp.getSelectedLibraryIDs()?.[0]
+        : zp && typeof zp.getSelectedLibraryID === "function"
+        ? zp.getSelectedLibraryID()
+        : null) || Zotero.Libraries.userLibraryID;
+    const html =
+      typeof TriageCore.buildPlaygroundSampleZoteroHTML === "function"
+        ? TriageCore.buildPlaygroundSampleZoteroHTML({ taxonomy: resolveTaxonomy() })
+        : "<h1>🧪 60-Second Researcher Suite Playground</h1>";
+    const note = new Zotero.Item("note");
+    note.libraryID = libID;
+    try {
+      const col = getActiveSelectedCollection(zp);
+      if (col && col.libraryID === libID) {
+        note.addToCollection(col.id);
+      }
+    } catch (_) {}
+    note.setNote(html);
+    note.addTag("#taxonomy-playground");
+    await note.saveTx();
+    try {
+      if (zp && typeof zp.selectItem === "function") {
+        await zp.selectItem(note.id);
+      }
+    } catch (_) {}
+    showProgressNote("🧪 60-Second Live Playground Ready", [
+      "Created & selected sample playground note (#taxonomy-playground).",
+      "Try Alt+1..9 manual coding, ✨ Zing selection, 📊 Summary Card, or Alt+Shift+E!",
+    ]);
+    return { noteID: note.id, noteKey: note.key };
   }
 
   function getResearchProfiles() {
@@ -2777,6 +3098,11 @@
         includeTaxonomyKey: !!getPref("visualBoard.includeTaxonomyKey", false),
         includeObjectiveBrief: !!getPref("visualBoard.includeObjectiveBrief", false),
       },
+      themeOptions: getVisualThemeOptions(getPref("visualBoard.theme", "dark")),
+      onBrowsePresets: (parentWin) => {
+        const picked = browseDisciplinePresetsDialog(parentWin);
+        return picked ? picked.profiles : null;
+      },
       noteOpts: {
         style: String(getPref("note.style", "layered") || "layered"),
         layeredMode: String(getPref("note.layeredMode", "same-color") || "same-color"),
@@ -2860,28 +3186,45 @@
     const guide = [
       "TAXONOMY PDF TRIAGE — 60-SECOND QUICK START",
       "",
-      "1. TWO-PASS VERBATIM WORKFLOW",
+      "1. INSTANT ZERO-DOWNLOAD LIVE PLAYGROUND",
+      "   • Click '🧪 Try 60-Second Live Playground' below to create a temporary CC-BY 4.0 sandbox note pre-loaded with 3 short academic paragraphs so you can test Alt+1..9, ✨ Zing, and Summary Cards right now.",
+      "",
+      "2. TWO-PASS VERBATIM WORKFLOW",
       "   • Pass 1 (Highlights): Reads the PDF chunk-by-chunk, verifies every quote verbatim against the PDF text layer, and highlights using your active color taxonomy.",
       "   • Pass 2 (Synthesis & Visuals): Generates the structured 📊 AI Taxonomy Summary note, color-coded 🎯 Why It Matters blocks for each checked Research Objective, and infinitely sharp PDF / SVG Visual Books.",
       "",
-      "2. VISUAL BOOK LAYOUTS (hover over Layout: to preview)",
-      "   • Scholarly Bento: Multi-column grid of color-coded cards — great for fast scanning.",
-      "   • Concept Hub: Central thesis node with radial spokes — great for theory & conceptual mapping.",
-      "   • Research Flow: Left-to-right pipeline (Context → Methods → Findings → Gaps) — great for empirical studies.",
-      "   • Seminar Slide Deck (16:9): Paginated 5-slide committee PDF (Title & Thesis, Framework & Methods, Key Findings, Gaps & Implications, Why It Matters).",
+      "3. VISUAL BOOK LAYOUTS & COLLECTOR ATELIER THEMES",
+      "   • 4 Topologies: Scholarly Bento, Concept Hub, Research Flow, and 16:9 Seminar Slide Deck (hover Layout: to preview).",
+      "   • Scholar Easter Egg (Epoché!): Press Alt+Shift+E (or rapid-click ✨ 5×) to unlock 4 museum-grade Atelier themes (1890s Cyanotype, Illuminated Parchment, Swiss Bauhaus, Obsidian Synthwave).",
       "",
-      "3. EXECUTION CONTROLS",
-      "   • Pacing: Pause between consecutive PDFs to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama, 2s+ for Gemini / Claude.",
-      "   • 🎯 Re-Synthesize: Already triaged a paper? Click Re-Synthesize to reuse existing verified highlights and rebuild ONLY the Summary Note & Visual Books with new Objectives or a different Model in seconds.",
+      "4. EXECUTION CONTROLS & STUDIO FOCUS CHIME",
+      "   • Pacing: 0s for local Ollama, 2s+ for Gemini / Claude.",
+      "   • 🎯 Re-Synthesize: Reuse existing verified highlights to rebuild ONLY the Summary Note & Visual Books in seconds.",
+      "   • Studio Focus Chime: Click the ✅ COMPLETE badge after a batch for a warm WebAudio Rhodes pentatonic chime on completion.",
       "",
-      "4. REUSABLE RESEARCH OBJECTIVES & METHODOLOGY PACKS",
-      "   • Click '⚙️ Manage / Create / Import Objectives…' to define custom frameworks, attach foundational Zotero articles, distill a Framework Brief, and save/share portable Markdown Methodology Packs.",
-      "",
-      "5. TRY-IT-OUT STARTER PACK & 60-SECOND WALKTHROUGH",
-      "   • Free CC-BY 4.0 Starter Pack (3 open-access PDFs + ready-to-import dual-objective Methodology Pack) & Walkthrough Video:",
-      "     https://github.com/Asstrole/zotero-taxonomy-triage/releases/latest",
+      "5. 5 BUILT-IN DISCIPLINE METHODOLOGY PRESETS",
+      "   • Click '📚 Browse Presets…' below (or in the Workspace) for Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, and Biomedical starter packs.",
     ].join("\n");
-    Services.prompt.alert(win, "Taxonomy PDF Triage — Quick Start Guide", guide);
+    const flags =
+      Services.prompt.BUTTON_POS_0 * Services.prompt.BUTTON_TITLE_IS_STRING +
+      Services.prompt.BUTTON_POS_1 * Services.prompt.BUTTON_TITLE_IS_STRING +
+      Services.prompt.BUTTON_POS_2 * Services.prompt.BUTTON_TITLE_IS_STRING;
+    const choice = Services.prompt.confirmEx(
+      win,
+      "Taxonomy PDF Triage — 60-Second Quick Start",
+      guide,
+      flags,
+      "Got It",
+      "🧪 Try 60-Second Live Playground",
+      "📚 Browse Presets…",
+      null,
+      {}
+    );
+    if (choice === 1) {
+      launchLivePlayground(win).catch(logError);
+    } else if (choice === 2) {
+      browseDisciplinePresetsDialog(win);
+    }
   }
 
   async function openSinglePdfWorkspace(att) {
@@ -2932,6 +3275,17 @@
         includeTaxonomyKey: !!getPref("visualBoard.includeTaxonomyKey", false),
         includeObjectiveBrief: !!getPref("visualBoard.includeObjectiveBrief", false),
       },
+      themeOptions: getVisualThemeOptions(getPref("visualBoard.theme", "dark")),
+      onGetThemeOptions: (cur) => getVisualThemeOptions(cur),
+      onUnlockAtelier: (w) => {
+        unlockAtelierThemes({ win: w, silent: true });
+        return getVisualThemeOptions();
+      },
+      onBrowsePresets: (parentWin) => browseDisciplinePresetsDialog(parentWin),
+      focusChimeEnabled: () => getFocusChimeEnabled(),
+      onToggleFocusChime: (w) => setFocusChimeEnabled(!getFocusChimeEnabled(), { win: w, preview: true }),
+      onPlayFocusChime: (w) => playStudioFocusChime({ win: w }),
+      onRecordMilestone: (count) => recordTriagedAndCheckMilestone(count),
       noteOpts: {
         style: String(getPref("note.style", "layered") || "layered"),
         layeredMode: String(getPref("note.layeredMode", "same-color") || "same-color"),
@@ -3462,6 +3816,11 @@
           lines.push(`0 grounded connections for: ${emptyObjs.map((d) => d.projectTitle).join(", ")} (try priming with a Framework Brief).`);
         }
       }
+      const ms = recordTriagedAndCheckMilestone(1);
+      if (ms && ms.aphorism) {
+        lines.push(`✦ ${ms.aphorism}`);
+      }
+      playStudioFocusChime({ win });
       showProgressNote("Taxonomy PDF Triage Complete", lines);
     } catch (e) {
       try {
@@ -3518,6 +3877,38 @@
         }
       });
       toolsPopup.appendChild(mi);
+    }
+    if (toolsPopup && !doc.getElementById(TOOLS_PRESETS_ID)) {
+      const miPres = doc.createXULElement("menuitem");
+      miPres.id = TOOLS_PRESETS_ID;
+      miPres.className = MENU_CLASS;
+      miPres.setAttribute("label", "📚 Taxonomy Triage: Browse Discipline Presets…");
+      miPres.addEventListener("command", () => {
+        browseDisciplinePresetsDialog(win);
+      });
+      toolsPopup.appendChild(miPres);
+    }
+    if (toolsPopup && !doc.getElementById(TOOLS_PLAYGROUND_ID)) {
+      const miPlay = doc.createXULElement("menuitem");
+      miPlay.id = TOOLS_PLAYGROUND_ID;
+      miPlay.className = MENU_CLASS;
+      miPlay.setAttribute("label", "🧪 Taxonomy Triage: Try 60-Second Live Playground");
+      miPlay.addEventListener("command", () => {
+        launchLivePlayground(win).catch(logError);
+      });
+      toolsPopup.appendChild(miPlay);
+    }
+
+    if (!win._tptEpochKeyBound) {
+      const onEpochKey = (ev) => {
+        if (!alive) return;
+        if (ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && String(ev.key || "").toUpperCase() === "E") {
+          unlockAtelierThemes({ win, silent: false });
+        }
+      };
+      win._tptEpochKeyBound = true;
+      win.addEventListener("keydown", onEpochKey, true);
+      winKeyListeners.push({ win, handler: onEpochKey });
     }
 
     // Item context menu
@@ -3865,6 +4256,15 @@
         /* ignore */
       }
     }
+    for (let i = winKeyListeners.length - 1; i >= 0; i--) {
+      const krec = winKeyListeners[i];
+      if (krec.win !== win) continue;
+      winKeyListeners.splice(i, 1);
+      try {
+        krec.win.removeEventListener("keydown", krec.handler, true);
+        delete krec.win._tptEpochKeyBound;
+      } catch (_) {}
+    }
   }
 
   function registerReaderMenu() {
@@ -4103,6 +4503,19 @@
       stripAINoteHtmlHighlights,
       resolveTargetNotes,
       clearAINoteHighlights,
+      isAtelierUnlocked,
+      isAtelierThemesVisible,
+      getVisualThemeOptions,
+      setShowAtelierThemes,
+      unlockAtelierThemes,
+      playStudioFocusChime,
+      getFocusChimeEnabled,
+      setFocusChimeEnabled,
+      recordTriagedAndCheckMilestone,
+      syncPaletteAcrossSuite,
+      getSuiteHealthStatus,
+      browseDisciplinePresetsDialog,
+      launchLivePlayground,
     },
     hooks: {
       async onStartup() {

@@ -16,6 +16,7 @@ window.TaxonomyTriageBatch = (function () {
   let timerId = null;
   let fetchedModelsByProvider = { gemini: [], anthropic: [], openai: [] };
   let lastReportData = null;
+  let sparkleTaps = [];
 
   const totals = {
     done: 0,
@@ -346,25 +347,107 @@ window.TaxonomyTriageBatch = (function () {
     }
   }
 
+  function syncCompleteBadgeChime(kind = "ok") {
+    const badge = el("tpt-batch-complete-badge");
+    if (!badge) return;
+    const on = Boolean(io && typeof io.focusChimeEnabled === "function" ? io.focusChimeEnabled() : false);
+    const icon = on ? " 🔔" : " 🔕";
+    badge.textContent = kind === "ok" ? `✅ COMPLETE${icon}` : `⚠️ FINISHED WITH ISSUES${icon}`;
+    badge.title = on
+      ? "Studio Focus Chime ON (plays warm WebAudio Rhodes chord when batches finish — click to mute)"
+      : "Studio Focus Chime muted (click to enable warm WebAudio Rhodes chord on batch completion)";
+  }
+
   function setCompletionVisual(kind, bannerText) {
     const panel = el("tpt-batch-progress-panel");
     const qCard = el("tpt-batch-queue-dropzone");
     const banner = el("tpt-batch-complete-banner");
-    const badge = el("tpt-batch-complete-badge");
+    const aph = el("tpt-batch-milestone-aphorism");
     const txt = el("tpt-batch-complete-text");
     if (!panel) return;
     panel.classList.remove("is-complete-ok", "is-complete-warn");
     if (qCard) qCard.classList.remove("is-complete-ok", "is-complete-warn");
     if (!kind) {
-      if (banner) banner.hidden = true;
+      if (banner) {
+        banner.hidden = true;
+        banner.classList.remove("is-milestone-shimmer");
+      }
+      if (aph) aph.hidden = true;
       return;
     }
     const cls = kind === "ok" ? "is-complete-ok" : "is-complete-warn";
     panel.classList.add(cls);
     if (qCard) qCard.classList.add(cls);
     if (banner) banner.hidden = false;
-    if (badge) badge.textContent = kind === "ok" ? "✅ COMPLETE" : "⚠️ FINISHED WITH ISSUES";
+    syncCompleteBadgeChime(kind);
     if (txt) txt.textContent = bannerText || "";
+  }
+
+  function triggerMilestoneBannerShimmer(aphorismText) {
+    const banner = el("tpt-batch-complete-banner");
+    const aph = el("tpt-batch-milestone-aphorism");
+    if (!banner || !aphorismText) return;
+    try {
+      banner.querySelectorAll(".tpt-milestone-svg").forEach((n) => n.remove());
+      const svg = svgEl("svg", { viewBox: "0 0 360 44", preserveAspectRatio: "none", class: "tpt-milestone-svg" });
+      svg.appendChild(svgEl("path", { d: "M 12 32 L 78 12 L 154 28 L 236 10 L 312 26 L 348 14", class: "tpt-milestone-path" }));
+      for (const [cx, cy] of [[12, 32], [78, 12], [154, 28], [236, 10], [312, 26], [348, 14]]) {
+        svg.appendChild(svgEl("circle", { cx, cy, r: 2.4, class: "tpt-milestone-star" }));
+      }
+      banner.appendChild(svg);
+      window.setTimeout(() => {
+        try { svg.remove(); } catch (_) {}
+      }, 2250);
+      banner.classList.remove("is-milestone-shimmer");
+      void banner.offsetWidth;
+      banner.classList.add("is-milestone-shimmer");
+    } catch (_) {}
+
+    if (aph) {
+      while (aph.firstChild) aph.removeChild(aph.firstChild);
+      aph.hidden = false;
+      const sp = document.createElementNS(NS, "span");
+      sp.className = "tpt-milestone-aphorism-text";
+      sp.textContent = `✦ ${aphorismText}`;
+      aph.appendChild(sp);
+      const dis = document.createElementNS(NS, "button");
+      dis.type = "button";
+      dis.className = "tpt-mini-btn";
+      dis.textContent = "×";
+      dis.title = "Dismiss milestone note";
+      dis.addEventListener("click", () => {
+        aph.hidden = true;
+      });
+      aph.appendChild(dis);
+    }
+  }
+
+  function populateThemeMenu(optionsList, currentTheme) {
+    const selTheme = el("tpt-batch-theme");
+    if (!selTheme) return;
+    const opts =
+      Array.isArray(optionsList) && optionsList.length
+        ? optionsList
+        : [
+            ["dark", "Dark"],
+            ["light", "Light"],
+          ];
+    let popup = selTheme.menupopup || selTheme.querySelector("menupopup");
+    if (!popup) {
+      popup = document.createXULElement("menupopup");
+      selTheme.appendChild(popup);
+    }
+    const prev = currentTheme || getMenuValue(selTheme, "dark");
+    while (popup.firstChild) popup.removeChild(popup.firstChild);
+    const valid = new Set();
+    for (const [val, lbl] of opts) {
+      valid.add(val);
+      const mi = document.createXULElement("menuitem");
+      mi.setAttribute("value", val);
+      mi.setAttribute("label", lbl);
+      popup.appendChild(mi);
+    }
+    setMenuValue(selTheme, valid.has(prev) ? prev : "dark");
   }
 
   function renderObjectivesList(profiles, { autoSelectNew = false, prevIds = null } = {}) {
@@ -737,6 +820,7 @@ window.TaxonomyTriageBatch = (function () {
       "tpt-batch-note-density",
       "tpt-batch-note-tips",
       "tpt-batch-note-layer-manual",
+      "tpt-batch-obj-presets",
       "tpt-batch-obj-manage",
       "tpt-batch-add-items",
       "tpt-batch-clear-all",
@@ -1332,6 +1416,15 @@ window.TaxonomyTriageBatch = (function () {
             `${totals.done - totals.errors}/${totals.total} succeeded · ${totals.errors} error${totals.errors === 1 ? "" : "s"} (click Details… on red rows)`
           );
         }
+        if (doneCount > 0 && typeof io.onRecordMilestone === "function") {
+          const ms = io.onRecordMilestone(doneCount);
+          if (ms && ms.aphorism) {
+            triggerMilestoneBannerShimmer(ms.aphorism);
+          }
+        }
+        if (typeof io.onPlayFocusChime === "function") {
+          io.onPlayFocusChime(window);
+        }
       }
       io.summary = Object.assign({ cancelled, reportNote: savedReportNoteInfo }, totals);
     }
@@ -1429,6 +1522,59 @@ window.TaxonomyTriageBatch = (function () {
       btnQuickStart.addEventListener("click", () => io.onShowQuickStart(window));
     }
 
+    const triggerUnlockInBatch = () => {
+      if (typeof io.onUnlockAtelier !== "function") return;
+      const nextOpts = io.onUnlockAtelier(window);
+      io.themeOptions = nextOpts;
+      populateThemeMenu(nextOpts, getMenuValue(el("tpt-batch-theme"), "dark"));
+      const root = el("tpt-batch-root");
+      if (root) {
+        root.classList.remove("is-prismatic-shimmer");
+        void root.offsetWidth;
+        root.classList.add("is-prismatic-shimmer");
+        window.setTimeout(() => root.classList.remove("is-prismatic-shimmer"), 1550);
+      }
+      const stLine = el("tpt-batch-status-line");
+      if (stLine) {
+        stLine.textContent = "✨ Epoché! Unlocked 4 Atelier Collector Visual Book Themes (Cyanotype · Parchment · Bauhaus · Synthwave).";
+      }
+    };
+
+    const btnSparkle = el("tpt-batch-sparkle");
+    if (btnSparkle) {
+      btnSparkle.addEventListener("click", () => {
+        const now = Date.now();
+        sparkleTaps = sparkleTaps.filter((t) => now - t <= 2200);
+        sparkleTaps.push(now);
+        if (sparkleTaps.length >= 5) {
+          sparkleTaps = [];
+          triggerUnlockInBatch();
+        }
+      });
+    }
+
+    window.addEventListener("keydown", (ev) => {
+      if (ev.altKey && ev.shiftKey && !ev.ctrlKey && !ev.metaKey && String(ev.key || "").toUpperCase() === "E") {
+        triggerUnlockInBatch();
+      }
+    });
+
+    const completeBadge = el("tpt-batch-complete-badge");
+    if (completeBadge && typeof io.onToggleFocusChime === "function") {
+      completeBadge.addEventListener("click", () => {
+        const nowOn = io.onToggleFocusChime(window);
+        const panel = el("tpt-batch-progress-panel");
+        const isWarn = panel && panel.classList.contains("is-complete-warn");
+        syncCompleteBadgeChime(isWarn ? "warn" : "ok");
+        const stLine = el("tpt-batch-status-line");
+        if (stLine) {
+          stLine.textContent = nowOn
+            ? "🔔 Studio Focus Chime enabled for batch completion."
+            : "🔕 Studio Focus Chime muted.";
+        }
+      });
+    }
+
     const selMode = el("tpt-batch-mode");
     const chkSkip = el("tpt-batch-skip-triaged");
     const chkPdf = el("tpt-batch-pdf");
@@ -1445,7 +1591,7 @@ window.TaxonomyTriageBatch = (function () {
     if (chkPdf) chkPdf.checked = vbOpts.pdfDefault !== false;
     if (chkSvg) chkSvg.checked = Boolean(vbOpts.svgDefault);
     if (selLayout && vbOpts.layout) setMenuValue(selLayout, vbOpts.layout);
-    if (selTheme && vbOpts.theme) setMenuValue(selTheme, vbOpts.theme);
+    populateThemeMenu(io.themeOptions, vbOpts.theme || "dark");
     if (chkVisKey) chkVisKey.checked = Boolean(vbOpts.includeTaxonomyKey);
     if (chkVisBrief) chkVisBrief.checked = Boolean(vbOpts.includeObjectiveBrief);
     if (chkSaveReport) chkSaveReport.checked = io.saveReportNoteDefault !== false;
@@ -1581,6 +1727,33 @@ window.TaxonomyTriageBatch = (function () {
     const btnGuide = el("tpt-batch-obj-guide");
     if (btnGuide && typeof io.onShowGuide === "function") {
       btnGuide.addEventListener("click", () => io.onShowGuide(window));
+    }
+    const btnPresetsObj = el("tpt-batch-obj-presets");
+    if (btnPresetsObj && typeof io.onBrowsePresets === "function") {
+      btnPresetsObj.addEventListener("click", () => {
+        if (running) return;
+        const prevIds = new Set((io.researchProfiles || []).map((p) => String(p.id || "")));
+        const picked = io.onBrowsePresets(window);
+        if (picked) {
+          if (Array.isArray(picked.profiles)) {
+            io.researchProfiles = picked.profiles;
+            renderObjectivesList(picked.profiles, { autoSelectNew: true, prevIds });
+          }
+          if (picked.taxonomy && picked.scope !== "objectives") {
+            io.taxonomy = picked.taxonomy;
+            selectedSlots = new Set(
+              (picked.taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => String(s.num))
+            );
+            renderSlotsPillsFromTax(picked.taxonomy);
+            refreshSyncBadge();
+            renderNoteStyleSample();
+          }
+          const stLine = el("tpt-batch-status-line");
+          if (stLine && picked.pack) {
+            stLine.textContent = `📚 Imported "${picked.pack.title}" (${picked.scope}).`;
+          }
+        }
+      });
     }
     const btnManageObj = el("tpt-batch-obj-manage");
     if (btnManageObj && typeof io.onManageObjectives === "function") {

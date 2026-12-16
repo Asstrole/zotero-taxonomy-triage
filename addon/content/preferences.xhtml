@@ -26,7 +26,36 @@
     #tpt-prefpane .tpt-profile-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px 0; }
     #tpt-prefpane .tpt-preset-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-block: 4px; }
     #tpt-prefpane .tpt-provider-block { margin-block: 4px; padding: 6px 8px; border-radius: 5px; border: 1px solid rgba(128, 128, 128, 0.25); }
+    #tpt-prefpane .tpt-suite-strip { display: flex; flex-direction: column; gap: 6px; margin-block: 4px 10px; padding: 9px 12px; border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.35); background: rgba(14, 165, 233, 0.08); transition: box-shadow 220ms ease, border-color 220ms ease; }
+    #tpt-prefpane .tpt-suite-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+    #tpt-prefpane .tpt-suite-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    #tpt-prefpane .tpt-suite-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 0.88em; font-weight: 600; border: 1px solid rgba(128, 128, 128, 0.35); background: rgba(128, 128, 128, 0.10); }
+    #tpt-prefpane .tpt-suite-pill.is-active { border-color: rgba(52, 211, 153, 0.55); background: rgba(16, 185, 129, 0.14); }
+    #tpt-prefpane .tpt-suite-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: rgba(148, 163, 184, 0.65); }
+    #tpt-prefpane .tpt-suite-pill.is-active .tpt-suite-dot { background: #22c55e; box-shadow: 0 0 5px rgba(34, 197, 94, 0.75); }
+    #tpt-prefpane .tpt-suite-provider { font-size: 0.88em; opacity: 0.85; }
+    @keyframes tptPrefPrismatic {
+      0% { box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.65), 0 0 14px rgba(56, 189, 248, 0.35); border-color: #38bdf8; }
+      45% { box-shadow: 0 0 0 2px rgba(232, 121, 249, 0.75), 0 0 20px rgba(232, 121, 249, 0.45); border-color: #e879f9; }
+      80% { box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.75), 0 0 20px rgba(250, 204, 21, 0.45); border-color: #facc15; }
+      100% { box-shadow: none; }
+    }
+    #tpt-prefpane .is-prismatic-shimmer { animation: tptPrefPrismatic 1.5s ease-out; }
   </html:style>
+
+  <html:div id="tpt-suite-strip" class="tpt-suite-strip">
+    <html:div class="tpt-suite-top">
+      <html:div id="tpt-suite-pills" class="tpt-suite-pills"></html:div>
+      <html:span id="tpt-suite-provider" class="tpt-suite-provider"></html:span>
+    </html:div>
+    <html:div class="tpt-row">
+      <button id="tpt-suite-sparkle" label="✨" tooltiptext="Researcher Suite Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)"/>
+      <button id="tpt-suite-sync-palette" label="🔄 Sync Palette Across Suite"/>
+      <button id="tpt-suite-presets" label="📚 Browse Discipline Presets…"/>
+      <button id="tpt-suite-playground" label="🧪 Try 60-Second Live Playground"/>
+      <button id="tpt-suite-quickstart" label="? Quick Start"/>
+    </html:div>
+  </html:div>
 
   <groupbox>
     <label><html:h2>Privacy &amp; Bring-Your-Own-Key (BYOK) Provider</html:h2></label>
@@ -102,6 +131,7 @@
       </menulist>
       <button id="tpt-export-codebook-md" label="📄 Export Codebook (.md)"/>
       <button id="tpt-export-palette" label="Copy Palette JSON"/>
+      <button id="tpt-browse-presets-pal" label="📚 Discipline Presets…"/>
       <button id="tpt-import-palette" label="📂 Import (.md / Pack / JSON)…"/>
       <button id="tpt-reset-palette" label="Reset Defaults"/>
     </html:div>
@@ -177,12 +207,22 @@
         </menupopup>
       </menulist>
       <label value="Default theme:"/>
-      <menulist preference="extensions.taxonomy-triage.visualBoard.theme" native="true">
+      <menulist id="tpt-default-theme" preference="extensions.taxonomy-triage.visualBoard.theme" native="true">
         <menupopup>
           <menuitem value="dark" label="Dark canvas"/>
           <menuitem value="light" label="Light paper canvas"/>
         </menupopup>
       </menulist>
+    </html:div>
+    <html:div id="tpt-atelier-show-row" class="tpt-row" hidden="true">
+      <checkbox id="tpt-atelier-show-cb" label="✨ Show unlocked Atelier Collector Visual Book themes (Cyanotype · Parchment · Bauhaus · Synthwave)" preference="extensions.taxonomy-triage.atelier.showThemes" native="true"/>
+    </html:div>
+    <html:div class="tpt-row">
+      <checkbox label="✦ Milestone Constellation Shimmer &amp; scholarly aphorisms on 10th / 50th / 100th triaged paper" preference="extensions.taxonomy-triage.milestone.enabled" native="true"/>
+    </html:div>
+    <html:div class="tpt-row">
+      <checkbox label="🔔 Studio Focus Chime on batch completion (warm WebAudio Rhodes chord, muted by default)" preference="extensions.taxonomy-triage.batch.focusChime" native="true"/>
+      <button id="tpt-preview-chime" label="▶ Preview Chime"/>
     </html:div>
     <html:div class="tpt-row">
       <label value="Color Taxonomy Key in Summary Notes:"/>
@@ -223,6 +263,7 @@
     </html:div>
     <html:div class="tpt-row">
       <button id="tpt-open-objectives-dlg" label="⚙️ Open Full-Size Objectives Editor…"/>
+      <button id="tpt-browse-presets-obj" label="📚 Browse Discipline Presets…"/>
       <button id="tpt-objectives-guide" label="? Guide &amp; Example"/>
       <button id="tpt-add-profile" label="+ Add Objective"/>
       <button id="tpt-import-objectives" label="📂 Import (.md / Note / Pack / JSON)…"/>

@@ -141,6 +141,7 @@ window.TaxonomyTriagePreview = {
     const objList = document.getElementById("tpt-objectives-list");
     const btnObjGuide = document.getElementById("tpt-btn-obj-guide");
     const btnObjManage = document.getElementById("tpt-btn-obj-manage");
+    const btnObjPresets = document.getElementById("tpt-btn-obj-presets");
     const btnObsidian = document.getElementById("tpt-btn-obsidian");
 
     const setMenuValue = (node, val) => {
@@ -160,6 +161,18 @@ window.TaxonomyTriagePreview = {
     };
 
     const vbOpts = io.visualOpts || {};
+    if (selTheme && Array.isArray(io.themeOptions) && io.themeOptions.length) {
+      let popup = selTheme.menupopup || selTheme.querySelector("menupopup");
+      if (popup) {
+        while (popup.firstChild) popup.removeChild(popup.firstChild);
+        for (const [val, lbl] of io.themeOptions) {
+          const mi = document.createXULElement("menuitem");
+          mi.setAttribute("value", val);
+          mi.setAttribute("label", lbl);
+          popup.appendChild(mi);
+        }
+      }
+    }
     if (chkPdf) chkPdf.checked = vbOpts.pdfDefault !== false;
     if (chkSvg) chkSvg.checked = Boolean(vbOpts.svgDefault);
     if (chkVisKey) chkVisKey.checked = Boolean(vbOpts.includeTaxonomyKey);
@@ -232,6 +245,17 @@ window.TaxonomyTriagePreview = {
     renderObjectives(profiles);
     if (btnObjGuide && typeof io.onShowGuide === "function") {
       btnObjGuide.addEventListener("click", () => io.onShowGuide(window));
+    }
+    if (btnObjPresets && typeof io.onBrowsePresets === "function") {
+      btnObjPresets.addEventListener("click", () => {
+        const prevIds = new Set(profiles.map((p) => String(p.id || "")));
+        const updated = io.onBrowsePresets(window);
+        if (Array.isArray(updated)) {
+          profiles = updated;
+          io.researchProfiles = updated;
+          renderObjectives(updated, { autoSelectNew: true, prevIds });
+        }
+      });
     }
     if (btnObjManage && typeof io.onManageObjectives === "function") {
       btnObjManage.addEventListener("click", () => {

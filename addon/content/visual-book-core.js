@@ -58,11 +58,290 @@
     return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   }
 
+  function ensureContrast(fgHex, bgHex, minRatio = 4.6, darkFallback = "#0f172a", lightFallback = "#f8fafc") {
+    if (contrastRatio(fgHex, bgHex) >= minRatio) return fgHex;
+    const cDark = contrastRatio(darkFallback, bgHex);
+    const cLight = contrastRatio(lightFallback, bgHex);
+    if (cDark >= minRatio && cLight >= minRatio) {
+      return relativeLuminance(bgHex) > 0.35 ? darkFallback : lightFallback;
+    }
+    return cDark >= cLight ? darkFallback : lightFallback;
+  }
+
+  const VISUAL_BOOK_THEMES = [
+    {
+      id: "dark",
+      label: "Dark",
+      menuLabel: "🌙 Scholarly Dark",
+      atelier: false,
+      excalidrawTheme: "dark",
+      description: "Deep slate scholarly canvas with luminous category accents.",
+    },
+    {
+      id: "light",
+      label: "Light",
+      menuLabel: "☀️ Warm Paper Light",
+      atelier: false,
+      excalidrawTheme: "light",
+      description: "Clean warm archival paper with high-contrast ink.",
+    },
+    {
+      id: "cyanotype",
+      label: "📐 1890s Blueprint Cyanotype",
+      menuLabel: "📐 1890s Blueprint Cyanotype (Atelier)",
+      atelier: true,
+      excalidrawTheme: "dark",
+      description: "Prussian-blue drafting paper, subtle architectural hairlines, crisp chalk-white ink & precision tick marks.",
+    },
+    {
+      id: "parchment",
+      label: "📜 Illuminated Manuscript Parchment",
+      menuLabel: "📜 Illuminated Manuscript Parchment (Atelier)",
+      atelier: true,
+      excalidrawTheme: "light",
+      description: "Warm archival vellum, deep sepia typography, rubricated margins & gold-leaf objective medallions.",
+    },
+    {
+      id: "bauhaus",
+      label: "🟥 Swiss Bauhaus Grid",
+      menuLabel: "🟥 Swiss Bauhaus Grid (Atelier)",
+      atelier: true,
+      excalidrawTheme: "light",
+      description: "High-contrast modernist grid rules, geometric primary accents & bold typographic hierarchy.",
+    },
+    {
+      id: "synthwave",
+      label: "🌃 Obsidian Synthwave",
+      menuLabel: "🌃 Obsidian Synthwave (Atelier)",
+      atelier: true,
+      excalidrawTheme: "dark",
+      description: "Midnight indigo slate with crisp cyan/magenta neon hairlines.",
+    },
+  ];
+
+  const ATELIER_THEME_IDS = ["cyanotype", "parchment", "bauhaus", "synthwave"];
+
+  function normalizeThemeName(themeName) {
+    const raw = String(themeName || "dark").trim().toLowerCase();
+    if (raw === "light" || raw === "cyanotype" || raw === "parchment" || raw === "bauhaus" || raw === "synthwave") {
+      return raw;
+    }
+    return "dark";
+  }
+
   function getCanvasTheme(themeName) {
-    const isLight = String(themeName || "dark").toLowerCase() === "light";
-    if (isLight) {
+    const mode = normalizeThemeName(themeName);
+    if (mode === "cyanotype") {
+      return {
+        theme: "cyanotype",
+        excalidrawTheme: "dark",
+        isAtelier: true,
+        cardRoundness: null,
+        canvasBg: "#0a2948",
+        gridMinor: "#103962",
+        gridMajor: "#184c80",
+        ornamentPrimary: "#7ec8fa",
+        ornamentSecondary: "#2c6fa8",
+        heroBg: "#0e355c",
+        heroBorder: "#8ed0fc",
+        heroAccent: "#e6f5ff",
+        heroTitle: "#f5fbff",
+        heroSubtitle: "#b6defa",
+        thesisBg: "#12406e",
+        thesisBorder: "#7ec8fa",
+        thesisText: "#f5fbff",
+        badgeBg: "#144677",
+        badgeBorder: "#8ed0fc",
+        badgeText: "#f2f9ff",
+        linkBadgeBg: "#164d82",
+        linkBadgeBorder: "#a8dcff",
+        linkBadgeText: "#f5fbff",
+        diagramBg: "#0c3054",
+        diagramBorder: "#5698cf",
+        diagramHeaderBg: "#12406e",
+        diagramTitle: "#f5fbff",
+        diagramMuted: "#aed8f5",
+        arrowNeutral: "#9fd2f7",
+        edgeLabelBg: "#0e355c",
+        edgeLabelText: "#f2f9ff",
+        footerBg: "#0c2f52",
+        footerBorder: "#4583b8",
+        footerText: "#ebf7ff",
+        footerMuted: "#a8d4f2",
+        objective: {
+          border: "#dff2ff",
+          cardBg: "#103b66",
+          headerBg: "#174b80",
+          quoteBg: "#0b2c4d",
+          quoteBorder: "#6dbaf0",
+          headerText: "#ffffff",
+          bodyText: "#f0f9ff",
+          mutedText: "#b8dff8",
+          pillBg: "#1d5894",
+          pillText: "#ffffff",
+        },
+      };
+    }
+    if (mode === "parchment") {
+      return {
+        theme: "parchment",
+        excalidrawTheme: "light",
+        isAtelier: true,
+        cardRoundness: { type: 3 },
+        canvasBg: "#f3e7ce",
+        gridMinor: "#e6d6b5",
+        gridMajor: "#d4be94",
+        ornamentPrimary: "#9e2a2b",
+        ornamentSecondary: "#c59b27",
+        heroBg: "#fbf5e6",
+        heroBorder: "#8c2d19",
+        heroAccent: "#9e2a2b",
+        heroTitle: "#241608",
+        heroSubtitle: "#5c4024",
+        thesisBg: "#f5ebd4",
+        thesisBorder: "#b0821e",
+        thesisText: "#291a0a",
+        badgeBg: "#efe1c1",
+        badgeBorder: "#9e7322",
+        badgeText: "#2b1b0a",
+        linkBadgeBg: "#f7ecd2",
+        linkBadgeBorder: "#8c2d19",
+        linkBadgeText: "#6e1d1b",
+        diagramBg: "#faf3e3",
+        diagramBorder: "#bfa577",
+        diagramHeaderBg: "#efe2c4",
+        diagramTitle: "#241608",
+        diagramMuted: "#5c4024",
+        arrowNeutral: "#6e4e2e",
+        edgeLabelBg: "#fbf5e6",
+        edgeLabelText: "#2b1b0a",
+        footerBg: "#eadbc0",
+        footerBorder: "#bfa577",
+        footerText: "#2b1b0a",
+        footerMuted: "#5c4024",
+        objective: {
+          border: "#a67812",
+          cardBg: "#fcf5e1",
+          headerBg: "#f2e0b1",
+          quoteBg: "#fffdf7",
+          quoteBorder: "#c59b27",
+          headerText: "#4a2e05",
+          bodyText: "#241608",
+          mutedText: "#5e4019",
+          pillBg: "#e8d196",
+          pillText: "#3b2303",
+        },
+      };
+    }
+    if (mode === "bauhaus") {
+      return {
+        theme: "bauhaus",
+        excalidrawTheme: "light",
+        isAtelier: true,
+        cardRoundness: null,
+        canvasBg: "#f2f0e8",
+        gridMinor: "#dedad0",
+        gridMajor: "#111111",
+        ornamentPrimary: "#d92b2b",
+        ornamentSecondary: "#1b4db8",
+        ornamentTertiary: "#f2b705",
+        heroBg: "#ffffff",
+        heroBorder: "#111111",
+        heroAccent: "#d92b2b",
+        heroTitle: "#111111",
+        heroSubtitle: "#3f3f46",
+        thesisBg: "#f7f5ee",
+        thesisBorder: "#111111",
+        thesisText: "#111111",
+        badgeBg: "#111111",
+        badgeBorder: "#111111",
+        badgeText: "#ffffff",
+        linkBadgeBg: "#eef2ff",
+        linkBadgeBorder: "#1b4db8",
+        linkBadgeText: "#153b8f",
+        diagramBg: "#ffffff",
+        diagramBorder: "#111111",
+        diagramHeaderBg: "#ece9df",
+        diagramTitle: "#111111",
+        diagramMuted: "#3f3f46",
+        arrowNeutral: "#18181b",
+        edgeLabelBg: "#ffffff",
+        edgeLabelText: "#111111",
+        footerBg: "#e6e3d8",
+        footerBorder: "#111111",
+        footerText: "#111111",
+        footerMuted: "#3f3f46",
+        objective: {
+          border: "#111111",
+          cardBg: "#ffffff",
+          headerBg: "#fde68a",
+          quoteBg: "#f8f7f2",
+          quoteBorder: "#111111",
+          headerText: "#111111",
+          bodyText: "#111111",
+          mutedText: "#3f3f46",
+          pillBg: "#d92b2b",
+          pillText: "#ffffff",
+        },
+      };
+    }
+    if (mode === "synthwave") {
+      return {
+        theme: "synthwave",
+        excalidrawTheme: "dark",
+        isAtelier: true,
+        cardRoundness: { type: 3 },
+        canvasBg: "#0b0719",
+        gridMinor: "#181036",
+        gridMajor: "#2b1959",
+        ornamentPrimary: "#00f0ff",
+        ornamentSecondary: "#ff2a85",
+        heroBg: "#140d2b",
+        heroBorder: "#00f0ff",
+        heroAccent: "#ff2a85",
+        heroTitle: "#f8f5ff",
+        heroSubtitle: "#c2b5e8",
+        thesisBg: "#1c123b",
+        thesisBorder: "#ff2a85",
+        thesisText: "#f5f0ff",
+        badgeBg: "#211545",
+        badgeBorder: "#00f0ff",
+        badgeText: "#e6fbff",
+        linkBadgeBg: "#28134a",
+        linkBadgeBorder: "#ff2a85",
+        linkBadgeText: "#ffd1e6",
+        diagramBg: "#110b24",
+        diagramBorder: "#4e2f91",
+        diagramHeaderBg: "#1b1238",
+        diagramTitle: "#f8f5ff",
+        diagramMuted: "#b9addb",
+        arrowNeutral: "#00d9eb",
+        edgeLabelBg: "#150e2e",
+        edgeLabelText: "#f0ebff",
+        footerBg: "#110a22",
+        footerBorder: "#43277d",
+        footerText: "#ede6ff",
+        footerMuted: "#b3a5d6",
+        objective: {
+          border: "#ffb800",
+          cardBg: "#1e132c",
+          headerBg: "#2e1b3f",
+          quoteBg: "#140c21",
+          quoteBorder: "#d97706",
+          headerText: "#ffe58f",
+          bodyText: "#f8f2ff",
+          mutedText: "#dfC896".toLowerCase(),
+          pillBg: "#422352",
+          pillText: "#ffe58f",
+        },
+      };
+    }
+    if (mode === "light") {
       return {
         theme: "light",
+        excalidrawTheme: "light",
+        isAtelier: false,
+        cardRoundness: { type: 3 },
         canvasBg: "#f7f6f1",
         heroBg: "#ffffff",
         heroBorder: "#1e293b",
@@ -106,6 +385,9 @@
     }
     return {
       theme: "dark",
+      excalidrawTheme: "dark",
+      isAtelier: false,
+      cardRoundness: { type: 3 },
       canvasBg: "#12151e",
       heroBg: "#1b2030",
       heroBorder: "#44506d",
@@ -150,10 +432,118 @@
 
   function computeSlotPalette(slotHex, themeName) {
     const raw = validHex(slotHex, "#64748B");
-    const isLight = String(themeName || "dark").toLowerCase() === "light";
+    const mode = normalizeThemeName(themeName);
     const lum = relativeLuminance(raw);
 
-    if (isLight) {
+    if (mode === "cyanotype") {
+      // Harmonize slot pigment with chalk-cyan on Prussian drafting paper while preserving slot hue identity
+      const border = lum < 0.20 ? mixHex(raw, "#bfe6ff", 0.42) : mixHex(raw, "#ccebff", 0.68);
+      const cardBg = mixHex(border, "#0d3257", 0.11);
+      const headerBg = mixHex(border, "#123f6d", 0.20);
+      const quoteBg = "#092542";
+      const quoteBorder = mixHex(border, "#27649b", 0.48);
+      const headerText = ensureContrast(mixHex(border, "#ffffff", 0.28), headerBg, 5.2, "#071d33", "#f5fbff");
+      const pillBg = mixHex(border, "#0f3861", 0.24);
+      const pillText = ensureContrast("#f5fbff", pillBg, 4.8, "#071d33", "#f5fbff");
+      return {
+        accent: border,
+        border,
+        cardBg,
+        headerBg,
+        quoteBg,
+        quoteBorder,
+        headerText,
+        bodyText: "#edf7ff",
+        mutedText: "#b0daf7",
+        pillBg,
+        pillText,
+      };
+    }
+
+    if (mode === "parchment") {
+      // Translate slot hex into archival manuscript pigment with deep sepia legibility on warm vellum
+      const border = lum > 0.72
+        ? mixHex(raw, "#5c3a18", 0.38)
+        : lum > 0.48
+        ? mixHex(raw, "#4a2c11", 0.62)
+        : mixHex(raw, "#3b230d", 0.78);
+      const cardBg = lum > 0.92 ? "#fbf4e3" : mixHex(border, "#fcf6e8", 0.07);
+      const headerBg = lum > 0.92 ? "#ede0c2" : mixHex(border, "#f2e5c9", 0.18);
+      const quoteBg = "#fffdf7";
+      const quoteBorder = mixHex(border, "#c9b38c", 0.52);
+      const headerText = ensureContrast(mixHex(border, "#241608", 0.34), headerBg, 5.2, "#241608", "#fffdf7");
+      const pillBg = mixHex(border, "#efe1c2", 0.22);
+      const pillText = ensureContrast(headerText, pillBg, 4.8, "#241608", "#fffdf7");
+      return {
+        accent: border,
+        border,
+        cardBg,
+        headerBg,
+        quoteBg,
+        quoteBorder,
+        headerText,
+        bodyText: "#241608",
+        mutedText: "#593e22",
+        pillBg,
+        pillText,
+      };
+    }
+
+    if (mode === "bauhaus") {
+      // Stark modernist geometry: bold graphic border + crisp black ink + inverted counter pill
+      const border = lum > 0.74
+        ? mixHex(raw, "#111111", 0.42)
+        : lum > 0.52
+        ? mixHex(raw, "#111111", 0.68)
+        : raw.toLowerCase();
+      const cardBg = "#ffffff";
+      const headerBg = lum > 0.90 ? "#eae7dc" : mixHex(raw, "#f7f5ee", 0.22);
+      const quoteBg = "#f6f4ec";
+      const quoteBorder = "#18181b";
+      const headerText = ensureContrast("#111111", headerBg, 5.5, "#111111", "#ffffff");
+      const pillBg = "#111111";
+      const pillText = "#ffffff";
+      return {
+        accent: border,
+        border,
+        cardBg,
+        headerBg,
+        quoteBg,
+        quoteBorder,
+        headerText,
+        bodyText: "#111111",
+        mutedText: "#3f3f46",
+        pillBg,
+        pillText,
+      };
+    }
+
+    if (mode === "synthwave") {
+      // Luminous neon accents against midnight indigo slate
+      const border = lum < 0.16 ? mixHex(raw, "#00f0ff", 0.46) : raw.toLowerCase();
+      const cardBg = mixHex(border, "#140d2b", 0.11);
+      const headerBg = mixHex(border, "#1d133d", 0.24);
+      const quoteBg = "#0f0921";
+      const quoteBorder = mixHex(border, "#352169", 0.48);
+      const headerText = ensureContrast(mixHex(border, "#ffffff", 0.36), headerBg, 5.2, "#0b0719", "#f8f5ff");
+      const pillBg = mixHex(border, "#170f33", 0.28);
+      const pillText = ensureContrast("#f8f5ff", pillBg, 4.8, "#0b0719", "#f8f5ff");
+      return {
+        accent: border,
+        border,
+        cardBg,
+        headerBg,
+        quoteBg,
+        quoteBorder,
+        headerText,
+        bodyText: "#f1ecff",
+        mutedText: "#b8acd9",
+        pillBg,
+        pillText,
+      };
+    }
+
+    if (mode === "light") {
       // Ensure borders & headers remain legible on warm paper even for #FFFFFF or bright yellow
       const border = lum > 0.72 ? mixHex(raw, "#334155", 0.44) : lum > 0.55 ? mixHex(raw, "#1e293b", 0.65) : raw.toLowerCase();
       const cardBg = lum > 0.92 ? "#f8fafc" : mixHex(raw, "#ffffff", 0.08);
@@ -473,6 +863,8 @@
     const updatedTs = 1760000000000;
     const elements = [];
     const topLevelCards = [];
+    const themeObj = getCanvasTheme(themeName);
+    const defaultRoundness = themeObj.cardRoundness !== undefined ? themeObj.cardRoundness : { type: 3 };
 
     function addRect({
       x,
@@ -484,13 +876,14 @@
       strokeWidth = 2,
       strokeStyle = "solid",
       fillStyle = "solid",
-      roundness = { type: 3 },
+      roundness = defaultRoundness,
       opacity = 100,
       groupIds = [],
       link = null,
       boundElements = [],
       customData = undefined,
       topCardKind = "",
+      locked = false,
     }) {
       const id = ids.id("r");
       const el = {
@@ -518,7 +911,7 @@
         boundElements: [...boundElements],
         updated: updatedTs,
         link: normalizeExcalidrawLink(link),
-        locked: false,
+        locked: Boolean(locked),
       };
       if (customData || topCardKind) {
         el.customData = Object.assign(
@@ -678,7 +1071,7 @@
         strokeColor,
         backgroundColor,
         strokeWidth,
-        roundness: { type: 3 },
+        roundness: defaultRoundness,
         groupIds,
         link,
         customData,
@@ -791,7 +1184,7 @@
       addText,
       addBoundPill,
       addArrow,
-      theme: getCanvasTheme(themeName),
+      theme: themeObj,
     };
   }
 
@@ -885,18 +1278,110 @@
     });
 
     // Top accent rule inside hero banner
-    builder.addRect({
-      x: x + 2,
-      y: y + 2,
-      width: width - 4,
-      height: 6,
-      strokeColor: "transparent",
-      backgroundColor: T.heroAccent,
-      strokeWidth: 0,
-      roundness: null,
-      groupIds: [gid],
-      customData: { tptParentCardId: cardRect.id },
-    });
+    if (T.theme === "bauhaus") {
+      const wA = Math.floor((width - 4) * 0.46);
+      const wB = Math.floor((width - 4) * 0.30);
+      const wC = Math.max(8, width - 4 - wA - wB);
+      builder.addRect({
+        x: x + 2,
+        y: y + 2,
+        width: wA,
+        height: 7,
+        strokeColor: "transparent",
+        backgroundColor: "#d92b2b",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+      builder.addRect({
+        x: x + 2 + wA,
+        y: y + 2,
+        width: wB,
+        height: 7,
+        strokeColor: "transparent",
+        backgroundColor: "#f2b705",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+      builder.addRect({
+        x: x + 2 + wA + wB,
+        y: y + 2,
+        width: wC,
+        height: 7,
+        strokeColor: "transparent",
+        backgroundColor: "#1b4db8",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+    } else if (T.theme === "parchment") {
+      builder.addRect({
+        x: x + 2,
+        y: y + 2,
+        width: width - 4,
+        height: 4,
+        strokeColor: "transparent",
+        backgroundColor: "#9e2a2b",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+      builder.addRect({
+        x: x + 2,
+        y: y + 6,
+        width: width - 4,
+        height: 3,
+        strokeColor: "transparent",
+        backgroundColor: "#c59b27",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+    } else if (T.theme === "synthwave") {
+      builder.addRect({
+        x: x + 2,
+        y: y + 2,
+        width: width - 4,
+        height: 3,
+        strokeColor: "transparent",
+        backgroundColor: "#00f0ff",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+      builder.addRect({
+        x: x + 2,
+        y: y + 5,
+        width: width - 4,
+        height: 3,
+        strokeColor: "transparent",
+        backgroundColor: "#ff2a85",
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+    } else {
+      builder.addRect({
+        x: x + 2,
+        y: y + 2,
+        width: width - 4,
+        height: 6,
+        strokeColor: "transparent",
+        backgroundColor: T.heroAccent,
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id },
+      });
+    }
 
     let curY = y + padTop;
 
@@ -1700,16 +2185,18 @@
     if (!items.length) return null;
 
     const pal = resolveObjectivePalette(projectConnections, builder.theme);
+    const isParchment = builder.theme.theme === "parchment";
     const gid = builder.ids.id("grp");
     const padLeft = 28;
     const padRight = 24;
     const innerW = width - padLeft - padRight;
+    const titleOffsetLeft = isParchment ? 26 : 0;
 
     const projectTitle = String(projectConnections.projectTitle || "Research Objectives").trim();
     const headerTitle = `🎯 Why It Matters — ${projectTitle}`;
     const countText = `${items.length} lens${items.length === 1 ? "" : "es"}`;
     const countPillW = measureLineWidth(countText, 13) + 22;
-    const titleLines = wrapTextToWidth(headerTitle, innerW - countPillW - 16, 19);
+    const titleLines = wrapTextToWidth(headerTitle, innerW - countPillW - 16 - titleOffsetLeft, 19);
     const titleBlk = measureTextBlock(titleLines, 19, 1.22);
     const headerPadTop = 14;
     const headerH = headerPadTop + titleBlk.height + 14;
@@ -1777,22 +2264,53 @@
       customData: { tptParentCardId: cardRect.id },
     });
 
+    if (isParchment) {
+      // Concentric gold-leaf & vermilion illuminated objective medallion
+      builder.addEllipse({
+        x: x + padLeft,
+        y: y + headerPadTop + 2,
+        width: 18,
+        height: 18,
+        strokeColor: "#8c620a",
+        backgroundColor: "#f2cd5c",
+        strokeWidth: 1.6,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id, tptRole: "gold-medallion" },
+      });
+      builder.addEllipse({
+        x: x + padLeft + 5,
+        y: y + headerPadTop + 7,
+        width: 8,
+        height: 8,
+        strokeColor: "#8c620a",
+        backgroundColor: "#9e2a2b",
+        strokeWidth: 0.9,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id, tptRole: "gold-medallion-core" },
+      });
+    }
+
     builder.addText({
-      x: x + padLeft,
+      x: x + padLeft + titleOffsetLeft,
       y: y + headerPadTop,
-      width: Math.min(titleBlk.width, innerW - countPillW - 16),
+      width: Math.min(titleBlk.width, innerW - countPillW - 16 - titleOffsetLeft),
       height: titleBlk.height,
       text: titleLines.join("\n"),
       fontSize: 19,
       lineHeight: 1.22,
       strokeColor: pal.headerText,
       groupIds: [gid],
-      customData: {
-        tptParentCardId: cardRect.id,
-        tptFontWeight: "bold",
-        tptSwatchColor: pal.border,
-        tptSwatchRing: pal.headerText,
-      },
+      customData: isParchment
+        ? {
+            tptParentCardId: cardRect.id,
+            tptFontWeight: "bold",
+          }
+        : {
+            tptParentCardId: cardRect.id,
+            tptFontWeight: "bold",
+            tptSwatchColor: pal.border,
+            tptSwatchRing: pal.headerText,
+          },
     });
 
     builder.addBoundPill({
@@ -1969,15 +2487,17 @@
     if (!goal && !brief && !lensEntries.length) return null;
 
     const T = builder.theme;
+    const isParchment = T.theme === "parchment";
     const hex = validHex(profile.color, "#FFD400");
     const pal = computeSlotPalette(hex, T.theme);
     const gid = builder.ids.id("grp");
     const padLeft = 28;
     const padRight = 24;
     const innerW = width - padLeft - padRight;
+    const titleOffsetLeft = isParchment ? 26 : 0;
 
     const titleText = `📋 Research Objective Brief — ${String(profile.name || "Research Objective").trim()}`;
-    const titleLines = wrapTextToWidth(titleText, innerW, 18);
+    const titleLines = wrapTextToWidth(titleText, innerW - titleOffsetLeft, 18);
     const titleBlk = measureTextBlock(titleLines, 18, 1.25);
     const headerH = 16 + titleBlk.height + 14;
 
@@ -2044,22 +2564,52 @@
       customData: { tptParentCardId: cardRect.id },
     });
 
+    if (isParchment) {
+      builder.addEllipse({
+        x: x + padLeft,
+        y: y + 17,
+        width: 18,
+        height: 18,
+        strokeColor: "#8c620a",
+        backgroundColor: "#f2cd5c",
+        strokeWidth: 1.6,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id, tptRole: "gold-medallion" },
+      });
+      builder.addEllipse({
+        x: x + padLeft + 5,
+        y: y + 22,
+        width: 8,
+        height: 8,
+        strokeColor: "#8c620a",
+        backgroundColor: "#9e2a2b",
+        strokeWidth: 0.9,
+        groupIds: [gid],
+        customData: { tptParentCardId: cardRect.id, tptRole: "gold-medallion-core" },
+      });
+    }
+
     builder.addText({
-      x: x + padLeft,
+      x: x + padLeft + titleOffsetLeft,
       y: y + 16,
-      width: Math.min(titleBlk.width, innerW),
+      width: Math.min(titleBlk.width, innerW - titleOffsetLeft),
       height: titleBlk.height,
       text: titleLines.join("\n"),
       fontSize: 18,
       lineHeight: 1.25,
       strokeColor: pal.headerText,
       groupIds: [gid],
-      customData: {
-        tptParentCardId: cardRect.id,
-        tptFontWeight: "bold",
-        tptSwatchColor: hex,
-        tptSwatchRing: pal.headerText,
-      },
+      customData: isParchment
+        ? {
+            tptParentCardId: cardRect.id,
+            tptFontWeight: "bold",
+          }
+        : {
+            tptParentCardId: cardRect.id,
+            tptFontWeight: "bold",
+            tptSwatchColor: hex,
+            tptSwatchRing: pal.headerText,
+          },
     });
 
     let curY = y + headerH + 14;
@@ -2599,18 +3149,52 @@
       customData: { tptSlideIndex: slideNum },
     });
 
-    // Top 6px accent bar
-    builder.addRect({
-      x: ox,
-      y: oy,
-      width: SLIDE_W,
-      height: 6,
-      strokeColor: "transparent",
-      backgroundColor: accent,
-      strokeWidth: 0,
-      roundness: null,
-      groupIds: [gid],
-    });
+    // Top 6px accent bar (Atelier-aware)
+    if (T.theme === "bauhaus") {
+      const wA = Math.floor(SLIDE_W * 0.46);
+      const wB = Math.floor(SLIDE_W * 0.30);
+      builder.addRect({ x: ox, y: oy, width: wA, height: 6, strokeColor: "transparent", backgroundColor: "#d92b2b", strokeWidth: 0, roundness: null, groupIds: [gid] });
+      builder.addRect({ x: ox + wA, y: oy, width: wB, height: 6, strokeColor: "transparent", backgroundColor: "#f2b705", strokeWidth: 0, roundness: null, groupIds: [gid] });
+      builder.addRect({ x: ox + wA + wB, y: oy, width: SLIDE_W - wA - wB, height: 6, strokeColor: "transparent", backgroundColor: "#1b4db8", strokeWidth: 0, roundness: null, groupIds: [gid] });
+    } else if (T.theme === "parchment") {
+      builder.addRect({ x: ox, y: oy, width: SLIDE_W, height: 4, strokeColor: "transparent", backgroundColor: "#9e2a2b", strokeWidth: 0, roundness: null, groupIds: [gid] });
+      builder.addRect({ x: ox, y: oy + 4, width: SLIDE_W, height: 2, strokeColor: "transparent", backgroundColor: "#c59b27", strokeWidth: 0, roundness: null, groupIds: [gid] });
+    } else if (T.theme === "synthwave") {
+      builder.addRect({ x: ox, y: oy, width: SLIDE_W, height: 3, strokeColor: "transparent", backgroundColor: "#00f0ff", strokeWidth: 0, roundness: null, groupIds: [gid] });
+      builder.addRect({ x: ox, y: oy + 3, width: SLIDE_W, height: 3, strokeColor: "transparent", backgroundColor: "#ff2a85", strokeWidth: 0, roundness: null, groupIds: [gid] });
+    } else {
+      builder.addRect({
+        x: ox,
+        y: oy,
+        width: SLIDE_W,
+        height: 6,
+        strokeColor: "transparent",
+        backgroundColor: accent,
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+      });
+    }
+
+    // Subtle Atelier slide-body drafting/rubric rules behind panels
+    if (T.theme === "cyanotype") {
+      for (let gx = 120; gx < SLIDE_W - 60; gx += 120) {
+        builder.addRect({ x: ox + gx, y: oy + 94, width: 1, height: SLIDE_H - 144, strokeColor: "transparent", backgroundColor: T.gridMinor, strokeWidth: 0, roundness: null, groupIds: [gid] });
+        builder.addRect({ x: ox + gx, y: oy + 86, width: 1, height: 6, strokeColor: "transparent", backgroundColor: T.ornamentPrimary, strokeWidth: 0, roundness: null, groupIds: [gid] });
+      }
+      for (let gy = 170; gy < SLIDE_H - 60; gy += 100) {
+        builder.addRect({ x: ox + 20, y: oy + gy, width: SLIDE_W - 40, height: 1, strokeColor: "transparent", backgroundColor: T.gridMinor, strokeWidth: 0, roundness: null, groupIds: [gid] });
+      }
+    } else if (T.theme === "parchment") {
+      builder.addRect({ x: ox + 10, y: oy + 10, width: SLIDE_W - 20, height: SLIDE_H - 20, strokeColor: "#c59b27", backgroundColor: "transparent", strokeWidth: 1, roundness: null, groupIds: [gid] });
+    } else if (T.theme === "synthwave") {
+      for (let gx = 160; gx < SLIDE_W - 80; gx += 160) {
+        builder.addRect({ x: ox + gx, y: oy + 94, width: 1, height: SLIDE_H - 144, strokeColor: "transparent", backgroundColor: T.gridMinor, strokeWidth: 0, roundness: null, groupIds: [gid] });
+      }
+      for (let gy = 180; gy < SLIDE_H - 60; gy += 110) {
+        builder.addRect({ x: ox + 20, y: oy + gy, width: SLIDE_W - 40, height: 1, strokeColor: "transparent", backgroundColor: T.gridMajor, strokeWidth: 0, roundness: null, groupIds: [gid] });
+      }
+    }
 
     // Header band background
     builder.addRect({
@@ -3560,7 +4144,8 @@
 
   function renderSlideDeckMarpMD(input, opts = {}) {
     const safeInput = input && typeof input === "object" ? input : {};
-    const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
+    const themeName = normalizeThemeName(opts.theme);
+    const themeObj = getCanvasTheme(themeName);
     const groups = (Array.isArray(safeInput.groups) ? safeInput.groups : []).filter(
       (g) => g && ((Array.isArray(g.quotes) && g.quotes.length) || (Array.isArray(g.takeaways) && g.takeaways.length))
     );
@@ -3668,8 +4253,9 @@
       "marp: true",
       "paginate: true",
       "size: 16:9",
-      `theme: ${themeName === "dark" ? "default" : "default"}`,
-      themeName === "dark" ? "class: invert" : "",
+      "theme: default",
+      themeObj.excalidrawTheme === "dark" ? "class: invert" : "",
+      `tpt_theme: ${yamlQuote(themeName)}`,
       `title: ${yamlQuote(title)}`,
       citekey ? `citekey: ${yamlQuote(citekey.replace(/^@/, ""))}` : "",
       `generated: ${yamlQuote(dateISO)}`,
@@ -3693,11 +4279,257 @@
     return `"${String(v == null ? "" : v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\r?\n/g, " ")}"`;
   }
 
+  function prependAtelierBackdrop(builder, bounds, layout) {
+    const T = builder.theme;
+    if (!T || !T.isAtelier || layout === "slides") return;
+    const W = Math.ceil(Number(bounds?.width) || 1200);
+    const H = Math.ceil(Number(bounds?.height) || 900);
+    const m = 28; // Outer margin frame [-28 .. W+28] x [-28 .. H+28], inside 56px SVG/PDF padding
+    const splitIdx = builder.elements.length;
+    const gid = builder.ids.id("atl");
+    const cd = { tptRole: "atelier-ornament", tptAtelierTheme: T.theme };
+
+    const addLineRect = (x, y, w, h, color) =>
+      builder.addRect({
+        x,
+        y,
+        width: w,
+        height: h,
+        strokeColor: "transparent",
+        backgroundColor: color,
+        strokeWidth: 0,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+
+    if (T.theme === "cyanotype") {
+      // Architectural blueprint drafting grid (80px minor, 240px major)
+      for (let gx = 0; gx <= W; gx += 80) {
+        addLineRect(gx, -m + 8, 1, H + (m - 8) * 2, gx % 240 === 0 ? T.gridMajor : T.gridMinor);
+      }
+      for (let gy = 0; gy <= H; gy += 80) {
+        addLineRect(-m + 8, gy, W + (m - 8) * 2, 1, gy % 240 === 0 ? T.gridMajor : T.gridMinor);
+      }
+      // Double architectural drafting border
+      builder.addRect({
+        x: -m,
+        y: -m,
+        width: W + m * 2,
+        height: H + m * 2,
+        strokeColor: T.ornamentPrimary,
+        backgroundColor: "transparent",
+        strokeWidth: 2,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      builder.addRect({
+        x: -m + 8,
+        y: -m + 8,
+        width: W + (m - 8) * 2,
+        height: H + (m - 8) * 2,
+        strokeColor: T.ornamentSecondary,
+        backgroundColor: "transparent",
+        strokeWidth: 1,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      // Precision architectural ruler tick marks along top, bottom, left, right margins
+      for (let tx = 0; tx <= W; tx += 80) {
+        const major = tx % 240 === 0;
+        const tickLen = major ? 12 : 7;
+        const tickW = major ? 2 : 1;
+        addLineRect(tx, -m, tickW, tickLen, T.ornamentPrimary);
+        addLineRect(tx, H + m - tickLen, tickW, tickLen, T.ornamentPrimary);
+      }
+      for (let ty = 0; ty <= H; ty += 80) {
+        const major = ty % 240 === 0;
+        const tickLen = major ? 12 : 7;
+        const tickH = major ? 2 : 1;
+        addLineRect(-m, ty, tickLen, tickH, T.ornamentPrimary);
+        addLineRect(W + m - tickLen, ty, tickLen, tickH, T.ornamentPrimary);
+      }
+      // 4 Corner registration targets
+      for (const [cx, cy] of [
+        [-m, -m],
+        [W + m, -m],
+        [-m, H + m],
+        [W + m, H + m],
+      ]) {
+        builder.addEllipse({
+          x: cx - 7,
+          y: cy - 7,
+          width: 14,
+          height: 14,
+          strokeColor: T.ornamentPrimary,
+          backgroundColor: T.canvasBg,
+          strokeWidth: 1.5,
+          groupIds: [gid],
+          customData: cd,
+        });
+        addLineRect(cx - 10, cy, 20, 1, T.ornamentPrimary);
+        addLineRect(cx, cy - 10, 1, 20, T.ornamentPrimary);
+      }
+    } else if (T.theme === "parchment") {
+      // Rubricated vermilion & burnished gold double folio frame
+      builder.addRect({
+        x: -m,
+        y: -m,
+        width: W + m * 2,
+        height: H + m * 2,
+        strokeColor: T.ornamentPrimary,
+        backgroundColor: "transparent",
+        strokeWidth: 2.2,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      builder.addRect({
+        x: -m + 8,
+        y: -m + 8,
+        width: W + (m - 8) * 2,
+        height: H + (m - 8) * 2,
+        strokeColor: T.ornamentSecondary,
+        backgroundColor: "transparent",
+        strokeWidth: 1.4,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      // Illuminated gold-leaf & vermilion corner rosette medallions
+      for (const [cx, cy] of [
+        [-m + 4, -m + 4],
+        [W + m - 4, -m + 4],
+        [-m + 4, H + m - 4],
+        [W + m - 4, H + m - 4],
+      ]) {
+        builder.addEllipse({
+          x: cx - 8,
+          y: cy - 8,
+          width: 16,
+          height: 16,
+          strokeColor: "#8c620a",
+          backgroundColor: "#f2cd5c",
+          strokeWidth: 1.5,
+          groupIds: [gid],
+          customData: cd,
+        });
+        builder.addEllipse({
+          x: cx - 3,
+          y: cy - 3,
+          width: 6,
+          height: 6,
+          strokeColor: "#8c620a",
+          backgroundColor: "#9e2a2b",
+          strokeWidth: 0.8,
+          groupIds: [gid],
+          customData: cd,
+        });
+      }
+    } else if (T.theme === "bauhaus") {
+      // Swiss modernist structural grid lines behind cards
+      for (let gx = 160; gx < W; gx += 160) {
+        addLineRect(gx, -m, 1, H + m * 2, T.gridMinor);
+      }
+      for (let gy = 160; gy < H; gy += 160) {
+        addLineRect(-m, gy, W + m * 2, 1, T.gridMinor);
+      }
+      // Stark 3px jet-black outer exhibition frame
+      builder.addRect({
+        x: -m,
+        y: -m,
+        width: W + m * 2,
+        height: H + m * 2,
+        strokeColor: "#111111",
+        backgroundColor: "transparent",
+        strokeWidth: 3,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      // Asymmetric primary geometric blocks in outer margin header & footer
+      addLineRect(-m + 2, -m + 2, 96, 11, "#d92b2b");
+      addLineRect(-m + 98, -m + 2, 68, 11, "#f2b705");
+      addLineRect(-m + 166, -m + 2, 52, 11, "#1b4db8");
+      builder.addEllipse({
+        x: W + m - 22,
+        y: -m + 5,
+        width: 14,
+        height: 14,
+        strokeColor: "#111111",
+        backgroundColor: "#d92b2b",
+        strokeWidth: 1.8,
+        groupIds: [gid],
+        customData: cd,
+      });
+      addLineRect(W + m - 180, H + m - 13, 178, 11, "#1b4db8");
+      addLineRect(W + m - 244, H + m - 13, 64, 11, "#f2b705");
+    } else if (T.theme === "synthwave") {
+      // Nocturnal horizon perspective grid behind cards
+      for (let gx = 0; gx <= W; gx += 100) {
+        addLineRect(gx, -m + 8, 1, H + (m - 8) * 2, gx % 300 === 0 ? T.gridMajor : T.gridMinor);
+      }
+      for (let gy = 0; gy <= H; gy += 100) {
+        addLineRect(-m + 8, gy, W + (m - 8) * 2, 1, gy % 300 === 0 ? T.gridMajor : T.gridMinor);
+      }
+      // Dual neon-magenta + electric-cyan perimeter hairlines
+      builder.addRect({
+        x: -m,
+        y: -m,
+        width: W + m * 2,
+        height: H + m * 2,
+        strokeColor: T.ornamentSecondary,
+        backgroundColor: "transparent",
+        strokeWidth: 2,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      builder.addRect({
+        x: -m + 8,
+        y: -m + 8,
+        width: W + (m - 8) * 2,
+        height: H + (m - 8) * 2,
+        strokeColor: T.ornamentPrimary,
+        backgroundColor: "transparent",
+        strokeWidth: 1.4,
+        roundness: null,
+        groupIds: [gid],
+        customData: cd,
+        locked: true,
+      });
+      // Electric-cyan corner laser brackets
+      const bLen = 36;
+      addLineRect(-m - 2, -m - 2, bLen, 4, T.ornamentPrimary);
+      addLineRect(-m - 2, -m - 2, 4, bLen, T.ornamentPrimary);
+      addLineRect(W + m - bLen + 2, -m - 2, bLen, 4, T.ornamentPrimary);
+      addLineRect(W + m - 2, -m - 2, 4, bLen, T.ornamentPrimary);
+      addLineRect(-m - 2, H + m - 2, bLen, 4, T.ornamentSecondary);
+      addLineRect(-m - 2, H + m - bLen + 2, 4, bLen, T.ornamentSecondary);
+      addLineRect(W + m - bLen + 2, H + m - 2, bLen, 4, T.ornamentSecondary);
+      addLineRect(W + m - 2, H + m - bLen + 2, 4, bLen, T.ornamentSecondary);
+    }
+
+    const backdropEls = builder.elements.splice(splitIdx);
+    if (backdropEls.length) {
+      builder.elements.unshift(...backdropEls);
+    }
+  }
+
   function buildCanvasLayout(input, opts = {}) {
     const safeInput = input && typeof input === "object" ? input : {};
     const layoutRaw = String(opts.layout || "bento").toLowerCase();
     const layout = layoutRaw === "radial" || layoutRaw === "flow" || layoutRaw === "slides" ? layoutRaw : "bento";
-    const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
+    const themeName = normalizeThemeName(opts.theme);
     const maxQuotesPerCard = opts.maxQuotesPerCard === Infinity ? Infinity : Math.max(1, Number(opts.maxQuotesPerCard) || 12);
 
     const groups = (Array.isArray(safeInput.groups) ? safeInput.groups : []).filter(
@@ -3731,6 +4563,10 @@
       bounds = layoutBento(builder, safeInput, groups, slotMap, layoutOpts);
     }
 
+    if (builder.theme.isAtelier && layout !== "slides") {
+      prependAtelierBackdrop(builder, bounds, layout);
+    }
+
     return { builder, bounds, layout, themeName, groups, safeInput };
   }
 
@@ -3738,7 +4574,7 @@
     const { builder, bounds, layout, themeName, groups, safeInput } = buildCanvasLayout(input, opts);
 
     const appState = {
-      theme: builder.theme.theme,
+      theme: builder.theme.excalidrawTheme || (builder.theme.theme === "light" ? "light" : "dark"),
       viewBackgroundColor: builder.theme.canvasBg,
       currentItemFontFamily: DEFAULT_FONT_FAMILY,
       gridSize: null,
@@ -3949,7 +4785,8 @@
   function renderVisualBoardSVG(input, opts = {}) {
     const { builder, bounds, layout, themeName, groups } = buildCanvasLayout(input, opts);
     const T = builder.theme;
-    const pad = Math.max(16, Number(opts.padding) || 40);
+    const defaultPad = T.isAtelier && layout !== "slides" ? 56 : 40;
+    const pad = Math.max(16, Number(opts.padding) || defaultPad);
     const width = Math.ceil(bounds.width + pad * 2);
     const height = Math.ceil(bounds.height + pad * 2);
     const byId = new Map(builder.elements.map((e) => [e.id, e]));
@@ -4607,7 +5444,7 @@
 
   function renderSlideDeckPDF(input, opts = {}) {
     const safeInput = input && typeof input === "object" ? input : {};
-    const themeName = String(opts.theme || "dark").toLowerCase() === "light" ? "light" : "dark";
+    const themeName = normalizeThemeName(opts.theme);
     const groups = (Array.isArray(safeInput.groups) ? safeInput.groups : []).filter(
       (g) => g && ((Array.isArray(g.quotes) && g.quotes.length) || (Array.isArray(g.takeaways) && g.takeaways.length))
     );
@@ -4653,7 +5490,8 @@
       return renderSlideDeckPDF(input, opts);
     }
     const { builder, bounds, layout, themeName, groups, safeInput } = buildCanvasLayout(input, opts);
-    const pad = Math.max(16, Number(opts.padding) || 40);
+    const defaultPad = builder.theme.isAtelier && layout !== "slides" ? 56 : 40;
+    const pad = Math.max(16, Number(opts.padding) || defaultPad);
     const canvasW = bounds.width + pad * 2;
     const canvasH = bounds.height + pad * 2;
     // Standard 96->72 DPI (0.75 pt/px) clamped strictly within PDF 1.4's 14400 pt page limit
@@ -5107,6 +5945,10 @@
   }
 
   return {
+    VISUAL_BOOK_THEMES,
+    ATELIER_THEME_IDS,
+    normalizeThemeName,
+    ensureContrast,
     validHex,
     hexToRgb,
     rgbToHex,

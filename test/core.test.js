@@ -1229,19 +1229,19 @@ describe("triage-core", () => {
   it("v1.9.0 true-color dots, fixed Markdown batch slotCounts, palette drift, preflight, Literature Matrix (.csv/.tsv/.base + FM), PRISMA Scorecard/SVG, and NotebookLM packet", () => {
     const tax = core.resolveTaxonomy();
 
-    // 1. True-color dot standard & zero 🌸 in defaults/outputs
+    // 1. True-color dot standard & zero U+1F338 in defaults/outputs
     for (const s of core.DEFAULT_SLOTS) {
       assert.equal(s.emoji, "●");
-      assert.ok(!String(s.emoji).includes("🌸"));
+      assert.ok(!String(s.emoji).includes("\u{1F338}"));
     }
     assert.equal(core.formatSlotDotHTML("#E56EEE"), '<span style="color: #E56EEE;">●</span>');
     assert.ok(core.formatSlotDotHTML("#FFFFFF").includes('class="tnt-dot-glyph"'));
     assert.equal(core.formatSlotDotHTML("#FFFFFF", { includeClass: false }), '<span style="color: #FFFFFF;">●</span>');
     assert.equal(core.nearestEmoji("#E56EEE"), "●");
 
-    // Backwards-compatible import of legacy 🌸 codebook
+    // Backwards-compatible import of legacy U+1F338 codebook
     const legacyParsed = core.parseTaxonomyCodebookMD(
-      "| Slot | Color | Meaning |\n| :---: | :--- | :--- |\n| `7` | 🌸 **Bright Magenta** (`#E56EEE`) | Future Gaps |"
+      "| Slot | Color | Meaning |\n| :---: | :--- | :--- |\n| `7` | \u{1F338} **Bright Magenta** (`#E56EEE`) | Future Gaps |"
     );
     assert.equal(legacyParsed.slots[0].hex, "#E56EEE");
     assert.equal(legacyParsed.slots[0].label, "Future Gaps");
@@ -1265,7 +1265,7 @@ describe("triage-core", () => {
     assert.ok(mdOnlyReport.includes('| `1` | <span style="color: #FFD400;">●</span> Yellow | 2 | 40% |'));
     assert.ok(mdOnlyReport.includes('| `4` | <span style="color: #5FB236;">●</span> Green | 2 | 40% |'));
     assert.ok(mdOnlyReport.includes('| `7` | <span style="color: #E56EEE;">●</span> Bright Magenta | 1 | 20% |'));
-    assert.ok(!mdOnlyReport.includes("🌸"), "Batch report MD must never emit 🌸");
+    assert.ok(!mdOnlyReport.includes("\u{1F338}"), "Batch report MD must never emit U+1F338");
 
     const mixedHtml = core.formatBatchTriageReportHTML({
       scopeName: "Mixed Corpus",
@@ -1279,7 +1279,7 @@ describe("triage-core", () => {
     });
     assert.ok(mixedHtml.includes("1 PDF(s) · 1 note(s)"), "Mixed batch HTML must report both PDFs and notes");
     assert.ok(mixedHtml.includes('<span style="color: #E56EEE;">●</span>'), "Zotero HTML must use true-color dot spans");
-    assert.ok(!mixedHtml.includes("🌸"));
+    assert.ok(!mixedHtml.includes("\u{1F338}"));
 
     // 3. Palette drift comparison & Pre-Flight estimator
     const altSlots = tax.slots.map((s) => (s.num === "7" ? { ...s, hex: "#FF00AA", label: "Changed Gap" } : s));
@@ -1382,5 +1382,51 @@ describe("triage-core", () => {
 
     const nlmSlot = core.formatNotebookLMPacketMD(batchItems, tax, { groupBy: "slot", scopeName: "Test Synthesis", dateISO: "2026-12-16" });
     assert.ok(nlmSlot.includes("## Slot 4: Green") && nlmSlot.includes("[p. 12 | @alpha2025]"));
+  });
+
+  it("v1.10.0 Curated Discipline Methodology Packs, Milestone Aphorisms & 60-Second Playground round-trip cleanly", () => {
+    const packs = core.getBuiltinDisciplinePacks();
+    assert.equal(packs.length, 5);
+    const expectedIds = [
+      "experimental-cognitive-psychology",
+      "qualitative-phenomenology-rta",
+      "legal-governance-policy",
+      "cs-ai-hci",
+      "biomedical-clinical-evidence",
+    ];
+    assert.deepEqual(packs.map((p) => p.id), expectedIds);
+
+    for (const pack of packs) {
+      assert.equal(pack.taxonomy.slots.length, 9);
+      assert.equal(pack.profiles.length, 2);
+      const md = core.buildDisciplinePackMarkdown(pack.id);
+      assert.ok(md.includes("tpt-methodology-pack-v1"), `${pack.id} must serialize as reloadable tpt-methodology-pack-v1`);
+      assert.ok(!md.includes("\u{1F338}"), `${pack.id} must contain zero flower glyphs`);
+      const parsed = core.parseMethodologyPack(md);
+      assert.equal(parsed.kind, "methodology-pack");
+      assert.equal(parsed.objectives.length, 2);
+      assert.ok(Array.isArray(parsed.palette.slots) ? parsed.palette.slots.length === 9 : Object.keys(parsed.palette.slots).length === 9);
+    }
+
+    // Milestone detection across 10, 50, 100 papers
+    assert.equal(core.resolveTriageMilestone(8, 9, []), null);
+    const m10 = core.resolveTriageMilestone(9, 10, [], 0);
+    assert.equal(m10.milestone, 10);
+    assert.ok(m10.aphorism.includes("10 papers triaged"));
+    assert.equal(core.resolveTriageMilestone(9, 12, [10]), null);
+    const m50 = core.resolveTriageMilestone(48, 52, [10], 0);
+    assert.equal(m50.milestone, 50);
+    assert.ok(m50.aphorism.includes("Popper"));
+    const m100 = core.resolveTriageMilestone(99, 100, [10, 50], 1);
+    assert.equal(m100.milestone, 100);
+
+    // 60-Second Live Playground sample note (Obsidian Markdown + Zotero HTML)
+    const sampleMd = core.buildPlaygroundSampleMarkdown({ dateISO: "2026-12-16" });
+    assert.ok(sampleMd.includes("sandbox2026microclimate"));
+    assert.ok(sampleMd.includes("Alt+Shift+E"));
+    assert.ok(sampleMd.includes("background-color:"));
+    const sampleHtml = core.buildPlaygroundSampleZoteroHTML();
+    assert.ok(sampleHtml.includes("60-Second Researcher Suite Playground"));
+    assert.ok(sampleHtml.includes("background-color:"));
   });
 });

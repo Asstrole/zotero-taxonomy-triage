@@ -95,3 +95,11 @@ pref("extensions.taxonomy-triage.note.layeredMode", "same-color");
 pref("extensions.taxonomy-triage.note.density", "balanced");
 pref("extensions.taxonomy-triage.note.includeTooltips", true);
 pref("extensions.taxonomy-triage.note.permitLayering", false);
+
+// ── v1.10.0 Atelier Collector Themes, Milestones & Studio Focus Chime ───────
+pref("extensions.taxonomy-triage.atelier.unlocked", false);
+pref("extensions.taxonomy-triage.atelier.showThemes", true);
+pref("extensions.taxonomy-triage.milestone.totalTriaged", 0);
+pref("extensions.taxonomy-triage.milestone.shown", "[]");
+pref("extensions.taxonomy-triage.milestone.enabled", true);
+pref("extensions.taxonomy-triage.batch.focusChime", false);

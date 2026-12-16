@@ -5731,6 +5731,412 @@
     };
   }
 
+  // ── v1.10.0 Curated Zero-PII Discipline Methodology Packs, Milestones & Playground ──
+
+  const BUILTIN_DISCIPLINE_PACKS = [
+    {
+      id: "experimental-cognitive-psychology",
+      icon: "🧠",
+      name: "Experimental & Cognitive Psychology",
+      discipline: "Psychology & Behavioral Sciences",
+      summary: "9-slot experimental coding palette + 2 pre-primed objectives for cognitive mechanisms, internal validity, power, and replication boundaries.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Core Hypothesis", label: "Primary directional predictions, preregistered aims, and central claims" },
+        { num: "2", hex: "#F19837", name: "Confounds & Moderators", label: "Boundary conditions, demand characteristics, and alternative explanations" },
+        { num: "3", hex: "#FF6666", name: "Nulls & Replication Risk", label: "Failed replications, underpowered cells, and reversal warnings" },
+        { num: "4", hex: "#5FB236", name: "Empirical Effects", label: "Observed effect sizes, confidence intervals, manipulation checks, and outcomes" },
+        { num: "5", hex: "#2EA8E5", name: "Cognitive Mechanism", label: "Latent constructs, process models, mediators, and theoretical architecture" },
+        { num: "6", hex: "#9956BE", name: "Design & Stimuli", label: "Sample size, randomization, task paradigm, stimuli, and exclusion rules" },
+        { num: "7", hex: "#E56EEE", name: "Ecological & Open Gaps", label: "Unresolved mechanism questions, cross-cultural transfer, and longitudinal gaps" },
+        { num: "8", hex: "#7E8386", name: "Prior Paradigm Context", label: "Classic benchmark tasks, meta-analytic baselines, and historical lineage" },
+        { num: "9", hex: "#FFFFFF", name: "Operational Definition", label: "Exact measurement scale, response-time cutoffs, and scoring formulas" },
+      ],
+      profiles: [
+        {
+          id: "preset_psych_mechanism",
+          name: "Cognitive Mechanism & Internal Validity",
+          enabled: true,
+          color: "#2EA8E5",
+          objective: "Evaluate how experimental manipulations isolate the target cognitive process from task artifacts and competing explanations.",
+          contextBrief: "Prioritizes clear causal chain evidence: whether manipulation checks confirm construct activation, whether process-tracing or mediation distinguishes competing cognitive models, and whether stimulus controls rule out perceptual or response-bias confounds.",
+          lensEntries: [
+            { name: "Construct & Manipulation Fidelity", description: "How cleanly the experimental task operationalizes the target cognitive construct" },
+            { name: "Process & Mediator Evidence", description: "Behavioral, computational, or physiological evidence isolating the underlying mechanism" },
+            { name: "Competing Explanations", description: "Rival accounts such as speed-accuracy trade-offs, demand effects, or stimulus familiarity" },
+          ],
+        },
+        {
+          id: "preset_psych_replication",
+          name: "Statistical Power & Generalizability",
+          enabled: true,
+          color: "#5FB236",
+          objective: "Assess effect stability, sample adequacy, and boundary conditions across populations and ecological settings.",
+          contextBrief: "Examines statistical precision (sample power, effect-size intervals, multiple-comparison discipline) alongside external validity constraints across participant demographics, task modalities, and naturalistic decision environments.",
+          lensEntries: [
+            { name: "Power & Effect Precision", description: "Sample adequacy, effect magnitude, variance, and sensitivity analyses" },
+            { name: "Boundary Moderators", description: "Task parameters or individual differences where the effect attenuates or reverses" },
+            { name: "Ecological Transfer", description: "Extent to which laboratory task performance generalizes to real-world settings" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "qualitative-phenomenology-rta",
+      icon: "🪶",
+      name: "Qualitative Phenomenology & Reflexive Thematic Analysis",
+      discipline: "Qualitative Inquiry & Interpretive Social Science",
+      summary: "Interpretive 9-slot palette + 2 pre-primed objectives for lived-experience meaning-making, positionality, thick description, and negative cases.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Salient Lived Anchor", label: "Core experiential turning points and central interpretive insights" },
+        { num: "2", hex: "#F19837", name: "Tensions & Reflexivity", label: "Ambivalence, researcher positionality, contradiction, and interpretive doubt" },
+        { num: "3", hex: "#FF6666", name: "Rupture & Divergent Case", label: "Disconfirming accounts, negative cases, and structural breakdowns" },
+        { num: "4", hex: "#5FB236", name: "Emergent Themes", label: "Developed thematic patterns, situated meanings, and cross-participant resonances" },
+        { num: "5", hex: "#2EA8E5", name: "Sensitizing Concepts", label: "Phenomenological, hermeneutic, or sociocultural theoretical lenses" },
+        { num: "6", hex: "#9956BE", name: "Elicitation & Analytic Craft", label: "Interview/ethnographic design, purposive sampling, coding, and bracketing" },
+        { num: "7", hex: "#E56EEE", name: "Silences & Unasked Openings", label: "Unvoiced populations, temporal blind spots, and directions for deeper inquiry" },
+        { num: "8", hex: "#7E8386", name: "Lifeworld & Archive Context", label: "Institutional setting, historical milieu, and situated background" },
+        { num: "9", hex: "#FFFFFF", name: "Verbatim Voice Standout", label: "Vivid participant idioms, metaphors, and direct experiential expressions" },
+      ],
+      profiles: [
+        {
+          id: "preset_qual_lifeworld",
+          name: "Lived Experience & Situated Meaning-Making",
+          enabled: true,
+          color: "#E56EEE",
+          objective: "Explore how participants construct, negotiate, and narrate meaning within their concrete social and material lifeworlds.",
+          contextBrief: "Focuses on rich experiential texture rather than variable reduction: how embodied routines, institutional encounters, and intersubjective norms shape participants' lived sense-making, identity work, and moments of aporia or transition.",
+          lensEntries: [
+            { name: "Embodied Lifeworld Texture", description: "Concrete sensory, temporal, and relational dimensions of participants' accounts" },
+            { name: "Identity & Meaning Negotiation", description: "How participants interpret tensions between personal agency and social expectations" },
+            { name: "Divergent & Negative Voices", description: "Accounts that complicate or resist the dominant thematic narrative" },
+          ],
+        },
+        {
+          id: "preset_qual_trustworthiness",
+          name: "Methodological Integrity & Reflexive Depth",
+          enabled: true,
+          color: "#F19837",
+          objective: "Examine analytic transparency, researcher reflexivity, and contextual transferability across qualitative interpretations.",
+          contextBrief: "Evaluates qualitative rigor on constructivist terms: reflexive accounting of researcher positionality, clarity of theme development beyond topic summaries, and thick contextual grounding supporting reader transferability.",
+          lensEntries: [
+            { name: "Reflexivity & Bracketing", description: "Explicit reflection on how researcher standpoint and elicitation shaped data co-construction" },
+            { name: "Analytic Depth vs. Topic Summary", description: "Whether themes capture shared latent meaning rather than surface interview questions" },
+            { name: "Thick Contextual Grounding", description: "Sufficiency of setting and participant context to judge transferability" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "legal-governance-policy",
+      icon: "⚖️",
+      name: "Legal, Governance & Policy Analysis",
+      discipline: "Law, Regulation & Public Policy",
+      summary: "Doctrinal & regulatory 9-slot palette + 2 pre-primed objectives for statutory rules, jurisdictional splits, enforcement, and distributional equity.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Holding & Mandate", label: "Controlling legal holding, statutory command, or primary policy directive" },
+        { num: "2", hex: "#F19837", name: "Doctrinal Friction", label: "Circuit splits, constitutional tensions, ambiguity, and competing canons" },
+        { num: "3", hex: "#FF6666", name: "Prohibitions & Remedies", label: "Mandatory exclusions, sanctions, injunctive relief, and liability thresholds" },
+        { num: "4", hex: "#5FB236", name: "Compliance & Policy Effects", label: "Empirical regulatory outcomes, institutional behavior, and enforcement yield" },
+        { num: "5", hex: "#2EA8E5", name: "Doctrinal Test & Standard", label: "Multi-prong legal tests, standards of review, and statutory definitions" },
+        { num: "6", hex: "#9956BE", name: "Jurisdiction & Posture", label: "Forum, standing, procedural posture, agency mandate, and evidentiary record" },
+        { num: "7", hex: "#E56EEE", name: "Regulatory Gaps & Reform", label: "Statutory loopholes, emerging technology gaps, and de lege ferenda proposals" },
+        { num: "8", hex: "#7E8386", name: "Precedent & Legislative History", label: "Foundational cases, treaty lineage, committee reports, and prior rulemaking" },
+        { num: "9", hex: "#FFFFFF", name: "Operative Clause", label: "Exact statutory text, treaty article, or contractual provision" },
+      ],
+      profiles: [
+        {
+          id: "preset_law_doctrine",
+          name: "Doctrinal Architecture & Institutional Authority",
+          enabled: true,
+          color: "#FFD400",
+          objective: "Analyze the controlling legal standard, allocation of institutional competence, and remedial scope across authorities.",
+          contextBrief: "Maps how courts, legislatures, and administrative agencies allocate interpretive authority, define multi-factor doctrinal tests, resolve jurisdictional overlaps, and structure enforceable remedies.",
+          lensEntries: [
+            { name: "Controlling Standard & Elements", description: "Exact legal test, burden allocation, and threshold definitions" },
+            { name: "Institutional Competence", description: "Allocation of authority among courts, agencies, states, and private actors" },
+            { name: "Enforcement & Remedies", description: "Sanctions, safe harbors, private rights of action, and compliance mechanisms" },
+          ],
+        },
+        {
+          id: "preset_law_equity",
+          name: "Regulatory Implementation & Distributional Impact",
+          enabled: true,
+          color: "#FF6666",
+          objective: "Examine administrative feasibility, compliance evasion risks, and distributional consequences across affected stakeholders.",
+          contextBrief: "Bridges black-letter rules with real-world governance: administrative capacity bottlenecks, strategic regulatory arbitrage, and asymmetric compliance burdens on smaller or marginalized constituencies.",
+          lensEntries: [
+            { name: "Administrative Feasibility", description: "Agency monitoring capacity, evidentiary burdens, and implementation costs" },
+            { name: "Arbitrage & Loophole Risk", description: "Where statutory drafting leaves room for formal compliance that defeats substantive intent" },
+            { name: "Distributional & Civic Equity", description: "Differential effects across stakeholders, market entrants, and vulnerable groups" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "cs-ai-hci",
+      icon: "💻",
+      name: "Computer Science, AI & Human-Computer Interaction (HCI)",
+      discipline: "Computing, Machine Learning & Interactive Systems",
+      summary: "Systems & HCI 9-slot palette + 2 pre-primed objectives for architectural novelty, ablation rigor, compute trade-offs, and human-AI calibration.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Core Contribution", label: "Primary algorithmic, architectural, or interaction design breakthrough" },
+        { num: "2", hex: "#F19837", name: "Failure Modes & Risks", label: "Hallucinations, adversarial fragility, overreliance, and socio-technical trade-offs" },
+        { num: "3", hex: "#FF6666", name: "Hard Bounds & Safety", label: "Complexity lower bounds, threat models, privacy invariants, and critical constraints" },
+        { num: "4", hex: "#5FB236", name: "Benchmarks & User Outcomes", label: "Quantitative metrics, ablation deltas, latency/throughput, and user study findings" },
+        { num: "5", hex: "#2EA8E5", name: "Architecture & Formalism", label: "Model components, objective functions, data structures, and interaction abstractions" },
+        { num: "6", hex: "#9956BE", name: "Evaluation & Baselines", label: "Datasets, baseline configurations, hyperparameters, and user-study protocols" },
+        { num: "7", hex: "#E56EEE", name: "Scaling & Open Bottlenecks", label: "Out-of-distribution limits, deployment bottlenecks, and open research problems" },
+        { num: "8", hex: "#7E8386", name: "Prior Systems & Baselines", label: "Comparative systems, prior SOTA benchmarks, and design lineage" },
+        { num: "9", hex: "#FFFFFF", name: "Reproducibility Spec", label: "Exact loss terms, hardware budget, prompt/interface specs, and open-source artifacts" },
+      ],
+      profiles: [
+        {
+          id: "preset_cs_architecture",
+          name: "Algorithmic Novelty & Ablation Rigor",
+          enabled: true,
+          color: "#2EA8E5",
+          objective: "Separate genuine architectural or algorithmic gains from compute scaling, data leakage, or weak baseline tuning.",
+          contextBrief: "Scrutinizes technical attribution: which specific component drives the ablation delta, whether baselines received matched tuning and compute budgets, and how memory, latency, and tail-case behavior scale under realistic workloads.",
+          lensEntries: [
+            { name: "Component Attribution (Ablations)", description: "Evidence isolating which module or design choice produces the observed gain" },
+            { name: "Baseline Parity & Leakage Guards", description: "Fairness of baseline tuning, dataset contamination checks, and variance reporting" },
+            { name: "Systems Efficiency & Scaling", description: "Compute, memory, latency, and cost trade-offs as input size or traffic grows" },
+          ],
+        },
+        {
+          id: "preset_cs_hci",
+          name: "Human-Centered Interaction, Agency & Robustness",
+          enabled: true,
+          color: "#9956BE",
+          objective: "Evaluate how interactive systems shape user mental models, error recovery, calibrated trust, and real-world workflow fit.",
+          contextBrief: "Examines human-in-the-loop dynamics: how interface affordances communicate uncertainty, preserve user agency and inspectability, mitigate automation bias, and hold up outside short laboratory sessions.",
+          lensEntries: [
+            { name: "Mental Models & Inspectability", description: "How clearly users can inspect provenance, system state, and failure boundaries" },
+            { name: "Calibrated Reliance & Recovery", description: "Support for detecting system errors and recovering gracefully without workflow lock-in" },
+            { name: "Longitudinal Workflow Ecological Fit", description: "Evidence beyond novelty effects in realistic domain tasks" },
+          ],
+        },
+      ],
+    },
+    {
+      id: "biomedical-clinical-evidence",
+      icon: "🩺",
+      name: "Biomedical & Clinical Evidence Synthesis",
+      discipline: "Medicine, Public Health & Translational Science",
+      summary: "PICO & GRADE-aligned 9-slot palette + 2 pre-primed objectives for primary clinical endpoints, mechanistic biomarkers, risk of bias, and safety.",
+      slots: [
+        { num: "1", hex: "#FFD400", name: "Clinical Takeaway", label: "Practice-changing conclusion, guideline implication, or primary trial verdict" },
+        { num: "2", hex: "#F19837", name: "Adverse Events & Bias", label: "Toxicity signals, attrition, unblinding, confounding, and risk-of-bias flags" },
+        { num: "3", hex: "#FF6666", name: "Contraindications & Safety", label: "Severe adverse events, stopping rules, black-box warnings, and exclusion hazards" },
+        { num: "4", hex: "#5FB236", name: "Clinical Endpoints", label: "Primary/secondary efficacy outcomes, hazard/odds ratios, CIs, and NNT/NNH" },
+        { num: "5", hex: "#2EA8E5", name: "Mechanism & Biomarkers", label: "Pathophysiology, molecular target engagement, pharmacokinetics, and surrogates" },
+        { num: "6", hex: "#9956BE", name: "PICO & Trial Design", label: "Cohort inclusion criteria, randomization, dosing regimen, comparator, and follow-up" },
+        { num: "7", hex: "#E56EEE", name: "Translational & Follow-Up Gaps", label: "Long-term durability unknowns, underrepresented cohorts, and next-phase trial needs" },
+        { num: "8", hex: "#7E8386", name: "Prior Trials & Standard of Care", label: "Historical standard-of-care benchmarks, prior phase results, and systematic reviews" },
+        { num: "9", hex: "#FFFFFF", name: "Protocol & Dosing Threshold", label: "Exact assay cutoff, dosing schedule, staging criteria, or diagnostic threshold" },
+      ],
+      profiles: [
+        {
+          id: "preset_biomed_pico",
+          name: "PICO Efficacy & Clinical Magnitude",
+          enabled: true,
+          color: "#5FB236",
+          objective: "Evaluate clinical versus statistical significance across PICO elements, comparator fidelity, and prespecified subgroups.",
+          contextBrief: "Distinguishes surrogate shifts from patient-centered clinical benefit: whether comparator arms reflect current standard of care, whether absolute risk reductions and confidence intervals cross minimal clinically important differences, and whether subgroup claims are prespecified.",
+          lensEntries: [
+            { name: "Cohort & Comparator Fidelity", description: "Representativeness of enrolled patients and appropriateness of the control arm" },
+            { name: "Clinical Effect Magnitude", description: "Absolute risk difference, confidence interval precision, and patient-relevant endpoints" },
+            { name: "Subgroup & Biomarker Stratification", description: "Credibility of responder heterogeneity and target-engagement biomarkers" },
+          ],
+        },
+        {
+          id: "preset_biomed_safety",
+          name: "Risk of Bias, Safety & Translational Readiness",
+          enabled: true,
+          color: "#F19837",
+          objective: "Assess internal risk of bias (randomization, attrition, selective reporting), adverse-event profile, and real-world care feasibility.",
+          contextBrief: "Applies structured critical appraisal: completeness of follow-up, intention-to-treat vs. per-protocol divergence, grade 3+ or delayed adverse events, and practical monitoring requirements in routine clinical settings.",
+          lensEntries: [
+            { name: "Internal Risk of Bias", description: "Allocation concealment, blinding integrity, missing-data handling, and outcome switching" },
+            { name: "Safety & Tolerability Profile", description: "Adverse-event incidence, treatment discontinuation, and dose-limiting toxicities" },
+            { name: "Clinical Implementation Feasibility", description: "Diagnostic prerequisites, monitoring burden, and generalizability to routine care" },
+          ],
+        },
+      ],
+    },
+  ];
+
+  function getBuiltinDisciplinePacks() {
+    return BUILTIN_DISCIPLINE_PACKS.map((p) => {
+      const slots = p.slots.map((s) => ({
+        num: String(s.num),
+        id: `slot-${s.num}`,
+        enabled: true,
+        hex: validHex(s.hex, "#FFD400"),
+        name: s.name,
+        label: s.label,
+        emoji: "●",
+      }));
+      const profiles = normalizeResearchProfiles(JSON.parse(JSON.stringify(p.profiles)));
+      return {
+        id: p.id,
+        icon: p.icon,
+        name: p.name,
+        title: p.name,
+        discipline: p.discipline,
+        summary: p.summary,
+        slots,
+        taxonomy: {
+          source: "preset",
+          slots,
+        },
+        profiles,
+        objectives: profiles,
+      };
+    });
+  }
+
+  function getDisciplinePackById(packId) {
+    const id = String(packId || "").trim().toLowerCase();
+    return getBuiltinDisciplinePacks().find((p) => p.id === id) || null;
+  }
+
+  function buildDisciplinePackMarkdown(packId) {
+    const pack = typeof packId === "object" && packId ? packId : getDisciplinePackById(packId);
+    if (!pack) return "";
+    return formatMethodologyPackMD({
+      title: `${pack.name} — Methodology Pack`,
+      taxonomy: pack.taxonomy,
+      profiles: pack.profiles,
+      pluginVersion: "1.10.0",
+    });
+  }
+
+  const MILESTONE_THRESHOLDS = [10, 50, 100, 250, 500];
+
+  const MILESTONE_APHORISMS = {
+    10: [
+      "10 papers triaged. A pattern is no longer an anecdote, though Reviewer 2 still has follow-up questions.",
+      "10 papers triaged. Your margin notes have officially outgrown the back of an envelope.",
+    ],
+    50: [
+      "50 papers triaged. Popper still wants to know what would falsify it.",
+      "50 papers triaged. Kuhn would call this normal science; your literature matrix calls it progress.",
+    ],
+    100: [
+      "100 papers triaged. Lakatos would admire the protective belt around your research programme.",
+      "100 papers triaged. At this altitude, even the footnotes start citing one another.",
+    ],
+    250: [
+      "250 papers triaged. Borges envisioned an infinite library; you are indexing yours with page numbers.",
+    ],
+    500: [
+      "500 papers triaged. Your synthesis corpus now qualifies as its own epistemic archive.",
+    ],
+    swanson: [
+      "First Swanson A-B-C bridge discovered: two non-citing literatures just connected across an unshared concept.",
+      "Swanson A-B-C bridge mapped: Don Swanson linked dietary fish oil and Raynaud syndrome this way in 1986.",
+    ],
+  };
+
+  function resolveTriageMilestone(prevTotal, nextTotal, alreadyShown = [], rotationSeed = 0) {
+    const prev = Math.max(0, Math.floor(Number(prevTotal) || 0));
+    const next = Math.max(0, Math.floor(Number(nextTotal) || 0));
+    if (next <= prev) return null;
+    const seen = new Set((Array.isArray(alreadyShown) ? alreadyShown : []).map((x) => Number(x)));
+    let hit = null;
+    for (const m of MILESTONE_THRESHOLDS) {
+      if (prev < m && next >= m && !seen.has(m)) {
+        hit = m;
+      }
+    }
+    if (!hit) return null;
+    const pool = MILESTONE_APHORISMS[hit] || MILESTONE_APHORISMS[50];
+    const idx = Math.abs(Math.floor(Number(rotationSeed) || 0)) % pool.length;
+    return {
+      milestone: hit,
+      totalTriaged: next,
+      aphorism: pool[idx],
+    };
+  }
+
+  function buildPlaygroundSampleMarkdown({ taxonomy = null, dateISO = "" } = {}) {
+    const tax = taxonomy && Array.isArray(taxonomy.slots) && taxonomy.slots.length ? taxonomy : resolveTaxonomy();
+    const slotHex = (num, fb) => {
+      const found = tax.slots.find((s) => String(s.num) === String(num));
+      return validHex(found && found.hex, fb);
+    };
+    const h4 = slotHex("4", "#5FB236").toLowerCase();
+    const h5 = slotHex("5", "#2EA8E5").toLowerCase();
+    const h2 = slotHex("2", "#F19837").toLowerCase();
+    const h7 = slotHex("7", "#E56EEE").toLowerCase();
+    const iso = dateISO || new Date().toISOString().slice(0, 10);
+
+    return [
+      "---",
+      'title: "60-Second Live Playground — Urban Microclimate Sensors & Civic Adaptation"',
+      'citekey: "sandbox2026microclimate"',
+      "year: 2026",
+      `created: "${iso}"`,
+      "tags:",
+      "  - taxonomy-playground",
+      "  - cc-by-sandbox",
+      "---",
+      "",
+      "# 🧪 60-Second Researcher Suite Playground (CC-BY 4.0 Sandbox)",
+      "",
+      "> [!tip]+ Try Every Feature Right Here in 60 Seconds (Zero Downloads Required)",
+      "> 1. **10s — Manual Palette (`Alt+1..9`):** Highlight any sentence in **Paragraph 1** below to pop up the floating 9-color semantic palette (or press `Alt+6` for Methods, `Alt+4` for Findings, `Alt+7` for Gaps).",
+      "> 2. **25s — AI Semantic Zing (`✨ Zing`):** Select **Paragraph 2** (60+ characters) and click **`✨ Zing`** below your selection (uses local Ollama or your BYOK key).",
+      "> 3. **40s — Summary Card & Offline Visual Book (Works Offline Right Now!):** Paragraph 3 is already pre-coded below. Run **`Taxonomy Note-Taker: Insert/update taxonomy summary card`** or **`Taxonomy PDF Triage: Build offline Excalidraw visual book from current note`** (or open **Taxonomy Constellation**) to generate a full visual synthesis immediately with **zero API key**!",
+      "> 4. **55s — Collector Easter Egg (*Epoché!*):** Press **`Alt+Shift+E`** (or rapid-click the **`✨`** sparkle icon 5×) to unlock the 4 museum-grade **Atelier Visual Book Themes** (*1890s Cyanotype*, *Illuminated Parchment*, *Swiss Bauhaus*, and *Obsidian Synthwave*).",
+      "",
+      "## 1. Methods & Deployment Scope *(Select a sentence here to test `Alt+1..9`)*",
+      "",
+      "Across fourteen consecutive months, eighteen solar-powered microclimate sensor nodes were co-deployed with public branch libraries and neighborhood cooling coalitions across three dense transit corridors (N = 18 stations, 5-minute sampling intervals) [p. 14]. Calibration audits paired low-cost aspirated thermistors against reference meteorological stations while resident stewards logged canopy shade, pavement albedo, and evening plaza occupancy in shared field ledgers [p. 15].",
+      "",
+      "## 2. Empirical Cooling & Governance Dynamics *(Select this paragraph to test `✨ Zing`)*",
+      "",
+      " Block-level street-tree corridors combined with permeable courtyard surfacing reduced nocturnal ambient temperatures by a mean of 2.4 °C compared with adjacent unshaded arterial blocks during four July heat-advisory waves (95% CI: 1.9–2.8 °C) [p. 19]. Crucially, sensor stations co-maintained by library youth fellows and tenant associations achieved 96.4% continuous data uptime, outperforming contractor-only municipal kiosks by twenty-two percentage points while directly informing hyperlocal misting-station hours [p. 21].",
+      "",
+      "## 3. Pre-Coded Synthesis Paragraph *(Ready right now for Summary Card, Offline Visual Book & Constellation!)*",
+      "",
+      `<span style="background-color: ${h5}40" title="Framework & Concepts">Civic microclimate commons treat environmental sensing not merely as passive telemetry, but as accountable public infrastructure linking neighborhood observation to municipal adaptation budgets</span> [p. 22]. <span style="background-color: ${h4}40" title="Empirical Findings">Neighborhoods that paired open telemetry dashboards with quarterly cooling-charter hearings secured three times as many shade-corridor retrofits within a single budget cycle</span> [p. 23]. <span style="background-color: ${h2}40" title="Tensions & Limits">However, short-term grant horizons and fragmented liability rules around sidewalk hardware repeatedly delayed sensor mounting on privately owned commercial facades</span> [p. 24]. <span style="background-color: ${h7}40" title="Knowledge Gaps">Future longitudinal studies should examine whether participatory thermal mapping sustains municipal maintenance funding across multi-year administrative transitions</span> [p. 26].`,
+      "",
+    ].join("\n");
+  }
+
+  function buildPlaygroundSampleZoteroHTML({ taxonomy = null } = {}) {
+    const tax = taxonomy && Array.isArray(taxonomy.slots) && taxonomy.slots.length ? taxonomy : resolveTaxonomy();
+    const slotHex = (num, fb) => {
+      const found = tax.slots.find((s) => String(s.num) === String(num));
+      return validHex(found && found.hex, fb);
+    };
+    const h4 = slotHex("4", "#5FB236").toLowerCase();
+    const h5 = slotHex("5", "#2EA8E5").toLowerCase();
+    const h2 = slotHex("2", "#F19837").toLowerCase();
+    const h7 = slotHex("7", "#E56EEE").toLowerCase();
+
+    return [
+      "<h1>🧪 60-Second Researcher Suite Playground (CC-BY 4.0 Sandbox)</h1>",
+      "<blockquote>",
+      "<p><strong>Try Every Feature Right Here in 60 Seconds (Zero Downloads Required):</strong></p>",
+      "<ol>",
+      "<li><p><strong>10s — Manual Palette (Alt+1..9):</strong> Select any sentence in <em>Section 1</em> below to pop up the floating 9-color palette (or press <code>Alt+6</code> for Methods, <code>Alt+4</code> for Findings, <code>Alt+7</code> for Gaps).</p></li>",
+      "<li><p><strong>25s — AI Semantic Zing (✨ Zing):</strong> Select <em>Section 2</em> (60+ chars) to surface the frosted-glass <strong>✨ Zing</strong> strip below your selection (when Taxonomy PDF Triage is installed).</p></li>",
+      "<li><p><strong>40s — Summary Card:</strong> Click the <strong>📊 Card</strong> button on the floating palette to compile Section 3's pre-coded highlights into a structured summary block immediately!</p></li>",
+      "<li><p><strong>55s — Atelier Easter Egg (Epoché!):</strong> Press <strong>Alt+Shift+E</strong> (or rapid-click the <strong>✨</strong> sparkle icon 5×) to shimmer-unlock the 4 museum-grade <strong>Atelier Visual Book Themes</strong>.</p></li>",
+      "</ol>",
+      "</blockquote>",
+      "<h2>1. Methods &amp; Deployment Scope (Select text here to test Alt+1..9)</h2>",
+      "<p>Across fourteen consecutive months, eighteen solar-powered microclimate sensor nodes were co-deployed with public branch libraries and neighborhood cooling coalitions across three dense transit corridors (N = 18 stations, 5-minute sampling intervals) [p. 14]. Calibration audits paired low-cost aspirated thermistors against reference meteorological stations while resident stewards logged canopy shade, pavement albedo, and evening plaza occupancy in shared field ledgers [p. 15].</p>",
+      "<h2>2. Empirical Cooling &amp; Governance Dynamics (Select this paragraph to test ✨ Zing)</h2>",
+      "<p>Block-level street-tree corridors combined with permeable courtyard surfacing reduced nocturnal ambient temperatures by a mean of 2.4 °C compared with adjacent unshaded arterial blocks during four July heat-advisory waves (95% CI: 1.9–2.8 °C) [p. 19]. Crucially, sensor stations co-maintained by library youth fellows and tenant associations achieved 96.4% continuous data uptime, outperforming contractor-only municipal kiosks by twenty-two percentage points [p. 21].</p>",
+      "<h2>3. Pre-Coded Synthesis Paragraph (Ready for 📊 Summary Card!)</h2>",
+      `<p><span style="background-color: ${h5}80">Civic microclimate commons treat environmental sensing not merely as passive telemetry, but as accountable public infrastructure linking neighborhood observation to municipal adaptation budgets</span> [p. 22]. <span style="background-color: ${h4}80">Neighborhoods that paired open telemetry dashboards with quarterly cooling-charter hearings secured three times as many shade-corridor retrofits within a single budget cycle</span> [p. 23]. <span style="background-color: ${h2}80">However, short-term grant horizons and fragmented liability rules around sidewalk hardware repeatedly delayed sensor mounting on privately owned commercial facades</span> [p. 24]. <span style="background-color: ${h7}80">Future longitudinal studies should examine whether participatory thermal mapping sustains municipal maintenance funding across multi-year administrative transitions</span> [p. 26].</p>`,
+    ].join("");
+  }
+
   return {
     DEFAULT_SLOTS,
     DEFAULT_OBJECTIVE_COLOR,
@@ -5850,5 +6256,14 @@
     applyMarkdownHighlights,
     markdownSpansToTriagePlan,
     runMarkdownTriage,
+    BUILTIN_DISCIPLINE_PACKS,
+    getBuiltinDisciplinePacks,
+    getDisciplinePackById,
+    buildDisciplinePackMarkdown,
+    MILESTONE_THRESHOLDS,
+    MILESTONE_APHORISMS,
+    resolveTriageMilestone,
+    buildPlaygroundSampleMarkdown,
+    buildPlaygroundSampleZoteroHTML,
   };
 });
