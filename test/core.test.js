@@ -1429,4 +1429,408 @@ describe("triage-core", () => {
     assert.ok(sampleHtml.includes("60-Second Researcher Suite Playground"));
     assert.ok(sampleHtml.includes("background-color:"));
   });
+
+  it("v1.11.0 Wave 4A: renderAdvisorBriefHTML renders offline OLED dark single & batch briefs with SVG, zero CDNs, zero flowers & strict escaping", () => {
+    const tax = core.resolveTaxonomy();
+    const activeProfiles = core.normalizeResearchProfiles([
+      {
+        id: "obj_trust",
+        name: "Civic Trust & Epistemic Calibration",
+        enabled: true,
+        color: "#2EA8E5",
+        objective: "Examine how transparent provenance cues shape evaluator trust.",
+        contextBrief: "Distinguishes calibrated reliance from blind deference.",
+        lenses: ["Provenance Transparency: Disclosure of data lineage", "Ecological Validity: Field vs lab behavior"],
+      },
+    ]);
+
+    const xssTitle = 'Study <script>alert("xss")</script> & "Quotes" 🌸';
+    const planA = {
+      pagesScanned: 18,
+      bodyPages: 16,
+      highlights: [
+        {
+          id: "h1",
+          slot: "5",
+          pageIndex: 2,
+          pageLabel: "3",
+          text: "Provenance calibration is defined as alignment between perceived source lineage and verified audit trails.",
+          reason: "Core construct operationalization <img src=x onerror=alert(1)>",
+          zoteroUri: "zotero://open-pdf/library/items/ATT00001?page=3&annotation=ANN001",
+        },
+        {
+          id: "h2",
+          slot: "6",
+          pageIndex: 5,
+          pageLabel: "6",
+          text: "We conducted 24 semi-structured think-aloud sessions across three municipal archives.",
+          reason: "Qualitative elicitation design",
+          zoteroUri: "zotero://open-pdf/library/items/ATT00001?page=6&annotation=ANN002",
+        },
+        {
+          id: "h3",
+          slot: "4",
+          pageIndex: 9,
+          pageLabel: "10",
+          text: "Inspectable audit metadata raised calibrated agreement by 34% compared with opaque summaries.",
+          reason: "Primary empirical finding",
+          zoteroUri: "zotero://open-pdf/library/items/ATT00001?page=10&annotation=ANN003",
+        },
+        {
+          id: "h4",
+          slot: "7",
+          pageIndex: 14,
+          pageLabel: "15",
+          text: "Longitudinal durability across turnover cycles remains unexamined in field deployments.",
+          reason: "Open gap for future study 🌸",
+          linkUrl: "javascript:alert(99)",
+        },
+      ],
+      takeaways: [
+        { slot: "4", text: "Transparent provenance trails measurably improve decision calibration.", highlightIds: ["h3"] },
+      ],
+      skipped: [],
+      stats: { verified: 4, skipped: 0, bySlot: { "5": 1, "6": 1, "4": 1, "7": 1 } },
+    };
+    const synthA = {
+      thesis: "Inspectable provenance trails foster calibrated institutional trust without slowing review.",
+      projectConnectionsList: [
+        {
+          projectId: "obj_trust",
+          projectTitle: "Civic Trust & Epistemic Calibration",
+          projectColor: "#2EA8E5",
+          items: [
+            {
+              lens: "Provenance Transparency",
+              text: "Directly links explicit audit trails to 34% higher calibration.",
+              highlightIds: ["h1", "h3"],
+            },
+          ],
+        },
+      ],
+    };
+    const auditA = core.auditTriagePlan(planA, { taxonomy: tax, synthesis: synthA, activeProfiles });
+    const tierA = core.computeReadingTier(planA, { synthesis: synthA, activeProfiles, audit: auditA, taxonomy: tax });
+
+    // 1. Single-paper Standalone Interactive HTML Brief (with VisualBookCore SVG)
+    const vbCore = (() => {
+      try { return require("../src/core/visual-book-core.js"); } catch (_) { return require("../addon/content/visual-book-core.js"); }
+    })();
+    const singleHtml = core.renderAdvisorBriefHTML(
+      {
+        title: xssTitle,
+        citekey: "alpha2026",
+        year: "2026",
+        citation: "Alpha & Beta (2026)",
+        plan: planA,
+        synthesis: synthA,
+        audit: auditA,
+        tier: tierA,
+        taxonomy: tax,
+        activeProfiles,
+        provider: "openai",
+        model: "qwen2.5:14b",
+        dateISO: "2026-12-16",
+      },
+      { visualBookCore: vbCore, layout: "bento", visualTheme: "dark" }
+    );
+
+    assert.ok(singleHtml.startsWith("<!DOCTYPE html>"));
+    assert.ok(singleHtml.includes('data-theme="dark"'), "Must default to dark theme");
+    assert.ok(singleHtml.includes("color-scheme:dark") && singleHtml.includes("#05070a"), "Must default to eye-safe OLED near-black #05070a with zero white flash");
+    assert.ok(singleHtml.includes("--bg-surface:#0b0e14") && singleHtml.includes("--bg-card:#10141c") && singleHtml.includes("--text-prose:#c2c7d0"));
+    assert.ok(singleHtml.includes('id="tpt-theme-btn"') && singleHtml.includes("☀️ Light") && singleHtml.includes("🌙 Dark"), "Must include Light/Dark toggle");
+    assert.ok(singleHtml.includes("@media print"), "Must include light-paper print stylesheet");
+    const singleWithoutXmlns = singleHtml
+      .replace(/xmlns(?::xlink)?="http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)"/gi, "");
+    assert.ok(!/https?:\/\//i.test(singleWithoutXmlns), "Must contain zero external CDN / http(s) URLs outside standard SVG xmlns");
+    assert.ok(!/<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)\s*=/i.test(singleHtml), "Must contain zero external script/stylesheet/image tags");
+    assert.ok(!singleHtml.includes("\u{1F338}"), "Must contain zero 🌸 flower glyphs");
+    assert.ok(singleHtml.includes("<svg ") && singleHtml.includes("</svg>"), "Must embed pure-vector SVG Visual Book");
+    assert.ok(singleHtml.includes("tpt-slot-pill") && singleHtml.includes('id="tpt-search"') && singleHtml.includes("<details class=\"tpt-drawer\""), "Must include clickable slot pills, search, and collapsible quote drawers");
+    assert.ok(singleHtml.includes("zotero://open-pdf/library/items/ATT00001?page=3&amp;annotation=ANN001"), "Must preserve safe zotero:// links");
+    assert.ok(!singleHtml.includes("javascript:alert"), "Must block unsafe javascript: URIs");
+    assert.ok(!singleHtml.includes('<script>alert("xss")</script>') && singleHtml.includes("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;"), "Must escape HTML/script payloads");
+    assert.ok(!singleHtml.includes("<img src=x onerror=alert(1)>") && singleHtml.includes("&lt;img src=x onerror=alert(1)&gt;"));
+
+    // 2. Batch Standalone Interactive HTML Brief (without passing VisualBookCore — exercises built-in vector fallback + PRISMA SVG)
+    const planB = {
+      pagesScanned: 10,
+      highlights: [
+        {
+          id: "b1",
+          slot: "2",
+          pageIndex: 3,
+          pageLabel: "4",
+          text: "Small convenience samples limit generalizability outside urban municipal cohorts.",
+          reason: "Sampling boundary condition",
+        },
+      ],
+      takeaways: [],
+      skipped: [],
+      stats: { verified: 1, skipped: 0, bySlot: { "2": 1 } },
+    };
+    const tierB = core.computeReadingTier(planB, { activeProfiles, taxonomy: tax });
+    const batchHtml = core.renderAdvisorBriefHTML({
+      scopeName: "Dissertation Corpus Wave 4A",
+      dateISO: "2026-12-16",
+      provider: "gemini",
+      model: "gemini-3.8-flash",
+      taxonomy: tax,
+      activeProfiles,
+      items: [
+        {
+          title: "Alpha Calibration Study",
+          citekey: "alpha2026",
+          year: "2026",
+          status: "done",
+          pagesScanned: 18,
+          verified: 4,
+          skipped: 0,
+          bySlot: { "5": 1, "6": 1, "4": 1, "7": 1 },
+          audit: auditA,
+          tier: tierA,
+          plan: planA,
+          synthesis: synthA,
+        },
+        {
+          title: "Beta Replication Critique",
+          citekey: "beta2025",
+          year: "2025",
+          status: "done",
+          pagesScanned: 10,
+          verified: 1,
+          skipped: 0,
+          bySlot: { "2": 1 },
+          tier: tierB,
+          plan: planB,
+          synthesis: { thesis: "Convenience sampling constrains policy transfer." },
+        },
+        { title: "Scanned Image PDF", status: "skipped", error: "No text layer" },
+      ],
+    });
+
+    assert.ok(batchHtml.includes("Executive Batch Screening Summary"));
+    assert.ok(batchHtml.includes("tpt-exec-table") && batchHtml.includes("tpt-spark-seg"), "Batch brief must render executive table and 9-color sparkbars");
+    assert.ok(batchHtml.includes("PRISMA Screening Flow") && batchHtml.includes("tpt-tier-badge"), "Batch brief must embed PRISMA SVG and tier badges");
+    assert.ok(batchHtml.includes('id="tpt-paper-filter"') && batchHtml.includes("Alpha Calibration Study") && batchHtml.includes("Beta Replication Critique"));
+    const batchWithoutXmlns = batchHtml
+      .replace(/xmlns(?::xlink)?="http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)"/gi, "");
+    assert.ok(!/https?:\/\//i.test(batchWithoutXmlns) && !batchHtml.includes("\u{1F338}") && batchHtml.includes("#05070a"));
+  });
+
+  it("v1.11.0 Wave 4A: Defense / Exam Prep Q&A enforces strict highlightId/page grounding, offline fallback, Obsidian SR .md & Anki .tsv escaping", async () => {
+    const tax = core.resolveTaxonomy();
+    const activeProfiles = core.normalizeResearchProfiles([
+      {
+        id: "obj_trust",
+        name: "Civic Trust & Epistemic Calibration",
+        enabled: true,
+        color: "#2EA8E5",
+        objective: "Examine how transparent provenance cues shape evaluator trust.",
+        lenses: ["Provenance Transparency: Disclosure of data lineage"],
+      },
+    ]);
+
+    const plan = {
+      pagesScanned: 18,
+      highlights: [
+        {
+          id: "h1",
+          slot: "5",
+          pageIndex: 2,
+          pageLabel: "3",
+          text: "Provenance calibration is defined as alignment between perceived lineage and audit trails.",
+          reason: "Construct operationalization",
+          zoteroUri: "zotero://open-pdf/library/items/ATT00001?page=3&annotation=ANN001",
+        },
+        {
+          id: "h2",
+          slot: "6",
+          pageIndex: 5,
+          pageLabel: "6",
+          text: "Twenty-four think-aloud sessions were conducted across three urban archives.",
+          reason: "Qualitative sample and design",
+          zoteroUri: "zotero://open-pdf/library/items/ATT00001?page=6&annotation=ANN002",
+        },
+        {
+          id: "h3",
+          slot: "2",
+          pageIndex: 7,
+          pageLabel: "8",
+          text: "Single-city recruitment limits cross-jurisdictional transferability of institutional trust norms.",
+          reason: "Methodological boundary limitation",
+        },
+        {
+          id: "h4",
+          slot: "4",
+          pageIndex: 9,
+          pageLabel: "10",
+          text: "Inspectable audit metadata raised calibrated agreement by 34% relative to opaque summaries.",
+          reason: "Core empirical finding",
+          zoteroUri: "zotero://open-pdf/library/items/ATT00001?page=10&annotation=ANN004",
+        },
+        {
+          id: "h5",
+          slot: "7",
+          pageIndex: 14,
+          pageLabel: "15",
+          text: "Longitudinal durability across administrative turnover remains unexamined.",
+          reason: "Open longitudinal gap 🌸",
+        },
+        {
+          id: "h_nopage",
+          slot: "4",
+          pageIndex: 0,
+          pageLabel: "",
+          text: "Quote missing printed page label for grounding guard test.",
+          reason: "Should be dropped when pageLabel is absent",
+        },
+      ],
+      takeaways: [{ slot: "4", text: "Audit metadata improves calibrated agreement.", highlightIds: ["h4"] }],
+    };
+    const synthesis = {
+      thesis: "Inspectable provenance trails strengthen calibrated institutional trust.",
+      projectConnectionsList: [
+        {
+          projectId: "obj_trust",
+          projectTitle: "Civic Trust & Epistemic Calibration",
+          projectColor: "#2EA8E5",
+          items: [
+            {
+              lens: "Provenance Transparency",
+              text: "Audit trails increase calibration by 34%, leaving longitudinal turnover open for our fieldwork.",
+              highlightIds: ["h4", "h5"],
+            },
+          ],
+        },
+      ],
+    };
+
+    // 1. Prompt builder includes all 4 archetypes & surviving verified IDs (excluding h_nopage)
+    const prompt = core.buildDefenseQAPrompt({
+      title: "Alpha Calibration Study",
+      citekey: "alpha2026",
+      year: "2026",
+      plan,
+      synthesis,
+      taxonomy: tax,
+      activeProfiles,
+    });
+    assert.ok(prompt.includes("operationalization") && prompt.includes("methodology") && prompt.includes("finding") && prompt.includes("gap_defense"));
+    assert.ok(prompt.includes("[h1]") && prompt.includes("[h5]") && !prompt.includes("[h_nopage]"));
+
+    // 2. Strict Grounding Guard: drops fake IDs, empty IDs, missing pageLabel, and empty Q/A
+    const llmPayload = JSON.stringify({
+      cards: [
+        {
+          archetype: "operationalization",
+          slot: "5",
+          question: "How does Alpha (2026)\tdefine provenance calibration?",
+          answer: "Alignment between perceived lineage\nand verified audit trails.",
+          committeeProbe: "Does this measure capture tacit skepticism?",
+          highlightIds: ["h1"],
+        },
+        {
+          archetype: "finding",
+          slot: "4",
+          question: "Hallucinated card with nonexistent ID",
+          answer: "Fabricated 99% accuracy claim.",
+          highlightIds: ["FAKE_999"],
+        },
+        {
+          archetype: "methodology",
+          slot: "6",
+          question: "Card with empty highlightIds array",
+          answer: "Ungrounded answer.",
+          highlightIds: [],
+        },
+        {
+          archetype: "finding",
+          slot: "4",
+          question: "Card citing highlight without printed page label",
+          answer: "Must drop due to missing page citation.",
+          highlightIds: ["h_nopage"],
+        },
+        {
+          archetype: "gap_defense",
+          slot: "7",
+          question: "",
+          answer: "Empty question must drop.",
+          highlightIds: ["h5"],
+        },
+      ],
+    });
+    const validated = core.parseAndValidateDefenseQA(llmPayload, {
+      plan,
+      taxonomy: tax,
+      title: "Alpha Calibration Study",
+      citekey: "alpha2026",
+      year: "2026",
+    });
+    assert.equal(validated.cards.length, 1, "Only the strictly grounded card with surviving highlightId + pageLabel should survive");
+    assert.equal(validated.dropped.length, 4, "All 4 ungrounded/invalid cards must be dropped cleanly");
+    assert.deepEqual(
+      validated.dropped.map((d) => d.reason),
+      ["ungrounded_highlight_id", "ungrounded_highlight_id", "missing_page_citation", "empty_qa"]
+    );
+    assert.deepEqual(validated.cards[0].highlightIds, ["h1"]);
+    assert.deepEqual(validated.cards[0].pageLabels, ["3"]);
+
+    // 3. 100% Offline Deterministic Fallback covers all 4 archetypes with zero LLM calls
+    const offlineDeck = core.buildOfflineDefenseQADeck(
+      { title: "Alpha Calibration Study", citekey: "alpha2026", year: "2026", plan, synthesis, pdfPath: "Papers/Alpha2026.pdf" },
+      { taxonomy: tax }
+    );
+    assert.equal(offlineDeck.mode, "offline");
+    assert.ok(offlineDeck.cards.length >= 4, `expected >= 4 offline cards, got ${offlineDeck.cards.length}`);
+    const archetypes = new Set(offlineDeck.cards.map((c) => c.archetype));
+    for (const reqArch of ["operationalization", "methodology", "finding", "gap_defense"]) {
+      assert.ok(archetypes.has(reqArch), `offline fallback must cover archetype ${reqArch}`);
+    }
+    for (const c of offlineDeck.cards) {
+      assert.ok(c.grounded === true && c.highlightIds.length >= 1 && c.pageLabels.length >= 1);
+      assert.ok(!c.highlightIds.includes("h_nopage"), "offline fallback must skip highlights lacking printed page labels");
+    }
+
+    // 4. Async generateDefenseQADeck falls back automatically when LLM returns 0 grounded cards
+    const autoFallback = await core.generateDefenseQADeck(
+      { title: "Alpha Calibration Study", citekey: "alpha2026", year: "2026", plan, synthesis },
+      { taxonomy: tax, llm: async () => JSON.stringify({ cards: [{ question: "Fake?", answer: "Fake.", highlightIds: ["NOPE"] }] }) }
+    );
+    assert.equal(autoFallback.mode, "offline");
+    assert.ok(autoFallback.cards.length >= 4);
+
+    // 5. Obsidian Spaced Repetition Markdown (.md) formatting
+    const md = core.formatDefenseQAMarkdown(offlineDeck, tax, {
+      scopeName: "Alpha Calibration Study",
+      dateISO: "2026-12-16",
+      pdfPath: "Papers/Alpha2026.pdf",
+    });
+    assert.ok(md.includes("#flashcards/triage"), "Must include #flashcards/triage tag");
+    assert.ok(md.includes("\n?\n"), "Must emit standard Obsidian Spaced Repetition multi-line ? cards");
+    assert.ok(md.includes(" :: "), "Must emit rapid-recall :: inline cards");
+    assert.ok(md.includes("zotero://open-pdf/library/items/ATT00001?page=3&annotation=ANN001"), "Must preserve clickable zotero:// back-links");
+    assert.ok(md.includes("[[Papers/Alpha2026.pdf#page="), "Must emit [[PDF#page=X]] back-links when no Zotero URI exists");
+    assert.ok(md.includes('<span style="color: #'), "Must use true-color circular dots");
+    assert.ok(!md.includes("\u{1F338}"), "Must contain zero 🌸 flower glyphs");
+
+    // 6. Anki Importable .tsv formatting & tab/newline escaping
+    const tsv = core.formatDefenseQAAnkiTSV(validated, tax);
+    const tsvLines = tsv.trimEnd().split("\n");
+    assert.equal(tsvLines[0], "#separator:tab");
+    assert.equal(tsvLines[1], "#html:true");
+    assert.ok(tsvLines[2].startsWith("#columns:Front\tBack\tSource Citation\tTaxonomy Slot Tag\tSlot Badge"));
+    assert.equal(tsvLines[3], "#tags column:4");
+    const dataRows = tsvLines.filter((l) => !l.startsWith("#"));
+    assert.equal(dataRows.length, 1, "Raw newline inside LLM answer must be escaped to <br>, never splitting a TSV row");
+    const cols = dataRows[0].split("\t");
+    assert.equal(cols.length, 5, "Raw tab inside LLM question must be sanitized so exact 5 columns are preserved");
+    assert.ok(cols[0].includes('<span style="color:#2EA8E5;">●</span>') && cols[0].includes("define provenance calibration?"));
+    assert.ok(cols[1].includes("verified audit trails.") && cols[1].includes("<br>") && cols[1].includes("zotero://open-pdf/library/items/ATT00001"));
+    assert.ok(cols[2].includes("@alpha2026") && cols[2].includes("[p. 3]"));
+    assert.ok(cols[3].includes("triage::slot-5-") && cols[3].includes("triage::operationalization"));
+    assert.ok(cols[4].includes('<span style="color:#2EA8E5;">●</span>'));
+    assert.ok(!tsv.includes("\u{1F338}"), "Anki TSV must contain zero 🌸 flower glyphs");
+  });
 });

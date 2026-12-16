@@ -134,6 +134,8 @@ window.TaxonomyTriagePreview = {
 
     const chkPdf = document.getElementById("tpt-chk-pdf");
     const chkSvg = document.getElementById("tpt-chk-svg");
+    const chkHtmlBrief = document.getElementById("tpt-chk-html-brief");
+    const chkDefenseQA = document.getElementById("tpt-chk-defense-qa");
     const chkVisKey = document.getElementById("tpt-chk-vis-key");
     const chkVisBrief = document.getElementById("tpt-chk-vis-brief");
     const selLayout = document.getElementById("tpt-sel-layout");
@@ -175,6 +177,8 @@ window.TaxonomyTriagePreview = {
     }
     if (chkPdf) chkPdf.checked = vbOpts.pdfDefault !== false;
     if (chkSvg) chkSvg.checked = Boolean(vbOpts.svgDefault);
+    if (chkHtmlBrief) chkHtmlBrief.checked = Boolean(vbOpts.htmlBriefDefault);
+    if (chkDefenseQA) chkDefenseQA.checked = Boolean(vbOpts.defenseQADefault);
     if (chkVisKey) chkVisKey.checked = Boolean(vbOpts.includeTaxonomyKey);
     if (chkVisBrief) chkVisBrief.checked = Boolean(vbOpts.includeObjectiveBrief);
     if (selLayout && vbOpts.layout) setMenuValue(selLayout, vbOpts.layout);
@@ -284,6 +288,8 @@ window.TaxonomyTriagePreview = {
         slots: [...selected],
         attachPdf: chkPdf ? chkPdf.checked : false,
         attachSvg: chkSvg ? chkSvg.checked : false,
+        attachHtmlBrief: chkHtmlBrief ? chkHtmlBrief.checked : false,
+        attachDefenseQA: chkDefenseQA ? chkDefenseQA.checked : false,
         includeVisualTaxonomyKey: chkVisKey ? chkVisKey.checked : false,
         includeVisualObjectiveBrief: chkVisBrief ? chkVisBrief.checked : false,
         layout: (selLayout && (selLayout.value || selLayout.getAttribute?.("value"))) || "bento",

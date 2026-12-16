@@ -6008,7 +6008,7 @@
       title: `${pack.name} — Methodology Pack`,
       taxonomy: pack.taxonomy,
       profiles: pack.profiles,
-      pluginVersion: "1.10.0",
+      pluginVersion: "1.11.0",
     });
   }
 
@@ -6135,6 +6135,1862 @@
       "<h2>3. Pre-Coded Synthesis Paragraph (Ready for 📊 Summary Card!)</h2>",
       `<p><span style="background-color: ${h5}80">Civic microclimate commons treat environmental sensing not merely as passive telemetry, but as accountable public infrastructure linking neighborhood observation to municipal adaptation budgets</span> [p. 22]. <span style="background-color: ${h4}80">Neighborhoods that paired open telemetry dashboards with quarterly cooling-charter hearings secured three times as many shade-corridor retrofits within a single budget cycle</span> [p. 23]. <span style="background-color: ${h2}80">However, short-term grant horizons and fragmented liability rules around sidewalk hardware repeatedly delayed sensor mounting on privately owned commercial facades</span> [p. 24]. <span style="background-color: ${h7}80">Future longitudinal studies should examine whether participatory thermal mapping sustains municipal maintenance funding across multi-year administrative transitions</span> [p. 26].</p>`,
     ].join("");
+  }
+
+  // ── Wave 4A Output #5: Standalone Interactive Advisor / Committee HTML Brief ──
+
+  function stripFlowerGlyph(str) {
+    return String(str || "").replace(/\uD83C\uDF38/g, "●");
+  }
+
+  function safeBriefHref(url) {
+    const u = String(url || "").trim();
+    if (!u) return "";
+    if (/^zotero:\/\//i.test(u) || /^#[A-Za-z0-9_-]+$/.test(u)) return u;
+    return "";
+  }
+
+  function sanitizeInlineSvg(raw) {
+    const s = String(raw || "")
+      .replace(/<\?xml[\s\S]*?\?>/gi, "")
+      .replace(/<!DOCTYPE[\s\S]*?>/gi, "")
+      .replace(/<script\b[\s\S]*?<\/script>/gi, "")
+      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+      .replace(/\b(?:href|xlink:href)\s*=\s*(?:"(?:https?:|javascript:)[^"]*"|'(?:https?:|javascript:)[^']*')/gi, "")
+      .trim();
+    if (!s.includes("<svg") || !s.includes("</svg>")) return "";
+    return stripFlowerGlyph(s);
+  }
+
+  function formatBriefDotHTML(hex) {
+    const clean = validHex(hex, "#888888");
+    const cls = isNearWhiteHex(clean) ? "tpt-dot tpt-dot-light" : "tpt-dot";
+    return `<span class="${cls}" style="color:${clean};" aria-hidden="true">●</span>`;
+  }
+
+  function renderCompactTaxonomySvg({
+    title = "Taxonomy Evidence Profile",
+    subtitle = "",
+    slots = [],
+    counts = {},
+    total = 0,
+    activeProfiles = [],
+    theme = "dark",
+  } = {}) {
+    const isLight = String(theme || "dark").toLowerCase() === "light";
+    const bg = isLight ? "#FFFFFF" : "#0B0E14";
+    const cardBg = isLight ? "#F8FAFC" : "#10141C";
+    const border = isLight ? "#CBD5E1" : "#1E2636";
+    const titleCol = isLight ? "#0F172A" : "#EEF2F7";
+    const textCol = isLight ? "#334155" : "#C2C7D0";
+    const mutedCol = isLight ? "#64748B" : "#8B95A5";
+    const trackCol = isLight ? "#E2E8F0" : "#182030";
+    const fontStack = "ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+
+    const activeSlots = (Array.isArray(slots) && slots.length ? slots : DEFAULT_SLOTS)
+      .filter((s) => s && (Number(counts[String(s.num)] || 0) > 0 || s.enabled !== false))
+      .slice(0, 9);
+    const maxCnt = Math.max(1, ...activeSlots.map((s) => Number(counts[String(s.num)] || 0)));
+    const denom = Math.max(1, Number(total) || activeSlots.reduce((acc, s) => acc + Number(counts[String(s.num)] || 0), 0));
+    const profs = Array.isArray(activeProfiles) ? activeProfiles.filter(Boolean).slice(0, 4) : [];
+
+    const W = 880;
+    const rowH = 34;
+    const topY = 92;
+    const barsEndY = topY + Math.max(1, activeSlots.length) * rowH + 14;
+    const profBlockH = profs.length ? 48 : 0;
+    const H = barsEndY + profBlockH + 34;
+
+    const parts = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeHtml(stripFlowerGlyph(title))}">`,
+      `<rect x="0" y="0" width="${W}" height="${H}" rx="12" fill="${bg}" stroke="${border}" stroke-width="1.5"/>`,
+      `<text x="28" y="38" font-family="${fontStack}" font-size="18" font-weight="700" fill="${titleCol}">${escapeHtml(stripFlowerGlyph(title))}</text>`,
+      `<text x="28" y="60" font-family="${fontStack}" font-size="12" fill="${mutedCol}">${escapeHtml(stripFlowerGlyph(subtitle || `${denom} verified passage(s) across ${activeSlots.length} taxonomy slots`))}</text>`,
+      `<line x1="28" y1="74" x2="${W - 28}" y2="74" stroke="${border}" stroke-width="1"/>`,
+    ];
+
+    const labelX = 48;
+    const barX = 270;
+    const barW = 470;
+    for (let i = 0; i < activeSlots.length; i++) {
+      const s = activeSlots[i];
+      const num = String(s.num);
+      const cnt = Number(counts[num] || 0);
+      const pct = denom > 0 ? Math.round((1000 * cnt) / denom) / 10 : 0;
+      const hex = validHex(s.hex, "#38BDF8");
+      const y = topY + i * rowH;
+      const fillW = cnt > 0 ? Math.max(8, Math.round((cnt / maxCnt) * barW)) : 0;
+      const dotStroke = isNearWhiteHex(hex) ? ` stroke="#64748B" stroke-width="1"` : "";
+      const sName = stripFlowerGlyph(s.name || `Slot ${num}`).slice(0, 26);
+
+      parts.push(
+        `<circle cx="34" cy="${y + 11}" r="6" fill="${hex}"${dotStroke}/>`,
+        `<text x="${labelX}" y="${y + 15}" font-family="${fontStack}" font-size="12.5" font-weight="600" fill="${textCol}">${escapeHtml(sName)}</text>`,
+        `<rect x="${barX}" y="${y + 3}" width="${barW}" height="16" rx="8" fill="${trackCol}"/>`,
+        fillW > 0
+          ? `<rect x="${barX}" y="${y + 3}" width="${fillW}" height="16" rx="8" fill="${hex}" fill-opacity="0.88"${dotStroke}/>`
+          : "",
+        `<text x="${W - 28}" y="${y + 15}" font-family="${fontStack}" font-size="12" font-weight="600" fill="${titleCol}" text-anchor="end">${cnt} (${pct}%)</text>`
+      );
+    }
+
+    if (profs.length) {
+      const py = barsEndY + 8;
+      parts.push(`<rect x="28" y="${py}" width="${W - 56}" height="34" rx="8" fill="${cardBg}" stroke="${border}" stroke-width="1"/>`);
+      let px = 42;
+      parts.push(`<text x="${px}" y="${py + 21}" font-family="${fontStack}" font-size="11.5" font-weight="700" fill="${mutedCol}">OBJECTIVES:</text>`);
+      px += 86;
+      for (const p of profs) {
+        const pHex = validHex(p.color, DEFAULT_OBJECTIVE_COLOR);
+        const rawPName = stripFlowerGlyph(p.name || "Objective").trim();
+        const pName = rawPName.length > 36 ? rawPName.slice(0, 35).trimEnd() + "…" : rawPName;
+        const chipW = Math.min(260, Math.max(92, pName.length * 6.5 + 26));
+        if (px + chipW > W - 36) break;
+        parts.push(
+          `<circle cx="${px + 6}" cy="${py + 17}" r="4.5" fill="${pHex}"/>`,
+          `<text x="${px + 16}" y="${py + 21}" font-family="${fontStack}" font-size="11.5" font-weight="600" fill="${textCol}">${escapeHtml(pName)}</text>`
+        );
+        px += chipW + 10;
+      }
+    }
+
+    parts.push(
+      `<text x="28" y="${H - 12}" font-family="${fontStack}" font-size="11" fill="${mutedCol}">Taxonomy PDF Triage · Pure-Vector Offline Synthesis Map</text>`,
+      `</svg>`
+    );
+    return parts.filter(Boolean).join("\n");
+  }
+
+  function renderSparkbarHTML(bySlot, slots) {
+    const list = Array.isArray(slots) && slots.length ? slots : DEFAULT_SLOTS;
+    const segs = [];
+    let total = 0;
+    for (const s of list) {
+      const cnt = Number((bySlot && bySlot[String(s.num)]) || 0);
+      if (cnt > 0) {
+        total += cnt;
+        segs.push({ slot: s, cnt });
+      }
+    }
+    if (!total) return `<span class="tpt-muted-sm">—</span>`;
+    const bars = segs
+      .map(({ slot, cnt }) => {
+        const w = Math.max(3, Math.round((1000 * cnt) / total) / 10);
+        const hex = validHex(slot.hex, "#38BDF8");
+        const title = `${stripFlowerGlyph(slot.name || `Slot ${slot.num}`)}: ${cnt}`;
+        return `<span class="tpt-spark-seg" style="width:${w}%;background:${hex};" title="${escapeHtml(title)}"></span>`;
+      })
+      .join("");
+    return `<div class="tpt-spark" aria-label="Taxonomy slot distribution">${bars}</div>`;
+  }
+
+  function renderAdvisorBriefHTML(data = {}, opts = {}) {
+    const src = data && typeof data === "object" ? data : {};
+    const options = opts && typeof opts === "object" ? opts : {};
+    const isBatch =
+      options.mode === "batch" ||
+      (options.mode !== "single" && Array.isArray(src.items));
+    const taxonomy = options.taxonomy || src.taxonomy || resolveTaxonomy();
+    const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) && taxonomy.slots.length
+      ? taxonomy.slots
+      : DEFAULT_SLOTS
+    ).map((s) => ({
+      ...s,
+      num: String(s.num),
+      hex: validHex(s.hex, "#38BDF8"),
+      name: stripFlowerGlyph(s.name || `Slot ${s.num}`),
+      label: stripFlowerGlyph(s.label || ""),
+      emoji: "●",
+    }));
+    const slotByNum = new Map(activeSlots.map((s) => [s.num, s]));
+    const activeProfiles = normalizeResearchProfiles(options.activeProfiles || src.activeProfiles || []);
+    const dateISO = String(options.dateISO || src.dateISO || new Date().toISOString().slice(0, 10));
+    const provider = String(options.provider || src.provider || "").trim();
+    const model = String(options.model || src.model || "").trim();
+    const includeColorKey = options.includeColorKey !== false;
+    const includeObjectiveBriefs = options.includeObjectiveBriefs !== false;
+
+    const normalizeSingleItem = (rawItem, idx) => {
+      const it = rawItem && typeof rawItem === "object" ? rawItem : {};
+      const plan = it.plan && typeof it.plan === "object" ? it.plan : {};
+      const synthesis = it.synthesis && typeof it.synthesis === "object" ? it.synthesis : {};
+      const highlights = Array.isArray(plan.highlights)
+        ? plan.highlights
+        : Array.isArray(it.highlights)
+        ? it.highlights
+        : [];
+      const takeaways = Array.isArray(plan.takeaways)
+        ? plan.takeaways
+        : Array.isArray(it.takeaways)
+        ? it.takeaways
+        : [];
+      const byId = new Map(highlights.map((h) => [String(h.id), h]));
+      const bySlot = {};
+      const rawBySlot =
+        (it.bySlot && Object.keys(it.bySlot).length && it.bySlot) ||
+        (it.slotCounts && Object.keys(it.slotCounts).length && it.slotCounts) ||
+        (it.audit && it.audit.bySlot && Object.keys(it.audit.bySlot).length && it.audit.bySlot) ||
+        (plan.stats && plan.stats.bySlot && Object.keys(plan.stats.bySlot).length && plan.stats.bySlot) ||
+        null;
+      if (rawBySlot) {
+        for (const [k, v] of Object.entries(rawBySlot)) {
+          if (Number(v) > 0) bySlot[String(k)] = Number(v);
+        }
+      } else {
+        for (const h of highlights) {
+          if (h && h.slot != null) {
+            const k = String(h.slot);
+            bySlot[k] = (bySlot[k] || 0) + 1;
+          }
+        }
+      }
+      const audit =
+        it.audit ||
+        plan.audit ||
+        (highlights.length
+          ? auditTriagePlan(plan, { taxonomy, synthesis, activeProfiles })
+          : null);
+      const tier =
+        it.tier ||
+        (it.status !== "error" && it.status !== "skipped"
+          ? computeReadingTier(plan, { synthesis, activeProfiles, audit, taxonomy })
+          : null);
+      const connList =
+        (Array.isArray(synthesis.projectConnectionsList) && synthesis.projectConnectionsList.length
+          ? synthesis.projectConnectionsList
+          : Array.isArray(plan.projectConnectionsList) && plan.projectConnectionsList.length
+          ? plan.projectConnectionsList
+          : synthesis.projectConnections
+          ? [synthesis.projectConnections]
+          : plan.projectConnections
+          ? [plan.projectConnections]
+          : []);
+      const linkForFn = typeof it.linkFor === "function" ? it.linkFor : typeof options.linkFor === "function" ? options.linkFor : null;
+      const resolveLink = (h) => {
+        if (!h) return "";
+        if (h.zoteroUri) return safeBriefHref(h.zoteroUri);
+        if (h.linkUrl) return safeBriefHref(h.linkUrl);
+        if (linkForFn) {
+          try {
+            return safeBriefHref(linkForFn(h));
+          } catch (_) {}
+        }
+        return "";
+      };
+
+      const verifiedCount = Number(
+        it.verified != null ? it.verified : highlights.length || (plan.stats && plan.stats.verified) || 0
+      );
+      const skippedCount = Number(
+        it.skipped != null ? it.skipped : (plan.skipped && plan.skipped.length) || (plan.stats && plan.stats.skipped) || 0
+      );
+
+      return {
+        paperIndex: idx,
+        paperAnchor: `paper-${idx + 1}`,
+        title: stripFlowerGlyph(it.title || "Untitled Document"),
+        subtitle: stripFlowerGlyph(it.subtitle || ""),
+        citekey: deriveCitekeyFromItem(it),
+        year: deriveYearFromItem(it),
+        citation: stripFlowerGlyph(it.citation || ""),
+        status: it.status || "done",
+        error: stripFlowerGlyph(it.error || ""),
+        pagesScanned: Number(it.pagesScanned || plan.pagesScanned || 0),
+        verified: verifiedCount,
+        skipped: skippedCount,
+        thesis: stripFlowerGlyph(it.thesis || synthesis.thesis || ""),
+        highlights,
+        takeaways,
+        byId,
+        bySlot,
+        audit,
+        tier,
+        connList,
+        visualBookSvg: sanitizeInlineSvg(it.visualBookSvg || ""),
+        resolveLink,
+        rawPlan: plan,
+        rawSynthesis: synthesis,
+      };
+    };
+
+    const items = isBatch
+      ? (Array.isArray(src.items) ? src.items : []).map((it, idx) => normalizeSingleItem(it, idx))
+      : [normalizeSingleItem(src, 0)];
+
+    const doneItems = items.filter((it) => it.status !== "error" && it.status !== "skipped");
+
+    const briefTitle = stripFlowerGlyph(
+      options.title ||
+        (isBatch
+          ? `Advisor Research Brief — ${src.scopeName || src.title || "Batch Triage"}`
+          : `Advisor Research Brief — ${items[0] ? items[0].title : "Document"}`)
+    );
+    const briefSubtitle = stripFlowerGlyph(
+      options.subtitle ||
+        (isBatch
+          ? `${doneItems.length}/${items.length} source${items.length === 1 ? "" : "s"} triaged · ${dateISO}${model ? ` · ${provider ? `${provider} / ` : ""}${model}` : ""}`
+          : [
+              items[0] && items[0].citation ? items[0].citation : items[0] && items[0].citekey ? `@${items[0].citekey}${items[0].year ? ` (${items[0].year})` : ""}` : "",
+              dateISO,
+              model ? `${provider ? `${provider} / ` : ""}${model}` : "",
+            ]
+              .filter(Boolean)
+              .join(" · "))
+    );
+
+    const aggSlotCounts = {};
+    let totalHighlights = 0;
+    for (const it of doneItems) {
+      if (it.highlights.length) {
+        for (const h of it.highlights) {
+          const sk = String(h.slot);
+          aggSlotCounts[sk] = (aggSlotCounts[sk] || 0) + 1;
+          totalHighlights++;
+        }
+      } else {
+        for (const [sk, cnt] of Object.entries(it.bySlot || {})) {
+          const n = Number(cnt || 0);
+          if (n > 0) {
+            aggSlotCounts[sk] = (aggSlotCounts[sk] || 0) + n;
+            totalHighlights += n;
+          }
+        }
+      }
+    }
+
+    let primarySvg = sanitizeInlineSvg(options.visualBookSvg || src.visualBookSvg || "");
+    if (!primarySvg && !isBatch && items[0] && items[0].highlights.length && options.visualBookCore) {
+      try {
+        const vb = options.visualBookCore;
+        if (typeof vb.buildVisualBookFromPlan === "function" && typeof vb.renderVisualBoardSVG === "function") {
+          const p0 = items[0];
+          const vbInput = vb.buildVisualBookFromPlan({
+            plan: p0.rawPlan,
+            taxonomy,
+            title: p0.title,
+            subtitle: p0.subtitle,
+            citekey: p0.citekey,
+            citation: p0.citation,
+            thesis: p0.thesis,
+            modelLabel: model ? `${provider ? `${provider} (` : ""}${model}${provider ? ")" : ""}` : "",
+            dateISO,
+            diagram: p0.rawSynthesis && p0.rawSynthesis.diagram ? p0.rawSynthesis.diagram : null,
+            projectConnections: p0.rawSynthesis && p0.rawSynthesis.projectConnections ? p0.rawSynthesis.projectConnections : null,
+            projectConnectionsList: p0.connList,
+            taxonomyKeySlots: activeSlots,
+            objectiveBriefs: activeProfiles,
+            includeTaxonomyKey: includeColorKey,
+            includeObjectiveBrief: includeObjectiveBriefs,
+            linkFor: p0.resolveLink,
+          });
+          const res = vb.renderVisualBoardSVG(vbInput, {
+            layout: options.layout || src.layout || "bento",
+            theme: options.visualTheme || "dark",
+            includeTaxonomyKey: includeColorKey,
+            includeObjectiveBrief: includeObjectiveBriefs,
+          });
+          primarySvg = sanitizeInlineSvg(res && res.svg);
+        }
+      } catch (_) {}
+    }
+    if (!primarySvg) {
+      primarySvg = sanitizeInlineSvg(
+        renderCompactTaxonomySvg({
+          title: isBatch ? `${src.scopeName || "Batch"} — Corpus Taxonomy Distribution` : `${items[0] ? items[0].title : "Paper"} — Evidence Map`,
+          subtitle: `${totalHighlights} verified passage${totalHighlights === 1 ? "" : "s"} · ${doneItems.length} source${doneItems.length === 1 ? "" : "s"}`,
+          slots: activeSlots,
+          counts: aggSlotCounts,
+          total: totalHighlights,
+          activeProfiles,
+          theme: "dark",
+        })
+      );
+    }
+
+    const prismaStats = isBatch ? summarizePrismaScreening(items) : null;
+    let prismaSvg = "";
+    if (isBatch) {
+      prismaSvg = sanitizeInlineSvg(
+        options.prismaSvg ||
+          src.prismaSvg ||
+          renderPrismaFlowSVG(prismaStats, {
+            theme: "dark",
+            title: "PRISMA Screening Flow",
+            scopeName: src.scopeName || "Batch Screening",
+            dateISO,
+          }).svg
+      );
+    }
+
+    const renderAuditPillHTML = (audit, status, errMsg) => {
+      if (status === "error") {
+        return `<span class="tpt-badge tpt-badge-err" title="${escapeHtml(errMsg || "Error")}">⚠ Error</span>`;
+      }
+      if (status === "skipped") {
+        return `<span class="tpt-badge tpt-badge-muted" title="${escapeHtml(errMsg || "Skipped")}">⏭ Skipped</span>`;
+      }
+      if (!audit) return `<span class="tpt-badge tpt-badge-ok">✓ Verified</span>`;
+      const healthy = audit.ok === true || audit.status === "healthy";
+      const warns = Array.isArray(audit.warnings) ? audit.warnings : [];
+      const tip = warns.length
+        ? warns.map((w) => `[${w.severity || "warn"}] ${w.message}`).join(" | ")
+        : `Precision: ${audit.precisionPct != null ? audit.precisionPct + "%" : "100%"} · All checks passed`;
+      return `<span class="tpt-badge ${healthy ? "tpt-badge-ok" : "tpt-badge-warn"}" title="${escapeHtml(tip)}">${escapeHtml(stripFlowerGlyph(audit.summaryBadge || (healthy ? "✓ Healthy" : "⚠ Checks")))}</span>`;
+    };
+
+    const renderTierPillHTML = (tier) => {
+      if (!tier || !tier.label) return "";
+      const hex = validHex(tier.colorHex, "#64748B");
+      return `<span class="tpt-badge tpt-tier-badge" style="border-color:${hex};" title="${escapeHtml(tier.rationale || tier.label)}">${formatBriefDotHTML(hex)} ${escapeHtml(stripFlowerGlyph(tier.label))}</span>`;
+    };
+
+    const renderObjectiveConnectionsHTML = (item) => {
+      if (!item.connList || !item.connList.length) return "";
+      const blocks = [];
+      for (const blk of item.connList) {
+        if (!blk || !Array.isArray(blk.items) || !blk.items.length) continue;
+        const pHex = validHex(blk.projectColor, DEFAULT_OBJECTIVE_COLOR);
+        const rows = blk.items
+          .map((c) => {
+            const pages = (Array.isArray(c.highlightIds) ? c.highlightIds : [])
+              .map((hid) => item.byId.get(String(hid)))
+              .filter(Boolean)
+              .map((h) => {
+                const href = item.resolveLink(h);
+                const pTxt = `p. ${h.pageLabel || h.pageIndex + 1}`;
+                return href
+                  ? `<a class="tpt-page-chip" href="${escapeHtml(href)}" title="Optional — opens highlight in Zotero if installed">${escapeHtml(pTxt)} ↗</a>`
+                  : `<span class="tpt-page-chip">${escapeHtml(pTxt)}</span>`;
+              });
+            const uniquePages = [...new Set(pages)];
+            const searchBlob = `${c.lens || ""} ${c.text || ""} ${blk.projectTitle || ""} ${item.title}`.toLowerCase();
+            return `<li class="tpt-conn-item" data-search="${escapeHtml(searchBlob)}"><strong>${escapeHtml(stripFlowerGlyph(c.lens || "Lens"))}:</strong> ${escapeHtml(stripFlowerGlyph(c.text || ""))}${uniquePages.length ? ` <span class="tpt-chip-row">${uniquePages.join(" ")}</span>` : ""}</li>`;
+          })
+          .join("");
+        blocks.push(
+          `<div class="tpt-obj-conn" style="border-left-color:${pHex};">` +
+            `<div class="tpt-obj-conn-head">${formatBriefDotHTML(pHex)} <span>Why It Matters — ${escapeHtml(stripFlowerGlyph(blk.projectTitle || "Research Objective"))}</span></div>` +
+            `<ul class="tpt-conn-list">${rows}</ul>` +
+          `</div>`
+        );
+      }
+      return blocks.join("");
+    };
+
+    const renderPaperQuoteDrawersHTML = (item) => {
+      const grouped = new Map();
+      for (const h of item.highlights) {
+        const sk = String(h.slot);
+        if (!grouped.has(sk)) grouped.set(sk, { quotes: [], takeaways: [] });
+        grouped.get(sk).quotes.push(h);
+      }
+      for (const tw of item.takeaways) {
+        const sk = String(tw.slot);
+        if (!grouped.has(sk)) grouped.set(sk, { quotes: [], takeaways: [] });
+        grouped.get(sk).takeaways.push(tw);
+      }
+
+      const orderedSlotNums = [
+        ...activeSlots.map((s) => s.num).filter((n) => grouped.has(n)),
+        ...[...grouped.keys()].filter((k) => !slotByNum.has(k)),
+      ];
+
+      if (!orderedSlotNums.length) {
+        return `<p class="tpt-muted-sm">No verbatim passages recorded for this source.</p>`;
+      }
+
+      const drawers = [];
+      for (const sk of orderedSlotNums) {
+        const bucket = grouped.get(sk);
+        const slot = slotByNum.get(sk) || { num: sk, hex: "#38BDF8", name: `Slot ${sk}`, label: "" };
+        const hex = validHex(slot.hex, "#38BDF8");
+
+        const twHtml = bucket.takeaways.length
+          ? `<div class="tpt-takeaways"><div class="tpt-sub-kicker">Key Takeaways</div><ul>${bucket.takeaways
+              .map((tw) => {
+                const text = stripFlowerGlyph(tw.text || "");
+                const searchBlob = `${text} ${slot.name} ${item.title} ${item.citekey}`.toLowerCase();
+                return `<li class="tpt-takeaway-item" data-slot="${escapeHtml(sk)}" data-paper="${escapeHtml(item.paperAnchor)}" data-search="${escapeHtml(searchBlob)}">${escapeHtml(text)}</li>`;
+              })
+              .join("")}</ul></div>`
+          : "";
+
+        const quotesHtml = bucket.quotes
+          .map((h) => {
+            const qText = stripFlowerGlyph(h.text || "");
+            const reason = stripFlowerGlyph(h.reason || "").trim();
+            const pageLabel = String(h.pageLabel || (h.pageIndex != null ? h.pageIndex + 1 : "")).trim();
+            const href = item.resolveLink(h);
+            const searchBlob = `${qText} ${reason} ${pageLabel} ${slot.name} ${item.title} ${item.citekey}`.toLowerCase();
+            return (
+              `<article class="tpt-quote-card" style="border-left-color:${hex};" data-slot="${escapeHtml(sk)}" data-paper="${escapeHtml(item.paperAnchor)}" data-search="${escapeHtml(searchBlob)}">` +
+                `<div class="tpt-quote-meta">` +
+                  `<span class="tpt-quote-slot">${formatBriefDotHTML(hex)} ${escapeHtml(slot.name)}</span>` +
+                  (pageLabel ? `<span class="tpt-page-pill">p. ${escapeHtml(pageLabel)}</span>` : "") +
+                  (href
+                    ? `<a class="tpt-zot-link no-print" href="${escapeHtml(href)}" title="Optional — opens highlight directly in Zotero if installed locally; full quote is displayed verbatim here">Open in Zotero ↗</a>`
+                    : "") +
+                `</div>` +
+                `<blockquote class="tpt-quote-text">“${escapeHtml(qText)}”</blockquote>` +
+                (reason
+                  ? `<div class="tpt-quote-reason"><span class="tpt-ai-tag">[AI]</span> ${escapeHtml(reason)}</div>`
+                  : "") +
+              `</article>`
+            );
+          })
+          .join("");
+
+        drawers.push(
+          `<details class="tpt-drawer" open data-slot="${escapeHtml(sk)}" data-paper="${escapeHtml(item.paperAnchor)}">` +
+            `<summary class="tpt-drawer-head">` +
+              `<span class="tpt-drawer-title">${formatBriefDotHTML(hex)} <strong>${escapeHtml(slot.name)}</strong>${slot.label ? ` <span class="tpt-drawer-sub">— ${escapeHtml(slot.label)}</span>` : ""}</span>` +
+              `<span class="tpt-drawer-count" data-base-count="${bucket.quotes.length}">${bucket.quotes.length} passage${bucket.quotes.length === 1 ? "" : "s"}</span>` +
+            `</summary>` +
+            `<div class="tpt-drawer-body">${twHtml}<div class="tpt-quote-grid">${quotesHtml}</div></div>` +
+          `</details>`
+        );
+      }
+      return drawers.join("");
+    };
+
+    const slotPillsHtml = [
+      `<button type="button" class="tpt-slot-pill is-active" data-slot="all" aria-pressed="true"><span class="tpt-dot" style="color:var(--accent);" aria-hidden="true">●</span> All <span class="tpt-pill-count">${totalHighlights}</span></button>`,
+      ...activeSlots
+        .filter((s) => Number(aggSlotCounts[s.num] || 0) > 0)
+        .map((s) => {
+          const cnt = Number(aggSlotCounts[s.num] || 0);
+          return `<button type="button" class="tpt-slot-pill" data-slot="${escapeHtml(s.num)}" style="--pill-hex:${s.hex};" aria-pressed="false" title="${escapeHtml(s.label || s.name)}">${formatBriefDotHTML(s.hex)} ${escapeHtml(s.name)} <span class="tpt-pill-count">${cnt}</span></button>`;
+        }),
+    ].join("");
+
+    let objectiveBriefsHtml = "";
+    if (includeObjectiveBriefs && activeProfiles.length) {
+      const cards = activeProfiles
+        .map((p) => {
+          const pHex = validHex(p.color, DEFAULT_OBJECTIVE_COLOR);
+          const lenses = (Array.isArray(p.lensEntries) && p.lensEntries.length
+            ? p.lensEntries
+            : (Array.isArray(p.lenses) ? p.lenses : []).map((name) => ({ name, description: "" }))
+          )
+            .map(
+              (l) =>
+                `<li><strong>${escapeHtml(stripFlowerGlyph(l.name))}</strong>${l.description ? `: ${escapeHtml(stripFlowerGlyph(l.description))}` : ""}</li>`
+            )
+            .join("");
+          return (
+            `<div class="tpt-obj-card" style="border-left-color:${pHex};">` +
+              `<div class="tpt-obj-card-title">${formatBriefDotHTML(pHex)} ${escapeHtml(stripFlowerGlyph(p.name || "Research Objective"))}</div>` +
+              (p.objective ? `<p class="tpt-obj-goal">${escapeHtml(stripFlowerGlyph(p.objective))}</p>` : "") +
+              (p.contextBrief ? `<p class="tpt-obj-brief">${escapeHtml(stripFlowerGlyph(p.contextBrief))}</p>` : "") +
+              (lenses ? `<ul class="tpt-lens-list">${lenses}</ul>` : "") +
+            `</div>`
+          );
+        })
+        .join("");
+      objectiveBriefsHtml =
+        `<section class="tpt-section" id="sec-objectives">` +
+          `<h2 class="tpt-sec-title">Research Objectives &amp; Analytical Lenses</h2>` +
+          `<div class="tpt-obj-grid">${cards}</div>` +
+        `</section>`;
+    }
+
+    let batchExecHtml = "";
+    if (isBatch) {
+      const healthyCount = doneItems.filter((it) => !it.audit || it.audit.ok === true || it.audit.status === "healthy").length;
+      const kpis = [
+        { label: "Sources Identified", val: prismaStats.identified, accent: "#38BDF8" },
+        { label: "Screened / Triaged", val: prismaStats.screened, accent: "#22C55E" },
+        { label: "Verified Passages", val: totalHighlights, accent: "#FFD400" },
+        { label: "Tier 1 Full Read", val: prismaStats.tier1, accent: "#E8590C" },
+        { label: "Tier 2 Skim", val: prismaStats.tier2, accent: "#F59F00" },
+        { label: "Tier 3 Parked", val: prismaStats.tier3, accent: "#64748B" },
+        { label: "Self-Audit Healthy", val: `${healthyCount}/${doneItems.length}`, accent: "#10B981" },
+      ]
+        .map(
+          (k) =>
+            `<div class="tpt-kpi"><div class="tpt-kpi-val" style="color:${k.accent};">${escapeHtml(String(k.val))}</div><div class="tpt-kpi-lbl">${escapeHtml(k.label)}</div></div>`
+        )
+        .join("");
+
+      const tableRows = items
+        .map((it) => {
+          const searchBlob = `${it.title} ${it.citekey} ${it.year} ${it.thesis} ${it.tier ? it.tier.label : ""}`.toLowerCase();
+          return (
+            `<tr class="tpt-batch-row" data-paper="${escapeHtml(it.paperAnchor)}" data-search="${escapeHtml(searchBlob)}">` +
+              `<td><a class="tpt-paper-jump" href="#${escapeHtml(it.paperAnchor)}">${escapeHtml(it.title)}</a>` +
+                `<div class="tpt-row-meta">@${escapeHtml(it.citekey)}${it.year ? ` · ${escapeHtml(it.year)}` : ""}${it.pagesScanned ? ` · ${it.pagesScanned} pp` : ""}</div></td>` +
+              `<td>${renderTierPillHTML(it.tier) || `<span class="tpt-muted-sm">—</span>`}</td>` +
+              `<td class="tpt-num">${it.verified}</td>` +
+              `<td class="tpt-spark-cell">${renderSparkbarHTML(it.bySlot, activeSlots)}</td>` +
+              `<td>${renderAuditPillHTML(it.audit, it.status, it.error)}</td>` +
+            `</tr>`
+          );
+        })
+        .join("");
+
+      batchExecHtml =
+        `<section class="tpt-section" id="sec-executive">` +
+          `<h2 class="tpt-sec-title">Executive Batch Screening Summary</h2>` +
+          `<div class="tpt-kpi-grid">${kpis}</div>` +
+          `<div class="tpt-table-wrap">` +
+            `<table class="tpt-exec-table">` +
+              `<thead><tr><th>Source</th><th>PRISMA Tier</th><th class="tpt-num">Passages</th><th>Taxonomy Distribution</th><th>Self-Audit Health</th></tr></thead>` +
+              `<tbody>${tableRows}</tbody>` +
+            `</table>` +
+          `</div>` +
+          (prismaSvg
+            ? `<details class="tpt-drawer tpt-svg-drawer" open><summary class="tpt-drawer-head"><span class="tpt-drawer-title">PRISMA Screening Flow Diagram</span><span class="tpt-drawer-count">${prismaStats.included}/${prismaStats.screened} included</span></summary><div class="tpt-prisma-box">${prismaSvg}</div></details>`
+            : "") +
+        `</section>`;
+    }
+
+    const visualMapHtml = primarySvg
+      ? `<section class="tpt-section" id="sec-visual">` +
+          `<div class="tpt-sec-head">` +
+            `<h2 class="tpt-sec-title">Visual Synthesis Map</h2>` +
+            `<div class="tpt-zoom-bar no-print" role="toolbar" aria-label="SVG zoom controls">` +
+              `<button type="button" class="tpt-btn" data-zoom="out" title="Zoom out">−</button>` +
+              `<span class="tpt-zoom-readout" id="tpt-zoom-pct">100%</span>` +
+              `<button type="button" class="tpt-btn" data-zoom="in" title="Zoom in">+</button>` +
+              `<button type="button" class="tpt-btn" data-zoom="reset" title="Fit to width">Fit</button>` +
+            `</div>` +
+          `</div>` +
+          `<div class="tpt-svg-viewport" id="tpt-svg-viewport" tabindex="0" aria-label="Zoomable vector visual book">` +
+            `<div class="tpt-svg-stage" id="tpt-svg-stage">${primarySvg}</div>` +
+          `</div>` +
+        `</section>`
+      : "";
+
+    const paperSelectHtml =
+      isBatch && doneItems.length > 1
+        ? `<select id="tpt-paper-filter" class="tpt-select" aria-label="Filter by paper">` +
+            `<option value="all">All Papers (${doneItems.length})</option>` +
+            doneItems
+              .map((it) => `<option value="${escapeHtml(it.paperAnchor)}">${escapeHtml(it.title.slice(0, 72))}</option>`)
+              .join("") +
+          `</select>`
+        : "";
+
+    const papersHtml = doneItems
+      .map((it) => {
+        const singleHeader = isBatch
+          ? `<div class="tpt-paper-head">` +
+              `<div><h3 class="tpt-paper-title">${escapeHtml(it.title)}</h3>` +
+                `<div class="tpt-paper-sub">@${escapeHtml(it.citekey)}${it.year ? ` (${escapeHtml(it.year)})` : ""}${it.citation ? ` · ${escapeHtml(it.citation)}` : ""}</div>` +
+              `</div>` +
+              `<div class="tpt-badge-group">${renderTierPillHTML(it.tier)}${renderAuditPillHTML(it.audit, it.status, it.error)}</div>` +
+            `</div>`
+          : "";
+        const thesisHtml = it.thesis
+          ? `<div class="tpt-thesis-card"><div class="tpt-sub-kicker">Core Thesis</div><p>${escapeHtml(it.thesis)}</p></div>`
+          : "";
+        const perPaperSvgHtml =
+          isBatch && it.visualBookSvg
+            ? `<details class="tpt-drawer tpt-svg-drawer"><summary class="tpt-drawer-head"><span class="tpt-drawer-title">Visual Book Map — ${escapeHtml(it.title)}</span><span class="tpt-drawer-count">Vector SVG</span></summary><div class="tpt-prisma-box">${it.visualBookSvg}</div></details>`
+            : "";
+        return (
+          `<section class="tpt-paper-section" id="${escapeHtml(it.paperAnchor)}" data-paper="${escapeHtml(it.paperAnchor)}">` +
+            singleHeader +
+            thesisHtml +
+            renderObjectiveConnectionsHTML(it) +
+            perPaperSvgHtml +
+            renderPaperQuoteDrawersHTML(it) +
+          `</section>`
+        );
+      })
+      .join("");
+
+    const topBadgesHtml = !isBatch && items[0]
+      ? `<div class="tpt-badge-group">` +
+          renderTierPillHTML(items[0].tier) +
+          renderAuditPillHTML(items[0].audit, items[0].status, items[0].error) +
+          `<span class="tpt-badge tpt-badge-muted">${items[0].verified} verified · ${items[0].pagesScanned || 0} pp</span>` +
+        `</div>`
+      : `<div class="tpt-badge-group">` +
+          `<span class="tpt-badge tpt-badge-muted">${doneItems.length} source${doneItems.length === 1 ? "" : "s"} · ${totalHighlights} passages</span>` +
+        `</div>`;
+
+    const colorKeyHtml = includeColorKey
+      ? `<section class="tpt-section tpt-key-section" id="sec-key">` +
+          `<h2 class="tpt-sec-title">Color Taxonomy Codebook</h2>` +
+          `<div class="tpt-key-grid">` +
+            activeSlots
+              .map(
+                (s) =>
+                  `<div class="tpt-key-item">${formatBriefDotHTML(s.hex)} <div><strong>${escapeHtml(s.name)}</strong>${s.label ? `<div class="tpt-muted-sm">${escapeHtml(s.label)}</div>` : ""}</div></div>`
+              )
+              .join("") +
+          `</div>` +
+        `</section>`
+      : "";
+
+    const css = [
+      `:root,[data-theme="dark"]{color-scheme:dark;--bg-page:#05070a;--bg-surface:#0b0e14;--bg-card:#10141c;--bg-elev:#151b26;--bg-input:#0d1118;--text-primary:#eef2f7;--text-prose:#c2c7d0;--text-muted:#8b95a5;--border:#1e2636;--border-strong:#2c374d;--accent:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--err:#ef4444;}`,
+      `[data-theme="light"]{color-scheme:light;--bg-page:#f6f8fb;--bg-surface:#ffffff;--bg-card:#ffffff;--bg-elev:#f1f5f9;--bg-input:#ffffff;--text-primary:#0f172a;--text-prose:#334155;--text-muted:#64748b;--border:#e2e8f0;--border-strong:#cbd5e1;--accent:#0284c7;--ok:#15803d;--warn:#b45309;--err:#b91c1c;}`,
+      `*,*::before,*::after{box-sizing:border-box;}`,
+      `html,body{margin:0;padding:0;background:var(--bg-page);color:var(--text-prose);font-family:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;line-height:1.58;-webkit-font-smoothing:antialiased;}`,
+      `a{color:var(--accent);text-decoration:none;}a:hover{text-decoration:underline;}`,
+      `.tpt-topbar{position:sticky;top:0;z-index:20;background:var(--bg-surface);border-bottom:1px solid var(--border);backdrop-filter:blur(10px);}`,
+      `.tpt-topbar-inner{max-width:1180px;margin:0 auto;padding:14px 22px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;}`,
+      `.tpt-title-block h1{margin:0;font-size:1.28rem;font-weight:700;color:var(--text-primary);letter-spacing:-0.01em;}`,
+      `.tpt-subtitle{font-size:0.84rem;color:var(--text-muted);margin-top:3px;}`,
+      `.tpt-top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}`,
+      `.tpt-btn{appearance:none;background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border-strong);border-radius:8px;padding:6px 11px;font-size:0.82rem;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s;}`,
+      `.tpt-btn:hover{background:var(--bg-elev);border-color:var(--accent);}`,
+      `.tpt-main{max-width:1180px;margin:0 auto;padding:22px 22px 56px;display:flex;flex-direction:column;gap:22px;}`,
+      `.tpt-section{background:var(--bg-surface);border:1px solid var(--border);border-radius:14px;padding:18px 20px;}`,
+      `.tpt-sec-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;}`,
+      `.tpt-sec-title{margin:0 0 12px;font-size:1.02rem;font-weight:700;color:var(--text-primary);letter-spacing:-0.01em;}`,
+      `.tpt-sec-head .tpt-sec-title{margin-bottom:0;}`,
+      `.tpt-badge-group{display:flex;flex-wrap:wrap;gap:6px;align-items:center;}`,
+      `.tpt-badge{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:0.76rem;font-weight:600;border:1px solid var(--border-strong);background:var(--bg-card);color:var(--text-primary);}`,
+      `.tpt-badge-ok{border-color:rgba(34,197,94,.45);color:var(--ok);}`,
+      `.tpt-badge-warn{border-color:rgba(245,158,11,.5);color:var(--warn);}`,
+      `.tpt-badge-err{border-color:rgba(239,68,68,.5);color:var(--err);}`,
+      `.tpt-badge-muted{color:var(--text-muted);}`,
+      `.tpt-dot{display:inline-block;font-size:0.95em;line-height:1;vertical-align:baseline;}`,
+      `.tpt-dot-light{text-shadow:0 0 1px #475569,0 0 2px #475569;}`,
+      `.tpt-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:16px;}`,
+      `.tpt-kpi{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:12px 14px;}`,
+      `.tpt-kpi-val{font-size:1.45rem;font-weight:700;line-height:1.15;font-variant-numeric:tabular-nums;}`,
+      `.tpt-kpi-lbl{font-size:0.75rem;color:var(--text-muted);margin-top:4px;}`,
+      `.tpt-table-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:10px;margin-bottom:14px;}`,
+      `.tpt-exec-table{width:100%;border-collapse:collapse;font-size:0.86rem;}`,
+      `.tpt-exec-table th,.tpt-exec-table td{padding:10px 12px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle;}`,
+      `.tpt-exec-table th{background:var(--bg-card);color:var(--text-muted);font-size:0.75rem;text-transform:uppercase;letter-spacing:0.04em;}`,
+      `.tpt-exec-table tr:last-child td{border-bottom:none;}`,
+      `.tpt-exec-table tr.is-hidden{display:none;}`,
+      `.tpt-num{text-align:right;font-variant-numeric:tabular-nums;font-weight:600;}`,
+      `.tpt-paper-jump{color:var(--text-primary);font-weight:600;}`,
+      `.tpt-row-meta{font-size:0.76rem;color:var(--text-muted);margin-top:2px;}`,
+      `.tpt-spark-cell{min-width:130px;}`,
+      `.tpt-spark{display:flex;height:9px;border-radius:999px;overflow:hidden;background:var(--bg-elev);border:1px solid var(--border);}`,
+      `.tpt-spark-seg{display:block;height:100%;}`,
+      `.tpt-zoom-bar{display:inline-flex;align-items:center;gap:6px;}`,
+      `.tpt-zoom-readout{font-size:0.8rem;color:var(--text-muted);min-width:44px;text-align:center;font-variant-numeric:tabular-nums;}`,
+      `.tpt-svg-viewport{overflow:auto;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;padding:12px;max-height:72vh;cursor:grab;}`,
+      `.tpt-svg-viewport:active{cursor:grabbing;}`,
+      `.tpt-svg-stage{transform-origin:0 0;transition:transform .08s ease-out;display:inline-block;min-width:100%;}`,
+      `.tpt-svg-stage svg,.tpt-prisma-box svg{max-width:100%;height:auto;display:block;margin:0 auto;}`,
+      `.tpt-prisma-box{padding:12px;overflow-x:auto;}`,
+      `.tpt-toolbar{background:var(--bg-surface);border:1px solid var(--border);border-radius:14px;padding:14px 18px;display:flex;flex-direction:column;gap:12px;}`,
+      `.tpt-filter-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;}`,
+      `.tpt-search-wrap{display:flex;align-items:center;gap:8px;flex:1 1 280px;}`,
+      `.tpt-search{width:100%;background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-strong);border-radius:8px;padding:8px 12px;font-size:0.88rem;}`,
+      `.tpt-search:focus{outline:2px solid var(--accent);outline-offset:1px;}`,
+      `.tpt-select{background:var(--bg-input);color:var(--text-primary);border:1px solid var(--border-strong);border-radius:8px;padding:8px 10px;font-size:0.84rem;max-width:280px;}`,
+      `.tpt-pills{display:flex;flex-wrap:wrap;gap:7px;}`,
+      `.tpt-slot-pill{appearance:none;display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:var(--bg-card);color:var(--text-prose);border:1px solid var(--border-strong);font-size:0.8rem;font-weight:600;cursor:pointer;transition:all .15s;}`,
+      `.tpt-slot-pill:hover{background:var(--bg-elev);}`,
+      `.tpt-slot-pill.is-active{background:var(--bg-elev);color:var(--text-primary);border-color:var(--pill-hex,var(--accent));box-shadow:0 0 0 1px var(--pill-hex,var(--accent));}`,
+      `.tpt-pill-count{font-size:0.74rem;color:var(--text-muted);font-variant-numeric:tabular-nums;}`,
+      `.tpt-match-status{font-size:0.8rem;color:var(--text-muted);}`,
+      `.tpt-obj-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;}`,
+      `.tpt-obj-card{background:var(--bg-card);border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:10px;padding:14px 16px;}`,
+      `.tpt-obj-card-title{font-weight:700;color:var(--text-primary);font-size:0.95rem;margin-bottom:6px;}`,
+      `.tpt-obj-goal{margin:0 0 6px;font-size:0.87rem;color:var(--text-primary);}`,
+      `.tpt-obj-brief{margin:0 0 8px;font-size:0.83rem;color:var(--text-prose);}`,
+      `.tpt-lens-list{margin:0;padding-left:18px;font-size:0.82rem;color:var(--text-prose);}`,
+      `.tpt-lens-list li{margin-bottom:4px;}`,
+      `.tpt-paper-section{background:var(--bg-surface);border:1px solid var(--border);border-radius:14px;padding:18px 20px;display:flex;flex-direction:column;gap:14px;scroll-margin-top:84px;}`,
+      `.tpt-paper-section.is-hidden{display:none;}`,
+      `.tpt-paper-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px;padding-bottom:10px;border-bottom:1px solid var(--border);}`,
+      `.tpt-paper-title{margin:0;font-size:1.08rem;color:var(--text-primary);}`,
+      `.tpt-paper-sub{font-size:0.8rem;color:var(--text-muted);margin-top:2px;}`,
+      `.tpt-thesis-card{background:var(--bg-card);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:10px;padding:12px 15px;}`,
+      `.tpt-thesis-card p{margin:4px 0 0;color:var(--text-primary);font-size:0.93rem;}`,
+      `.tpt-sub-kicker{font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);}`,
+      `.tpt-obj-conn{background:var(--bg-card);border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:10px;padding:12px 15px;}`,
+      `.tpt-obj-conn-head{font-weight:700;color:var(--text-primary);font-size:0.9rem;margin-bottom:8px;display:flex;align-items:center;gap:6px;}`,
+      `.tpt-conn-list{margin:0;padding-left:18px;font-size:0.87rem;display:flex;flex-direction:column;gap:6px;}`,
+      `.tpt-conn-item.is-hidden{display:none;}`,
+      `.tpt-chip-row{display:inline-flex;flex-wrap:wrap;gap:4px;margin-left:4px;}`,
+      `.tpt-page-chip{display:inline-block;padding:1px 6px;border-radius:6px;font-size:0.75rem;background:var(--bg-elev);border:1px solid var(--border-strong);color:var(--accent);font-variant-numeric:tabular-nums;}`,
+      `.tpt-drawer{background:var(--bg-card);border:1px solid var(--border);border-radius:10px;overflow:hidden;}`,
+      `.tpt-drawer.is-hidden{display:none;}`,
+      `.tpt-drawer-head{list-style:none;cursor:pointer;padding:11px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--bg-elev);user-select:none;}`,
+      `.tpt-drawer-head::-webkit-details-marker{display:none;}`,
+      `.tpt-drawer-title{font-size:0.9rem;color:var(--text-primary);display:flex;align-items:center;gap:7px;flex-wrap:wrap;}`,
+      `.tpt-drawer-sub{font-size:0.79rem;color:var(--text-muted);font-weight:400;}`,
+      `.tpt-drawer-count{font-size:0.76rem;color:var(--text-muted);white-space:nowrap;font-variant-numeric:tabular-nums;}`,
+      `.tpt-drawer-body{padding:12px 14px;display:flex;flex-direction:column;gap:10px;}`,
+      `.tpt-takeaways{background:var(--bg-surface);border:1px solid var(--border);border-radius:8px;padding:10px 12px;}`,
+      `.tpt-takeaways ul{margin:6px 0 0;padding-left:18px;font-size:0.86rem;}`,
+      `.tpt-takeaway-item.is-hidden{display:none;}`,
+      `.tpt-quote-grid{display:flex;flex-direction:column;gap:10px;}`,
+      `.tpt-quote-card{background:var(--bg-surface);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:8px;padding:11px 14px;break-inside:avoid;}`,
+      `.tpt-quote-card.is-hidden{display:none;}`,
+      `.tpt-quote-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px;font-size:0.78rem;}`,
+      `.tpt-quote-slot{font-weight:600;color:var(--text-primary);display:inline-flex;align-items:center;gap:5px;}`,
+      `.tpt-page-pill{padding:1px 7px;border-radius:6px;background:var(--bg-elev);border:1px solid var(--border-strong);color:var(--text-primary);font-weight:600;font-variant-numeric:tabular-nums;}`,
+      `.tpt-zot-link{margin-left:auto;font-size:0.76rem;color:var(--accent);font-weight:600;}`,
+      `.tpt-quote-text{margin:0;padding:0;font-size:0.9rem;color:var(--text-prose);}`,
+      `.tpt-quote-reason{margin-top:7px;font-size:0.81rem;color:var(--text-muted);}`,
+      `.tpt-ai-tag{font-weight:700;color:var(--accent);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:0.75rem;}`,
+      `.tpt-key-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;}`,
+      `.tpt-key-item{display:flex;align-items:flex-start;gap:8px;background:var(--bg-card);border:1px solid var(--border);border-radius:8px;padding:9px 11px;font-size:0.83rem;}`,
+      `.tpt-muted-sm{font-size:0.8rem;color:var(--text-muted);}`,
+      `.tpt-footer{text-align:center;font-size:0.78rem;color:var(--text-muted);padding-top:12px;border-top:1px solid var(--border);}`,
+      `@media print{`,
+      `  :root,[data-theme="dark"],[data-theme="light"]{color-scheme:light;--bg-page:#ffffff;--bg-surface:#ffffff;--bg-card:#ffffff;--bg-elev:#f8fafc;--text-primary:#111827;--text-prose:#1f2937;--text-muted:#4b5563;--border:#d1d5db;--border-strong:#9ca3af;--accent:#0369a1;}`,
+      `  html,body{background:#ffffff;color:#1f2937;print-color-adjust:exact;-webkit-print-color-adjust:exact;}`,
+      `  .no-print{display:none;}`,
+      `  .tpt-topbar{position:static;border-bottom:2px solid #d1d5db;}`,
+      `  .tpt-main{max-width:none;padding:12px 0;}`,
+      `  .tpt-section,.tpt-paper-section,.tpt-drawer,.tpt-quote-card{break-inside:avoid;}`,
+      `  .tpt-svg-viewport{max-height:none;overflow:visible;border:none;padding:0;}`,
+      `  .tpt-svg-stage{transform:none;}`,
+      `}`,
+    ].join("\n");
+
+    const script = `(function(){
+  var root = document.documentElement;
+  var themeBtn = document.getElementById("tpt-theme-btn");
+  function applyTheme(t) {
+    var mode = t === "light" ? "light" : "dark";
+    root.setAttribute("data-theme", mode);
+    root.style.colorScheme = mode;
+    root.style.background = mode === "light" ? "#f6f8fb" : "#05070a";
+    if (themeBtn) themeBtn.textContent = mode === "dark" ? "☀️ Light" : "🌙 Dark";
+  }
+  if (themeBtn) {
+    themeBtn.addEventListener("click", function () {
+      var cur = root.getAttribute("data-theme") || "dark";
+      applyTheme(cur === "dark" ? "light" : "dark");
+    });
+  }
+  var printBtn = document.getElementById("tpt-print-btn");
+  if (printBtn) {
+    printBtn.addEventListener("click", function () { window.print(); });
+  }
+
+  var activeSlot = "all";
+  var searchEl = document.getElementById("tpt-search");
+  var paperEl = document.getElementById("tpt-paper-filter");
+  var matchEl = document.getElementById("tpt-match-status");
+  var pills = Array.prototype.slice.call(document.querySelectorAll(".tpt-slot-pill"));
+  var quotes = Array.prototype.slice.call(document.querySelectorAll(".tpt-quote-card"));
+  var takeaways = Array.prototype.slice.call(document.querySelectorAll(".tpt-takeaway-item"));
+  var drawers = Array.prototype.slice.call(document.querySelectorAll(".tpt-drawer[data-slot]"));
+  var papers = Array.prototype.slice.call(document.querySelectorAll(".tpt-paper-section"));
+  var batchRows = Array.prototype.slice.call(document.querySelectorAll(".tpt-batch-row"));
+
+  function applyFilters() {
+    var q = (searchEl && searchEl.value ? searchEl.value : "").trim().toLowerCase();
+    var pFilter = paperEl ? paperEl.value : "all";
+    var visibleQuotes = 0;
+
+    for (var i = 0; i < quotes.length; i++) {
+      var el = quotes[i];
+      var slotOk = activeSlot === "all" || el.getAttribute("data-slot") === activeSlot;
+      var paperOk = pFilter === "all" || el.getAttribute("data-paper") === pFilter;
+      var textOk = !q || (el.getAttribute("data-search") || "").indexOf(q) !== -1;
+      var show = slotOk && paperOk && textOk;
+      el.classList.toggle("is-hidden", !show);
+      if (show) visibleQuotes++;
+    }
+    for (var t = 0; t < takeaways.length; t++) {
+      var tw = takeaways[t];
+      var twSlotOk = activeSlot === "all" || tw.getAttribute("data-slot") === activeSlot;
+      var twPaperOk = pFilter === "all" || tw.getAttribute("data-paper") === pFilter;
+      var twTextOk = !q || (tw.getAttribute("data-search") || "").indexOf(q) !== -1;
+      tw.classList.toggle("is-hidden", !(twSlotOk && twPaperOk && twTextOk));
+    }
+    for (var d = 0; d < drawers.length; d++) {
+      var dr = drawers[d];
+      var drSlotOk = activeSlot === "all" || dr.getAttribute("data-slot") === activeSlot;
+      var drPaperOk = pFilter === "all" || dr.getAttribute("data-paper") === pFilter;
+      var visInDr = dr.querySelectorAll(".tpt-quote-card:not(.is-hidden)").length;
+      var visTwInDr = dr.querySelectorAll(".tpt-takeaway-item:not(.is-hidden)").length;
+      var showDr = drSlotOk && drPaperOk && (visInDr > 0 || visTwInDr > 0);
+      dr.classList.toggle("is-hidden", !showDr);
+      var cntEl = dr.querySelector(".tpt-drawer-count");
+      if (cntEl) cntEl.textContent = visInDr + " passage" + (visInDr === 1 ? "" : "s");
+    }
+    for (var p = 0; p < papers.length; p++) {
+      var sec = papers[p];
+      var pid = sec.getAttribute("data-paper");
+      var hideSec = pFilter !== "all" && pid !== pFilter;
+      sec.classList.toggle("is-hidden", hideSec);
+    }
+    for (var r = 0; r < batchRows.length; r++) {
+      var row = batchRows[r];
+      var rPaperOk = pFilter === "all" || row.getAttribute("data-paper") === pFilter;
+      var rTextOk = !q || (row.getAttribute("data-search") || "").indexOf(q) !== -1;
+      row.classList.toggle("is-hidden", !(rPaperOk && rTextOk));
+    }
+    if (matchEl) {
+      matchEl.textContent = "Showing " + visibleQuotes + " of " + quotes.length + " verified passage" + (quotes.length === 1 ? "" : "s");
+    }
+  }
+
+  pills.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var val = btn.getAttribute("data-slot") || "all";
+      activeSlot = activeSlot === val && val !== "all" ? "all" : val;
+      pills.forEach(function (b) {
+        var isOn = (b.getAttribute("data-slot") || "all") === activeSlot;
+        b.classList.toggle("is-active", isOn);
+        b.setAttribute("aria-pressed", String(isOn));
+      });
+      applyFilters();
+    });
+  });
+  if (searchEl) {
+    searchEl.addEventListener("input", applyFilters);
+    searchEl.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") { searchEl.value = ""; applyFilters(); }
+    });
+  }
+  if (paperEl) paperEl.addEventListener("change", applyFilters);
+
+  var expBtn = document.getElementById("tpt-expand-all");
+  var colBtn = document.getElementById("tpt-collapse-all");
+  if (expBtn) expBtn.addEventListener("click", function () {
+    document.querySelectorAll(".tpt-drawer").forEach(function (d) { d.open = true; });
+  });
+  if (colBtn) colBtn.addEventListener("click", function () {
+    document.querySelectorAll(".tpt-drawer").forEach(function (d) { d.open = false; });
+  });
+
+  var vp = document.getElementById("tpt-svg-viewport");
+  var stage = document.getElementById("tpt-svg-stage");
+  var pctEl = document.getElementById("tpt-zoom-pct");
+  var scale = 1;
+  function setZoom(next) {
+    scale = Math.max(0.4, Math.min(3.5, Math.round(next * 100) / 100));
+    if (stage) stage.style.transform = "scale(" + scale + ")";
+    if (pctEl) pctEl.textContent = Math.round(scale * 100) + "%";
+  }
+  document.querySelectorAll("[data-zoom]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var act = b.getAttribute("data-zoom");
+      if (act === "in") setZoom(scale + 0.2);
+      else if (act === "out") setZoom(scale - 0.2);
+      else setZoom(1);
+    });
+  });
+  if (vp) {
+    vp.addEventListener("wheel", function (ev) {
+      if (ev.ctrlKey || ev.metaKey) {
+        ev.preventDefault();
+        setZoom(scale + (ev.deltaY < 0 ? 0.15 : -0.15));
+      }
+    }, { passive: false });
+    var dragging = false, sx = 0, sy = 0, sl = 0, st = 0;
+    vp.addEventListener("mousedown", function (ev) {
+      if (ev.button !== 0) return;
+      dragging = true;
+      sx = ev.clientX; sy = ev.clientY;
+      sl = vp.scrollLeft; st = vp.scrollTop;
+    });
+    window.addEventListener("mousemove", function (ev) {
+      if (!dragging) return;
+      vp.scrollLeft = sl - (ev.clientX - sx);
+      vp.scrollTop = st - (ev.clientY - sy);
+    });
+    window.addEventListener("mouseup", function () { dragging = false; });
+  }
+  applyFilters();
+})();`;
+
+    const html = [
+      `<!DOCTYPE html>`,
+      `<html lang="en" data-theme="dark" style="color-scheme:dark;background:#05070a;">`,
+      `<head>`,
+      `<meta charset="utf-8">`,
+      `<meta name="viewport" content="width=device-width,initial-scale=1">`,
+      `<meta name="color-scheme" content="dark light">`,
+      `<title>${escapeHtml(briefTitle)}</title>`,
+      `<style>${css}</style>`,
+      `</head>`,
+      `<body>`,
+      `<header class="tpt-topbar">`,
+      `  <div class="tpt-topbar-inner">`,
+      `    <div class="tpt-title-block">`,
+      `      <h1>${escapeHtml(briefTitle)}</h1>`,
+      `      <div class="tpt-subtitle">${escapeHtml(briefSubtitle)}</div>`,
+      `    </div>`,
+      `    <div class="tpt-top-actions">`,
+      `      ${topBadgesHtml}`,
+      `      <button type="button" class="tpt-btn no-print" id="tpt-print-btn" title="Print or save as crisp light-paper PDF">🖨️ Print / PDF</button>`,
+      `      <button type="button" class="tpt-btn no-print" id="tpt-theme-btn" title="Switch between OLED Dark and Light Paper themes">☀️ Light</button>`,
+      `    </div>`,
+      `  </div>`,
+      `</header>`,
+      `<main class="tpt-main">`,
+      batchExecHtml,
+      visualMapHtml,
+      objectiveBriefsHtml,
+      `<section class="tpt-toolbar no-print" aria-label="Evidence filters">`,
+      `  <div class="tpt-filter-row">`,
+      `    <div class="tpt-search-wrap">`,
+      `      <input type="search" id="tpt-search" class="tpt-search" placeholder="Search verbatim quotes, rationales, pages, or concepts…" aria-label="Search verbatim quotes">`,
+      `      ${paperSelectHtml}`,
+      `    </div>`,
+      `    <div class="tpt-top-actions">`,
+      `      <button type="button" class="tpt-btn" id="tpt-expand-all">Expand All</button>`,
+      `      <button type="button" class="tpt-btn" id="tpt-collapse-all">Collapse All</button>`,
+      `    </div>`,
+      `  </div>`,
+      `  <div class="tpt-pills" role="group" aria-label="Filter by taxonomy category">${slotPillsHtml}</div>`,
+      `  <div class="tpt-match-status" id="tpt-match-status">Showing ${totalHighlights} of ${totalHighlights} verified passage${totalHighlights === 1 ? "" : "s"}</div>`,
+      `</section>`,
+      papersHtml,
+      colorKeyHtml,
+      `<footer class="tpt-footer">100% offline self-contained research brief · Generated by Taxonomy PDF Triage (${escapeHtml(dateISO)}) · Every passage verified verbatim against source text layers.</footer>`,
+      `</main>`,
+      `<script>${script}</script>`,
+      `</body>`,
+      `</html>`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    return stripFlowerGlyph(html);
+  }
+
+  // ── Wave 4A Output #6: Verbatim-Grounded Defense / Qualifying Exam / Viva Prep Q&A Deck ──
+
+  const DEFENSE_QA_ARCHETYPES = {
+    operationalization: {
+      id: "operationalization",
+      label: "Operationalization & Construct",
+      shortLabel: "Operationalization",
+      tag: "operationalization",
+      defaultSlots: ["5"],
+      promptHint: "How did the author define, conceptualize, or operationalize a key construct or variable?",
+    },
+    methodology: {
+      id: "methodology",
+      label: "Methodological Scrutiny",
+      shortLabel: "Methodology",
+      tag: "methodology",
+      defaultSlots: ["6", "2"],
+      promptHint: "What research design choice, sampling boundary, ethical tension, or limitation constrains the claim?",
+    },
+    finding: {
+      id: "finding",
+      label: "Empirical Finding & Evidence",
+      shortLabel: "Finding",
+      tag: "finding",
+      defaultSlots: ["4"],
+      promptHint: "What core empirical finding, effect, or evidence did the author report on the cited page?",
+    },
+    gap_defense: {
+      id: "gap_defense",
+      label: "Knowledge Gap & Committee Defense",
+      shortLabel: "Gap & Defense",
+      tag: "gap-defense",
+      defaultSlots: ["7"],
+      promptHint: "What open knowledge gap remains for our study, and how might an exam committee probe or challenge it?",
+    },
+  };
+
+  function normalizeDefenseArchetype(raw, slotNum = "") {
+    const k = String(raw || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    if (DEFENSE_QA_ARCHETYPES[k]) return DEFENSE_QA_ARCHETYPES[k];
+    if (/operat|construct|defin|concept|framework|theor/.test(k)) return DEFENSE_QA_ARCHETYPES.operationalization;
+    if (/method|scrutin|design|limit|ethic|tension|sample/.test(k)) return DEFENSE_QA_ARCHETYPES.methodology;
+    if (/find|empir|result|evid|outcome/.test(k)) return DEFENSE_QA_ARCHETYPES.finding;
+    if (/gap|defen|viva|committee|future|matter|lens/.test(k)) return DEFENSE_QA_ARCHETYPES.gap_defense;
+    const sn = String(slotNum || "");
+    if (sn === "5") return DEFENSE_QA_ARCHETYPES.operationalization;
+    if (sn === "6" || sn === "2") return DEFENSE_QA_ARCHETYPES.methodology;
+    if (sn === "4") return DEFENSE_QA_ARCHETYPES.finding;
+    if (sn === "7") return DEFENSE_QA_ARCHETYPES.gap_defense;
+    return DEFENSE_QA_ARCHETYPES.finding;
+  }
+
+  function sanitizeAnkiTagToken(str) {
+    return String(str || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "")
+      .slice(0, 36) || "slot";
+  }
+
+  function tsvEscapeField(val) {
+    return stripFlowerGlyph(String(val == null ? "" : val))
+      .replace(/\r\n/g, "\n")
+      .replace(/\r/g, "")
+      .replace(/\t+/g, " ")
+      .replace(/\n/g, "<br>")
+      .trim();
+  }
+
+  function formatSourceAuthorYear(item = {}) {
+    const ck = deriveCitekeyFromItem(item);
+    const yr = deriveYearFromItem(item);
+    const cit = stripFlowerGlyph(item.citation || "").trim();
+    if (cit && cit.length <= 42) return cit;
+    if (ck && ck !== "source") {
+      return yr && !ck.includes(yr) ? `@${ck} (${yr})` : `@${ck}`;
+    }
+    const t = stripFlowerGlyph(item.title || "Source").trim();
+    const shortT = t.length > 44 ? t.slice(0, 41).trimEnd() + "…" : t;
+    return yr ? `${shortT} (${yr})` : shortT;
+  }
+
+  function extractClozePromptCue(text, reason = "") {
+    const cleanReason = stripFlowerGlyph(reason || "").replace(/^\[AI\]\s*/i, "").trim();
+    const cleanText = stripFlowerGlyph(text || "").replace(/\s+/g, " ").trim();
+    if (cleanReason && cleanReason.length >= 12 && cleanReason.length <= 120) {
+      return cleanReason.replace(/[.?!]+$/, "");
+    }
+    // Pick a salient clause or noun phrase from the verbatim quote
+    const firstSentence = cleanText.split(/(?<=[.!?])\s+/)[0] || cleanText;
+    if (firstSentence.length <= 110) return firstSentence.replace(/[.?!]+$/, "");
+    return firstSentence.slice(0, 100).replace(/\s+\S*$/, "").trim() + "…";
+  }
+
+  function buildClozeSnippet(quote) {
+    const clean = stripFlowerGlyph(quote || "").replace(/\s+/g, " ").trim();
+    if (!clean) return { clozeText: "", clozeTerm: "" };
+    // Prefer a quantitative stat or quoted/capitalized multi-word phrase, else a mid-sentence 2-4 word span
+    const statM = /\b(\d+(?:\.\d+)?\s*(?:%|°C|ms|pp|times|fold|SD|CI|p\s*[<>=]\s*0?\.\d+|N\s*=\s*\d+))\b/i.exec(clean);
+    if (statM && statM[1]) {
+      return {
+        clozeTerm: statM[1],
+        clozeText: clean.replace(statM[1], `==${statM[1]}==`),
+      };
+    }
+    const words = clean.split(" ");
+    if (words.length >= 8) {
+      const startIdx = Math.min(words.length - 4, Math.max(2, Math.floor(words.length * 0.35)));
+      const span = words.slice(startIdx, startIdx + 3).join(" ").replace(/^[,;:"'()]+|[,;:"'().!?]+$/g, "");
+      if (span.length >= 6) {
+        return {
+          clozeTerm: span,
+          clozeText: clean.replace(span, `==${span}==`),
+        };
+      }
+    }
+    return { clozeTerm: "", clozeText: clean };
+  }
+
+  function buildDefenseQAPrompt({
+    title = "Untitled",
+    citation = "",
+    citekey = "",
+    year = "",
+    plan = null,
+    highlights = null,
+    takeaways = null,
+    synthesis = null,
+    taxonomy = null,
+    activeProfiles = [],
+    maxCards = 8,
+  } = {}) {
+    const tax = taxonomy || resolveTaxonomy();
+    const slots = (tax && Array.isArray(tax.slots) ? tax.slots : DEFAULT_SLOTS);
+    const slotByNum = new Map(slots.map((s) => [String(s.num), s]));
+    const hlList = (Array.isArray(highlights) ? highlights : Array.isArray(plan && plan.highlights) ? plan.highlights : [])
+      .filter((h) => h && h.id && String(h.text || "").trim() && String(h.pageLabel || "").trim());
+    const twList = Array.isArray(takeaways) ? takeaways : Array.isArray(plan && plan.takeaways) ? plan.takeaways : [];
+    const connList =
+      (Array.isArray(synthesis && synthesis.projectConnectionsList) && synthesis.projectConnectionsList.length
+        ? synthesis.projectConnectionsList
+        : Array.isArray(plan && plan.projectConnectionsList) && plan.projectConnectionsList.length
+        ? plan.projectConnectionsList
+        : synthesis && synthesis.projectConnections
+        ? [synthesis.projectConnections]
+        : plan && plan.projectConnections
+        ? [plan.projectConnections]
+        : []);
+    const profiles = normalizeResearchProfiles(activeProfiles || []);
+
+    const sourceLabel = formatSourceAuthorYear({ title, citation, citekey, year });
+    const evidenceLines = hlList.slice(0, 60).map((h) => {
+      const s = slotByNum.get(String(h.slot));
+      const sName = s ? stripFlowerGlyph(s.name) : `Slot ${h.slot}`;
+      const rBit = h.reason ? ` | Note: ${stripFlowerGlyph(h.reason).slice(0, 140)}` : "";
+      return `- [${h.id}] (Slot ${h.slot}: ${sName} | p. ${h.pageLabel}): "${stripFlowerGlyph(h.text).slice(0, 320)}"${rBit}`;
+    });
+
+    const connLines = [];
+    for (const blk of connList) {
+      if (!blk || !Array.isArray(blk.items)) continue;
+      for (const c of blk.items) {
+        if (!c || !c.text) continue;
+        const ids = Array.isArray(c.highlightIds) ? c.highlightIds.join(", ") : "";
+        connLines.push(
+          `- [${stripFlowerGlyph(blk.projectTitle || "Objective")} / ${stripFlowerGlyph(c.lens || "Lens")}] (IDs: ${ids}): ${stripFlowerGlyph(c.text)}`
+        );
+      }
+    }
+
+    const twLines = twList.slice(0, 12).map((tw) => {
+      const ids = Array.isArray(tw.highlightIds) ? tw.highlightIds.join(", ") : "";
+      return `- (Slot ${tw.slot} | IDs: ${ids}): ${stripFlowerGlyph(tw.text)}`;
+    });
+
+    const limit = Math.max(2, Math.min(16, Number(maxCards) || 8));
+
+    return [
+      `You are preparing a doctoral Qualifying Exam / Dissertation Defense / Viva Voce Q&A study deck for the paper "${stripFlowerGlyph(title)}" (${sourceLabel}).`,
+      "",
+      "STRICT GROUNDING RULES (NON-NEGOTIABLE):",
+      "1. EVERY card MUST cite one or more exact highlightIds from the VERIFIED PASSAGES list below.",
+      "2. Cards without a valid surviving highlightId or without a verified printed page number are AUTOMATICALLY DISCARDED.",
+      "3. Never fabricate statistics, findings, methods, or page numbers not explicitly present in the verified passages.",
+      `4. Return at most ${limit} high-leverage scholarly critique & recall cards covering these 4 archetypes where evidence exists:`,
+      '   - "operationalization" (Slot 5 / Constructs): How did the author define, conceptualize, or operationalize a key construct or variable?',
+      '   - "methodology" (Slot 6 + Slot 2 / Design & Limitations): What design choice, boundary condition, ethical tension, or methodological limitation constrains the claim?',
+      '   - "finding" (Slot 4 / Empirical Results): What core empirical finding or evidence did the author report on the cited page?',
+      '   - "gap_defense" (Slot 7 + Why It Matters): What open knowledge gap remains for our study, and how might a committee member probe or challenge it?',
+      "",
+      "Return ONLY valid JSON matching this schema:",
+      "{",
+      '  "cards": [',
+      "    {",
+      '      "archetype": "operationalization" | "methodology" | "finding" | "gap_defense",',
+      '      "slot": "5",',
+      '      "question": "Specific exam/defense question referencing Author (Year) and construct/page",',
+      '      "answer": "Concise, rigorous, evidence-backed answer grounded strictly in the cited passage(s)",',
+      '      "committeeProbe": "One sharp follow-up question an examiner or Reviewer #2 might ask next",',
+      '      "highlightIds": ["h1"]',
+      "    }",
+      "  ]",
+      "}",
+      "",
+      profiles.length
+        ? `ACTIVE RESEARCH OBJECTIVES:\n${profiles.map((p) => `- ${stripFlowerGlyph(p.name)}: ${stripFlowerGlyph(p.objective || "")}`).join("\n")}\n`
+        : "",
+      connLines.length ? `GROUNDED "WHY IT MATTERS" CONNECTIONS:\n${connLines.join("\n")}\n` : "",
+      twLines.length ? `SYNTHESIZED TAKEAWAYS:\n${twLines.join("\n")}\n` : "",
+      `VERIFIED PASSAGES (${hlList.length} total):`,
+      evidenceLines.join("\n"),
+    ]
+      .filter((x) => x !== "")
+      .join("\n");
+  }
+
+  function parseAndValidateDefenseQA(
+    rawText,
+    {
+      plan = null,
+      highlights = null,
+      taxonomy = null,
+      title = "Untitled",
+      citekey = "",
+      year = "",
+      citation = "",
+      linkFor = null,
+      pdfPath = "",
+    } = {}
+  ) {
+    const tax = taxonomy || resolveTaxonomy();
+    const slots = (tax && Array.isArray(tax.slots) ? tax.slots : DEFAULT_SLOTS);
+    const slotByNum = new Map(slots.map((s) => [String(s.num), s]));
+    const hlList = Array.isArray(highlights) ? highlights : Array.isArray(plan && plan.highlights) ? plan.highlights : [];
+    const byId = new Map();
+    for (const h of hlList) {
+      if (h && h.id != null) byId.set(String(h.id), h);
+    }
+
+    let parsed = null;
+    if (rawText && typeof rawText === "object") {
+      parsed = rawText;
+    } else {
+      try {
+        let s = String(rawText || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+        const fence = /```(?:json)?\s*([\s\S]*?)\s*```/i.exec(s);
+        if (fence) s = fence[1].trim();
+        const firstObj = s.indexOf("{");
+        const lastObj = s.lastIndexOf("}");
+        const firstArr = s.indexOf("[");
+        const lastArr = s.lastIndexOf("]");
+        if (firstArr !== -1 && lastArr > firstArr && (firstObj === -1 || firstArr < firstObj)) {
+          parsed = JSON.parse(s.slice(firstArr, lastArr + 1));
+        } else if (firstObj !== -1 && lastObj > firstObj) {
+          parsed = JSON.parse(s.slice(firstObj, lastObj + 1));
+        }
+      } catch (_) {
+        parsed = null;
+      }
+    }
+
+    const rawCards = Array.isArray(parsed)
+      ? parsed
+      : parsed && Array.isArray(parsed.cards)
+      ? parsed.cards
+      : parsed && Array.isArray(parsed.qa)
+      ? parsed.qa
+      : [];
+
+    const ck = deriveCitekeyFromItem({ title, citekey, citation });
+    const yr = deriveYearFromItem({ title, citekey, year, citation });
+    const srcAuthorYear = formatSourceAuthorYear({ title, citekey: ck, year: yr, citation });
+    const cards = [];
+    const dropped = [];
+    const seenKeys = new Set();
+
+    const resolveBacklink = (h) => {
+      if (!h) return "";
+      if (h.zoteroUri && /^zotero:\/\//i.test(String(h.zoteroUri))) return String(h.zoteroUri);
+      if (h.linkUrl && /^(?:zotero:\/\/|\[\[)/i.test(String(h.linkUrl))) return String(h.linkUrl);
+      if (typeof linkFor === "function") {
+        try {
+          const u = String(linkFor(h) || "").trim();
+          if (u) return u;
+        } catch (_) {}
+      }
+      if (pdfPath && h.pageIndex != null) {
+        return `[[${pdfPath}#page=${Number(h.pageIndex) + 1}]]`;
+      }
+      return "";
+    };
+
+    for (let i = 0; i < rawCards.length; i++) {
+      const c = rawCards[i];
+      if (!c || typeof c !== "object") {
+        dropped.push({ reason: "invalid_entry", index: i });
+        continue;
+      }
+      const question = stripFlowerGlyph(c.question || c.front || c.q || "").replace(/[ \t\r\n]+/g, " ").trim();
+      const answer = stripFlowerGlyph(c.answer || c.back || c.a || "")
+        .replace(/\r\n?/g, "\n")
+        .split("\n")
+        .map((ln) => ln.replace(/[ \t]+/g, " ").trim())
+        .filter(Boolean)
+        .join("\n")
+        .trim();
+      if (!question || !answer) {
+        dropped.push({ reason: "empty_qa", question, answer });
+        continue;
+      }
+
+      const rawIds = Array.isArray(c.highlightIds)
+        ? c.highlightIds
+        : c.highlightId != null
+        ? [c.highlightId]
+        : Array.isArray(c.highlight_ids)
+        ? c.highlight_ids
+        : [];
+      const surviving = [];
+      const seenHids = new Set();
+      for (const rid of rawIds) {
+        const key = String(rid || "").trim();
+        if (!key || seenHids.has(key)) continue;
+        const found = byId.get(key);
+        if (found) {
+          seenHids.add(key);
+          surviving.push(found);
+        }
+      }
+
+      if (!surviving.length) {
+        dropped.push({
+          reason: "ungrounded_highlight_id",
+          question,
+          proposedIds: rawIds.map(String),
+        });
+        continue;
+      }
+
+      const pageLabels = [
+        ...new Set(
+          surviving
+            .map((h) => String(h.pageLabel || "").trim())
+            .filter(Boolean)
+        ),
+      ];
+      if (!pageLabels.length) {
+        dropped.push({
+          reason: "missing_page_citation",
+          question,
+          highlightIds: surviving.map((h) => String(h.id)),
+        });
+        continue;
+      }
+
+      const firstH = surviving[0];
+      const slotNum =
+        c.slot != null && surviving.some((h) => String(h.slot) === String(c.slot))
+          ? String(c.slot)
+          : String(firstH.slot || "1");
+      const slotMeta = slotByNum.get(slotNum) || { num: slotNum, hex: "#38BDF8", name: `Slot ${slotNum}`, label: "" };
+      const arch = normalizeDefenseArchetype(c.archetype || c.type, slotNum);
+      const dedupKey = `${arch.id}::${question.toLowerCase().slice(0, 96)}`;
+      if (seenKeys.has(dedupKey)) continue;
+      seenKeys.add(dedupKey);
+
+      const cloze = buildClozeSnippet(firstH.text);
+      cards.push({
+        id: `qa_${cards.length + 1}`,
+        archetype: arch.id,
+        archetypeLabel: arch.label,
+        archetypeTag: arch.tag,
+        slot: slotNum,
+        slotName: stripFlowerGlyph(slotMeta.name || `Slot ${slotNum}`),
+        slotHex: validHex(slotMeta.hex, "#38BDF8"),
+        question,
+        answer,
+        committeeProbe: stripFlowerGlyph(c.committeeProbe || c.probe || "").replace(/\s+/g, " ").trim(),
+        clozeTerm: stripFlowerGlyph(c.clozeTerm || cloze.clozeTerm || "").trim(),
+        clozeText: cloze.clozeText,
+        highlightIds: surviving.map((h) => String(h.id)),
+        pageLabels,
+        quotes: surviving.map((h) => ({
+          id: String(h.id),
+          slot: String(h.slot),
+          pageLabel: String(h.pageLabel).trim(),
+          text: stripFlowerGlyph(h.text || "").trim(),
+          reason: stripFlowerGlyph(h.reason || "").trim(),
+          backlink: resolveBacklink(h),
+        })),
+        citekey: ck,
+        year: yr,
+        sourceTitle: stripFlowerGlyph(title || "Untitled").trim(),
+        citation: stripFlowerGlyph(citation || "").trim(),
+        authorYear: srcAuthorYear,
+        backlink: resolveBacklink(firstH),
+        grounded: true,
+        mode: "llm",
+      });
+    }
+
+    return {
+      cards,
+      dropped,
+      stats: {
+        totalProposed: rawCards.length,
+        grounded: cards.length,
+        dropped: dropped.length,
+      },
+      mode: "llm",
+    };
+  }
+
+  function buildOfflineDefenseQADeck(input = {}, opts = {}) {
+    const options = opts && typeof opts === "object" ? opts : {};
+    const tax = options.taxonomy || (input && input.taxonomy) || resolveTaxonomy();
+    const slots = (tax && Array.isArray(tax.slots) ? tax.slots : DEFAULT_SLOTS);
+    const slotByNum = new Map(slots.map((s) => [String(s.num), s]));
+    const maxCardsPerPaper = Math.max(1, Math.min(24, Number(options.maxCardsPerPaper) || 12));
+
+    const opSlots = findSlotNumbersMatching(tax, /\b(?:framework|theor|concept|variable|term|construct|operat|defin|mechanism|standard|formalism)\b/i, ["5"]);
+    const methSlots = findSlotNumbersMatching(tax, /\b(?:method|design|procedure|protocol|sample|question|hypothes|ethic|conflict|doubt|ambigu|tension|confound|bias|risk|posture|evaluation)\b/i, ["6", "2"]);
+    const findSlots = findSlotNumbersMatching(tax, /\b(?:finding|result|empirical|evidence|outcome|effect|theme|benchmark|endpoint)\b/i, ["4"]);
+    const gapSlots = findSlotNumbersMatching(tax, /\b(?:gap|future|open|unexplored|silence|bottleneck|loophole|translational)\b/i, ["7"]);
+
+    const rawItems = Array.isArray(input)
+      ? input
+      : input && Array.isArray(input.items)
+      ? input.items
+      : [input];
+
+    const cards = [];
+    const dropped = [];
+
+    for (const rawIt of rawItems) {
+      if (!rawIt || typeof rawIt !== "object") continue;
+      if (rawIt.status === "error" || rawIt.status === "skipped") continue;
+      const plan = rawIt.plan && typeof rawIt.plan === "object" ? rawIt.plan : rawIt;
+      const synthesis = rawIt.synthesis && typeof rawIt.synthesis === "object" ? rawIt.synthesis : {};
+      const allHl = Array.isArray(plan.highlights) ? plan.highlights : Array.isArray(rawIt.highlights) ? rawIt.highlights : [];
+      const validHl = allHl.filter((h) => h && h.id != null && String(h.text || "").trim() && String(h.pageLabel || "").trim());
+      if (!validHl.length) continue;
+
+      const byId = new Map(validHl.map((h) => [String(h.id), h]));
+      const title = stripFlowerGlyph(rawIt.title || options.title || "Untitled").trim();
+      const ck = deriveCitekeyFromItem(rawIt);
+      const yr = deriveYearFromItem(rawIt);
+      const citation = stripFlowerGlyph(rawIt.citation || "").trim();
+      const authorYear = formatSourceAuthorYear({ title, citekey: ck, year: yr, citation });
+      const pdfPath = String(rawIt.pdfPath || options.pdfPath || "").trim();
+      const linkForFn = typeof rawIt.linkFor === "function" ? rawIt.linkFor : typeof options.linkFor === "function" ? options.linkFor : null;
+
+      const resolveBacklink = (h) => {
+        if (!h) return "";
+        if (h.zoteroUri && /^zotero:\/\//i.test(String(h.zoteroUri))) return String(h.zoteroUri);
+        if (h.linkUrl && /^(?:zotero:\/\/|\[\[)/i.test(String(h.linkUrl))) return String(h.linkUrl);
+        if (linkForFn) {
+          try {
+            const u = String(linkForFn(h) || "").trim();
+            if (u) return u;
+          } catch (_) {}
+        }
+        if (pdfPath && h.pageIndex != null) return `[[${pdfPath}#page=${Number(h.pageIndex) + 1}]]`;
+        return "";
+      };
+
+      const paperCards = [];
+      const usedHids = new Set();
+
+      const pushOfflineCard = (archetypeId, hlArr, { question, answer, committeeProbe = "" }) => {
+        if (paperCards.length >= maxCardsPerPaper) return;
+        const surviving = (Array.isArray(hlArr) ? hlArr : [hlArr]).filter(Boolean);
+        if (!surviving.length) return;
+        const pageLabels = [...new Set(surviving.map((h) => String(h.pageLabel || "").trim()).filter(Boolean))];
+        if (!pageLabels.length) return;
+        const firstH = surviving[0];
+        const slotNum = String(firstH.slot || "1");
+        const slotMeta = slotByNum.get(slotNum) || { num: slotNum, hex: "#38BDF8", name: `Slot ${slotNum}`, label: "" };
+        const arch = DEFENSE_QA_ARCHETYPES[archetypeId] || normalizeDefenseArchetype(archetypeId, slotNum);
+        const cloze = buildClozeSnippet(firstH.text);
+        for (const h of surviving) usedHids.add(String(h.id));
+        paperCards.push({
+          id: `qa_${cards.length + paperCards.length + 1}`,
+          archetype: arch.id,
+          archetypeLabel: arch.label,
+          archetypeTag: arch.tag,
+          slot: slotNum,
+          slotName: stripFlowerGlyph(slotMeta.name || `Slot ${slotNum}`),
+          slotHex: validHex(slotMeta.hex, "#38BDF8"),
+          question: stripFlowerGlyph(question).replace(/\s+/g, " ").trim(),
+          answer: stripFlowerGlyph(answer).replace(/\s+/g, " ").trim(),
+          committeeProbe: stripFlowerGlyph(committeeProbe).replace(/\s+/g, " ").trim(),
+          clozeTerm: cloze.clozeTerm,
+          clozeText: cloze.clozeText,
+          highlightIds: surviving.map((h) => String(h.id)),
+          pageLabels,
+          quotes: surviving.map((h) => ({
+            id: String(h.id),
+            slot: String(h.slot),
+            pageLabel: String(h.pageLabel).trim(),
+            text: stripFlowerGlyph(h.text || "").trim(),
+            reason: stripFlowerGlyph(h.reason || "").trim(),
+            backlink: resolveBacklink(h),
+          })),
+          citekey: ck,
+          year: yr,
+          sourceTitle: title,
+          citation,
+          authorYear,
+          backlink: resolveBacklink(firstH),
+          grounded: true,
+          mode: "offline",
+        });
+      };
+
+      // 1. Operationalization & Construct (Slot 5)
+      for (const h of validHl.filter((x) => opSlots.has(String(x.slot))).slice(0, 3)) {
+        const cue = extractClozePromptCue(h.text, h.reason);
+        const rClean = stripFlowerGlyph(h.reason || "").replace(/^\[AI\]\s*/i, "").trim();
+        pushOfflineCard("operationalization", [h], {
+          question: `How does ${authorYear} define or operationalize the construct highlighted on p. ${h.pageLabel} (${cue})?`,
+          answer: rClean
+            ? `${rClean}. Verbatim evidence (p. ${h.pageLabel}): "${stripFlowerGlyph(h.text).trim()}"`
+            : `On p. ${h.pageLabel}, ${authorYear} specifies: "${stripFlowerGlyph(h.text).trim()}"`,
+          committeeProbe: `How does this operationalization align with—or diverge from—the construct definition used in your own study?`,
+        });
+      }
+
+      // 2. Methodological Scrutiny (Slot 6 + Slot 2)
+      const methHl = validHl.filter((x) => methSlots.has(String(x.slot)));
+      for (const h of methHl.slice(0, 3)) {
+        const isLim = String(h.slot) === "2";
+        const rClean = stripFlowerGlyph(h.reason || "").replace(/^\[AI\]\s*/i, "").trim();
+        pushOfflineCard("methodology", [h], {
+          question: isLim
+            ? `What boundary tension, ethical constraint, or limitation does ${authorYear} surface on p. ${h.pageLabel}?`
+            : `What methodological design or analytic choice in ${authorYear} (p. ${h.pageLabel}) shapes or constrains their conclusions?`,
+          answer: rClean
+            ? `${rClean}. Verbatim record (p. ${h.pageLabel}): "${stripFlowerGlyph(h.text).trim()}"`
+            : `Documented on p. ${h.pageLabel}: "${stripFlowerGlyph(h.text).trim()}"`,
+          committeeProbe: `If a committee member asks whether this design choice threatens transferability or validity, how would you evaluate it?`,
+        });
+      }
+
+      // 3. Empirical Finding & Evidence (Slot 4)
+      for (const h of validHl.filter((x) => findSlots.has(String(x.slot))).slice(0, 3)) {
+        const rClean = stripFlowerGlyph(h.reason || "").replace(/^\[AI\]\s*/i, "").trim();
+        const cue = extractClozePromptCue(h.text, h.reason);
+        pushOfflineCard("finding", [h], {
+          question: `What core empirical finding or outcome does ${authorYear} report on p. ${h.pageLabel} regarding ${cue}?`,
+          answer: rClean
+            ? `${rClean}. Reported verbatim on p. ${h.pageLabel}: "${stripFlowerGlyph(h.text).trim()}"`
+            : `On p. ${h.pageLabel}, ${authorYear} reports: "${stripFlowerGlyph(h.text).trim()}"`,
+          committeeProbe: `What methodological assumptions or sample conditions bound this finding, and which other studies corroborate or contradict it?`,
+        });
+      }
+
+      // 4. Knowledge Gap & Committee Defense (Slot 7 + Grounded Why It Matters connections)
+      const connList =
+        (Array.isArray(synthesis.projectConnectionsList) && synthesis.projectConnectionsList.length
+          ? synthesis.projectConnectionsList
+          : Array.isArray(plan.projectConnectionsList) && plan.projectConnectionsList.length
+          ? plan.projectConnectionsList
+          : synthesis.projectConnections
+          ? [synthesis.projectConnections]
+          : plan.projectConnections
+          ? [plan.projectConnections]
+          : []);
+      for (const blk of connList) {
+        if (!blk || !Array.isArray(blk.items)) continue;
+        for (const c of blk.items.slice(0, 2)) {
+          const matchedH = (Array.isArray(c.highlightIds) ? c.highlightIds : [])
+            .map((id) => byId.get(String(id)))
+            .filter(Boolean);
+          if (!matchedH.length) continue;
+          const pList = [...new Set(matchedH.map((h) => `p. ${h.pageLabel}`))].join(", ");
+          const lensName = stripFlowerGlyph(c.lens || blk.projectTitle || "our analytical lens");
+          pushOfflineCard("gap_defense", matchedH, {
+            question: `How does ${authorYear} (${pList}) inform or leave an open gap for "${lensName}", and how would you defend your positioning before a committee?`,
+            answer: `${stripFlowerGlyph(c.text || "").trim()} (Grounded in ${pList}: "${stripFlowerGlyph(matchedH[0].text).trim()}")`,
+            committeeProbe: `What disconfirming evidence from ${authorYear} would a skeptical reviewer raise against your interpretation of "${lensName}"?`,
+          });
+        }
+      }
+      for (const h of validHl.filter((x) => gapSlots.has(String(x.slot))).slice(0, 3)) {
+        if (usedHids.has(String(h.id))) continue;
+        const rClean = stripFlowerGlyph(h.reason || "").replace(/^\[AI\]\s*/i, "").trim();
+        pushOfflineCard("gap_defense", [h], {
+          question: `What open knowledge gap or future research need does ${authorYear} identify on p. ${h.pageLabel}, and how does our inquiry address it?`,
+          answer: rClean
+            ? `${rClean}. Verbatim gap statement (p. ${h.pageLabel}): "${stripFlowerGlyph(h.text).trim()}"`
+            : `On p. ${h.pageLabel}, ${authorYear} notes: "${stripFlowerGlyph(h.text).trim()}"`,
+          committeeProbe: `Why has this gap remained unresolved, and what concrete evidence in your study will answer it?`,
+        });
+      }
+
+      // Fallback for remaining active slots (e.g., Slot 1/3/8/9) if paper yielded fewer than 3 cards
+      if (paperCards.length < 3) {
+        for (const h of validHl) {
+          if (paperCards.length >= Math.min(6, maxCardsPerPaper)) break;
+          if (usedHids.has(String(h.id))) continue;
+          const slotMeta = slotByNum.get(String(h.slot));
+          const sName = slotMeta ? stripFlowerGlyph(slotMeta.name) : `Slot ${h.slot}`;
+          const rClean = stripFlowerGlyph(h.reason || "").replace(/^\[AI\]\s*/i, "").trim();
+          pushOfflineCard("finding", [h], {
+            question: `What key scholarly point (${sName}) does ${authorYear} make on p. ${h.pageLabel}?`,
+            answer: rClean
+              ? `${rClean}. Verbatim passage (p. ${h.pageLabel}): "${stripFlowerGlyph(h.text).trim()}"`
+              : `On p. ${h.pageLabel}: "${stripFlowerGlyph(h.text).trim()}"`,
+            committeeProbe: `How does this claim connect to the paper's central thesis and your broader synthesis?`,
+          });
+        }
+      }
+
+      cards.push(...paperCards);
+    }
+
+    return {
+      cards,
+      dropped,
+      stats: {
+        totalProposed: cards.length,
+        grounded: cards.length,
+        dropped: 0,
+      },
+      mode: "offline",
+    };
+  }
+
+  async function generateDefenseQADeck(
+    input = {},
+    {
+      taxonomy = null,
+      activeProfiles = [],
+      llm = null,
+      offlineOnly = false,
+      maxCards = 8,
+      linkFor = null,
+      pdfPath = "",
+    } = {}
+  ) {
+    const tax = taxonomy || (input && input.taxonomy) || resolveTaxonomy();
+    const isBatch = Array.isArray(input) || (input && Array.isArray(input.items));
+    if (offlineOnly || typeof llm !== "function" || isBatch) {
+      return buildOfflineDefenseQADeck(input, { taxonomy: tax, linkFor, pdfPath, maxCardsPerPaper: maxCards });
+    }
+    try {
+      const prompt = buildDefenseQAPrompt({
+        title: input.title,
+        citation: input.citation,
+        citekey: input.citekey,
+        year: input.year,
+        plan: input.plan || input,
+        synthesis: input.synthesis || null,
+        taxonomy: tax,
+        activeProfiles,
+        maxCards,
+      });
+      const raw = await llm(prompt);
+      const validated = parseAndValidateDefenseQA(raw, {
+        plan: input.plan || input,
+        taxonomy: tax,
+        title: input.title,
+        citekey: input.citekey,
+        year: input.year,
+        citation: input.citation,
+        linkFor,
+        pdfPath,
+      });
+      if (validated.cards.length > 0) return validated;
+    } catch (_) {}
+    return buildOfflineDefenseQADeck(input, { taxonomy: tax, linkFor, pdfPath, maxCardsPerPaper: maxCards });
+  }
+
+  function resolveDeckCards(deckOrInput, taxonomy, opts = {}) {
+    if (Array.isArray(deckOrInput)) {
+      return { cards: deckOrInput.filter((c) => c && c.question && c.answer && Array.isArray(c.highlightIds) && c.highlightIds.length), mode: "custom" };
+    }
+    if (deckOrInput && Array.isArray(deckOrInput.cards)) {
+      return {
+        cards: deckOrInput.cards.filter((c) => c && c.question && c.answer && Array.isArray(c.highlightIds) && c.highlightIds.length),
+        mode: deckOrInput.mode || "llm",
+      };
+    }
+    return buildOfflineDefenseQADeck(deckOrInput, Object.assign({ taxonomy }, opts));
+  }
+
+  function formatCardPageLinkMD(card, fallbackPdfPath = "") {
+    const pStr = Array.isArray(card.pageLabels) && card.pageLabels.length
+      ? card.pageLabels.map((p) => `p. ${p}`).join(", ")
+      : "p. ?";
+    const link = String(card.backlink || "").trim();
+    if (/^zotero:\/\//i.test(link)) {
+      return `[${pStr}](${link})`;
+    }
+    if (/^\[\[/.test(link)) {
+      const inner = link.replace(/^\[\[|\]\]$/g, "").split("|")[0];
+      return `[[${inner}|${pStr}]]`;
+    }
+    if (fallbackPdfPath && card.pageLabels && card.pageLabels[0]) {
+      const pNum = String(card.pageLabels[0]).replace(/[^\d]/g, "");
+      if (pNum) return `[[${fallbackPdfPath}#page=${pNum}|${pStr}]]`;
+    }
+    return pStr;
+  }
+
+  function formatDefenseQAMarkdown(
+    deckOrInput,
+    taxonomy = null,
+    {
+      scopeName = "Defense Prep Deck",
+      dateISO = "",
+      pdfPath = "",
+      includeInlineCloze = true,
+      tag = "#flashcards/triage",
+    } = {}
+  ) {
+    const tax = taxonomy || resolveTaxonomy();
+    const { cards, mode } = resolveDeckCards(deckOrInput, tax, { pdfPath });
+    const dateStr = dateISO || new Date().toISOString().slice(0, 10);
+    const safeScope = stripFlowerGlyph(scopeName || "Defense Prep Deck").trim();
+    const uniqueSources = [...new Set(cards.map((c) => c.citekey || c.sourceTitle).filter(Boolean))];
+    const deckTag = String(tag || "#flashcards/triage").startsWith("#") ? String(tag || "#flashcards/triage") : `#${tag}`;
+    const yamlTag = deckTag.replace(/^#/, "");
+
+    const lines = [
+      "---",
+      `title: "Defense & Exam Prep Q&A — ${safeScope.replace(/"/g, '\\"')}"`,
+      `generated: "${dateStr}"`,
+      `qa_mode: "${mode}"`,
+      `cards_count: ${cards.length}`,
+      `sources_count: ${uniqueSources.length}`,
+      "tags:",
+      `  - ${yamlTag}`,
+      "  - defense-prep",
+      "---",
+      "",
+      `# 🎓 Defense / Qualifying Exam Q&A Deck — ${safeScope}`,
+      "",
+      `${deckTag}`,
+      "",
+      `> **Grounded Study Deck** · ${cards.length} verified card${cards.length === 1 ? "" : "s"} across ${uniqueSources.length} source${uniqueSources.length === 1 ? "" : "s"} · Mode: \`${mode}\` · Every card is strictly anchored to a surviving verbatim Pass 1 highlight ID and printed page number.`,
+      "",
+    ];
+
+    if (!cards.length) {
+      lines.push("*No verbatim-grounded Q&A cards available yet. Run Taxonomy PDF Triage with verified Pass 1 highlights first.*");
+      return lines.join("\n") + "\n";
+    }
+
+    lines.push("## 1. Deep Critique & Committee Defense Cards (`?` Multi-Line Spaced Repetition)", "");
+
+    for (const card of cards) {
+      const dot = formatSlotDotHTML(card.slotHex || "#38BDF8");
+      const pLink = formatCardPageLinkMD(card, pdfPath);
+      const qLine = `${dot} **${stripFlowerGlyph(card.archetypeLabel || "Defense Q&A")}** · \`${stripFlowerGlyph(card.authorYear || card.citekey || "Source")}\` — ${stripFlowerGlyph(card.question)}`;
+      lines.push(qLine);
+      lines.push("?");
+      lines.push(`**Grounded Answer:** ${stripFlowerGlyph(card.answer)}`);
+      for (const q of (Array.isArray(card.quotes) ? card.quotes : []).slice(0, 2)) {
+        const qLink = q.backlink && /^zotero:\/\//i.test(q.backlink)
+          ? `[p. ${q.pageLabel}](${q.backlink})`
+          : q.backlink && /^\[\[/.test(q.backlink)
+          ? `[[${q.backlink.replace(/^\[\[|\]\]$/g, "").split("|")[0]}|p. ${q.pageLabel}]]`
+          : pLink;
+        lines.push(`> “${stripFlowerGlyph(q.text)}” — ${qLink}`);
+      }
+      if (card.committeeProbe) {
+        lines.push(`**Committee Probe:** ${stripFlowerGlyph(card.committeeProbe)}`);
+      }
+      lines.push(
+        `*Source:* \`@${card.citekey || "source"}\` · *Slot:* ${dot} ${stripFlowerGlyph(card.slotName || `Slot ${card.slot}`)} · *Verified IDs:* \`${card.highlightIds.join(", ")}\``
+      );
+      lines.push("");
+    }
+
+    if (includeInlineCloze) {
+      lines.push("## 2. Rapid-Recall Cards (`::` Single-Line Spaced Repetition)", "");
+      for (const card of cards) {
+        const dot = formatSlotDotHTML(card.slotHex || "#38BDF8");
+        const pLink = formatCardPageLinkMD(card, pdfPath);
+        const flatQ = stripFlowerGlyph(card.question).replace(/::/g, ":").replace(/\r?\n/g, " ");
+        const flatA = stripFlowerGlyph(card.answer).replace(/::/g, ":").replace(/\r?\n/g, " ");
+        lines.push(`${dot} [${stripFlowerGlyph(card.authorYear || card.citekey)}] ${flatQ} :: ${flatA} (${pLink})`);
+      }
+      lines.push("");
+    }
+
+    return stripFlowerGlyph(lines.join("\n").trimEnd()) + "\n";
+  }
+
+  function formatDefenseQAAnkiTSV(
+    deckOrInput,
+    taxonomy = null,
+    { includeAnkiDirectives = true, pdfPath = "" } = {}
+  ) {
+    const tax = taxonomy || resolveTaxonomy();
+    const { cards } = resolveDeckCards(deckOrInput, tax, { pdfPath });
+    const lines = [];
+    if (includeAnkiDirectives) {
+      lines.push("#separator:tab");
+      lines.push("#html:true");
+      lines.push("#columns:Front\tBack\tSource Citation\tTaxonomy Slot Tag\tSlot Badge");
+      lines.push("#tags column:4");
+    }
+
+    for (const card of cards) {
+      const hex = validHex(card.slotHex, "#38BDF8");
+      const dotHtml = `<span style="color:${hex};">●</span>`;
+      const pagesStr = (Array.isArray(card.pageLabels) ? card.pageLabels : []).map((p) => `p. ${p}`).join(", ");
+      const archLabel = escapeHtml(stripFlowerGlyph(card.archetypeLabel || "Defense Q&A"));
+      const qHtml = escapeHtml(stripFlowerGlyph(card.question));
+      const srcShort = escapeHtml(stripFlowerGlyph(card.authorYear || `@${card.citekey || "source"}`));
+
+      const front = `${dotHtml} <strong>${archLabel}</strong> — ${qHtml} <em>(${srcShort}${pagesStr ? `, ${escapeHtml(pagesStr)}` : ""})</em>`;
+
+      const backParts = [`<div><strong>Answer:</strong> ${escapeHtml(stripFlowerGlyph(card.answer))}</div>`];
+      for (const q of (Array.isArray(card.quotes) ? card.quotes : []).slice(0, 2)) {
+        const zHref = q.backlink && /^zotero:\/\//i.test(q.backlink) ? q.backlink : "";
+        const pChip = zHref
+          ? `<a href="${escapeHtml(zHref)}">p. ${escapeHtml(q.pageLabel)} ↗</a>`
+          : `p. ${escapeHtml(q.pageLabel)}`;
+        backParts.push(`<blockquote>“${escapeHtml(stripFlowerGlyph(q.text))}” — ${pChip}</blockquote>`);
+      }
+      if (card.committeeProbe) {
+        backParts.push(`<div><strong>Committee Probe:</strong> ${escapeHtml(stripFlowerGlyph(card.committeeProbe))}</div>`);
+      }
+      const back = backParts.join(" ");
+
+      const sourceCitation = `${card.citekey ? `@${card.citekey} · ` : ""}${stripFlowerGlyph(card.sourceTitle || "Untitled")}${card.year ? ` (${card.year})` : ""}${pagesStr ? ` [${pagesStr}]` : ""}`;
+      const slotSlug = sanitizeAnkiTagToken(card.slotName || `slot-${card.slot}`);
+      const archSlug = sanitizeAnkiTagToken(card.archetypeTag || card.archetype || "defense");
+      const tagCol = `triage::slot-${card.slot}-${slotSlug} triage::${archSlug} triage::defense-prep`;
+      const badgeCol = `${dotHtml} ${escapeHtml(stripFlowerGlyph(card.slotName || `Slot ${card.slot}`))}`;
+
+      lines.push(
+        [front, back, sourceCitation, tagCol, badgeCol].map(tsvEscapeField).join("\t")
+      );
+    }
+
+    return stripFlowerGlyph(lines.join("\n")) + "\n";
   }
 
   return {
@@ -6265,5 +8121,13 @@
     resolveTriageMilestone,
     buildPlaygroundSampleMarkdown,
     buildPlaygroundSampleZoteroHTML,
+    renderAdvisorBriefHTML,
+    DEFENSE_QA_ARCHETYPES,
+    buildDefenseQAPrompt,
+    parseAndValidateDefenseQA,
+    buildOfflineDefenseQADeck,
+    generateDefenseQADeck,
+    formatDefenseQAMarkdown,
+    formatDefenseQAAnkiTSV,
   };
 });

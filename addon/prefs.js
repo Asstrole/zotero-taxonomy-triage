@@ -81,6 +81,8 @@ pref("extensions.taxonomy-triage.batch.saveReportNote", true);
 pref("extensions.taxonomy-triage.batch.reportCollection", "📊 Triage Reports");
 pref("extensions.taxonomy-triage.batch.checkpoint", "");
 pref("extensions.taxonomy-triage.batch.writeReadingTierTags", false);
+pref("extensions.taxonomy-triage.advisorBrief.default", false);
+pref("extensions.taxonomy-triage.defenseQA.default", false);
 
 // ── Research Objectives / Project Lenses (Opt-In, Empty By Default) ─────────
 pref("extensions.taxonomy-triage.objectives.json", "[]");

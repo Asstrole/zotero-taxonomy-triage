@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.11.0 · 2026-12-16
+
+- **🌐 Standalone Interactive Advisor / Committee HTML Brief (`renderAdvisorBriefHTML` — Byte-Identical Shared Core via `cmp -s`):**
+  - Synced canonical `triage-core.js` byte-for-byte with Obsidian `1.11.0`, adding single-paper and full-batch 100% offline interactive HTML briefs (zero external CDNs, zero extra LLM calls).
+  - Defaults to eye-safe OLED near-black (`#05070a` page, `#0b0e14` surface, `#10141c` card, `#c2c7d0` soft prose, inline `color-scheme: dark` with zero white flash) with a **`☀️ Light / 🌙 Dark`** toggle and clean light-paper **`@media print`** stylesheet.
+  - Features clickable true-color taxonomy slot filter pills with live counts, instant keyword search, collapsible verbatim quote drawers with printed pages, `[AI]` rationales, and clickable `zotero://open-pdf/...` deep links, zoomable embedded SVG Visual Book, and (for batches) an Executive Screening Summary table with 9-color sparkbars, Self-Audit badges, and embedded PRISMA Flow SVG.
+  - Wired **`🌐 Export Standalone HTML Brief (.html)`** into `preview.xhtml`, `batch.xhtml`, and Preferences (`extensions.taxonomy-triage.advisorBrief.default`), attaching `#ai-advisor-brief-html` child attachments to parent items (with full `🗑️ Clear Triage` cleanup) plus a 1-click post-batch **`🌐 Advisor Brief (.html)`** file-picker export button.
+- **🎓 Verbatim-Grounded Defense / Qualifying Exam / Viva Prep Q&A Deck (`buildDefenseQAPrompt`, `parseAndValidateDefenseQA`, `buildOfflineDefenseQADeck`, `generateDefenseQADeck`, `formatDefenseQAMarkdown`, `formatDefenseQAAnkiTSV`):**
+  - Generates scholarly critique & recall cards across 4 doctoral archetypes (*Operationalization & Construct* `Slot 5`, *Methodological Scrutiny* `Slot 6` + `Slot 2`, *Empirical Finding & Evidence* `Slot 4`, *Knowledge Gap & Committee Defense* `Slot 7` + `🎯 Why It Matters`) with a strict grounding guard dropping any card missing a surviving verified Pass 1 `highlightId` + printed `pageLabel`, plus a 100% offline deterministic fallback.
+  - Wired **`🎓 Export Defense / Exam Prep Q&A Deck (.md / Anki .tsv)`** into `preview.xhtml`, `batch.xhtml`, and Preferences (`extensions.taxonomy-triage.defenseQA.default`), attaching `#ai-defense-qa-md` & `#ai-defense-qa-tsv` child attachments (cleaned up by `🗑️ Clear Triage`) plus post-batch **`🎓 Defense Q&A (.md)`** (Obsidian Spaced Repetition `#flashcards/triage`) and **`🎓 Anki Deck (.tsv)`** (5-column HTML TSV with `#tags column:4` and true-color dot badges) file-picker export buttons.
+
 ## v1.10.0 · 2026-12-16
 
 - **4 Unlockable "Atelier" Collector Visual Book Themes (`visual-book-core.js`, `cmp -s` Byte-Identical):**

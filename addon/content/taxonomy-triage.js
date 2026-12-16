@@ -24,6 +24,9 @@
   const COL_CLEAR_ALL_ID = "tpt-col-clear-all";
   const SVG_BOARD_TAG = "#ai-visual-board";
   const PDF_BOOK_TAG = "#ai-visual-board-pdf";
+  const ADVISOR_BRIEF_TAG = "#ai-advisor-brief-html";
+  const DEFENSE_QA_MD_TAG = "#ai-defense-qa-md";
+  const DEFENSE_QA_TSV_TAG = "#ai-defense-qa-tsv";
   const NOTE_AI_TAG = "#ai-note-triaged";
 
   let alive = false;
@@ -1883,6 +1886,8 @@
       slots = null,
       attachSvg = false,
       attachPdf = false,
+      attachHtmlBrief = false,
+      attachDefenseQA = false,
       layout = null,
       theme = null,
       profileId = null,
@@ -2048,14 +2053,18 @@
         : `zotero://open-pdf/${zPrefix}/items/${att.key}?page=${h.pageIndex + 1}`;
     };
 
-    // Generate & attach standalone SVG Visual Board and/or Shareable PDF Visual Book BEFORE writing summary note
+    // Generate & attach standalone SVG Visual Board, Shareable PDF Visual Book, and/or Advisor HTML Brief BEFORE writing summary note
     let svgAtt = null;
     let pdfAtt = null;
+    let htmlBriefAtt = null;
+    let qaMdAtt = null;
+    let qaTsvAtt = null;
+    let renderedVisualSvg = "";
     const visualLinks = [];
-    if (wantAnyVisual && typeof VisualBookCore !== "undefined") {
-      if (typeof onStatus === "function") onStatus("Generating Visual Book attachments…", 75);
-      const effLayout = layout || String(getPref("visualBoard.layout", "bento") || "bento");
-      const effTheme = theme || String(getPref("visualBoard.theme", "dark") || "dark");
+    const effLayout = layout || String(getPref("visualBoard.layout", "bento") || "bento");
+    const effTheme = theme || String(getPref("visualBoard.theme", "dark") || "dark");
+    if ((wantAnyVisual || attachHtmlBrief) && typeof VisualBookCore !== "undefined") {
+      if (typeof onStatus === "function") onStatus("Generating Visual Book & Brief attachments…", 75);
       const vbInput = VisualBookCore.buildVisualBookFromPlan({
         plan,
         taxonomy,
@@ -2095,21 +2104,133 @@
           data: pdfRes.bytes,
         });
       }
-      if (attachSvg) {
+      if (attachSvg || attachHtmlBrief) {
         const svgRes = VisualBookCore.renderVisualBoardSVG(vbInput, {
           layout: effLayout,
           theme: effTheme,
           includeTaxonomyKey: visIncludeKey,
           includeObjectiveBrief: visIncludeBrief,
         });
-        svgAtt = await upsertVisualAttachment({
+        renderedVisualSvg = svgRes?.svg || "";
+        if (attachSvg) {
+          svgAtt = await upsertVisualAttachment({
+            parent,
+            att,
+            ext: "svg",
+            contentType: "image/svg+xml",
+            tag: SVG_BOARD_TAG,
+            titlePrefix: "🎨 Visual Board",
+            data: renderedVisualSvg,
+          });
+        }
+      }
+    }
+
+    if (attachHtmlBrief) {
+      if (typeof onStatus === "function") onStatus("Building Standalone Advisor HTML Brief…", 84);
+      const filteredPlan = Object.assign({}, plan, {
+        highlights: (plan.highlights || [])
+          .filter((h) => !includeSet || includeSet.has(String(h.slot)))
+          .map((h) => Object.assign({}, h, { zoteroUri: linkFor(h) })),
+        takeaways: (plan.takeaways || []).filter((t) => !includeSet || includeSet.has(String(t.slot))),
+      });
+      const briefHtml = TriageCore.renderAdvisorBriefHTML(
+        {
+          title: meta.title,
+          subtitle: meta.subtitle,
+          citation: meta.citation,
+          plan: filteredPlan,
+          synthesis,
+          audit: finalAudit,
+          tier: readingTier,
+          taxonomy,
+          activeProfiles,
+          provider: cfg.provider,
+          model: cfg.model,
+          dateISO: new Date().toISOString().slice(0, 10),
+          visualBookSvg: renderedVisualSvg,
+          linkFor,
+        },
+        {
+          mode: "single",
+          taxonomy,
+          activeProfiles,
+          visualBookSvg: renderedVisualSvg,
+          layout: effLayout,
+          visualTheme: effTheme,
+          includeColorKey: true,
+          includeObjectiveBriefs: true,
+        }
+      );
+      htmlBriefAtt = await upsertVisualAttachment({
+        parent,
+        att,
+        ext: "html",
+        contentType: "text/html",
+        tag: ADVISOR_BRIEF_TAG,
+        titlePrefix: "🌐 Advisor Brief",
+        data: briefHtml,
+      });
+    }
+
+    if (attachDefenseQA) {
+      if (typeof onStatus === "function") onStatus("Generating Verbatim-Grounded Defense Q&A Deck…", 88);
+      const filteredPlan = Object.assign({}, plan, {
+        highlights: (plan.highlights || [])
+          .filter((h) => !includeSet || includeSet.has(String(h.slot)))
+          .map((h) => Object.assign({}, h, { zoteroUri: linkFor(h) })),
+        takeaways: (plan.takeaways || []).filter((t) => !includeSet || includeSet.has(String(t.slot))),
+      });
+      const canUseLlm =
+        Boolean(llmOverride) ||
+        (mode !== "offline-visuals" && (cfg.provider === "openai" ? !!cfg.baseURL : !!cfg.apiKey));
+      const qaLlmFn = canUseLlm
+        ? (prompt) =>
+            llmOverride
+              ? llmOverride(prompt)
+              : TriageCore.callLLM(cfg, prompt, httpZotero, { isCancelled, onRetry })
+        : null;
+      const qaDeck = await TriageCore.generateDefenseQADeck(
+        {
+          title: meta.title,
+          citation: meta.citation,
+          citekey: (parent && typeof parent.getField === "function" && String(parent.getField("citationKey") || "").trim()) || "",
+          year: (parent && typeof parent.getField === "function" && (/\b(19|20)\d{2}\b/.exec(String(parent.getField("date") || "")) || [])[0]) || "",
+          plan: filteredPlan,
+          synthesis,
+          taxonomy,
+        },
+        {
+          taxonomy,
+          activeProfiles,
+          llm: qaLlmFn,
+          offlineOnly: !qaLlmFn,
+          linkFor,
+        }
+      );
+      if (qaDeck && qaDeck.cards && qaDeck.cards.length) {
+        const qaMd = TriageCore.formatDefenseQAMarkdown(qaDeck, taxonomy, {
+          scopeName: meta.title,
+          dateISO: new Date().toISOString().slice(0, 10),
+        });
+        const qaTsv = TriageCore.formatDefenseQAAnkiTSV(qaDeck, taxonomy);
+        qaMdAtt = await upsertVisualAttachment({
           parent,
           att,
-          ext: "svg",
-          contentType: "image/svg+xml",
-          tag: SVG_BOARD_TAG,
-          titlePrefix: "🎨 Visual Board",
-          data: svgRes.svg,
+          ext: "md",
+          contentType: "text/markdown",
+          tag: DEFENSE_QA_MD_TAG,
+          titlePrefix: "🎓 Defense Q&A",
+          data: qaMd,
+        });
+        qaTsvAtt = await upsertVisualAttachment({
+          parent,
+          att,
+          ext: "tsv",
+          contentType: "text/tab-separated-values",
+          tag: DEFENSE_QA_TSV_TAG,
+          titlePrefix: "🎓 Defense Q&A Anki",
+          data: qaTsv,
         });
       }
     }
@@ -2124,6 +2245,24 @@
       visualLinks.push({
         label: "🎨 Select SVG Visual Board",
         href: `zotero://select/${zPrefix}/items/${svgAtt.key}`,
+      });
+    }
+    if (htmlBriefAtt) {
+      visualLinks.push({
+        label: "🌐 Select Standalone Advisor HTML Brief",
+        href: `zotero://select/${zPrefix}/items/${htmlBriefAtt.key}`,
+      });
+    }
+    if (qaMdAtt) {
+      visualLinks.push({
+        label: "🎓 Select Defense Q&A Deck (.md)",
+        href: `zotero://select/${zPrefix}/items/${qaMdAtt.key}`,
+      });
+    }
+    if (qaTsvAtt) {
+      visualLinks.push({
+        label: "🎓 Select Defense Q&A Anki Deck (.tsv)",
+        href: `zotero://select/${zPrefix}/items/${qaTsvAtt.key}`,
       });
     }
     const existingObs = findObsidianVisualBookLinkSync(parent);
@@ -2189,6 +2328,10 @@
       } catch (_) {}
     }
 
+    const planWithLinks = Object.assign({}, plan, {
+      highlights: (plan.highlights || []).map((h) => Object.assign({}, h, { zoteroUri: linkFor(h) })),
+    });
+
     if (typeof onStatus === "function") onStatus("Done", 100);
     return {
       createdAnnotations,
@@ -2199,7 +2342,7 @@
       bySlot: (plan.stats && plan.stats.bySlot) || finalAudit.bySlot || {},
       audit: finalAudit,
       tier: readingTier,
-      plan,
+      plan: planWithLinks,
       synthesis,
       citekey: parentCitekey,
       year: parentYear,
@@ -2211,6 +2354,13 @@
       svgAttachmentKey: svgAtt ? svgAtt.key : null,
       pdfAttachmentID: pdfAtt ? pdfAtt.id : null,
       pdfAttachmentKey: pdfAtt ? pdfAtt.key : null,
+      htmlBriefAttachmentID: htmlBriefAtt ? htmlBriefAtt.id : null,
+      htmlBriefAttachmentKey: htmlBriefAtt ? htmlBriefAtt.key : null,
+      qaMdAttachmentID: qaMdAtt ? qaMdAtt.id : null,
+      qaMdAttachmentKey: qaMdAtt ? qaMdAtt.key : null,
+      qaTsvAttachmentID: qaTsvAtt ? qaTsvAtt.id : null,
+      qaTsvAttachmentKey: qaTsvAtt ? qaTsvAtt.key : null,
+      visualBookSvg: renderedVisualSvg,
       visualLinks,
       projectConnections: synthesis.projectConnections || null,
       projectConnectionsList: synthesis.projectConnectionsList || [],
@@ -2401,6 +2551,8 @@
     let summaryNotes = 0;
     let pdfVisualBooks = 0;
     let svgVisualBoards = 0;
+    let htmlBriefs = 0;
+    let defenseQADecks = 0;
 
     for (const item of list) {
       if (item?.kind === "note" || item?.isNote?.()) {
@@ -2429,16 +2581,20 @@
           if (!a || !a.isAttachment?.()) continue;
           if (a.hasTag?.(PDF_BOOK_TAG)) pdfVisualBooks++;
           if (a.hasTag?.(SVG_BOARD_TAG)) svgVisualBoards++;
+          if (a.hasTag?.(ADVISOR_BRIEF_TAG)) htmlBriefs++;
+          if (a.hasTag?.(DEFENSE_QA_MD_TAG) || a.hasTag?.(DEFENSE_QA_TSV_TAG)) defenseQADecks++;
         }
       }
     }
-    const totalAssets = aiHighlights + summaryNotes + pdfVisualBooks + svgVisualBoards;
+    const totalAssets = aiHighlights + summaryNotes + pdfVisualBooks + svgVisualBoards + htmlBriefs + defenseQADecks;
     return {
       aiHighlights,
       manualHighlights,
       summaryNotes,
       pdfVisualBooks,
       svgVisualBoards,
+      htmlBriefs,
+      defenseQADecks,
       totalAssets,
     };
   }
@@ -2484,6 +2640,8 @@
     let deletedNotes = 0;
     let deletedPdfVisuals = 0;
     let deletedSvgVisuals = 0;
+    let deletedHtmlBriefs = 0;
+    let deletedDefenseQAs = 0;
 
     if (parent && summaryNotes && typeof parent.getNotes === "function") {
       for (const nId of [...parent.getNotes()]) {
@@ -2505,6 +2663,12 @@
         } else if (a.hasTag?.(SVG_BOARD_TAG)) {
           await a.eraseTx();
           deletedSvgVisuals++;
+        } else if (a.hasTag?.(ADVISOR_BRIEF_TAG)) {
+          await a.eraseTx();
+          deletedHtmlBriefs++;
+        } else if (a.hasTag?.(DEFENSE_QA_MD_TAG) || a.hasTag?.(DEFENSE_QA_TSV_TAG)) {
+          await a.eraseTx();
+          deletedDefenseQAs++;
         }
       }
     }
@@ -2515,6 +2679,8 @@
       deletedNotes,
       deletedPdfVisuals,
       deletedSvgVisuals,
+      deletedHtmlBriefs,
+      deletedDefenseQAs,
     };
   }
 
@@ -2540,6 +2706,8 @@
     if (inv.summaryNotes) bullets.push(`• ${inv.summaryNotes} 📊 AI Taxonomy Summary child note(s)`);
     if (inv.pdfVisualBooks) bullets.push(`• ${inv.pdfVisualBooks} 📄 Visual Book (.pdf) attachment(s)`);
     if (inv.svgVisualBoards) bullets.push(`• ${inv.svgVisualBoards} 🎨 Visual Board (.svg) attachment(s)`);
+    if (inv.htmlBriefs) bullets.push(`• ${inv.htmlBriefs} 🌐 Advisor HTML Brief (.html) attachment(s)`);
+    if (inv.defenseQADecks) bullets.push(`• ${inv.defenseQADecks} 🎓 Defense Q&A Deck (.md/.tsv) attachment(s)`);
 
     const msg = [
       `Undo / delete all AI triage assets for ${label}?`,
@@ -2563,6 +2731,8 @@
     let deletedNotes = 0;
     let deletedPdfVisuals = 0;
     let deletedSvgVisuals = 0;
+    let deletedHtmlBriefs = 0;
+    let deletedDefenseQAs = 0;
     try {
       for (let i = 0; i < list.length; i++) {
         const t = list[i];
@@ -2574,6 +2744,8 @@
         deletedNotes += res.deletedNotes;
         deletedPdfVisuals += res.deletedPdfVisuals;
         deletedSvgVisuals += res.deletedSvgVisuals;
+        deletedHtmlBriefs += res.deletedHtmlBriefs || 0;
+        deletedDefenseQAs += res.deletedDefenseQAs || 0;
       }
     } finally {
       try {
@@ -2584,8 +2756,10 @@
     const summaryLines = [];
     if (deletedHighlights) summaryLines.push(`Deleted ${deletedHighlights} ${tag} highlight(s).`);
     if (deletedNotes) summaryLines.push(`Deleted ${deletedNotes} 📊 AI Taxonomy Summary note(s).`);
-    if (deletedPdfVisuals || deletedSvgVisuals) {
-      summaryLines.push(`Deleted ${deletedPdfVisuals} PDF Visual Book(s) and ${deletedSvgVisuals} SVG Visual Board(s).`);
+    if (deletedPdfVisuals || deletedSvgVisuals || deletedHtmlBriefs || deletedDefenseQAs) {
+      summaryLines.push(
+        `Deleted ${deletedPdfVisuals} PDF Visual Book(s), ${deletedSvgVisuals} SVG Visual Board(s)${deletedHtmlBriefs ? `, ${deletedHtmlBriefs} Advisor HTML Brief(s)` : ""}${deletedDefenseQAs ? `, and ${deletedDefenseQAs} Defense Q&A file(s)` : ""}.`
+      );
     }
     summaryLines.push(`Preserved ${keptManualHighlights} manual annotation(s) & all manual notes.`);
     showProgressNote("All Triage Assets Cleared", summaryLines);
@@ -2597,7 +2771,9 @@
       deletedNotes,
       deletedPdfVisuals,
       deletedSvgVisuals,
-      deletedTotal: deletedHighlights + deletedNotes + deletedPdfVisuals + deletedSvgVisuals,
+      deletedHtmlBriefs,
+      deletedDefenseQAs,
+      deletedTotal: deletedHighlights + deletedNotes + deletedPdfVisuals + deletedSvgVisuals + deletedHtmlBriefs + deletedDefenseQAs,
     };
   }
 
@@ -3093,6 +3269,8 @@
       visualOpts: {
         svgDefault: !!getPref("visualBoard.svgDefault", false),
         pdfDefault: getPref("visualBoard.pdfDefault", true) !== false,
+        htmlBriefDefault: !!getPref("advisorBrief.default", false),
+        defenseQADefault: !!getPref("defenseQA.default", false),
         layout: String(getPref("visualBoard.layout", "bento") || "bento"),
         theme: String(getPref("visualBoard.theme", "dark") || "dark"),
         includeTaxonomyKey: !!getPref("visualBoard.includeTaxonomyKey", false),
@@ -3270,6 +3448,8 @@
       visualOpts: {
         svgDefault: !!getPref("visualBoard.svgDefault", false),
         pdfDefault: getPref("visualBoard.pdfDefault", true) !== false,
+        htmlBriefDefault: !!getPref("advisorBrief.default", false),
+        defenseQADefault: !!getPref("defenseQA.default", false),
         layout: String(getPref("visualBoard.layout", "bento") || "bento"),
         theme: String(getPref("visualBoard.theme", "dark") || "dark"),
         includeTaxonomyKey: !!getPref("visualBoard.includeTaxonomyKey", false),
@@ -3366,6 +3546,56 @@
         });
         const fname = `NotebookLM Packet — ${reportData?.scopeName || "Batch"} (${reportData?.dateISO || new Date().toISOString().slice(0, 10)}).md`;
         return saveTextFileViaPicker(parentWin, fname, md, { title: "Save NotebookLM Synthesis Anchor Packet (.md)" });
+      },
+      onExportAdvisorBriefHTML: async (parentWin, reportData) => {
+        const allItems = Array.isArray(reportData?.items) ? reportData.items : [];
+        const doneItems = allItems.filter((it) => it && it.status === "done");
+        const singleMode = doneItems.length === 1 && allItems.length === 1;
+        const html = TriageCore.renderAdvisorBriefHTML(singleMode ? doneItems[0] : reportData, {
+          mode: singleMode ? "single" : "batch",
+          taxonomy: reportData?.taxonomy,
+          activeProfiles: reportData?.activeProfiles || [],
+          provider: reportData?.provider || "",
+          model: reportData?.model || "",
+          dateISO: reportData?.dateISO || new Date().toISOString().slice(0, 10),
+          visualBookCore: typeof VisualBookCore !== "undefined" ? VisualBookCore : null,
+          layout: reportData?.layout || "bento",
+          visualTheme: reportData?.theme || "dark",
+          includeColorKey: true,
+          includeObjectiveBriefs: true,
+        });
+        const label = singleMode ? doneItems[0].title || "Document" : reportData?.scopeName || "Batch";
+        const fname = `Advisor Brief — ${label} (${reportData?.dateISO || new Date().toISOString().slice(0, 10)}).html`;
+        return saveTextFileViaPicker(parentWin, fname, html, {
+          title: "Save Standalone Advisor Brief (.html)",
+          filterLabel: "HTML Files (*.html)",
+          filterMask: "*.html",
+        });
+      },
+      onExportDefenseQAMarkdown: async (parentWin, reportData) => {
+        const items = Array.isArray(reportData?.items) ? reportData.items.filter((it) => it && it.status === "done") : [];
+        const deck = TriageCore.buildOfflineDefenseQADeck({ items }, { taxonomy: reportData?.taxonomy });
+        const md = TriageCore.formatDefenseQAMarkdown(deck, reportData?.taxonomy, {
+          scopeName: reportData?.scopeName || "Batch Defense Prep",
+          dateISO: reportData?.dateISO || new Date().toISOString().slice(0, 10),
+        });
+        const fname = `Defense Q&A — ${reportData?.scopeName || "Batch"} (${reportData?.dateISO || new Date().toISOString().slice(0, 10)}).md`;
+        return saveTextFileViaPicker(parentWin, fname, md, {
+          title: "Save Defense / Exam Prep Q&A Deck (.md)",
+          filterLabel: "Markdown Files (*.md)",
+          filterMask: "*.md",
+        });
+      },
+      onExportDefenseQAAnkiTSV: async (parentWin, reportData) => {
+        const items = Array.isArray(reportData?.items) ? reportData.items.filter((it) => it && it.status === "done") : [];
+        const deck = TriageCore.buildOfflineDefenseQADeck({ items }, { taxonomy: reportData?.taxonomy });
+        const tsv = TriageCore.formatDefenseQAAnkiTSV(deck, reportData?.taxonomy);
+        const fname = `Defense Q&A Anki — ${reportData?.scopeName || "Batch"} (${reportData?.dateISO || new Date().toISOString().slice(0, 10)}).tsv`;
+        return saveTextFileViaPicker(parentWin, fname, tsv, {
+          title: "Save Anki Defense Q&A Deck (.tsv)",
+          filterLabel: "TSV Files (*.tsv)",
+          filterMask: "*.tsv",
+        });
       },
       onShowAuditDetails: (parentWin, itemTitle, auditText) => {
         Services.prompt.alert(parentWin || win, `Self-Audit Health — ${itemTitle}`, auditText);
@@ -3467,6 +3697,8 @@
           slots,
           attachPdf,
           attachSvg,
+          attachHtmlBrief,
+          attachDefenseQA,
           layout,
           theme,
           includeVisualTaxonomyKey,
@@ -3479,6 +3711,8 @@
 
         if (typeof attachSvg === "boolean") setPref("visualBoard.svgDefault", attachSvg);
         if (typeof attachPdf === "boolean") setPref("visualBoard.pdfDefault", attachPdf);
+        if (typeof attachHtmlBrief === "boolean") setPref("advisorBrief.default", attachHtmlBrief);
+        if (typeof attachDefenseQA === "boolean") setPref("defenseQA.default", attachDefenseQA);
         if (layout) setPref("visualBoard.layout", layout);
         if (theme) setPref("visualBoard.theme", theme);
         if (typeof includeVisualTaxonomyKey === "boolean") setPref("visualBoard.includeTaxonomyKey", includeVisualTaxonomyKey);
@@ -3553,6 +3787,8 @@
             slots,
             attachSvg,
             attachPdf,
+            attachHtmlBrief,
+            attachDefenseQA,
             layout,
             theme,
             includeVisualTaxonomyKey,
@@ -3629,6 +3865,8 @@
           slots,
           attachSvg,
           attachPdf,
+          attachHtmlBrief,
+          attachDefenseQA,
           layout,
           theme,
           includeVisualTaxonomyKey,
@@ -3763,6 +4001,8 @@
 
       if (typeof io.result.attachSvg === "boolean") setPref("visualBoard.svgDefault", io.result.attachSvg);
       if (typeof io.result.attachPdf === "boolean") setPref("visualBoard.pdfDefault", io.result.attachPdf);
+      if (typeof io.result.attachHtmlBrief === "boolean") setPref("advisorBrief.default", io.result.attachHtmlBrief);
+      if (typeof io.result.attachDefenseQA === "boolean") setPref("defenseQA.default", io.result.attachDefenseQA);
       if (io.result.layout) setPref("visualBoard.layout", io.result.layout);
       if (io.result.theme) setPref("visualBoard.theme", io.result.theme);
       if (typeof io.result.includeVisualTaxonomyKey === "boolean") {
@@ -3783,6 +4023,8 @@
         slots: io.result.slots,
         attachSvg: !!io.result.attachSvg,
         attachPdf: !!io.result.attachPdf,
+        attachHtmlBrief: !!io.result.attachHtmlBrief,
+        attachDefenseQA: !!io.result.attachDefenseQA,
         layout: io.result.layout,
         theme: io.result.theme,
         includeVisualTaxonomyKey: io.result.includeVisualTaxonomyKey,
@@ -3808,6 +4050,8 @@
       ];
       if (res.pdfAttachmentKey) lines.push("Attached 📄 Shareable Visual Book (.pdf).");
       if (res.svgAttachmentKey) lines.push("Attached 🎨 Visual Taxonomy Board (.svg).");
+      if (res.htmlBriefAttachmentKey) lines.push("Attached 🌐 Standalone Advisor Brief (.html).");
+      if (res.qaMdAttachmentKey || res.qaTsvAttachmentKey) lines.push("Attached 🎓 Defense / Exam Prep Q&A Deck (.md & Anki .tsv).");
       if (res.synthesisError) {
         lines.push(`Synthesis note: ${res.synthesisError}`);
       } else {

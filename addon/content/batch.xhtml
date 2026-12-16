@@ -204,6 +204,12 @@
           <html:label class="tpt-check-lbl" title="Automatically tag screened Zotero parent items with #triage-tier-1 (Full Read), #triage-tier-2 (Skim), or #triage-tier-3 (Parked)">
             <html:input id="tpt-batch-tier-tags" type="checkbox"/> 🏷️ Write #triage-tier-1..3 Tags
           </html:label>
+          <html:label class="tpt-check-lbl" title="Attach a 100% offline OLED dark-mode interactive Advisor / Committee HTML Brief (.html, tagged #ai-advisor-brief-html) with slot filters, search, collapsible quotes, and embedded zoomable SVG Visual Book">
+            <html:input id="tpt-batch-html-brief" type="checkbox"/> 🌐 Export Standalone HTML Brief (.html)
+          </html:label>
+          <html:label class="tpt-check-lbl" title="Attach verbatim-grounded Qualifying Exam / Defense / Viva Q&amp;A Decks (Obsidian Spaced Repetition .md and Anki .tsv) strictly anchored to surviving Pass 1 highlight IDs and printed page numbers">
+            <html:input id="tpt-batch-defense-qa" type="checkbox"/> 🎓 Export Defense / Exam Prep Q&amp;A Deck (.md / Anki .tsv)
+          </html:label>
         </html:div>
       </html:div>
 
@@ -250,6 +256,9 @@
         <html:button id="tpt-batch-export-matrix" type="button" hidden="true" title="Export Living Literature Matrix (.csv / .tsv) with thesis, methods, findings count, open gaps, lens alignment, and reading tier">🗂️ Matrix (.csv)</html:button>
         <html:button id="tpt-batch-export-prisma" type="button" hidden="true" title="Export vector PRISMA Screening Summary Card (.svg)">📈 PRISMA (.svg)</html:button>
         <html:button id="tpt-batch-export-notebooklm" type="button" hidden="true" title="Export clean flat Markdown NotebookLM Synthesis Anchor Packet strictly preserving [p. X | @citekey] anchors">📚 NotebookLM (.md)</html:button>
+        <html:button id="tpt-batch-export-html-brief" type="button" hidden="true" title="Export 100% offline OLED dark-mode Standalone Interactive Advisor / Committee HTML Brief (.html) with slot filters, search, PRISMA summary, and zoomable SVG Visual Book">🌐 Advisor Brief (.html)</html:button>
+        <html:button id="tpt-batch-export-qa-md" type="button" hidden="true" title="Export verbatim-grounded Qualifying Exam / Defense Q&amp;A Deck as Obsidian Spaced Repetition Markdown (.md)">🎓 Defense Q&amp;A (.md)</html:button>
+        <html:button id="tpt-batch-export-qa-tsv" type="button" hidden="true" title="Export verbatim-grounded Qualifying Exam / Defense Q&amp;A Deck as Anki-importable tab-separated file (.tsv)">🎓 Anki Deck (.tsv)</html:button>
       </html:div>
       <html:div class="tpt-actions-right">
         <html:button id="tpt-batch-close" type="button" title="Close this workspace window">Close</html:button>
