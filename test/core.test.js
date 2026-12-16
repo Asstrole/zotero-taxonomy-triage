@@ -1833,4 +1833,42 @@ describe("triage-core", () => {
     assert.ok(cols[4].includes('<span style="color:#2EA8E5;">●</span>'));
     assert.ok(!tsv.includes("\u{1F338}"), "Anki TSV must contain zero 🌸 flower glyphs");
   });
+
+  it("v1.11.1 post-audit hardening: eliminates double-period offline Q&A artifacts and uses theme-aware KPI gold contrast", () => {
+    const tax = core.resolveTaxonomy();
+    const plan = {
+      pagesScanned: 10,
+      highlights: [
+        { id: "h1", slot: "5", pageIndex: 1, pageLabel: "2", text: "Construct X captures iterative verification loops.", reason: "Explicit construct operationalization." },
+        { id: "h2", slot: "2", pageIndex: 3, pageLabel: "4", text: "Convenience sampling restricts cross-sector generalizability.", reason: "Critical methodological boundary!" },
+        { id: "h3", slot: "4", pageIndex: 5, pageLabel: "6", text: "Teams reduced review latency by 41% across three cohorts.", reason: "Primary empirical finding." },
+        { id: "h4", slot: "7", pageIndex: 7, pageLabel: "8", text: "Multi-year drift remains untested under staffing turnover.", reason: "Unresolved longitudinal gap?" },
+      ],
+      takeaways: [],
+      stats: { verified: 4, skipped: 0, bySlot: { "5": 1, "2": 1, "4": 1, "7": 1 } },
+    };
+    const deck = core.buildOfflineDefenseQADeck(
+      { title: "Punctuation & Contrast Test", citekey: "punct2026", year: "2026", plan },
+      { taxonomy: tax }
+    );
+    assert.ok(deck.cards.length >= 4);
+    for (const c of deck.cards) {
+      assert.ok(!c.answer.includes(".."), `Offline card answer must never emit double periods: ${c.answer}`);
+    }
+    const md = core.formatDefenseQAMarkdown(deck, tax, { scopeName: "Punctuation Test", dateISO: "2026-12-16" });
+    const tsv = core.formatDefenseQAAnkiTSV(deck, tax);
+    assert.ok(!md.includes(".. "), "Defense Q&A Markdown must contain zero '.. ' artifacts");
+    assert.ok(!tsv.includes(".. "), "Defense Q&A Anki TSV must contain zero '.. ' artifacts");
+
+    const batchHtml = core.renderAdvisorBriefHTML(
+      {
+        scopeName: "Contrast Check",
+        items: [{ title: "Paper A", citekey: "a2026", status: "done", plan, pagesScanned: 10, verified: 4 }],
+      },
+      { mode: "batch", taxonomy: tax, dateISO: "2026-12-16" }
+    );
+    assert.ok(batchHtml.includes("--kpi-gold:#ffd400"), "Dark theme must retain vibrant #ffd400 KPI gold");
+    assert.ok(batchHtml.includes("--kpi-gold:#b45309"), "Light & print themes must switch KPI gold to WCAG-readable #b45309");
+    assert.ok(batchHtml.includes("color:var(--kpi-gold)"), "Verified Passages KPI must use var(--kpi-gold)");
+  });
 });

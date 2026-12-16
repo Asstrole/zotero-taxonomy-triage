@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.11.1 · 2026-12-16
+
+- **Post-Audit Shared Core Hardening (`triage-core.js` — `cmp -s` Byte-Identical with Obsidian `1.11.1`):**
+  - Eliminated double-period (`..`) punctuation artifacts on offline Defense Q&A cards (`buildOfflineDefenseQADeck`) when Pass 1 highlight rationales end with terminal punctuation.
+  - Improved Light-Mode and `@media print` WCAG contrast on the Batch Advisor Brief `Verified Passages` KPI via theme-aware `--kpi-gold` (`#ffd400` dark / `#b45309` light).
+
 ## v1.11.0 · 2026-12-16
 
 - **🌐 Standalone Interactive Advisor / Committee HTML Brief (`renderAdvisorBriefHTML` — Byte-Identical Shared Core via `cmp -s`):**
