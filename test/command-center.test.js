@@ -1265,4 +1265,47 @@ describe("command-center-core", () => {
     assert.equal(neoFallback.parseMode, "fallback");
     assert.equal(neoFallback.avenues.length, 1);
   });
+
+  it("v1.15.1 post-audit hardening: never slices summaryBlock mid-delimiter/mid-tag, prevents recursive ledger nesting & strips heavy prefs blobs", () => {
+    const validObsBlock = "<!-- TAXONOMY_TRIAGE_SUMMARY_START -->\n> [!summary] AI Triage\n> Key point\n<!-- TAXONOMY_TRIAGE_SUMMARY_END -->";
+    const brokenObsBlock = "<!-- TAXONOMY_TRIAGE_SUMMARY_START -->\n> [!summary] Truncated without end marker";
+    const validZotHtml = '<div data-schema-version="9"><h1>📊 AI Taxonomy Summary — Demo</h1><p>Complete</p></div>';
+    const brokenZotHtml = '<div data-schema-version="9"><h1>📊 AI Taxonomy Summary — Demo</h1><blockquote style="border-left:';
+
+    assert.equal(cc.isCompleteSummaryBlock(validObsBlock), true);
+    assert.equal(cc.isCompleteSummaryBlock(brokenObsBlock), false);
+    assert.equal(cc.isCompleteSummaryBlock(validZotHtml), true);
+    assert.equal(cc.isCompleteSummaryBlock(brokenZotHtml), false);
+
+    // Oversized summary block in serializeRunLedgerBlock must be omitted cleanly (NEVER sliced mid-stream!)
+    const hugeObsBlock = `<!-- TAXONOMY_TRIAGE_SUMMARY_START -->\n${"x".repeat(4500)}\n<!-- TAXONOMY_TRIAGE_SUMMARY_END -->`;
+    const runsWithHuge = cc.appendRunLedgerEntry([], {
+      thesis: "Preserved thesis even when huge summary block is omitted",
+      pass1Verified: 10,
+      summarySnapshot: { thesis: "Preserved thesis", summaryBlock: hugeObsBlock },
+    });
+    const serializedHuge = cc.serializeRunLedgerBlock(runsWithHuge, { maxSummaryBlockChars: 3200 });
+    const parsedHuge = cc.parseRunLedgerBlock(serializedHuge);
+    assert.equal(parsedHuge.length, 1);
+    assert.equal(parsedHuge[0].summarySnapshot.summaryBlock, undefined, "Oversized block must be omitted instead of sliced");
+    assert.equal(parsedHuge[0].summarySnapshot.summaryBlockOmitted, true);
+    assert.equal(parsedHuge[0].summarySnapshot.thesis, "Preserved thesis");
+
+    // Nested TPT_RUN_LEDGER_V1 comment inside summaryBlock must be stripped to avoid recursive growth
+    const nestedHtml = `${validZotHtml.replace("</div>", "")}\n<!-- TPT_RUN_LEDGER_V1 {"schema":"tpt-run-v1","runs":[]} -->\n</div>`;
+    const cleanEntry = cc.createRunLedgerEntry({
+      thesis: "Nested ledger stripped",
+      summarySnapshot: { thesis: "Nested ledger stripped", summaryBlock: nestedHtml },
+    });
+    assert.ok(!cleanEntry.summarySnapshot.summaryBlock.includes("TPT_RUN_LEDGER_V1"));
+    assert.equal(cc.isCompleteSummaryBlock(cleanEntry.summarySnapshot.summaryBlock), true);
+
+    // stripHeavyRunSnapshotsForIndex keeps lightweight metadata & thesis while dropping heavy HTML blobs
+    const slimMap = cc.stripHeavyRunSnapshotsForIndex({ "parent:ABC": [cleanEntry] });
+    assert.equal(slimMap["parent:ABC"][0].summarySnapshot.summaryBlock, undefined);
+    assert.equal(slimMap["parent:ABC"][0].summarySnapshot.summaryBlockOmitted, true);
+    assert.equal(slimMap["parent:ABC"][0].summarySnapshot.thesis, "Nested ledger stripped");
+    // Original entry stays unmutated
+    assert.ok(cleanEntry.summarySnapshot.summaryBlock.length > 20);
+  });
 });

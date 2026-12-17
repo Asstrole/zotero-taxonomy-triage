@@ -2370,7 +2370,9 @@
   }
 
   function saveRunLedgerIndex(map) {
-    const clean = map && typeof map === "object" ? map : {};
+    const raw = map && typeof map === "object" ? map : {};
+    // Strip heavy full HTML summaryBlock blobs from Zotero prefs.js so startup stays fast & lean
+    const clean = CommandCenterCore.stripHeavyRunSnapshotsForIndex(raw);
     const keys = Object.keys(clean);
     if (keys.length > 200) {
       for (const oldKey of keys.slice(0, keys.length - 200)) delete clean[oldKey];
@@ -2527,7 +2529,13 @@
     const existing = mergeRunHistories(indexRuns, noteRuns);
 
     const bySlot = (plan && plan.stats && plan.stats.bySlot) || (audit && audit.bySlot) || {};
-    const htmlForSnap = String(summaryHtml || targetNote.getNote() || "");
+    const rawHtmlForSnap = String(summaryHtml || targetNote.getNote() || "")
+      .replace(/<!--\s*TPT_RUN_LEDGER_V1\s+[\s\S]*?\s*-->/g, "")
+      .trim();
+    const safeSnapHtml =
+      rawHtmlForSnap.length <= 16000 && CommandCenterCore.isCompleteSummaryBlock(rawHtmlForSnap)
+        ? rawHtmlForSnap
+        : "";
     const entryInput = {
       provider: resolvedCfg.provider || "",
       model: resolvedCfg.model || "",
@@ -2550,10 +2558,11 @@
       pass2Only: Boolean(pass2Only),
       restoredFromRunId: restoredFromRunId || undefined,
       summarySnapshot:
-        htmlForSnap || synthesis?.thesis
+        safeSnapHtml || rawHtmlForSnap || synthesis?.thesis
           ? {
               thesis: String(synthesis?.thesis || "").trim(),
-              summaryBlock: htmlForSnap.slice(0, 14000),
+              summaryBlock: safeSnapHtml,
+              summaryBlockOmitted: !safeSnapHtml && Boolean(rawHtmlForSnap),
               projectConnectionsList: Array.isArray(synthesis?.projectConnectionsList)
                 ? synthesis.projectConnectionsList
                 : [],
@@ -2628,7 +2637,8 @@
     const target = runs.find((r) => r.runId === runId);
     if (!target) throw new Error(`Historical run not found: ${runId}`);
 
-    const snapHtml = target.summarySnapshot && target.summarySnapshot.summaryBlock ? target.summarySnapshot.summaryBlock : "";
+    const rawSnapHtml = target.summarySnapshot && target.summarySnapshot.summaryBlock ? target.summarySnapshot.summaryBlock : "";
+    const snapHtml = CommandCenterCore.isCompleteSummaryBlock(rawSnapHtml) ? rawSnapHtml : "";
     if (!summaryNote) {
       if (!parent) throw new Error("No parent item or AI Taxonomy Summary note found for this item.");
       summaryNote = new Zotero.Item("note");

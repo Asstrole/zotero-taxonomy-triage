@@ -1208,18 +1208,44 @@ window.TaxonomyTriageCommandCenter = (function () {
           {
             type: "button",
             cls: `tpt-cc-blank-chip${isPinned ? " is-pinned" : ""}`,
-            title: `Click to cycle (${opts.length} options) · Double-click to type custom wording`,
+            title: `Click to cycle (${opts.length} options) · Double-click or click ✎ to type custom wording`,
           },
           `[${seg.label || sk.toUpperCase()}: ${curVal} ↻]`
         );
+        let clickTimer = null;
         chipBtn.addEventListener("click", () => {
           if (!opts.length) return;
-          const idx = opts.findIndex((o) => o.toLowerCase() === curVal.toLowerCase());
-          sc.selected[sk] = opts[(idx + 1) % opts.length];
-          render();
+          if (clickTimer) clearTimeout(clickTimer);
+          clickTimer = setTimeout(() => {
+            clickTimer = null;
+            const idx = opts.findIndex((o) => o.toLowerCase() === curVal.toLowerCase());
+            sc.selected[sk] = opts[(idx + 1) % opts.length];
+            render();
+          }, 220);
         });
         chipBtn.addEventListener("dblclick", (ev) => {
           ev.preventDefault();
+          if (clickTimer) {
+            clearTimeout(clickTimer);
+            clickTimer = null;
+          }
+          studioEditingBlankKey = sk;
+          render();
+        });
+        const editBtn = h(
+          "button",
+          {
+            type: "button",
+            cls: "tpt-cc-pin-btn",
+            title: `Type your own custom wording for ${seg.label || sk} (auto-pins verbatim)`,
+          },
+          "✎"
+        );
+        editBtn.addEventListener("click", () => {
+          if (clickTimer) {
+            clearTimeout(clickTimer);
+            clickTimer = null;
+          }
           studioEditingBlankKey = sk;
           render();
         });
@@ -1236,7 +1262,7 @@ window.TaxonomyTriageCommandCenter = (function () {
           sc.pinnedSlots[sk] = !isPinned;
           render();
         });
-        chipWrap.append(chipBtn, pinBtn);
+        chipWrap.append(chipBtn, editBtn, pinBtn);
       }
       sentBox.appendChild(chipWrap);
     }
@@ -2566,6 +2592,14 @@ window.TaxonomyTriageCommandCenter = (function () {
         for (const al of diff.addedLenses) lRow.appendChild(h("span", { cls: "tpt-cc-badge tpt-cc-badge-ok" }, `+ Lens: ${al}`));
         for (const rl of diff.removedLenses) lRow.appendChild(h("span", { cls: "tpt-cc-badge tpt-cc-badge-warn" }, `− Lens: ${rl}`));
         diffBox.appendChild(lRow);
+      }
+
+      if (diff.objectiveChanges && diff.objectiveChanges.hasChanges) {
+        const oParts = [];
+        for (const a of diff.objectiveChanges.added) oParts.push(`+ ${a.name} v${a.version}`);
+        for (const b of diff.objectiveChanges.versionBumped) oParts.push(`↑ ${b.name} v${b.beforeVersion}→v${b.afterVersion}`);
+        for (const r of diff.objectiveChanges.removed) oParts.push(`− ${r.name}`);
+        diffBox.appendChild(h("div", { cls: "tpt-cc-item-desc" }, `Objectives: ${oParts.join(" · ")}`));
       }
 
       const tGrid = h("div", { cls: "tpt-cc-diff-grid" });

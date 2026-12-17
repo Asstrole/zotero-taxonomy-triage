@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.15.1 · 2026-12-17
+
+- **🛡️ Post-Audit Hardening (`command-center-core.js`, `command-center.js`, `taxonomy-triage.js`):**
+  - **Scaffold Chip Double-Click & 1-Click Edit Fix:** Debounced single-click chip cycling (`220 ms`, cancelled on `dblclick`) so double-click inline custom editing fires cleanly without DOM-node destruction races, and added a 1-click `✎` edit button beside `📌` on every chip.
+  - **Lean Zotero `prefs.js` Index & Safe HTML Snapshot Restore:** Stripped heavy HTML `summaryBlock` blobs from `extensions.taxonomy-triage.runLedger.json` via canonical `stripHeavyRunSnapshotsForIndex`, stripped nested `TPT_RUN_LEDGER_V1` comments to prevent recursive growth, and guarded `restoreRunSnapshotForZoteroItem` with `isCompleteSummaryBlock` so mid-tag truncated HTML can never be written to a Zotero note.
+  - **Run Diff Drawer Parity:** Added the missing `Objectives` diff row (`+ Added`, `↑ v1.0→v1.1`, `− Removed`) inside Zotero's side-by-side Run Diff drawer to match Obsidian 100%.
+
 ## v1.15.0 · 2026-12-17
 
 - **🎛️ Researcher Suite Command Center V2 Foundation — Run Provenance Ledger, Authoring Studio 2.0 & Dual-Tier Model Escalation (`command-center-core.js` & `triage-core.js` — `cmp -s` Byte-Identical with Obsidian `1.15.0`):**
