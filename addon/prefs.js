@@ -121,3 +121,11 @@ pref("extensions.taxonomy-triage.frontier.apiKey", "");
 pref("extensions.taxonomy-triage.frontier.baseURL", "");
 pref("extensions.taxonomy-triage.frontier.defaultHighCognitionTier", "bulk");
 pref("extensions.taxonomy-triage.runLedger.json", "{}");
+
+// ── Shared Group Libraries & Team IRR (v1.16.0) ─────────────────────────────
+// Coder identity stamped as #coder-<id> on AI annotations/notes in shared groups.
+// Empty = derived from the signed-in Zotero account (never hardcoded).
+pref("extensions.taxonomy-triage.coderId", "");
+// Optional default folder for outputs when a group disallows file editing.
+pref("extensions.taxonomy-triage.group.localExportDir", "");
+pref("extensions.taxonomy-triage.irr.adjudications", "{}");

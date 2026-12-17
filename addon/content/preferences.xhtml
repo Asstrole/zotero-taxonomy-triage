@@ -215,6 +215,12 @@
       <label value="Max highlights/page:"/>
       <html:input type="number" min="1" max="10" style="width: 4.5em" preference="extensions.taxonomy-triage.maxPerPage"/>
     </html:div>
+    <html:div class="tpt-row" title="Shared Zotero groups stamp AI annotations and notes with #coder-&lt;id&gt; so Clear Triage never removes a teammate's work. Leave empty to derive it from your Zotero account.">
+      <label value="👥 Coder ID (shared groups):"/>
+      <html:input type="text" maxlength="12" placeholder="e.g. initials" style="width: 8em" preference="extensions.taxonomy-triage.coderId"/>
+      <label value="Group local export folder:"/>
+      <html:input type="text" placeholder="(ask once per session)" style="width: 16em" preference="extensions.taxonomy-triage.group.localExportDir"/>
+    </html:div>
     <html:div class="tpt-row">
       <label value="AI annotation tag:"/>
       <html:input type="text" style="width: 11em" preference="extensions.taxonomy-triage.tag"/>

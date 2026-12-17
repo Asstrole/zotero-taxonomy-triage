@@ -9046,8 +9046,16 @@
         (items.length === 1 ? items[0].title : "Taxonomy Triage QDA Project")
     ).trim() || "Taxonomy Triage QDA Project";
 
-    const aiUserGuid = deterministicUuid("refi-qda|user|tpt-ai");
-    const manualUserGuid = deterministicUuid("refi-qda|user|tpt-manual");
+    // Optional coder identity (shared groups / multi-coder IRR exchange): users become
+    // "Taxonomy PDF Triage (AI · ML)" / "Coder ML" so merged projects keep coder attribution.
+    const coderId = String(options.coderId || "").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 12);
+    const hasCoder = coderId.length >= 2;
+    const aiUserId = hasCoder ? `tpt-ai-${coderId}` : "tpt-ai";
+    const manualUserId = hasCoder ? `coder-${coderId}` : "tpt-manual";
+    const aiUserName = hasCoder ? `Taxonomy PDF Triage (AI · ${coderId.toUpperCase()})` : "Taxonomy PDF Triage (AI)";
+    const manualUserName = hasCoder ? `Coder ${coderId.toUpperCase()}` : "Researcher (Manual)";
+    const aiUserGuid = deterministicUuid(`refi-qda|user|${aiUserId}`);
+    const manualUserGuid = deterministicUuid(`refi-qda|user|${manualUserId}`);
     const { xmlLines: codeLines, slotCodeGuids, lensCodeGuids } = buildRefiCodebookEntries(
       activeSlots,
       activeProfiles,
@@ -9354,8 +9362,8 @@
       '<?xml version="1.0" encoding="utf-8"?>',
       `<Project xmlns="${REFI_QDA_PROJECT_NS}" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="${escapeXml(projectName)}" origin="${escapeXml(origin)}" creatingUserGUID="${aiUserGuid}" creationDateTime="${creationDateTime}" modifiedUserGUID="${aiUserGuid}" modifiedDateTime="${creationDateTime}">`,
       "  <Users>",
-      `    <User guid="${aiUserGuid}" name="Taxonomy PDF Triage (AI)" id="tpt-ai"/>`,
-      `    <User guid="${manualUserGuid}" name="Researcher (Manual)" id="tpt-manual"/>`,
+      `    <User guid="${aiUserGuid}" name="${escapeXml(aiUserName)}" id="${aiUserId}"/>`,
+      `    <User guid="${manualUserGuid}" name="${escapeXml(manualUserName)}" id="${manualUserId}"/>`,
       "  </Users>",
       "  <CodeBook>",
       "    <Codes>",

@@ -1813,6 +1813,7 @@
         activeProfiles,
         dateISO,
         origin: `Taxonomy PDF Triage for Zotero ${addonVersion}`,
+        coderId: hasExplicitCoderId() ? getCoderId() : "",
       });
       qdpxPath = await saveBinaryFileViaPicker(
         win,
@@ -2466,13 +2467,21 @@
       summaryNote = item;
     }
     if (!summaryNote && parent && typeof parent.getNotes === "function") {
+      // Shared groups: prefer this coder's own summary note, then fall back to any summary
+      const inGroup = inspectZoteroLibraryCapabilities(parent.libraryID).isGroup;
+      const myTag = inGroup ? CommandCenterCore.formatCoderTag(getCoderId()) : "";
+      let fallback = null;
       for (const nId of parent.getNotes()) {
         const n = await Zotero.Items.getAsync(nId);
         if (n && !n.deleted && (String(n.getNote() || "").includes("<h1>📊 AI Taxonomy Summary — ") || n.hasTag?.("#ai-summary"))) {
-          summaryNote = n;
-          break;
+          if (!myTag || n.hasTag?.(myTag)) {
+            summaryNote = n;
+            break;
+          }
+          if (!fallback) fallback = n;
         }
       }
+      if (!summaryNote) summaryNote = fallback;
     }
     let pdfAtt = null;
     if (item.isPDFAttachment?.() && isSourcePDFAttachment(item)) {
@@ -2639,6 +2648,12 @@
 
     const rawSnapHtml = target.summarySnapshot && target.summarySnapshot.summaryBlock ? target.summarySnapshot.summaryBlock : "";
     const snapHtml = CommandCenterCore.isCompleteSummaryBlock(rawSnapHtml) ? rawSnapHtml : "";
+    const restoreLibID = (parent || summaryNote)?.libraryID;
+    const restoreCaps = inspectZoteroLibraryCapabilities(restoreLibID);
+    if (!restoreCaps.canWriteNotes) throw readOnlyError(restoreCaps);
+    const restoreCoderTag = restoreCaps.isGroup ? CommandCenterCore.formatCoderTag(getCoderId()) : "";
+    // Shared groups: never overwrite a teammate's summary note; restore into this coder's own note
+    if (summaryNote && restoreCoderTag && !summaryNote.hasTag?.(restoreCoderTag)) summaryNote = null;
     if (!summaryNote) {
       if (!parent) throw new Error("No parent item or AI Taxonomy Summary note found for this item.");
       summaryNote = new Zotero.Item("note");
@@ -2650,6 +2665,7 @@
         `<div data-schema-version="9"><h1>📊 AI Taxonomy Summary — ${TriageCore.escapeHtml(fallbackTitle)}</h1><p>${TriageCore.escapeHtml(target.thesis || "Restored from Run Provenance Ledger.")}</p></div>`;
       summaryNote.setNote(restoredHtml);
       summaryNote.addTag("#ai-summary");
+      if (restoreCoderTag) summaryNote.addTag(restoreCoderTag);
       await summaryNote.saveTx();
     } else if (snapHtml) {
       summaryNote.setNote(snapHtml);
@@ -3346,6 +3362,498 @@
     return "library";
   }
 
+  // ── Pillar 3: Shared Group Library Preflight & Coder Identity ─────────────
+
+  const GROUP_PIN_TAG = "#group-methodology-pin";
+  let localExportDirCache = null;
+  const groupPinStatusCache = new Map();
+
+  /** Live capability matrix for a Zotero library (personal or group). Never throws. */
+  function inspectZoteroLibraryCapabilities(libraryID = null) {
+    let lib = null;
+    try {
+      lib = Zotero.Libraries.get(libraryID || Zotero.Libraries.userLibraryID);
+    } catch (_) {
+      lib = null;
+    }
+    if (!lib) {
+      return CommandCenterCore.evaluateLibraryCapabilities({ isGroup: false, libraryID: libraryID || null, editable: true, filesEditable: true });
+    }
+    const isGroup = lib.libraryType === "group";
+    return CommandCenterCore.evaluateLibraryCapabilities({
+      isGroup,
+      libraryID: lib.libraryID,
+      groupID: isGroup ? lib.groupID || lib.id : null,
+      libraryName: lib.name || (isGroup ? "Group Library" : "My Library"),
+      editable: lib.editable !== false,
+      filesEditable: lib.filesEditable !== false,
+    });
+  }
+
+  function getSelectedLibraryID() {
+    try {
+      return Zotero.getMainWindow()?.ZoteroPane?.getSelectedLibraryID?.() || Zotero.Libraries.userLibraryID;
+    } catch (_) {
+      return Zotero.Libraries.userLibraryID;
+    }
+  }
+
+  /**
+   * Coder identity: explicit pref first, then a value derived from the signed-in
+   * Zotero account (never hardcoded), then the neutral "coder1" fallback.
+   */
+  function getCoderId() {
+    const explicit = CommandCenterCore.normalizeCoderId(getPref("coderId", ""));
+    if (explicit) return explicit;
+    try {
+      const derived = CommandCenterCore.normalizeCoderId(Zotero.Users?.getCurrentUsername?.() || Zotero.Users?.getCurrentName?.() || "");
+      if (derived) return derived;
+      const uid = Zotero.Users?.getCurrentUserID?.();
+      if (uid) return CommandCenterCore.normalizeCoderId(`u${uid}`);
+    } catch (_) {}
+    return "coder1";
+  }
+
+  function setCoderId(raw) {
+    const id = CommandCenterCore.normalizeCoderId(raw);
+    if (!id) return "";
+    setPref("coderId", id);
+    notifyCommandCenterChanged("coder-id");
+    return id;
+  }
+
+  function hasExplicitCoderId() {
+    return Boolean(CommandCenterCore.normalizeCoderId(getPref("coderId", "")));
+  }
+
+  /** First write into a shared group: confirm the coder id once (non-headless only). */
+  function ensureCoderIdConfirmed(win = null) {
+    if (hasExplicitCoderId()) return getCoderId();
+    const proposed = getCoderId();
+    try {
+      const w = win || Zotero.getMainWindow();
+      const input = { value: proposed };
+      const okPressed = Services.prompt.prompt(
+        w,
+        "Coder Identity for Shared Group",
+        "Shared Zotero groups stamp your AI annotations and notes with a coder tag (#coder-<id>) so Clear Triage never removes a teammate's work.\n\nEnter 2 to 12 letters or digits (for example, your initials):",
+        input,
+        null,
+        { value: false }
+      );
+      if (okPressed) return setCoderId(input.value) || setCoderId(proposed) || proposed;
+    } catch (_) {}
+    return setCoderId(proposed) || proposed;
+  }
+
+  /**
+   * Group write context used by every mutating action. In groups, writes carry
+   * `#coder-<id>` and the `[AI · ID]` comment prefix; personal libraries keep legacy behavior.
+   */
+  function getGroupWriteContext(libraryID, { win = null, localExportDir = null, confirmCoder = true } = {}) {
+    const caps = inspectZoteroLibraryCapabilities(libraryID);
+    const stamped = caps.isGroup && caps.canWriteAnnotations;
+    const coderId = caps.isGroup ? (confirmCoder ? ensureCoderIdConfirmed(win) : getCoderId()) : getCoderId();
+    return {
+      caps,
+      coderId,
+      stamped,
+      coderTag: stamped ? CommandCenterCore.formatCoderTag(coderId) : "",
+      commentPrefix: stamped ? CommandCenterCore.formatCoderPrefix(coderId) : "[AI]",
+      clearScope: caps.defaultClearScope,
+      localExportDir: localExportDir || null,
+      localExports: [],
+      localSkipped: [],
+      win,
+    };
+  }
+
+  function readOnlyError(caps) {
+    const err = new Error(
+      `${caps.readOnlyTooltip || "Read-Only Zotero Group"}: "${caps.libraryName}" does not allow writing notes, annotations, tags, or attachments. Previews and local exports remain available.`
+    );
+    err.code = "TPT_READ_ONLY_LIBRARY";
+    err.caps = caps;
+    return err;
+  }
+
+  function itemOwnedByCoder(item, ctx) {
+    if (!ctx || !ctx.stamped) return true;
+    const tags = typeof item?.getTags === "function" ? item.getTags() : [];
+    const comment = item?.isAnnotation?.() ? String(item.annotationComment || "") : "";
+    return CommandCenterCore.extractCoderIdFromAnnotation(tags, comment) === ctx.coderId;
+  }
+
+  async function pickLocalExportFolder(win, title = "Choose a local folder for triage outputs") {
+    try {
+      const w = win || Zotero.getMainWindow();
+      const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
+      fp.init(w.browsingContext || w, title, fp.modeGetFolder);
+      const rv = await new Promise((resolve) => fp.open(resolve));
+      if (rv !== fp.returnOK || !fp.file || !fp.file.path) return null;
+      return fp.file.path;
+    } catch (e) {
+      logError(e);
+      return null;
+    }
+  }
+
+  async function resolveLocalExportDir(ctx) {
+    if (ctx.localExportDir) return ctx.localExportDir;
+    const prefDir = String(getPref("group.localExportDir", "") || "").trim();
+    if (prefDir) {
+      try {
+        if (await IOUtils.exists(prefDir)) {
+          ctx.localExportDir = prefDir;
+          return prefDir;
+        }
+      } catch (_) {}
+    }
+    if (localExportDirCache) {
+      ctx.localExportDir = localExportDirCache;
+      return localExportDirCache;
+    }
+    const picked = await pickLocalExportFolder(
+      ctx.win,
+      ctx.caps.mode === "group_notes_only"
+        ? "Notes-Only Zotero Group: choose a local folder for PDF / HTML / SVG outputs"
+        : "Read-Only Zotero Library: choose a local folder for export outputs"
+    );
+    if (picked) {
+      localExportDirCache = picked;
+      ctx.localExportDir = picked;
+    }
+    return picked;
+  }
+
+  /**
+   * Writes a generated output: attaches to the Zotero item when files are editable,
+   * otherwise saves it locally (folder picker once per session). Never throws for
+   * permission reasons.
+   */
+  async function writeOutputAsset(ctx, args) {
+    if (!ctx || ctx.caps.canAttachFiles) {
+      try {
+        return await upsertVisualAttachment(Object.assign({}, args, { coderTag: ctx?.coderTag || "", groupScoped: Boolean(ctx?.stamped) }));
+      } catch (e) {
+        if (!ctx) throw e;
+        logError(e);
+      }
+    }
+    const baseTitle = String((args.parent && args.parent.getField("title")) || (args.att && args.att.getField("title")) || "Document")
+      .replace(/\.pdf$/i, "")
+      .trim()
+      .slice(0, 80);
+    const coderSuffix = ctx.stamped ? ` (${ctx.coderId.toUpperCase()})` : "";
+    const fileName = `${TriageCore.sanitizeFileName(`${args.titlePrefix} — ${baseTitle}${coderSuffix}`)}.${args.ext}`;
+    const dir = await resolveLocalExportDir(ctx);
+    if (!dir) {
+      ctx.localSkipped.push(fileName);
+      return null;
+    }
+    const path = PathUtils.join(dir, fileName);
+    try {
+      if (args.data instanceof Uint8Array) await IOUtils.write(path, args.data);
+      else await IOUtils.writeUTF8(path, String(args.data || ""));
+      ctx.localExports.push(path);
+    } catch (e) {
+      logError(e);
+      ctx.localSkipped.push(fileName);
+    }
+    return null;
+  }
+
+  function announceLocalExports(ctx) {
+    if (!ctx || (!ctx.localExports.length && !ctx.localSkipped.length)) return;
+    const lines = [];
+    if (ctx.localExports.length) {
+      lines.push(`${ctx.caps.badgeLabel} group: saved ${ctx.localExports.length} output file(s) locally instead of attaching.`);
+      lines.push(ctx.localExportDir || "");
+    }
+    if (ctx.localSkipped.length) lines.push(`Skipped ${ctx.localSkipped.length} output file(s) (no local folder chosen).`);
+    showProgressNote("📁 Local Export (Group Permissions)", lines.filter(Boolean));
+  }
+
+  // ── Pinned Group Methodology Standard ─────────────────────────────────────
+
+  async function findGroupStandardPinNote(libraryID) {
+    const libID = libraryID || getSelectedLibraryID();
+    try {
+      const s = new Zotero.Search();
+      s.libraryID = libID;
+      s.addCondition("itemType", "is", "note");
+      s.addCondition("tag", "is", GROUP_PIN_TAG);
+      const ids = await s.search();
+      let best = null;
+      for (const id of ids || []) {
+        const n = await Zotero.Items.getAsync(id);
+        if (!n || n.deleted) continue;
+        if (!best || String(n.dateModified || "") > String(best.dateModified || "")) best = n;
+      }
+      return best;
+    } catch (e) {
+      logError(e);
+      return null;
+    }
+  }
+
+  async function getGroupStandardStatus(libraryID = null, { useCache = false } = {}) {
+    const libID = libraryID || getSelectedLibraryID();
+    if (useCache && groupPinStatusCache.has(libID)) return groupPinStatusCache.get(libID);
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    const note = await findGroupStandardPinNote(libID);
+    const pinned = note ? CommandCenterCore.parseGroupStandardPin(note.getNote()) : null;
+    const taxonomy = resolveTaxonomy();
+    const cmp = CommandCenterCore.compareLocalVsGroupStandard({ slots: taxonomy.slots }, getResearchProfiles(), pinned);
+    const status = Object.assign({}, cmp, { caps, pinned, noteKey: note ? note.key : "", noteID: note ? note.id : null });
+    groupPinStatusCache.set(libID, status);
+    return status;
+  }
+
+  /** Creates/updates the standalone #group-methodology-pin note in the target group. */
+  async function pinPackAsGroupStandard({ libraryID = null, packName = "", version = "", win = null } = {}) {
+    const libID = libraryID || getSelectedLibraryID();
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    if (!caps.canWriteNotes) throw readOnlyError(caps);
+    const coderId = caps.isGroup ? ensureCoderIdConfirmed(win) : getCoderId();
+    const existing = await findGroupStandardPinNote(libID);
+    const prior = existing ? CommandCenterCore.parseGroupStandardPin(existing.getNote()) : null;
+    const activePackId = getActiveStudyPackId();
+    const activePack = activePackId ? getSavedPacks().find((p) => p.id === activePackId) : null;
+    const nextVersion = version || (prior ? CommandCenterCore.bumpSemverMinor(prior.version) : (activePack && activePack.version) || "1.0");
+    const taxonomy = resolveTaxonomy();
+    const pin = CommandCenterCore.serializeGroupStandardPin({
+      packName: packName || (activePack && activePack.name) || (prior && prior.packName) || "Lab Methodology Standard",
+      version: nextVersion,
+      pinnedBy: coderId,
+      dateISO: new Date().toISOString().slice(0, 10),
+      taxonomy: { slots: taxonomy.slots },
+      objectives: getResearchProfiles(),
+    });
+    const note = existing || new Zotero.Item("note");
+    if (!existing) note.libraryID = libID;
+    note.setNote(pin.html);
+    if (!note.hasTag?.(GROUP_PIN_TAG)) note.addTag(GROUP_PIN_TAG);
+    if (!note.hasTag?.("#taxonomy-triage")) note.addTag("#taxonomy-triage");
+    await note.saveTx();
+    groupPinStatusCache.delete(libID);
+    notifyCommandCenterChanged("group-standard-pinned");
+    return { noteID: note.id, noteKey: note.key, version: pin.payload.version, created: !existing, payload: pin.payload };
+  }
+
+  /** Applies the pinned lab standard locally (snapshot first, so it is reversible). */
+  async function syncFromGroupStandard(libraryID = null) {
+    const libID = libraryID || getSelectedLibraryID();
+    const status = await getGroupStandardStatus(libID);
+    if (!status.pinned) return { synced: false, reason: "No pinned lab standard in this library." };
+    const merged = CommandCenterCore.applyGroupStandardToLocal(status.pinned, { localObjectives: getResearchProfiles() });
+    if (!merged) return { synced: false, reason: "Pinned standard could not be parsed." };
+    const current = getCommandCenterWorkspaceState();
+    setWorkspaceSnapshots(
+      CommandCenterCore.pushWorkspaceSnapshot(getWorkspaceSnapshots(), current, {
+        reason: "group-standard-sync",
+        label: `Before Lab Standard v${merged.version} sync`,
+      })
+    );
+    applyCommandCenterWorkspaceState(
+      Object.assign({}, current, { palette: merged.slots, objectives: merged.objectives }),
+      { syncSuite: true, reason: `Lab Standard v${merged.version} sync` }
+    );
+    groupPinStatusCache.delete(libID);
+    return { synced: true, version: merged.version, packName: merged.packName };
+  }
+
+  // Items-pane banner: "📌 Lab Standard vX.Y available [Sync]"
+  const BANNER_ID = "tpt-group-standard-banner";
+
+  function removeGroupStandardBanner(win) {
+    try {
+      win?.document?.getElementById(BANNER_ID)?.remove();
+    } catch (_) {}
+  }
+
+  async function refreshGroupStandardBanner(win) {
+    if (isDead(win) || !win.document) return;
+    const libID = getSelectedLibraryID();
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    if (!caps.isGroup) {
+      removeGroupStandardBanner(win);
+      return;
+    }
+    const status = await getGroupStandardStatus(libID, { useCache: true });
+    removeGroupStandardBanner(win);
+    if (!status.hasStandard || status.inSync) return;
+    const doc = win.document;
+    const anchor = doc.getElementById("zotero-items-toolbar") || doc.getElementById("zotero-items-pane-content");
+    if (!anchor || !anchor.parentNode) return;
+    const HTML_NS = "http://www.w3.org/1999/xhtml";
+    const bar = doc.createElementNS(HTML_NS, "div");
+    bar.id = BANNER_ID;
+    bar.setAttribute("role", "status");
+    bar.style.cssText =
+      "display:flex;align-items:center;gap:8px;padding:5px 10px;font-size:12px;background:rgba(139,92,246,0.14);border-bottom:1px solid rgba(139,92,246,0.45);";
+    const label = doc.createElementNS(HTML_NS, "span");
+    label.textContent = `${status.bannerLabel} · ${status.summary}`;
+    label.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+    const btn = doc.createElementNS(HTML_NS, "button");
+    btn.textContent = "Sync";
+    btn.title = "Apply the pinned lab palette and objectives locally (a workspace snapshot is saved first)";
+    btn.addEventListener("click", async () => {
+      try {
+        const res = await syncFromGroupStandard(libID);
+        showProgressNote("📌 Lab Standard", [res.synced ? `Synced Lab Standard v${res.version} (${res.packName}).` : res.reason]);
+      } catch (e) {
+        logError(e);
+      }
+      refreshGroupStandardBanner(win).catch(logError);
+    });
+    const close = doc.createElementNS(HTML_NS, "button");
+    close.textContent = "✕";
+    close.title = "Dismiss";
+    close.addEventListener("click", () => removeGroupStandardBanner(win));
+    bar.append(label, btn, close);
+    anchor.parentNode.insertBefore(bar, anchor.nextSibling);
+  }
+
+  const bannerListeners = [];
+
+  function attachGroupStandardBanner(win) {
+    try {
+      const cv = win?.ZoteroPane?.collectionsView;
+      if (!cv || !cv.onSelect || typeof cv.onSelect.addListener !== "function") return;
+      const fn = () => {
+        refreshGroupStandardBanner(win).catch(logError);
+      };
+      cv.onSelect.addListener(fn);
+      bannerListeners.push({ win, fn });
+    } catch (e) {
+      logError(e);
+    }
+  }
+
+  function detachGroupStandardBanner(win) {
+    for (let i = bannerListeners.length - 1; i >= 0; i--) {
+      const l = bannerListeners[i];
+      if (win && l.win !== win) continue;
+      try {
+        l.win?.ZoteroPane?.collectionsView?.onSelect?.removeListener?.(l.fn);
+      } catch (_) {}
+      removeGroupStandardBanner(l.win);
+      bannerListeners.splice(i, 1);
+    }
+  }
+
+  // ── Team IRR harvest from a shared group collection ───────────────────────
+
+  /**
+   * Harvests coder-stamped highlights on PDFs in the selected collection (or whole
+   * library) and builds shared multi-coder units for computeInterRaterReliability.
+   */
+  async function scanGroupCollectionForIRR({ libraryID = null, collectionID = null } = {}) {
+    const libID = libraryID || getSelectedLibraryID();
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    const taxonomy = resolveTaxonomy();
+    let pdfs = [];
+    try {
+      if (collectionID) {
+        const col = Zotero.Collections.get(collectionID);
+        if (col) pdfs = (await getCollectionPDFs(col)).targets || [];
+      }
+      if (!pdfs.length) {
+        const s = new Zotero.Search();
+        s.libraryID = libID;
+        s.addCondition("itemType", "is", "attachment");
+        const ids = await s.search();
+        for (const id of ids || []) {
+          const a = await Zotero.Items.getAsync(id);
+          if (a && a.isPDFAttachment?.()) pdfs.push({ att: a });
+        }
+      }
+    } catch (e) {
+      logError(e);
+    }
+    const codings = [];
+    let scannedPdfs = 0;
+    for (const t of pdfs) {
+      const att = t.att || t;
+      if (!att || !att.isPDFAttachment?.()) continue;
+      scannedPdfs++;
+      const parent = att.parentID ? await Zotero.Items.getAsync(att.parentID) : null;
+      for (const ann of att.getAnnotations() || []) {
+        const tags = ann.getTags();
+        const comment = String(ann.annotationComment || "");
+        const coderId = CommandCenterCore.extractCoderIdFromAnnotation(tags, comment);
+        if (!coderId) continue;
+        let page = "";
+        try {
+          page = String((JSON.parse(ann.annotationPosition || "{}").pageIndex || 0) + 1);
+        } catch (_) {}
+        codings.push({
+          coderId,
+          sourceKey: att.key,
+          sourceTitle: parent ? parent.getField("title") : att.getField("title"),
+          page,
+          quote: String(ann.annotationText || ""),
+          color: ann.annotationColor,
+          annotationKey: ann.key,
+        });
+      }
+    }
+    const harvest = CommandCenterCore.buildCodedUnitsFromCodings(codings, { taxonomy });
+    return Object.assign(harvest, { caps, scannedPdfs, codingCount: codings.length, taxonomy });
+  }
+
+  function getAdjudicationLog(libraryID = null) {
+    try {
+      const raw = JSON.parse(String(getPref("irr.adjudications", "{}") || "{}"));
+      const key = String(libraryID || "default");
+      return Array.isArray(raw[key]) ? raw[key] : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveAdjudicationLog(libraryID, records) {
+    let raw = {};
+    try {
+      raw = JSON.parse(String(getPref("irr.adjudications", "{}") || "{}")) || {};
+    } catch (_) {
+      raw = {};
+    }
+    raw[String(libraryID || "default")] = (Array.isArray(records) ? records : []).slice(-2000);
+    setPref("irr.adjudications", JSON.stringify(raw));
+  }
+
+  /** Saves the documented adjudication log as a Zotero note (group-aware, coder-stamped). */
+  async function saveAdjudicationLogAsZoteroNote({ libraryID = null, irr = null, records = [], apaParagraph = "", studyName = "" } = {}) {
+    const libID = libraryID || getSelectedLibraryID();
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    if (!caps.canWriteNotes) throw readOnlyError(caps);
+    const coderId = getCoderId();
+    const esc = TriageCore.escapeHtml;
+    const rows = (records || [])
+      .map(
+        (r) =>
+          `<tr><td>${esc(r.unitId)}</td><td>${esc(r.quote).slice(0, 400)}</td><td>${esc(Object.entries(r.ratings || {}).map(([c, s]) => `${c.toUpperCase()}: ${s}`).join(", "))}</td><td>${esc(String(r.consensusSlot))}</td><td>${esc(r.rationale)}</td><td>${esc(r.adjudicatedBy)}</td><td>${esc(r.dateISO)}</td></tr>`
+      )
+      .join("");
+    const html = [
+      `<h1>👥 IRR Adjudication Log${studyName ? `: ${esc(studyName)}` : ""}</h1>`,
+      irr ? `<p><strong>${esc(irr.methodLabel || "IRR")}</strong> κ = ${irr.kappa == null ? "n/a" : irr.kappa.toFixed(3)} (${esc(irr.label)}) · ${irr.N_coders} coders · ${irr.N_units} units · agreement ${irr.percentAgreement == null ? "n/a" : irr.percentAgreement.toFixed(1)}%</p>` : "",
+      apaParagraph ? `<h2>APA 7 Reliability Paragraph</h2><p>${esc(apaParagraph)}</p>` : "",
+      "<h2>Consensus Decisions</h2>",
+      `<table><tr><th>Unit</th><th>Quote</th><th>Coder slots</th><th>Consensus</th><th>Rationale</th><th>By</th><th>Date</th></tr>${rows}</table>`,
+    ].join("\n");
+    const note = new Zotero.Item("note");
+    note.libraryID = libID;
+    note.setNote(html);
+    note.addTag("#irr-adjudication");
+    note.addTag("#taxonomy-triage");
+    if (caps.isGroup) note.addTag(CommandCenterCore.formatCoderTag(coderId));
+    await note.saveTx();
+    return { noteID: note.id, noteKey: note.key };
+  }
+
   function extractItemMetadata(parent, att) {
     const title = String(
       (parent && parent.getField("title")) || (att && att.getField("title")) || "Document"
@@ -3446,20 +3954,22 @@
     }
   }
 
-  async function upsertVisualAttachment({ parent, att, ext, contentType, tag, titlePrefix, data }) {
+  async function upsertVisualAttachment({ parent, att, ext, contentType, tag, titlePrefix, data, coderTag = "", groupScoped = false }) {
     const baseTitle = String((parent && parent.getField("title")) || (att && att.getField("title")) || "Document")
       .replace(/\.pdf$/i, "")
       .trim()
       .slice(0, 80);
     const safeStem = TriageCore.sanitizeFileName(`${titlePrefix} — ${baseTitle}`);
-    const fullTitle = `${titlePrefix} — ${baseTitle}.${ext}`;
+    const coderLabel = groupScoped && coderTag ? ` (${coderTag.replace(/^#coder-/, "").toUpperCase()})` : "";
+    const fullTitle = `${titlePrefix} — ${baseTitle}${coderLabel}.${ext}`;
 
     // Identify prior matching attachment(s) on parent before importing so we can replace idempotently
     const priorToRemove = [];
     if (parent && typeof parent.getAttachments === "function") {
       for (const oldId of parent.getAttachments()) {
         const oldAtt = await Zotero.Items.getAsync(oldId);
-        if (oldAtt && oldAtt.isAttachment?.() && oldAtt.hasTag(tag)) {
+        // In shared groups only replace this coder's own prior output (never a teammate's)
+        if (oldAtt && oldAtt.isAttachment?.() && oldAtt.hasTag(tag) && (!groupScoped || !coderTag || oldAtt.hasTag(coderTag))) {
           priorToRemove.push(oldAtt);
         }
       }
@@ -3490,6 +4000,7 @@
       const created = await Zotero.Attachments.importFromFile(importOpts);
       if (created) {
         created.addTag(tag);
+        if (groupScoped && coderTag) created.addTag(coderTag);
         await created.saveTx();
       }
       for (const oldAtt of priorToRemove) {
@@ -3536,6 +4047,8 @@
       onStatus = null,
       isCancelled = null,
       onRetry = null,
+      writeCtx = null,
+      localExportDir = null,
     } = {}
   ) {
     const taxonomy = resolveTaxonomy();
@@ -3544,10 +4057,17 @@
     const tag = String(getPref("tag", "#ai-first-pass") || "#ai-first-pass").trim();
     const usePrefix = !!getPref("comment.prefix", true);
 
+    // Pillar 3 preflight: library capabilities + coder identity before ANY write
+    const gctx = writeCtx || getGroupWriteContext(att.libraryID, { win: Zotero.getMainWindow(), localExportDir });
+    if (!gctx.caps.canWriteNotes) throw readOnlyError(gctx.caps);
+
     const existingAnns = att.getAnnotations() || [];
     const existingSet = new Set();
     const existingKeyBySig = new Map();
     for (const ex of existingAnns) {
+      // Shared groups: only this coder's own pass counts as "already present", so every
+      // teammate can code the same passage independently (required for IRR).
+      if (gctx.stamped && !itemOwnedByCoder(ex, gctx)) continue;
       try {
         const pos = JSON.parse(ex.annotationPosition || "{}");
         const txt = String(ex.annotationText || "").trim();
@@ -3591,7 +4111,8 @@
         ann.annotationType = "highlight";
         ann.annotationText = String(h.text || "");
         const reason = String(h.reason || "").trim();
-        ann.annotationComment = reason ? (usePrefix ? `[AI] ${reason}` : reason) : (usePrefix ? "[AI]" : "");
+        const aiPrefix = gctx.stamped ? gctx.commentPrefix : "[AI]";
+        ann.annotationComment = reason ? (usePrefix || gctx.stamped ? `${aiPrefix} ${reason}` : reason) : (usePrefix || gctx.stamped ? aiPrefix : "");
         ann.annotationColor = TriageCore.validHex(slot.hex, "#FFD400").toLowerCase();
         ann.annotationPageLabel = String(h.pageLabel || "");
         ann.annotationSortIndex = String(h.sortIndex || "");
@@ -3600,6 +4121,7 @@
           rects: Array.isArray(h.rects) ? h.rects : [],
         });
         if (tag) ann.addTag(tag);
+        if (gctx.coderTag) ann.addTag(gctx.coderTag);
         await ann.saveTx();
         annKeyMap.set(h.id, ann.key);
         createdAnnotations++;
@@ -3667,7 +4189,8 @@
     if (shouldWriteTierTags && parent && typeof parent.addTag === "function") {
       try {
         for (const tTag of ["#triage-tier-1", "#triage-tier-2", "#triage-tier-3"]) {
-          if (parent.hasTag?.(tTag) && tTag !== readingTier.zoteroTag) {
+          // Shared groups: tier tags are additive (never remove a teammate's tier tag)
+          if (!gctx.caps.isGroup && parent.hasTag?.(tTag) && tTag !== readingTier.zoteroTag) {
             parent.removeTag(tTag);
           }
         }
@@ -3728,7 +4251,7 @@
           includeTaxonomyKey: visIncludeKey,
           includeObjectiveBrief: visIncludeBrief,
         });
-        pdfAtt = await upsertVisualAttachment({
+        pdfAtt = await writeOutputAsset(gctx, {
           parent,
           att,
           ext: "pdf",
@@ -3747,7 +4270,7 @@
         });
         renderedVisualSvg = svgRes?.svg || "";
         if (attachSvg) {
-          svgAtt = await upsertVisualAttachment({
+          svgAtt = await writeOutputAsset(gctx, {
             parent,
             att,
             ext: "svg",
@@ -3796,7 +4319,7 @@
           includeObjectiveBriefs: true,
         }
       );
-      htmlBriefAtt = await upsertVisualAttachment({
+      htmlBriefAtt = await writeOutputAsset(gctx, {
         parent,
         att,
         ext: "html",
@@ -3848,7 +4371,7 @@
           dateISO: new Date().toISOString().slice(0, 10),
         });
         const qaTsv = TriageCore.formatDefenseQAAnkiTSV(qaDeck, taxonomy);
-        qaMdAtt = await upsertVisualAttachment({
+        qaMdAtt = await writeOutputAsset(gctx, {
           parent,
           att,
           ext: "md",
@@ -3857,7 +4380,7 @@
           titlePrefix: "🎓 Defense Q&A",
           data: qaMd,
         });
-        qaTsvAtt = await upsertVisualAttachment({
+        qaTsvAtt = await writeOutputAsset(gctx, {
           parent,
           att,
           ext: "tsv",
@@ -3929,7 +4452,7 @@
       if (parent && typeof parent.getNotes === "function") {
         for (const nId of parent.getNotes()) {
           const n = await Zotero.Items.getAsync(nId);
-          if (n && String(n.getNote() || "").includes("<h1>📊 AI Taxonomy Summary — ")) {
+          if (n && String(n.getNote() || "").includes("<h1>📊 AI Taxonomy Summary — ") && itemOwnedByCoder(n, gctx)) {
             targetNote = n;
             break;
           }
@@ -3943,8 +4466,12 @@
       } else {
         noteUpdated = true;
       }
-      targetNote.setNote(html);
+      const stampedHtml = gctx.stamped
+        ? html.replace("</h1>", `</h1>\n<p>👥 Coder pass: <code>${gctx.coderTag}</code> · ${TriageCore.escapeHtml(gctx.caps.libraryName)} (${gctx.caps.badgeLabel})</p>`)
+        : html;
+      targetNote.setNote(stampedHtml);
       if (!targetNote.hasTag?.("#ai-summary")) targetNote.addTag("#ai-summary");
+      if (gctx.coderTag && !targetNote.hasTag?.(gctx.coderTag)) targetNote.addTag(gctx.coderTag);
       await targetNote.saveTx();
       try {
         await recordRunLedgerForZoteroNote(targetNote, parent, {
@@ -3985,7 +4512,12 @@
     });
 
     if (typeof onStatus === "function") onStatus("Done", 100);
+    if (!writeCtx) announceLocalExports(gctx);
     return {
+      libraryMode: gctx.caps.mode,
+      coderId: gctx.stamped ? gctx.coderId : "",
+      localExports: gctx.localExports.slice(),
+      localExportDir: gctx.localExportDir || "",
       createdAnnotations,
       skippedExisting,
       verified: (plan.highlights || []).length,
@@ -4030,6 +4562,7 @@
     }
     const taxonomy = resolveTaxonomy();
     const slots = taxonomy.slots || [];
+    const gctx = getGroupWriteContext(att.libraryID, { win: Zotero.getMainWindow(), confirmCoder: false });
     const anns = (att.getAnnotations() || [])
       .slice()
       .sort((a, b) => String(a.annotationSortIndex || "").localeCompare(String(b.annotationSortIndex || "")));
@@ -4119,7 +4652,7 @@
         theme: effTheme,
         includeTaxonomyKey: visIncludeKey,
       });
-      pdfAtt = await upsertVisualAttachment({
+      pdfAtt = await writeOutputAsset(gctx, {
         parent,
         att,
         ext: "pdf",
@@ -4135,7 +4668,7 @@
         theme: effTheme,
         includeTaxonomyKey: visIncludeKey,
       });
-      svgAtt = await upsertVisualAttachment({
+      svgAtt = await writeOutputAsset(gctx, {
         parent,
         att,
         ext: "svg",
@@ -4146,7 +4679,10 @@
       });
     }
 
+    announceLocalExports(gctx);
     return {
+      libraryMode: gctx.caps.mode,
+      localExports: gctx.localExports.slice(),
       passages: totalPassages,
       categories: groups.length,
       pdfAttachmentID: pdfAtt ? pdfAtt.id : null,
@@ -4178,20 +4714,50 @@
     }
   }
 
-  async function clearAIHighlights(att) {
+  /** Clear scope for a library: personal → "all"; groups → "coder_only" (pref may widen to "all" only when explicitly chosen). */
+  function resolveClearContext(libraryID, { clearScope = null } = {}) {
+    const caps = inspectZoteroLibraryCapabilities(libraryID);
+    const coderId = getCoderId();
+    const scope = caps.isGroup ? (clearScope === "all" ? "all" : "coder_only") : "all";
+    return { caps, coderId, clearScope: scope, coderTag: CommandCenterCore.formatCoderTag(coderId) };
+  }
+
+  function mayClearItem(item, cctx) {
+    if (!cctx || cctx.clearScope === "all") return true;
+    const tags = typeof item?.getTags === "function" ? item.getTags() : [];
+    const comment = item?.isAnnotation?.() ? String(item.annotationComment || "") : "";
+    return CommandCenterCore.shouldClearAnnotationInGroup(tags, comment, { coderId: cctx.coderId, clearScope: cctx.clearScope });
+  }
+
+  async function clearAIHighlights(att, { clearScope = null } = {}) {
     const tag = String(getPref("tag", "#ai-first-pass") || "#ai-first-pass").trim();
+    const cctx = resolveClearContext(att.libraryID, { clearScope });
+    if (!cctx.caps.canWriteAnnotations) return { deleted: 0, kept: (att.getAnnotations() || []).length, teammatePreserved: 0, readOnly: true };
     const anns = att.getAnnotations() || [];
     let deleted = 0;
     let kept = 0;
+    let teammatePreserved = 0;
     for (const ann of anns) {
       if (ann.hasTag(tag)) {
-        await ann.eraseTx();
-        deleted++;
+        if (!mayClearItem(ann, cctx)) {
+          teammatePreserved++;
+          kept++;
+          continue;
+        }
+        try {
+          await ann.eraseTx();
+          deleted++;
+        } catch (e) {
+          // Zotero refuses edits to other users' annotations in groups: keep, never crash
+          logError(e);
+          teammatePreserved++;
+          kept++;
+        }
       } else {
         kept++;
       }
     }
-    return { deleted, kept };
+    return { deleted, kept, teammatePreserved, clearScope: cctx.clearScope, coderId: cctx.coderId };
   }
 
   async function inspectTriageAssetsForTargets(targets) {
@@ -4205,6 +4771,17 @@
     let svgVisualBoards = 0;
     let htmlBriefs = 0;
     let defenseQADecks = 0;
+    let teammateItems = 0;
+    let readOnlyTargets = 0;
+    let groupTargets = 0;
+    const teammateByCoder = {};
+    const countTeammate = (it) => {
+      teammateItems++;
+      const tags = typeof it?.getTags === "function" ? it.getTags() : [];
+      const comment = it?.isAnnotation?.() ? String(it.annotationComment || "") : "";
+      const owner = CommandCenterCore.extractCoderIdFromAnnotation(tags, comment) || "unattributed";
+      teammateByCoder[owner] = (teammateByCoder[owner] || 0) + 1;
+    };
 
     for (const item of list) {
       if (item?.kind === "note" || item?.isNote?.()) {
@@ -4217,20 +4794,33 @@
       }
       const att = item?.att || item;
       if (!att || !att.isPDFAttachment?.()) continue;
+      const cctx = resolveClearContext(att.libraryID);
+      if (cctx.caps.isGroup) groupTargets++;
+      if (!cctx.caps.canWriteAnnotations) readOnlyTargets++;
       for (const ann of att.getAnnotations() || []) {
-        if (tag && ann.hasTag?.(tag)) aiHighlights++;
-        else manualHighlights++;
+        if (tag && ann.hasTag?.(tag)) {
+          if (mayClearItem(ann, cctx)) aiHighlights++;
+          else countTeammate(ann);
+        } else manualHighlights++;
       }
       const parent = item?.parent || (att.parentID ? await Zotero.Items.getAsync(att.parentID) : null);
       if (parent && !seenParents.has(parent.id)) {
         seenParents.add(parent.id);
         for (const nId of parent.getNotes?.() || []) {
           const n = await Zotero.Items.getAsync(nId);
-          if (n && String(n.getNote() || "").includes("📊 AI Taxonomy Summary")) summaryNotes++;
+          if (n && String(n.getNote() || "").includes("📊 AI Taxonomy Summary")) {
+            if (mayClearItem(n, cctx)) summaryNotes++;
+            else countTeammate(n);
+          }
         }
         for (const aId of parent.getAttachments?.() || []) {
           const a = await Zotero.Items.getAsync(aId);
           if (!a || !a.isAttachment?.()) continue;
+          const isOutput = [PDF_BOOK_TAG, SVG_BOARD_TAG, ADVISOR_BRIEF_TAG, DEFENSE_QA_MD_TAG, DEFENSE_QA_TSV_TAG].some((t) => a.hasTag?.(t));
+          if (isOutput && !mayClearItem(a, cctx)) {
+            countTeammate(a);
+            continue;
+          }
           if (a.hasTag?.(PDF_BOOK_TAG)) pdfVisualBooks++;
           if (a.hasTag?.(SVG_BOARD_TAG)) svgVisualBoards++;
           if (a.hasTag?.(ADVISOR_BRIEF_TAG)) htmlBriefs++;
@@ -4248,6 +4838,11 @@
       htmlBriefs,
       defenseQADecks,
       totalAssets,
+      teammateItems,
+      teammateByCoder,
+      groupTargets,
+      readOnlyTargets,
+      coderId: getCoderId(),
     };
   }
 
@@ -4277,12 +4872,18 @@
       };
     }
 
+    const cctx = resolveClearContext(att.libraryID);
+    if (!cctx.caps.canWriteNotes) {
+      return { deletedHighlights: 0, keptManualHighlights: (att.getAnnotations() || []).length, deletedNotes: 0, deletedPdfVisuals: 0, deletedSvgVisuals: 0, readOnly: true, teammatePreserved: 0 };
+    }
     let deletedHighlights = 0;
     let keptManualHighlights = 0;
+    let teammatePreserved = 0;
     if (highlights) {
       const hlRes = await clearAIHighlights(att);
       deletedHighlights = hlRes.deleted;
       keptManualHighlights = hlRes.kept;
+      teammatePreserved += hlRes.teammatePreserved || 0;
     } else {
       const tag = String(getPref("tag", "#ai-first-pass") || "#ai-first-pass").trim();
       keptManualHighlights = (att.getAnnotations() || []).filter((a) => !tag || !a.hasTag?.(tag)).length;
@@ -4299,6 +4900,10 @@
       for (const nId of [...parent.getNotes()]) {
         const n = await Zotero.Items.getAsync(nId);
         if (n && String(n.getNote() || "").includes("📊 AI Taxonomy Summary")) {
+          if (!mayClearItem(n, cctx)) {
+            teammatePreserved++;
+            continue;
+          }
           await n.eraseTx();
           deletedNotes++;
         }
@@ -4309,6 +4914,11 @@
       for (const aId of [...parent.getAttachments()]) {
         const a = await Zotero.Items.getAsync(aId);
         if (!a || !a.isAttachment?.() || a.id === att.id) continue;
+        const isOutput = [PDF_BOOK_TAG, SVG_BOARD_TAG, ADVISOR_BRIEF_TAG, DEFENSE_QA_MD_TAG, DEFENSE_QA_TSV_TAG].some((t) => a.hasTag?.(t));
+        if (isOutput && !mayClearItem(a, cctx)) {
+          teammatePreserved++;
+          continue;
+        }
         if (a.hasTag?.(PDF_BOOK_TAG)) {
           await a.eraseTx();
           deletedPdfVisuals++;
@@ -4333,6 +4943,8 @@
       deletedSvgVisuals,
       deletedHtmlBriefs,
       deletedDefenseQAs,
+      teammatePreserved,
+      clearScope: cctx.clearScope,
     };
   }
 
@@ -4347,9 +4959,14 @@
 
     const inv = await inspectTriageAssetsForTargets(list);
     const label = scopeLabel || (list.length === 1 ? (list[0].title || "this PDF") : `${list.length} selected PDF(s)`);
+    if (inv.readOnlyTargets && inv.readOnlyTargets === list.length) {
+      showProgressNote("Read-Only Zotero Group", ["Clear Triage is disabled: this library does not allow edits."]);
+      return { cancelled: true, deletedTotal: 0, readOnly: true };
+    }
     if (inv.totalAssets === 0) {
-      showProgressNote("Undo / Clear All Triage", [`No AI triage assets found for ${label}.`]);
-      return { cancelled: false, deletedTotal: 0 };
+      const extra = inv.teammateItems ? [`${inv.teammateItems} teammate item(s) preserved (not yours to clear).`] : [];
+      showProgressNote("Undo / Clear All Triage", [`No AI triage assets from your pass found for ${label}.`, ...extra]);
+      return { cancelled: false, deletedTotal: 0, teammatePreserved: inv.teammateItems || 0 };
     }
 
     const tag = String(getPref("tag", "#ai-first-pass") || "#ai-first-pass").trim();
@@ -4361,16 +4978,22 @@
     if (inv.htmlBriefs) bullets.push(`• ${inv.htmlBriefs} 🌐 Advisor HTML Brief (.html) attachment(s)`);
     if (inv.defenseQADecks) bullets.push(`• ${inv.defenseQADecks} 🎓 Defense Q&A Deck (.md/.tsv) attachment(s)`);
 
+    const coderTag = CommandCenterCore.formatCoderTag(inv.coderId);
+    const isGroupClear = inv.groupTargets > 0;
+    const teammateLine = inv.teammateItems
+      ? `Teammate work preserved: ${inv.teammateItems} item(s) (${Object.entries(inv.teammateByCoder || {}).map(([c, n]) => `${c === "unattributed" ? "unattributed" : `#coder-${c}`}: ${n}`).join(", ")}).`
+      : "";
     const msg = [
-      `Undo / delete all AI triage assets for ${label}?`,
+      isGroupClear ? `Clear MY pass (${coderTag}) only for ${label}?` : `Undo / delete all AI triage assets for ${label}?`,
       "",
       "Will delete:",
       ...bullets,
       "",
       `Preserved untouched: ${inv.manualHighlights} manual annotation(s), all manual notes, and all source PDFs.`,
-    ].join("\n");
+      teammateLine,
+    ].filter((l) => l !== null).join("\n");
 
-    const confirmed = Services.prompt.confirm(win, "Undo / Clear All Triage Assets", msg);
+    const confirmed = Services.prompt.confirm(win, isGroupClear ? `Clear MY pass (${coderTag}) only` : "Undo / Clear All Triage Assets", msg);
     if (!confirmed) return { cancelled: true, deletedTotal: 0 };
 
     const pw = new Zotero.ProgressWindow({ closeOnClick: false });
@@ -4385,6 +5008,7 @@
     let deletedSvgVisuals = 0;
     let deletedHtmlBriefs = 0;
     let deletedDefenseQAs = 0;
+    let teammatePreserved = 0;
     try {
       for (let i = 0; i < list.length; i++) {
         const t = list[i];
@@ -4398,6 +5022,7 @@
         deletedSvgVisuals += res.deletedSvgVisuals;
         deletedHtmlBriefs += res.deletedHtmlBriefs || 0;
         deletedDefenseQAs += res.deletedDefenseQAs || 0;
+        teammatePreserved += res.teammatePreserved || 0;
       }
     } finally {
       try {
@@ -4414,7 +5039,8 @@
       );
     }
     summaryLines.push(`Preserved ${keptManualHighlights} manual annotation(s) & all manual notes.`);
-    showProgressNote("All Triage Assets Cleared", summaryLines);
+    if (teammatePreserved) summaryLines.push(`👥 Preserved ${teammatePreserved} teammate item(s) in the shared group.`);
+    showProgressNote(isGroupClear ? `Cleared MY pass (${coderTag})` : "All Triage Assets Cleared", summaryLines);
 
     return {
       cancelled: false,
@@ -4425,6 +5051,7 @@
       deletedSvgVisuals,
       deletedHtmlBriefs,
       deletedDefenseQAs,
+      teammatePreserved,
       deletedTotal: deletedHighlights + deletedNotes + deletedPdfVisuals + deletedSvgVisuals + deletedHtmlBriefs + deletedDefenseQAs,
     };
   }
@@ -4607,6 +5234,9 @@
 
   async function clearAINoteHighlights(noteItem) {
     if (!noteItem || !noteItem.isNote?.()) return { strippedCount: 0 };
+    const ncctx = resolveClearContext(noteItem.libraryID);
+    if (!ncctx.caps.canWriteNotes) return { strippedCount: 0, readOnly: true };
+    if (ncctx.clearScope === "coder_only" && !mayClearItem(noteItem, ncctx)) return { strippedCount: 0, teammatePreserved: 1 };
     const raw = String(noteItem.getNote?.() || "");
     const { html, strippedCount } = stripAINoteHtmlHighlights(raw);
     const hadTag = Boolean(noteItem.hasTag?.(NOTE_AI_TAG));
@@ -5462,6 +6092,14 @@
         if (typeof runOpts.noteIncludeTooltips === "boolean") setPref("note.includeTooltips", runOpts.noteIncludeTooltips);
         if (typeof runOpts.notePermitLayering === "boolean") setPref("note.permitLayering", runOpts.notePermitLayering);
 
+        // Pillar 3 preflight: Read-Only Zotero Groups skip mutating batch modes cleanly
+        const targetLibID = (target && (target.note || target.att) && (target.note || target.att).libraryID) || null;
+        const targetCaps = inspectZoteroLibraryCapabilities(targetLibID);
+        if (!targetCaps.canWriteNotes && mode !== "offline-visuals") {
+          return { skipped: true, reason: "Read-Only Zotero Group (writes disabled)" };
+        }
+        const batchCoderTag = targetCaps.isGroup ? CommandCenterCore.formatCoderTag(ensureCoderIdConfirmed(win)) : "";
+
         if (target && target.kind === "note" && target.note) {
           onProgress?.({ phase: "note", status: "✨ Coding note…", detail: "Verifying verbatim spans", pct: 35 });
           const rawHtml = String(target.note.getNote?.() || "");
@@ -5486,6 +6124,7 @@
           }
           target.note.setNote(noteRes.html);
           if (typeof target.note.addTag === "function") target.note.addTag(NOTE_AI_TAG);
+          if (batchCoderTag && typeof target.note.addTag === "function") target.note.addTag(batchCoderTag);
           await target.note.saveTx();
           const notePlainText = stripHtmlToPlain(cleaned);
           const notePlan = TriageCore.markdownSpansToTriagePlan(
@@ -5744,6 +6383,26 @@
       const io = openPreview(plan, taxonomy, { modal: true, att });
       if (!io.result || io.result.action === "cancel") return;
 
+      const runCaps = inspectZoteroLibraryCapabilities(att.libraryID);
+      if (!runCaps.canWriteNotes && io.result.action !== "obsidian-excalidraw") {
+        const wantExport = Services.prompt.confirm(
+          win,
+          "Read-Only Zotero Group",
+          `"${runCaps.libraryName}" is read-only, so highlights and notes cannot be written.\n\nExport this triage plan locally as a REFI-QDA project (.qdpx) and Coded Excerpts (.csv) instead?`
+        );
+        if (wantExport) {
+          const parentItem = att.parentItem || att;
+          const docTitle = parentItem.getField?.("title") || att.getField?.("title") || "Document";
+          const expRes = await exportRefiQdaViaPicker(
+            win,
+            { title: docTitle, plan, taxonomy },
+            { scopeName: docTitle, taxonomy, activeProfiles: getActiveResearchProfiles(io.result.profileIds || []), exportQdpx: true, exportCsv: true }
+          );
+          showProgressNote("📁 Local Export (Read-Only Group)", [expRes?.qdpxPath || expRes?.csvPath ? `Saved: ${[expRes.qdpxPath, expRes.csvPath].filter(Boolean).join(" · ")}` : "Export cancelled."]);
+        }
+        return;
+      }
+
       if (io.result.action === "obsidian-excalidraw") {
         const uri = buildObsidianVisualBookUri(att, { mode: "ai" });
         if (uri) launchExternalUri(uri);
@@ -5804,6 +6463,8 @@
       if (res.svgAttachmentKey) lines.push("Attached 🎨 Visual Taxonomy Board (.svg).");
       if (res.htmlBriefAttachmentKey) lines.push("Attached 🌐 Standalone Advisor Brief (.html).");
       if (res.qaMdAttachmentKey || res.qaTsvAttachmentKey) lines.push("Attached 🎓 Defense / Exam Prep Q&A Deck (.md & Anki .tsv).");
+      if (res.localExports && res.localExports.length) lines.push(`📁 Saved ${res.localExports.length} output(s) locally (group file editing is disabled).`);
+      if (res.coderId) lines.push(`👥 Coder pass stamped: #coder-${res.coderId}`);
       if (io.result.exportRefiQda) {
         try {
           const parentItem = att.parentItem || att;
@@ -5866,20 +6527,34 @@
   async function runInteractiveClear(att) {
     const win = Zotero.getMainWindow();
     const tag = String(getPref("tag", "#ai-first-pass") || "#ai-first-pass").trim();
-    const count = (att.getAnnotations() || []).filter((a) => a.hasTag(tag)).length;
-    if (!count) {
-      showProgressNote("Taxonomy PDF Triage", [`No ${tag} highlights found on this PDF.`]);
+    const cctx = resolveClearContext(att.libraryID);
+    if (!cctx.caps.canWriteAnnotations) {
+      showProgressNote("Read-Only Zotero Group", ["Clear Triage is disabled: this library does not allow edits."]);
       return;
     }
+    const tagged = (att.getAnnotations() || []).filter((a) => a.hasTag(tag));
+    const mine = tagged.filter((a) => mayClearItem(a, cctx));
+    const teammates = tagged.length - mine.length;
+    if (!mine.length) {
+      showProgressNote("Taxonomy PDF Triage", [
+        `No ${tag} highlights from your pass found on this PDF.`,
+        ...(teammates ? [`${teammates} teammate highlight(s) preserved.`] : []),
+      ]);
+      return;
+    }
+    const isGroup = cctx.clearScope === "coder_only";
     const confirmed = Services.prompt.confirm(
       win,
-      "Clear [AI] First-Pass Highlights",
-      `Delete ${count} annotation(s) tagged ${tag} on this PDF? Manual highlights will remain untouched.`
+      isGroup ? `Clear MY pass (${cctx.coderTag}) only` : "Clear [AI] First-Pass Highlights",
+      isGroup
+        ? `Delete ${mine.length} of your ${tag} annotation(s) (${cctx.coderTag}) on this PDF?\n\n${teammates} teammate annotation(s) and all manual highlights stay untouched.`
+        : `Delete ${mine.length} annotation(s) tagged ${tag} on this PDF? Manual highlights will remain untouched.`
     );
     if (!confirmed) return;
     const res = await clearAIHighlights(att);
-    showProgressNote("Cleared [AI] Highlights", [
-      `Deleted ${res.deleted} ${tag} highlight(s); ${res.kept} manual annotation(s) kept.`,
+    showProgressNote(isGroup ? `Cleared MY pass (${cctx.coderTag})` : "Cleared [AI] Highlights", [
+      `Deleted ${res.deleted} ${tag} highlight(s); ${res.kept} other annotation(s) kept.`,
+      ...(res.teammatePreserved ? [`👥 ${res.teammatePreserved} teammate highlight(s) preserved.`] : []),
     ]);
   }
 
@@ -5944,6 +6619,12 @@
       win._tptEpochKeyBound = true;
       win.addEventListener("keydown", onEpochKey, true);
       winKeyListeners.push({ win, handler: onEpochKey });
+    }
+
+    // Pillar 3: "📌 Lab Standard vX.Y available [Sync]" banner when browsing a group
+    if (!win._tptBannerBound) {
+      win._tptBannerBound = true;
+      attachGroupStandardBanner(win);
     }
 
     // Item context menu
@@ -6164,6 +6845,23 @@
               : "🧹 Clear [AI] Inline Highlights on This Note"
           );
 
+          // Pillar 3: group capability gating (Read-Only groups disable mutating actions)
+          const libCaps = inspectZoteroLibraryCapabilities(getSelectedLibraryID());
+          const roTip = libCaps.canWriteNotes ? "" : libCaps.readOnlyTooltip;
+          for (const m of [miClear, miClearAll, miNoteAnalyze, miNoteClear]) {
+            m.disabled = !libCaps.canWriteNotes;
+            if (roTip) m.setAttribute("tooltiptext", roTip);
+            else m.removeAttribute("tooltiptext");
+          }
+          miAnalyze.disabled = !libCaps.canWriteNotes && isBatch;
+          if (roTip) miAnalyze.setAttribute("tooltiptext", `${roTip}: preview and local export only`);
+          else miAnalyze.removeAttribute("tooltiptext");
+          if (libCaps.isGroup && libCaps.canWriteNotes) {
+            const ctag = CommandCenterCore.formatCoderTag(getCoderId());
+            miClear.setAttribute("label", isBatch ? `🧹 Clear MY pass (${ctag}) Highlights (${pdfCount} PDFs)` : `🧹 Clear MY pass (${ctag}) Highlights Only on This PDF`);
+            miClearAll.setAttribute("label", isBatch ? `🗑️ Clear MY pass (${ctag}) only (${pdfCount} PDFs)…` : `🗑️ Clear MY pass (${ctag}) only on This PDF…`);
+          }
+
           sep.hidden = !hasPdf && !hasExistingObs && !hasNotes;
           miAnalyze.hidden = !hasPdf;
           miOffline.hidden = !hasPdf;
@@ -6263,6 +6961,15 @@
           }
 
           const hasCol = !!getActiveSelectedCollection(win.ZoteroPane);
+          const colCaps = inspectZoteroLibraryCapabilities(getSelectedLibraryID());
+          for (const m of [cAnalyze, cClearAll]) {
+            m.disabled = !colCaps.canWriteNotes;
+            if (!colCaps.canWriteNotes) m.setAttribute("tooltiptext", colCaps.readOnlyTooltip);
+            else m.removeAttribute("tooltiptext");
+          }
+          if (colCaps.isGroup && colCaps.canWriteNotes) {
+            cClearAll.setAttribute("label", `🗑️ Clear MY pass (${CommandCenterCore.formatCoderTag(getCoderId())}) only in Collection…`);
+          }
           cSep.hidden = !hasCol;
           cAnalyze.hidden = !hasCol;
           cOffline.hidden = !hasCol;
@@ -6280,6 +6987,8 @@
     if (isDead(win) || !win.document) return;
     const doc = win.document;
     doc.querySelectorAll(`.${MENU_CLASS}`).forEach((n) => n.remove());
+    detachGroupStandardBanner(win);
+    delete win._tptBannerBound;
     for (let i = itemMenuListeners.length - 1; i >= 0; i--) {
       const rec = itemMenuListeners[i];
       if (rec.doc !== doc) continue;
@@ -6602,6 +7311,23 @@
       saveMethodsTransparencyAsZoteroNote,
       exportColleagueShareKitViaPicker,
       loadColleagueDiffFileViaPicker,
+      inspectZoteroLibraryCapabilities,
+      getSelectedLibraryID,
+      getCoderId,
+      setCoderId,
+      hasExplicitCoderId,
+      getGroupWriteContext,
+      writeOutputAsset,
+      resolveClearContext,
+      findGroupStandardPinNote,
+      getGroupStandardStatus,
+      pinPackAsGroupStandard,
+      syncFromGroupStandard,
+      refreshGroupStandardBanner,
+      scanGroupCollectionForIRR,
+      getAdjudicationLog,
+      saveAdjudicationLog,
+      saveAdjudicationLogAsZoteroNote,
       _lastCorpusItems: lastCorpusSaturationItems,
     },
     hooks: {
