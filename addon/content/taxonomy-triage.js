@@ -2971,7 +2971,7 @@
     if (!pane) return null;
     if (typeof pane.getSelectedCollections === "function") {
       const cols = pane.getSelectedCollections();
-      if (Array.isArray(cols) && cols.length) return cols[0];
+      return (Array.isArray(cols) && cols[0]) || null;
     }
     return typeof pane.getSelectedCollection === "function" ? pane.getSelectedCollection() : null;
   }
@@ -3392,7 +3392,14 @@
 
   function getSelectedLibraryID() {
     try {
-      return Zotero.getMainWindow()?.ZoteroPane?.getSelectedLibraryID?.() || Zotero.Libraries.userLibraryID;
+      const zp = Zotero.getMainWindow()?.ZoteroPane;
+      const id =
+        zp && typeof zp.getSelectedLibraryIDs === "function"
+          ? zp.getSelectedLibraryIDs()?.[0]
+          : zp && typeof zp.getSelectedLibraryID === "function"
+          ? zp.getSelectedLibraryID()
+          : null;
+      return id || Zotero.Libraries.userLibraryID;
     } catch (_) {
       return Zotero.Libraries.userLibraryID;
     }
@@ -3680,11 +3687,14 @@
       removeGroupStandardBanner(win);
       return;
     }
-    const status = await getGroupStandardStatus(libID, { useCache: true });
+    const status = await getGroupStandardStatus(libID);
     removeGroupStandardBanner(win);
     if (!status.hasStandard || status.inSync) return;
     const doc = win.document;
-    const anchor = doc.getElementById("zotero-items-toolbar") || doc.getElementById("zotero-items-pane-content");
+    const anchor =
+      doc.getElementById("zotero-toolbar-item-tree") ||
+      doc.getElementById("zotero-items-toolbar") ||
+      doc.getElementById("zotero-items-pane-content");
     if (!anchor || !anchor.parentNode) return;
     const HTML_NS = "http://www.w3.org/1999/xhtml";
     const bar = doc.createElementNS(HTML_NS, "div");
@@ -3716,22 +3726,45 @@
   }
 
   const bannerListeners = [];
+  const bannerPendingWins = new Set();
 
   function attachGroupStandardBanner(win) {
-    try {
+    if (isDead(win)) return;
+    const bindNow = () => {
+      if (isDead(win) || !bannerPendingWins.has(win)) return false;
       const cv = win?.ZoteroPane?.collectionsView;
-      if (!cv || !cv.onSelect || typeof cv.onSelect.addListener !== "function") return;
+      if (!cv || !cv.onSelect || typeof cv.onSelect.addListener !== "function") return false;
+      bannerPendingWins.delete(win);
+      if (bannerListeners.some((l) => l.win === win)) return true;
       const fn = () => {
         refreshGroupStandardBanner(win).catch(logError);
       };
       cv.onSelect.addListener(fn);
       bannerListeners.push({ win, fn });
+      refreshGroupStandardBanner(win).catch(logError);
+      return true;
+    };
+    bannerPendingWins.add(win);
+    try {
+      if (bindNow()) return;
+      Promise.resolve(Zotero.uiReadyPromise)
+        .then(() => {
+          if (!bindNow() && bannerPendingWins.has(win) && !isDead(win)) {
+            win.setTimeout?.(() => {
+              bindNow();
+              bannerPendingWins.delete(win);
+            }, 300);
+          }
+        })
+        .catch(logError);
     } catch (e) {
       logError(e);
     }
   }
 
   function detachGroupStandardBanner(win) {
+    if (win) bannerPendingWins.delete(win);
+    else bannerPendingWins.clear();
     for (let i = bannerListeners.length - 1; i >= 0; i--) {
       const l = bannerListeners[i];
       if (win && l.win !== win) continue;
@@ -3741,6 +3774,7 @@
       removeGroupStandardBanner(l.win);
       bannerListeners.splice(i, 1);
     }
+    if (win) removeGroupStandardBanner(win);
   }
 
   // ── Team IRR harvest from a shared group collection ───────────────────────
@@ -5880,7 +5914,7 @@
         } catch (_) {}
       },
       onResolveCheckpointKeys: async (keys) => {
-        const libID = Zotero.getMainWindow()?.ZoteroPane?.getSelectedLibraryID?.() || Zotero.Libraries.userLibraryID;
+        const libID = getSelectedLibraryID();
         const items = [];
         for (const k of Array.isArray(keys) ? keys : []) {
           try {
@@ -6031,7 +6065,7 @@
       onResolveDroppedTargets: async ({ itemIDs, collectionIDs }) =>
         resolveDroppedZoteroPDFs({ itemIDs, collectionIDs }),
       onOpenAddToQueuePicker: (parentWin, existingKeys, onAddedTargets) => {
-        const libID = Zotero.getMainWindow()?.ZoteroPane?.getSelectedLibraryID?.() || Zotero.Libraries.userLibraryID;
+        const libID = getSelectedLibraryID();
         return openContextSourcePicker({
           parentWin,
           existingKeys,

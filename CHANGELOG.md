@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.16.0 · 2026-12-17
+
+- **👥 Shared Zotero Group Libraries, Coder Isolation, Lab Standard Pinning & Inter-Rater Reliability (`κ`) Engine (`command-center-core.js`, `triage-core.js`, `taxonomy-triage.js`, `command-center.{js,css}`, `preferences.xhtml`, `prefs.js`):**
+  - **Live Zotero Group Library Capability Preflight (`inspectZoteroLibraryCapabilities`):** Inspects `library.editable`, `library.filesEditable`, and `library.libraryType === "group"` before every write, attachment, or Clear Triage action; enforces `groups/<groupID>` URIs universally; degrades gracefully in **Notes-Only Groups** (`filesEditable: false` → routes `.pdf`/`.html`/`.svg` outputs cleanly to a one-time `nsIFilePicker` folder with zero errors) and **Read-Only Groups** (`editable: false` → disables mutating menus with `"Read-Only Zotero Group"` tooltips while supporting preview & local `.qdpx`/`.csv` export).
+  - **Coder Identity (`coderId`) & Per-Coder Clear Isolation (`#coder-<id>`):** Stamps AI annotations, summary notes, and visual attachments with `#coder-<id>` + `[AI · ID]` in shared groups, enables independent multi-coder highlighting on the same PDF passages for IRR, makes `#triage-tier-*` tags additive in groups, and defaults **`🗑️ Clear Triage`** strictly to **`Clear MY pass (#coder-<id>) only`** (reporting exact teammate items preserved!).
+  - **Pinned Group Methodology Standard (`#group-methodology-pin`):** Added **`📌 Pin Pack as Group Standard`** (with comment + `<pre>` JSON fallback surviving Zotero editor saves), **`🔄 Sync from Group Lab Standard`** (with automatic reversible pre-sync workspace snapshot), and a live Zotero items-pane **`📌 Lab Standard vX.Y available [Sync]`** banner (cleanly attached after `Zotero.uiReadyPromise` below `#zotero-toolbar-item-tree` and detached cleanly on shutdown).
+  - **Command Center `🛰️ Cockpit · 👥 Team & IRR` Workbench:** Live Group Capability Pill, Coder Identity editor, 1-click **`🔍 Scan Collection for Multi-Coder IRR`**, multi-select `.json`/`.qdpx`/`.qde` importer, **`⬆️ Export My Coding Bundle`**, exact **Cohen's `κ` (2 coders) / Fleiss' `κ` (3+ coders)** KPIs + per-slot bars + Dark/Light **Confusion Matrix SVG**, interactive **Disagreement Adjudication Queue (`✅ Lock Consensus`)**, **`📋 Copy APA 7 IRR Paragraph`**, and **`📝 Save Adjudication Log as Zotero Note`** (`#irr-adjudication`).
+
 ## v1.15.1 · 2026-12-17
 
 - **🛡️ Post-Audit Hardening (`command-center-core.js`, `command-center.js`, `taxonomy-triage.js`):**
