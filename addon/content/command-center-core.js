@@ -5358,6 +5358,1213 @@
     });
   }
 
+  // ── Pillar 3: Shared Zotero Group Libraries & Team Collaboration ──────────
+
+  const GROUP_STANDARD_SCHEMA = "tpt-group-standard-v1";
+  const GROUP_STANDARD_MARKER_PREFIX = "<!-- TPT_GROUP_STANDARD_V1 ";
+  const GROUP_STANDARD_MARKER_SUFFIX = " -->";
+  const GROUP_STANDARD_PIN_TAG = "#group-methodology-pin";
+  const CODER_TAG_PREFIX = "#coder-";
+  const IRR_BUNDLE_SCHEMA = "tpt-irr-bundle-v1";
+  const ADJUDICATION_SCHEMA = "tpt-adjudication-v1";
+  const IRR_SLOT_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+
+  const LIBRARY_MODE_META = {
+    personal_rw: {
+      badgeLabel: "Personal RW",
+      advisoryText: "Personal library: notes, annotations, tags, and file attachments are all writable.",
+    },
+    group_rw: {
+      badgeLabel: "Group Editable",
+      advisoryText:
+        "Shared group library: AI annotations and notes are stamped with your coder tag, and Clear Triage only removes your own pass.",
+    },
+    group_notes_only: {
+      badgeLabel: "Notes-Only",
+      advisoryText:
+        "Shared group with file editing disabled: notes, annotations, and tags are written to the group, while PDF, HTML, SVG, and QDPX outputs are saved locally through a file picker.",
+    },
+    group_readonly: {
+      badgeLabel: "Read-Only",
+      advisoryText:
+        "Read-Only Zotero Group: exploration, previews, and local export bundles stay available; writing notes, annotations, tags, and attachments is disabled.",
+    },
+    library_readonly: {
+      badgeLabel: "Read-Only",
+      advisoryText: "Read-only library: exploration and local export stay available; library writes are disabled.",
+    },
+  };
+
+  /**
+   * Pure capability matrix for a Zotero library (personal or group).
+   * `groupID` (Zotero group id) is preferred for URIs; `libraryID` is the fallback.
+   */
+  function evaluateLibraryCapabilities(raw = {}) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const isGroup = Boolean(src.isGroup) || String(src.libraryType || "").toLowerCase() === "group";
+    const editable = src.editable !== false;
+    const filesEditable = editable && src.filesEditable !== false;
+    const libraryID = src.libraryID == null || src.libraryID === "" ? null : src.libraryID;
+    const groupIDRaw = src.groupID == null || src.groupID === "" ? libraryID : src.groupID;
+    const groupID = groupIDRaw == null ? null : String(groupIDRaw).trim();
+    const libraryName = String(src.libraryName || src.name || (isGroup ? "Group Library" : "My Library")).trim();
+
+    let mode;
+    if (!isGroup) mode = editable ? "personal_rw" : "library_readonly";
+    else if (!editable) mode = "group_readonly";
+    else if (!filesEditable) mode = "group_notes_only";
+    else mode = "group_rw";
+
+    const fallbackExportMode =
+      mode === "group_notes_only"
+        ? "local_file_picker"
+        : mode === "group_readonly" || mode === "library_readonly"
+        ? "local_export_only"
+        : "attach_to_item";
+    const uriPrefix = isGroup && groupID ? `groups/${groupID}` : "library";
+    const meta = LIBRARY_MODE_META[mode];
+    return {
+      isGroup,
+      libraryID,
+      groupID: isGroup ? groupID : null,
+      libraryName,
+      editable,
+      filesEditable,
+      mode,
+      canWriteNotes: editable,
+      canWriteAnnotations: editable,
+      canAttachFiles: editable && filesEditable,
+      canTag: editable,
+      canMutate: editable,
+      defaultClearScope: isGroup ? "coder_only" : "all",
+      uriPrefix,
+      fallbackExportMode,
+      badgeLabel: meta.badgeLabel,
+      advisoryText: meta.advisoryText,
+      readOnlyTooltip: editable ? "" : isGroup ? "Read-Only Zotero Group" : "Read-Only Zotero Library",
+    };
+  }
+
+  /** zotero://select|open-pdf deep link honouring groups/<groupID> prefixes. */
+  function buildZoteroItemUri(capsOrPrefix, itemKey, { action = "select", page = null, annotation = "" } = {}) {
+    const key = String(itemKey || "").trim().toUpperCase();
+    if (!key) return "";
+    const rawPrefix = typeof capsOrPrefix === "string" ? capsOrPrefix : capsOrPrefix && capsOrPrefix.uriPrefix;
+    const prefix = /^groups\/[A-Za-z0-9]+$/.test(String(rawPrefix || "")) ? String(rawPrefix) : "library";
+    const act = action === "open-pdf" ? "open-pdf" : "select";
+    const params = [];
+    const pg = parseInt(page, 10);
+    if (act === "open-pdf" && Number.isFinite(pg) && pg > 0) params.push(`page=${pg}`);
+    if (act === "open-pdf" && annotation) params.push(`annotation=${encodeURIComponent(String(annotation).trim())}`);
+    return `zotero://${act}/${prefix}/items/${key}${params.length ? `?${params.join("&")}` : ""}`;
+  }
+
+  function normalizeCoderId(raw) {
+    const s = String(raw == null ? "" : raw)
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replace(/^#?coder-/, "")
+      .replace(/[^a-z0-9]+/g, "")
+      .slice(0, 12);
+    return s.length >= 2 ? s : "";
+  }
+
+  function formatCoderTag(coderId) {
+    const id = normalizeCoderId(coderId);
+    return id ? `${CODER_TAG_PREFIX}${id}` : "";
+  }
+
+  function formatCoderPrefix(coderId) {
+    const id = normalizeCoderId(coderId);
+    return id ? `[AI · ${id.toUpperCase()}]` : "[AI]";
+  }
+
+  function tagNamesFromList(tags) {
+    if (!Array.isArray(tags)) return [];
+    return tags
+      .map((t) => (t && typeof t === "object" ? t.tag || t.name || "" : t))
+      .map((t) => String(t || "").trim())
+      .filter(Boolean);
+  }
+
+  /** Reads the coder stamp from `#coder-<id>` tags or an `[AI · ID]` comment prefix. */
+  function extractCoderIdFromAnnotation(tags, comment = "") {
+    for (const t of tagNamesFromList(tags)) {
+      const m = /^#?coder-([a-z0-9]{2,12})$/i.exec(t);
+      if (m) return normalizeCoderId(m[1]);
+    }
+    const cm = /^\s*\[AI\s*·\s*([A-Za-z0-9]{2,12})\]/.exec(String(comment || ""));
+    return cm ? normalizeCoderId(cm[1]) : "";
+  }
+
+  /**
+   * Decides whether a triage annotation/note may be cleared.
+   * `all` clears every triage item (personal library); `coder_only` clears only items
+   * stamped with the current coder (shared groups). Unattributed legacy items are
+   * preserved in groups unless `includeUnattributed` is set.
+   */
+  function shouldClearAnnotationInGroup(tags, comment, { coderId = "", clearScope = "coder_only", includeUnattributed = false } = {}) {
+    const scope = clearScope === "all" ? "all" : "coder_only";
+    if (scope === "all") return true;
+    const me = normalizeCoderId(coderId);
+    if (!me) return false;
+    const owner = extractCoderIdFromAnnotation(tags, comment);
+    if (!owner) return Boolean(includeUnattributed);
+    return owner === me;
+  }
+
+  /** Splits triage items into `toClear` and `preserved`, counting teammate items kept. */
+  function partitionClearTargets(items, opts = {}) {
+    const list = Array.isArray(items) ? items : [];
+    const toClear = [];
+    const preserved = [];
+    const preservedByCoder = {};
+    for (const it of list) {
+      if (!it) continue;
+      const tags = it.tags || [];
+      const comment = it.comment || it.annotationComment || "";
+      if (shouldClearAnnotationInGroup(tags, comment, opts)) {
+        toClear.push(it);
+      } else {
+        preserved.push(it);
+        const owner = extractCoderIdFromAnnotation(tags, comment) || "unattributed";
+        preservedByCoder[owner] = (preservedByCoder[owner] || 0) + 1;
+      }
+    }
+    return { toClear, preserved, preservedCount: preserved.length, preservedByCoder };
+  }
+
+  // ── Pinned Group Methodology Standard (#group-methodology-pin) ─────────────
+
+  function slimStandardSlots(taxonomy) {
+    return normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy).map((s) => ({
+      num: s.num,
+      hex: s.hex,
+      name: s.name,
+      label: s.label,
+      enabled: s.enabled !== false,
+    }));
+  }
+
+  function slimStandardObjectives(objectives) {
+    return normalizeCommandCenterObjectives(objectives)
+      .filter((o) => !o.archived)
+      .map((o) => {
+        const out = {
+          id: o.id,
+          name: o.name,
+          studyTag: o.studyTag,
+          version: o.version,
+          color: o.color,
+          objective: o.objective,
+          contextBrief: o.contextBrief,
+          lensEntries: o.lensEntries,
+          sources: o.sources,
+        };
+        if (o.boundaryCriteria) out.boundaryCriteria = o.boundaryCriteria;
+        out.contentHash = computeObjectiveContentHash(out);
+        return out;
+      });
+  }
+
+  function encodeJsonForHtmlComment(obj) {
+    return JSON.stringify(obj).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026");
+  }
+
+  function decodeHtmlEntities(str) {
+    return String(str || "")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&#x27;/g, "'")
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&");
+  }
+
+  /**
+   * Serializes a lab-wide methodology standard. Returns `{ payload, html, markdown }`.
+   * Both bodies carry the machine marker AND a fenced JSON fallback, so the pin
+   * survives Zotero note-editor saves (which drop HTML comments).
+   */
+  function serializeGroupStandardPin({
+    packName = "",
+    version = "1.0",
+    pinnedBy = "",
+    dateISO = "",
+    taxonomy = null,
+    objectives = [],
+  } = {}) {
+    const payload = {
+      schema: GROUP_STANDARD_SCHEMA,
+      packName: String(packName || "Lab Methodology Standard").trim() || "Lab Methodology Standard",
+      version: String(version || "1.0").trim() || "1.0",
+      pinnedBy: normalizeCoderId(pinnedBy),
+      dateISO: String(dateISO || nowIsoString().slice(0, 10)).trim(),
+      slots: slimStandardSlots(taxonomy),
+      objectives: slimStandardObjectives(objectives),
+    };
+    payload.fingerprint = fnv1aHash(JSON.stringify({ slots: payload.slots, objectives: payload.objectives }));
+    const marker = `${GROUP_STANDARD_MARKER_PREFIX}${encodeJsonForHtmlComment(payload)}${GROUP_STANDARD_MARKER_SUFFIX}`;
+    const prettyJson = JSON.stringify(payload, null, 2);
+    const title = `Lab Methodology Standard v${payload.version}: ${payload.packName}`;
+    const pinnedByLabel = payload.pinnedBy ? ` · Pinned by ${CODER_TAG_PREFIX}${payload.pinnedBy}` : "";
+
+    const htmlRows = payload.slots
+      .map((s) => {
+        const ring = isNearWhiteHex(s.hex) ? "#64748B" : "#FFFFFF";
+        return `<li><span style="color:${s.hex};-webkit-text-stroke:0.6px ${ring};">●</span> <strong>${escapeHtml(s.num)} · ${escapeHtml(s.name)}</strong>${s.enabled ? "" : " (disabled)"}: ${escapeHtml(s.label)} <code>${escapeHtml(s.hex)}</code></li>`;
+      })
+      .join("\n");
+    const htmlObjectives = payload.objectives.length
+      ? payload.objectives
+          .map((o) => `<li><strong>${escapeHtml(o.name)}</strong> <code>v${escapeHtml(o.version)}</code>: ${escapeHtml(o.objective || "(no objective text)")}</li>`)
+          .join("\n")
+      : "<li>No research objectives pinned.</li>";
+    const html = [
+      `<div data-schema="${GROUP_STANDARD_SCHEMA}">`,
+      `<h1>📌 ${escapeHtml(title)}</h1>`,
+      `<p><strong>Version:</strong> v${escapeHtml(payload.version)} · <strong>Pinned:</strong> ${escapeHtml(payload.dateISO)}${escapeHtml(pinnedByLabel)} · <strong>Fingerprint:</strong> <code>${payload.fingerprint}</code></p>`,
+      "<p>This note is the shared lab codebook for this group library. Taxonomy Triage, Note-Taker, and Constellation compare local settings against it and offer a one-click Sync.</p>",
+      "<h2>Nine-Color Taxonomy</h2>",
+      `<ul>\n${htmlRows}\n</ul>`,
+      "<h2>Research Objectives</h2>",
+      `<ul>\n${htmlObjectives}\n</ul>`,
+      "<h2>Machine-Readable Standard</h2>",
+      `<pre class="tpt-group-standard-json">${escapeHtml(prettyJson)}</pre>`,
+      marker,
+      "</div>",
+    ].join("\n");
+
+    const mdLines = [
+      `# 📌 ${title}`,
+      "",
+      `> **Version:** \`v${payload.version}\` · **Pinned:** ${payload.dateISO}${pinnedByLabel} · **Fingerprint:** \`${payload.fingerprint}\``,
+      "",
+      "## Nine-Color Taxonomy",
+      "",
+      "| Slot | Color | Name | Meaning |",
+      "| :--- | :--- | :--- | :--- |",
+      ...payload.slots.map((s) => `| ${s.num} | \`${s.hex}\` | ${escapeMdCell(s.name)}${s.enabled ? "" : " (disabled)"} | ${escapeMdCell(s.label)} |`),
+      "",
+      "## Research Objectives",
+      "",
+      ...(payload.objectives.length
+        ? payload.objectives.map((o) => `- **${o.name}** \`v${o.version}\`: ${o.objective || "(no objective text)"}`)
+        : ["- No research objectives pinned."]),
+      "",
+      "```json tpt-group-standard",
+      prettyJson,
+      "```",
+      "",
+      marker,
+      "",
+    ];
+    return { payload, marker, html, markdown: mdLines.join("\n"), title, tag: GROUP_STANDARD_PIN_TAG };
+  }
+
+  function normalizeGroupStandardPayload(obj) {
+    if (!obj || typeof obj !== "object" || obj.schema !== GROUP_STANDARD_SCHEMA) return null;
+    const out = {
+      schema: GROUP_STANDARD_SCHEMA,
+      packName: String(obj.packName || "Lab Methodology Standard").trim(),
+      version: String(obj.version || "1.0").trim(),
+      pinnedBy: normalizeCoderId(obj.pinnedBy),
+      dateISO: String(obj.dateISO || "").trim(),
+      slots: slimStandardSlots(obj.slots),
+      objectives: slimStandardObjectives(obj.objectives),
+    };
+    out.fingerprint = fnv1aHash(JSON.stringify({ slots: out.slots, objectives: out.objectives }));
+    return out;
+  }
+
+  /** Parses a pin from Zotero note HTML or Markdown (comment marker, then JSON fallbacks). */
+  function parseGroupStandardPin(noteContent) {
+    const text = String(noteContent || "");
+    if (!text) return null;
+    const candidates = [];
+    const mi = text.indexOf(GROUP_STANDARD_MARKER_PREFIX);
+    if (mi >= 0) {
+      const end = text.indexOf(GROUP_STANDARD_MARKER_SUFFIX, mi + GROUP_STANDARD_MARKER_PREFIX.length);
+      if (end > mi) candidates.push(text.slice(mi + GROUP_STANDARD_MARKER_PREFIX.length, end));
+    }
+    const pre = /<pre[^>]*class="[^"]*tpt-group-standard-json[^"]*"[^>]*>([\s\S]*?)<\/pre>/i.exec(text);
+    if (pre) candidates.push(decodeHtmlEntities(pre[1].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")));
+    const fence = /```json[^\n]*\n([\s\S]*?)\n```/i.exec(text);
+    if (fence) candidates.push(fence[1]);
+    for (const c of candidates) {
+      try {
+        const parsed = normalizeGroupStandardPayload(JSON.parse(c));
+        if (parsed) return parsed;
+      } catch (_) {
+        /* try next candidate */
+      }
+    }
+    return null;
+  }
+
+  /** Drift between local palette/objectives and the pinned lab standard. */
+  function compareLocalVsGroupStandard(localPalette, localObjectives, pinnedStandard) {
+    const pinned = pinnedStandard && pinnedStandard.schema === GROUP_STANDARD_SCHEMA ? normalizeGroupStandardPayload(pinnedStandard) : null;
+    if (!pinned) {
+      return { inSync: true, hasStandard: false, paletteDriftCount: 0, objectiveDriftCount: 0, paletteDiffs: [], objectiveDiffs: [], summary: "No pinned lab standard found.", bannerLabel: "" };
+    }
+    const local = slimStandardSlots(localPalette);
+    const paletteDiffs = [];
+    for (const p of pinned.slots) {
+      const l = local.find((s) => s.num === p.num) || {};
+      const fields = [];
+      if (validHex(l.hex, "") !== p.hex) fields.push("hex");
+      if (String(l.label || "").trim() !== p.label) fields.push("label");
+      if (String(l.name || "").trim() !== p.name) fields.push("name");
+      if ((l.enabled !== false) !== p.enabled) fields.push("enabled");
+      if (fields.length) paletteDiffs.push({ num: p.num, fields, localHex: l.hex || "", pinnedHex: p.hex, pinnedName: p.name });
+    }
+    const localObjs = slimStandardObjectives(localObjectives);
+    const objectiveDiffs = [];
+    for (const po of pinned.objectives) {
+      const lo =
+        localObjs.find((o) => o.id === po.id) ||
+        localObjs.find((o) => o.name.toLowerCase() === po.name.toLowerCase());
+      if (!lo) objectiveDiffs.push({ id: po.id, name: po.name, status: "missing", pinnedVersion: po.version });
+      else if (lo.contentHash !== po.contentHash)
+        objectiveDiffs.push({ id: po.id, name: po.name, status: "changed", localVersion: lo.version, pinnedVersion: po.version });
+    }
+    const inSync = paletteDiffs.length === 0 && objectiveDiffs.length === 0;
+    const parts = [];
+    if (paletteDiffs.length) parts.push(`${paletteDiffs.length} palette slot${paletteDiffs.length === 1 ? "" : "s"} differ`);
+    if (objectiveDiffs.length) parts.push(`${objectiveDiffs.length} objective${objectiveDiffs.length === 1 ? "" : "s"} differ`);
+    return {
+      inSync,
+      hasStandard: true,
+      version: pinned.version,
+      packName: pinned.packName,
+      paletteDriftCount: paletteDiffs.length,
+      objectiveDriftCount: objectiveDiffs.length,
+      paletteDiffs,
+      objectiveDiffs,
+      summary: inSync
+        ? `Local settings match Lab Standard v${pinned.version} (${pinned.packName}).`
+        : `Lab Standard v${pinned.version} (${pinned.packName}): ${parts.join(", ")}.`,
+      bannerLabel: inSync ? "" : `📌 Lab Standard v${pinned.version} available`,
+    };
+  }
+
+  /** Merges a pinned standard into local settings (local-only objectives are kept). */
+  function applyGroupStandardToLocal(pinnedStandard, { localObjectives = [], nowISO = "" } = {}) {
+    const pinned = normalizeGroupStandardPayload(pinnedStandard);
+    if (!pinned) return null;
+    const stamp = nowIsoString(nowISO);
+    const locals = normalizeCommandCenterObjectives(localObjectives);
+    const merged = [];
+    const usedLocal = new Set();
+    for (const po of pinned.objectives) {
+      const lo = locals.find((o) => o.id === po.id) || locals.find((o) => o.name.toLowerCase() === po.name.toLowerCase());
+      if (lo) usedLocal.add(lo.id);
+      const base = lo ? Object.assign({}, lo) : { enabled: true };
+      const next = normalizeCommandCenterObjective(Object.assign(base, po, { id: lo ? lo.id : po.id, updatedAt: stamp }), merged.length);
+      next.lastSavedHash = computeObjectiveContentHash(next);
+      merged.push(next);
+    }
+    for (const lo of locals) if (!usedLocal.has(lo.id)) merged.push(lo);
+    return {
+      slots: pinned.slots.map((s) => Object.assign({}, DEFAULT_SLOTS.find((d) => d.num === s.num) || {}, s)),
+      objectives: merged,
+      version: pinned.version,
+      packName: pinned.packName,
+    };
+  }
+
+  // ── Inter-Rater Reliability (Cohen's κ / Fleiss' κ) ────────────────────────
+
+  function normalizeSlotRating(val) {
+    const n = typeof val === "number" ? val : parseInt(String(val == null ? "" : val).trim(), 10);
+    return Number.isInteger(n) && n >= 1 && n <= 9 ? n : null;
+  }
+
+  function landisKochLabel(kappa) {
+    if (kappa == null || !Number.isFinite(kappa)) return "Undefined";
+    kappa = Math.round(kappa * 10000) / 10000; // classify on 4-decimal value (avoids 0.6000000000000001)
+    if (kappa < 0) return "Poor";
+    if (kappa <= 0.2) return "Slight";
+    if (kappa <= 0.4) return "Fair";
+    if (kappa <= 0.6) return "Moderate";
+    if (kappa <= 0.8) return "Substantial";
+    return "Almost Perfect";
+  }
+
+  function round4(x) {
+    return x == null || !Number.isFinite(x) ? null : Math.round(x * 10000) / 10000;
+  }
+
+  function normalizeCodedUnits(codedUnits) {
+    const list = Array.isArray(codedUnits) ? codedUnits : [];
+    const out = [];
+    list.forEach((u, idx) => {
+      if (!u || typeof u !== "object") return;
+      const ratings = {};
+      const src = u.ratings && typeof u.ratings === "object" ? u.ratings : {};
+      for (const k of Object.keys(src)) {
+        const cid = normalizeCoderId(k) || String(k).trim().toLowerCase();
+        const slot = normalizeSlotRating(src[k]);
+        if (cid && slot != null) ratings[cid] = slot;
+      }
+      const consensus = normalizeSlotRating(u.consensusSlot);
+      out.push({
+        unitId: String(u.unitId || `unit_${idx + 1}`),
+        sourceKey: String(u.sourceKey || ""),
+        page: u.page == null ? "" : String(u.page),
+        quote: String(u.quote || ""),
+        ratings,
+        consensusSlot: consensus,
+        adjudication: u.adjudication || null,
+      });
+    });
+    return out;
+  }
+
+  /** Cohen's κ for two raters given parallel arrays of category ids. */
+  function cohenKappaFromPairs(pairs) {
+    const n = pairs.length;
+    if (!n) return { n: 0, po: null, pe: null, kappa: null, degenerate: true };
+    const m1 = new Map();
+    const m2 = new Map();
+    let agree = 0;
+    for (const [a, b] of pairs) {
+      if (a === b) agree++;
+      m1.set(a, (m1.get(a) || 0) + 1);
+      m2.set(b, (m2.get(b) || 0) + 1);
+    }
+    const po = agree / n;
+    let pe = 0;
+    for (const [cat, c1] of m1) pe += (c1 / n) * ((m2.get(cat) || 0) / n);
+    let kappa;
+    let degenerate = false;
+    if (Math.abs(1 - pe) < 1e-12) {
+      degenerate = true;
+      kappa = po === 1 ? 1 : null;
+    } else kappa = (po - pe) / (1 - pe);
+    return { n, po, pe, kappa, degenerate };
+  }
+
+  /**
+   * Fleiss' κ over units given per-unit category count maps. Units with fewer than two
+   * ratings are skipped. With a fixed number of raters per unit this is exactly
+   * Fleiss (1971); unequal rater counts use the standard per-unit generalisation.
+   */
+  function fleissKappaFromCounts(unitCounts) {
+    const rows = unitCounts.filter((c) => c.total >= 2);
+    const N = rows.length;
+    if (!N) return { n: 0, po: null, pe: null, kappa: null, degenerate: true, balanced: true };
+    let sumPi = 0;
+    let totalRatings = 0;
+    const catTotals = new Map();
+    const raterCounts = new Set();
+    for (const r of rows) {
+      raterCounts.add(r.total);
+      let s = 0;
+      for (const [cat, c] of r.counts) {
+        s += c * (c - 1);
+        catTotals.set(cat, (catTotals.get(cat) || 0) + c);
+      }
+      sumPi += s / (r.total * (r.total - 1));
+      totalRatings += r.total;
+    }
+    const po = sumPi / N;
+    let pe = 0;
+    for (const c of catTotals.values()) pe += (c / totalRatings) * (c / totalRatings);
+    let kappa;
+    let degenerate = false;
+    if (Math.abs(1 - pe) < 1e-12) {
+      degenerate = true;
+      kappa = po === 1 ? 1 : null;
+    } else kappa = (po - pe) / (1 - pe);
+    return { n: N, po, pe, kappa, degenerate, balanced: raterCounts.size <= 1 };
+  }
+
+  /**
+   * Exact inter-rater reliability. 2 coders → Cohen's κ; 3+ coders → Fleiss' κ.
+   * Units carry `{ unitId, sourceKey, page, quote, ratings: { [coderId]: slot } }`.
+   */
+  function computeInterRaterReliability(codedUnits, { slots = IRR_SLOT_NUMBERS } = {}) {
+    const units = normalizeCodedUnits(codedUnits);
+    const slotList = (Array.isArray(slots) ? slots : IRR_SLOT_NUMBERS)
+      .map(normalizeSlotRating)
+      .filter((s) => s != null);
+    const coderSet = new Set();
+    for (const u of units) for (const c of Object.keys(u.ratings)) coderSet.add(c);
+    const coders = Array.from(coderSet).sort();
+    const matrix = IRR_SLOT_NUMBERS.map(() => IRR_SLOT_NUMBERS.map(() => 0));
+    const base = {
+      method: "none",
+      coders,
+      N_coders: coders.length,
+      N_units: 0,
+      N_unitsTotal: units.length,
+      unitsExcluded: units.length,
+      percentAgreement: null,
+      unanimousPct: null,
+      P_o: null,
+      P_e: null,
+      kappa: null,
+      kappaRounded: null,
+      label: "Undefined",
+      balanced: true,
+      degenerate: true,
+      perSlot: slotList.map((s) => ({ slot: s, kappa: null, kappaRounded: null, label: "Undefined", n: 0, used: 0 })),
+      matrix,
+      matrixMode: "none",
+      matrixRowCoder: "",
+      matrixColCoder: "",
+      disagreementCount: 0,
+      agreementCount: 0,
+    };
+    if (coders.length < 2) return base;
+
+    if (coders.length === 2) {
+      const [ca, cb] = coders;
+      const pairs = [];
+      for (const u of units) {
+        const a = u.ratings[ca];
+        const b = u.ratings[cb];
+        if (a == null || b == null) continue;
+        pairs.push([a, b]);
+        matrix[a - 1][b - 1]++;
+      }
+      const overall = cohenKappaFromPairs(pairs);
+      const perSlot = slotList.map((s) => {
+        const used = pairs.reduce((acc, [a, b]) => acc + (a === s ? 1 : 0) + (b === s ? 1 : 0), 0);
+        if (!used) return { slot: s, kappa: null, kappaRounded: null, label: "Undefined", n: pairs.length, used };
+        const bin = cohenKappaFromPairs(pairs.map(([a, b]) => [a === s ? 1 : 0, b === s ? 1 : 0]));
+        const k = bin.degenerate && bin.kappa === 1 ? 1 : bin.kappa;
+        return { slot: s, kappa: k, kappaRounded: round4(k), label: landisKochLabel(k), n: pairs.length, used };
+      });
+      const agreements = pairs.filter(([a, b]) => a === b).length;
+      return Object.assign(base, {
+        method: "cohen",
+        methodLabel: "Cohen's κ",
+        N_units: pairs.length,
+        unitsExcluded: units.length - pairs.length,
+        percentAgreement: overall.po == null ? null : overall.po * 100,
+        unanimousPct: overall.po == null ? null : overall.po * 100,
+        P_o: overall.po,
+        P_e: overall.pe,
+        kappa: overall.kappa,
+        kappaRounded: round4(overall.kappa),
+        label: landisKochLabel(overall.kappa),
+        degenerate: overall.degenerate,
+        perSlot,
+        matrixMode: "cohen-2-coder",
+        matrixRowCoder: ca,
+        matrixColCoder: cb,
+        agreementCount: agreements,
+        disagreementCount: pairs.length - agreements,
+      });
+    }
+
+    // Fleiss (3+ coders)
+    const unitCounts = [];
+    let unanimous = 0;
+    let disagreements = 0;
+    for (const u of units) {
+      const rated = coders.filter((c) => u.ratings[c] != null);
+      if (rated.length < 2) continue;
+      const counts = new Map();
+      for (const c of rated) counts.set(u.ratings[c], (counts.get(u.ratings[c]) || 0) + 1);
+      unitCounts.push({ counts, total: rated.length });
+      if (counts.size === 1) unanimous++;
+      else disagreements++;
+      for (let i = 0; i < rated.length; i++) {
+        for (let j = i + 1; j < rated.length; j++) {
+          matrix[u.ratings[rated[i]] - 1][u.ratings[rated[j]] - 1]++;
+        }
+      }
+    }
+    const overall = fleissKappaFromCounts(unitCounts);
+    const perSlot = slotList.map((s) => {
+      const used = unitCounts.reduce((acc, r) => acc + (r.counts.get(s) || 0), 0);
+      if (!used) return { slot: s, kappa: null, kappaRounded: null, label: "Undefined", n: unitCounts.length, used };
+      const binRows = unitCounts.map((r) => {
+        const yes = r.counts.get(s) || 0;
+        const m = new Map();
+        if (yes) m.set(1, yes);
+        if (r.total - yes) m.set(0, r.total - yes);
+        return { counts: m, total: r.total };
+      });
+      const bin = fleissKappaFromCounts(binRows);
+      return { slot: s, kappa: bin.kappa, kappaRounded: round4(bin.kappa), label: landisKochLabel(bin.kappa), n: unitCounts.length, used };
+    });
+    return Object.assign(base, {
+      method: "fleiss",
+      methodLabel: "Fleiss' κ",
+      N_units: overall.n,
+      unitsExcluded: units.length - overall.n,
+      percentAgreement: overall.po == null ? null : overall.po * 100,
+      unanimousPct: overall.n ? (unanimous / overall.n) * 100 : null,
+      P_o: overall.po,
+      P_e: overall.pe,
+      kappa: overall.kappa,
+      kappaRounded: round4(overall.kappa),
+      label: landisKochLabel(overall.kappa),
+      balanced: overall.balanced,
+      degenerate: overall.degenerate,
+      perSlot,
+      matrixMode: "pairwise",
+      agreementCount: unanimous,
+      disagreementCount: disagreements,
+    });
+  }
+
+  function slotMetaFor(taxonomy, num) {
+    const slotsArr = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy);
+    return slotsArr.find((s) => s.num === String(num)) || DEFAULT_SLOTS[0];
+  }
+
+  /** Unresolved multi-coder disagreements, most conflicted first. */
+  function extractDisagreementQueue(codedUnits, { taxonomy = null, adjudications = [] } = {}) {
+    const units = normalizeCodedUnits(codedUnits);
+    const resolved = new Set(
+      (Array.isArray(adjudications) ? adjudications : []).filter((a) => a && a.unitId).map((a) => String(a.unitId))
+    );
+    const queue = [];
+    for (const u of units) {
+      const coders = Object.keys(u.ratings).sort();
+      if (coders.length < 2 || u.consensusSlot != null || resolved.has(u.unitId)) continue;
+      const counts = new Map();
+      for (const c of coders) counts.set(u.ratings[c], (counts.get(u.ratings[c]) || 0) + 1);
+      if (counts.size < 2) continue;
+      let maxCount = 0;
+      let majoritySlot = null;
+      let tie = false;
+      for (const [slot, c] of counts) {
+        if (c > maxCount) {
+          maxCount = c;
+          majoritySlot = slot;
+          tie = false;
+        } else if (c === maxCount) tie = true;
+      }
+      const slotsUsed = Array.from(counts.keys());
+      const agreementRatio = maxCount / coders.length;
+      const conflictScore = counts.size * 10 + (1 - agreementRatio) * 5 + (Math.max(...slotsUsed) - Math.min(...slotsUsed)) / 10;
+      queue.push(
+        Object.assign({}, u, {
+          coders: coders.map((c) => {
+            const meta = slotMetaFor(taxonomy, u.ratings[c]);
+            return { coderId: c, slot: u.ratings[c], hex: meta.hex, name: meta.name };
+          }),
+          distinctSlots: counts.size,
+          majoritySlot: tie ? null : majoritySlot,
+          agreementRatio,
+          conflictScore: Math.round(conflictScore * 1000) / 1000,
+        })
+      );
+    }
+    queue.sort((a, b) => b.conflictScore - a.conflictScore || a.unitId.localeCompare(b.unitId));
+    return queue;
+  }
+
+  /** Documented consensus decision; returns null when the consensus slot is invalid. */
+  function buildAdjudicationRecord(unit, { consensusSlot, rationale = "", adjudicatedBy = "", dateISO = "" } = {}) {
+    const slot = normalizeSlotRating(consensusSlot);
+    if (!unit || slot == null) return null;
+    const norm = normalizeCodedUnits([unit])[0];
+    const coders = Object.keys(norm.ratings).sort();
+    return {
+      schema: ADJUDICATION_SCHEMA,
+      unitId: norm.unitId,
+      sourceKey: norm.sourceKey,
+      page: norm.page,
+      quote: norm.quote,
+      ratings: norm.ratings,
+      consensusSlot: slot,
+      rationale: String(rationale || "").trim(),
+      adjudicatedBy: normalizeCoderId(adjudicatedBy),
+      dateISO: String(dateISO || nowIsoString()).trim(),
+      agreedWith: coders.filter((c) => norm.ratings[c] === slot),
+      overruled: coders.filter((c) => norm.ratings[c] !== slot),
+    };
+  }
+
+  /** Applies adjudication records onto units (sets `consensusSlot`). */
+  function applyAdjudications(codedUnits, records) {
+    const byId = new Map();
+    for (const r of Array.isArray(records) ? records : []) if (r && r.unitId) byId.set(String(r.unitId), r);
+    return normalizeCodedUnits(codedUnits).map((u) => {
+      const rec = byId.get(u.unitId);
+      return rec ? Object.assign({}, u, { consensusSlot: normalizeSlotRating(rec.consensusSlot), adjudication: rec }) : u;
+    });
+  }
+
+  /**
+   * Live adjudication progress: resolved/remaining counts plus each coder's agreement
+   * with the consensus standard (agreed units count as their own consensus).
+   */
+  function summarizeAdjudicationProgress(codedUnits, records = []) {
+    const units = applyAdjudications(codedUnits, records);
+    let totalDisagreements = 0;
+    let resolvedCount = 0;
+    const perCoder = {};
+    for (const u of units) {
+      const coders = Object.keys(u.ratings);
+      if (coders.length < 2) continue;
+      const distinct = new Set(coders.map((c) => u.ratings[c]));
+      const isDisagreement = distinct.size > 1;
+      if (isDisagreement) {
+        totalDisagreements++;
+        if (u.consensusSlot != null) resolvedCount++;
+      }
+      const standard = isDisagreement ? u.consensusSlot : u.ratings[coders[0]];
+      if (standard == null) continue;
+      for (const c of coders) {
+        if (!perCoder[c]) perCoder[c] = { coderId: c, n: 0, agree: 0 };
+        perCoder[c].n++;
+        if (u.ratings[c] === standard) perCoder[c].agree++;
+      }
+    }
+    const coderAlignment = Object.values(perCoder)
+      .sort((a, b) => a.coderId.localeCompare(b.coderId))
+      .map((p) => Object.assign(p, { pct: p.n ? (p.agree / p.n) * 100 : null }));
+    return {
+      totalDisagreements,
+      resolvedCount,
+      remainingCount: totalDisagreements - resolvedCount,
+      resolvedPct: totalDisagreements ? (resolvedCount / totalDisagreements) * 100 : 100,
+      coderAlignment,
+    };
+  }
+
+  function fmtApaStat(x, digits = 2) {
+    if (x == null || !Number.isFinite(x)) return "n/a";
+    const s = Math.abs(x).toFixed(digits);
+    return `${x < 0 ? "-" : ""}${s.startsWith("0") ? s.slice(1) : s}`;
+  }
+
+  const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+
+  /** APA 7 Methods-section reliability paragraph (plain prose, no em-dashes). */
+  function buildApaIrrParagraph(irrResult, { studyName = "", standardVersion = "", resolvedCount = null, totalDisagreements = null, taxonomy = null } = {}) {
+    const r = irrResult && typeof irrResult === "object" ? irrResult : null;
+    if (!r || r.method === "none" || r.kappa == null) {
+      return "Inter-rater reliability could not be computed because fewer than two coders rated the same coded units.";
+    }
+    const nCoders = r.N_coders;
+    const codersWord = nCoders <= 10 ? NUMBER_WORDS[nCoders] : String(nCoders);
+    const cap = codersWord.charAt(0).toUpperCase() + codersWord.slice(1);
+    const scope = studyName ? ` from the ${String(studyName).trim()} corpus` : "";
+    const std = standardVersion ? ` (Lab Standard v${String(standardVersion).replace(/^v/i, "").trim()})` : "";
+    const statName = r.method === "cohen" ? "Cohen's kappa (κ; Cohen, 1960)" : "Fleiss' kappa (κ; Fleiss, 1971)";
+    const sentences = [];
+    sentences.push(
+      `${cap} coders independently applied the nine-category coding taxonomy${std} to ${r.N_units} coded excerpt${r.N_units === 1 ? "" : "s"}${scope}.`
+    );
+    sentences.push(`Inter-rater reliability was assessed with ${statName}.`);
+    const agreeTxt = r.method === "cohen" ? "Observed agreement" : "Mean pairwise agreement";
+    sentences.push(
+      `${agreeTxt} was ${r.percentAgreement.toFixed(1)}%, κ = ${fmtApaStat(r.kappa)}, which indicates ${r.label.toLowerCase()} agreement (Landis & Koch, 1977).`
+    );
+    const ranked = (r.perSlot || []).filter((p) => p.kappa != null && Number.isFinite(p.kappa));
+    if (ranked.length >= 2) {
+      const lo = ranked.reduce((a, b) => (b.kappa < a.kappa ? b : a));
+      const hi = ranked.reduce((a, b) => (b.kappa > a.kappa ? b : a));
+      const lm = slotMetaFor(taxonomy, lo.slot);
+      const hm = slotMetaFor(taxonomy, hi.slot);
+      sentences.push(
+        `Category-level κ ranged from ${fmtApaStat(lo.kappa)} (Slot ${lo.slot}, ${lm.name}) to ${fmtApaStat(hi.kappa)} (Slot ${hi.slot}, ${hm.name}).`
+      );
+    }
+    const total = totalDisagreements == null ? r.disagreementCount : totalDisagreements;
+    const resolved = resolvedCount == null ? 0 : resolvedCount;
+    if (total > 0) {
+      if (resolved >= total) {
+        sentences.push(
+          `All ${total} coding disagreement${total === 1 ? " was" : "s were"} resolved through consensus discussion, and each adjudication was documented with a written rationale.`
+        );
+      } else if (resolved > 0) {
+        sentences.push(
+          `Of the ${total} coding disagreements, ${resolved} ${resolved === 1 ? "was" : "were"} resolved through documented consensus discussion at the time of reporting.`
+        );
+      } else {
+        sentences.push(`The ${total} coding disagreement${total === 1 ? " was" : "s were"} queued for consensus adjudication.`);
+      }
+    } else {
+      sentences.push("No coding disagreements required adjudication.");
+    }
+    if (r.unitsExcluded > 0) {
+      sentences.push(
+        `${r.unitsExcluded} excerpt${r.unitsExcluded === 1 ? " was" : "s were"} coded by only one coder and ${r.unitsExcluded === 1 ? "was" : "were"} excluded from the reliability estimate.`
+      );
+    }
+    return sentences.join(" ");
+  }
+
+  function escapeXmlAttr(str) {
+    return escapeHtml(str);
+  }
+
+  /** Pure-vector confusion matrix (Dark #05070A / Light). Returns `{ svg, width, height, fileName }`. */
+  function renderIrrConfusionMatrixSVG(irrResult, { taxonomy = null, theme = "dark", title = "Inter-Rater Confusion Matrix", dateISO = "" } = {}) {
+    const r = irrResult && typeof irrResult === "object" ? irrResult : computeInterRaterReliability([]);
+    const isLight = String(theme || "dark").toLowerCase() === "light";
+    const pal = isLight
+      ? { bg: "#F8FAFC", card: "#FFFFFF", border: "#CBD5E1", heading: "#0F172A", text: "#334155", muted: "#64748B", grid: "#E2E8F0", agree: "#059669", rose: "#E11D48", amber: "#D97706", ring: "#475569" }
+      : { bg: "#05070A", card: "#0B0E14", border: "#1E2636", heading: "#EEF2F7", text: "#C2C7D0", muted: "#8B95A7", grid: "#182030", agree: "#34D399", rose: "#FB7185", amber: "#FBBF24", ring: "#64748B" };
+    const slotsArr = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy);
+    const matrix = Array.isArray(r.matrix) && r.matrix.length === 9 ? r.matrix : IRR_SLOT_NUMBERS.map(() => IRR_SLOT_NUMBERS.map(() => 0));
+    const cell = 52;
+    const left = 214;
+    const top = 168;
+    const W = left + cell * 9 + 260;
+    const H = top + cell * 9 + 86;
+    let maxDiag = 0;
+    let maxOff = 0;
+    for (let i = 0; i < 9; i++) {
+      for (let j = 0; j < 9; j++) {
+        const v = safeNum(matrix[i] && matrix[i][j], 0);
+        if (i === j) maxDiag = Math.max(maxDiag, v);
+        else maxOff = Math.max(maxOff, v);
+      }
+    }
+    const dateStr = dateISO || nowIsoString().slice(0, 10);
+    const rowLabel = r.matrixMode === "cohen-2-coder" ? `Rows: ${String(r.matrixRowCoder).toUpperCase()}` : "Rows: earlier coder in pair";
+    const colLabel = r.matrixMode === "cohen-2-coder" ? `Columns: ${String(r.matrixColCoder).toUpperCase()}` : "Columns: later coder in pair";
+    const kTxt = r.kappa == null ? "n/a" : r.kappa.toFixed(3);
+    const pctTxt = r.percentAgreement == null ? "n/a" : `${r.percentAgreement.toFixed(1)}%`;
+    const parts = [];
+    parts.push(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Inter, system-ui, -apple-system, Segoe UI, sans-serif" role="img" aria-label="${escapeXmlAttr(title)}">`
+    );
+    parts.push(`<rect x="0" y="0" width="${W}" height="${H}" fill="${pal.bg}"/>`);
+    parts.push(`<g data-section="irr-header">`);
+    parts.push(`<text x="32" y="44" font-size="22" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(title, 60))}</text>`);
+    parts.push(
+      `<text x="32" y="72" font-size="13" fill="${pal.muted}">${escapeHtml(r.methodLabel || "No IRR method")} · ${r.N_coders} coders · ${r.N_units} units · ${escapeHtml(dateStr)}</text>`
+    );
+    parts.push(`<rect x="32" y="88" width="210" height="44" rx="10" fill="${pal.card}" stroke="${pal.border}"/>`);
+    parts.push(`<text x="46" y="116" font-size="15" font-weight="700" fill="${pal.agree}">κ = ${kTxt}</text>`);
+    parts.push(`<text x="130" y="116" font-size="12" fill="${pal.text}">${escapeHtml(r.label)}</text>`);
+    parts.push(`<rect x="254" y="88" width="170" height="44" rx="10" fill="${pal.card}" stroke="${pal.border}"/>`);
+    parts.push(`<text x="268" y="116" font-size="13" fill="${pal.text}">Agreement ${pctTxt}</text>`);
+    parts.push(`</g>`);
+    parts.push(`<g data-section="irr-matrix">`);
+    parts.push(`<text x="${left}" y="${top - 30}" font-size="11" fill="${pal.muted}">${escapeHtml(colLabel)}</text>`);
+    parts.push(`<text x="32" y="${top - 30}" font-size="11" fill="${pal.muted}">${escapeHtml(rowLabel)}</text>`);
+    const dot = (cx, cy, hex) => {
+      const h = validHex(hex, "#888888");
+      const extra = isNearWhiteHex(h) ? `<circle cx="${cx}" cy="${cy}" r="7.5" fill="none" stroke="${pal.ring}" stroke-width="1"/>` : "";
+      return `<circle cx="${cx}" cy="${cy}" r="6" fill="${h}" stroke="#FFFFFF" stroke-width="1.5"/>${extra}`;
+    };
+    for (let j = 0; j < 9; j++) {
+      const s = slotsArr[j];
+      const cx = left + j * cell + cell / 2;
+      parts.push(dot(cx, top - 12, s.hex));
+    }
+    for (let i = 0; i < 9; i++) {
+      const s = slotsArr[i];
+      const cy = top + i * cell + cell / 2;
+      parts.push(dot(40, cy, s.hex));
+      parts.push(`<text x="54" y="${cy + 4}" font-size="12" fill="${pal.text}">${escapeHtml(`${s.num} · ${clipSvgLabel(s.name, 18)}`)}</text>`);
+      for (let j = 0; j < 9; j++) {
+        const v = safeNum(matrix[i] && matrix[i][j], 0);
+        const x = left + j * cell;
+        const y = top + i * cell;
+        let fill = pal.card;
+        let opacity = 1;
+        let cls = "empty";
+        if (v > 0 && i === j) {
+          fill = pal.agree;
+          opacity = 0.25 + 0.75 * (maxDiag ? v / maxDiag : 0);
+          cls = "agree";
+        } else if (v > 0) {
+          const strong = maxOff ? v / maxOff >= 0.5 : false;
+          fill = strong ? pal.rose : pal.amber;
+          opacity = 0.25 + 0.65 * (maxOff ? v / maxOff : 0);
+          cls = strong ? "disagree-high" : "disagree-low";
+        }
+        parts.push(
+          `<rect x="${x + 2}" y="${y + 2}" width="${cell - 4}" height="${cell - 4}" rx="6" fill="${fill}" fill-opacity="${opacity.toFixed(3)}" stroke="${pal.grid}" data-cell="${i + 1}-${j + 1}" data-kind="${cls}"/>`
+        );
+        if (v > 0) {
+          parts.push(
+            `<text x="${x + cell / 2}" y="${y + cell / 2 + 5}" font-size="14" font-weight="700" text-anchor="middle" fill="${pal.heading}">${v}</text>`
+          );
+        }
+      }
+    }
+    parts.push(`</g>`);
+    const lx = left + cell * 9 + 28;
+    parts.push(`<g data-section="irr-per-slot">`);
+    parts.push(`<text x="${lx}" y="${top - 30}" font-size="12" font-weight="700" fill="${pal.heading}">Per-slot κ</text>`);
+    const perSlot = Array.isArray(r.perSlot) ? r.perSlot : [];
+    for (let i = 0; i < 9; i++) {
+      const ps = perSlot.find((p) => p.slot === i + 1);
+      const cy = top + i * cell + cell / 2;
+      const k = ps && ps.kappa != null && Number.isFinite(ps.kappa) ? ps.kappa : null;
+      const barW = 150;
+      parts.push(`<rect x="${lx}" y="${cy - 6}" width="${barW}" height="12" rx="6" fill="${pal.grid}"/>`);
+      if (k != null && k > 0) {
+        const kc = k >= 0.61 ? pal.agree : k >= 0.41 ? pal.amber : pal.rose;
+        parts.push(`<rect x="${lx}" y="${cy - 6}" width="${(barW * Math.min(1, k)).toFixed(1)}" height="12" rx="6" fill="${kc}"/>`);
+      }
+      parts.push(`<text x="${lx + barW + 10}" y="${cy + 4}" font-size="12" fill="${pal.text}">${k == null ? "n/a" : k.toFixed(2)}</text>`);
+    }
+    parts.push(`</g>`);
+    parts.push(`<g data-section="irr-legend">`);
+    const ly = top + cell * 9 + 36;
+    parts.push(`<rect x="32" y="${ly - 11}" width="14" height="14" rx="3" fill="${pal.agree}"/>`);
+    parts.push(`<text x="52" y="${ly}" font-size="12" fill="${pal.text}">Diagonal: agreement</text>`);
+    parts.push(`<rect x="212" y="${ly - 11}" width="14" height="14" rx="3" fill="${pal.rose}"/>`);
+    parts.push(`<text x="232" y="${ly}" font-size="12" fill="${pal.text}">Frequent disagreement</text>`);
+    parts.push(`<rect x="412" y="${ly - 11}" width="14" height="14" rx="3" fill="${pal.amber}"/>`);
+    parts.push(`<text x="432" y="${ly}" font-size="12" fill="${pal.text}">Occasional disagreement</text>`);
+    parts.push(`</g>`);
+    parts.push(`</svg>`);
+    return {
+      svg: parts.join(""),
+      width: W,
+      height: H,
+      fileName: `${sanitizeFileName(`IRR Confusion Matrix ${dateStr}`, "IRR Confusion Matrix")}.svg`,
+    };
+  }
+
+  // ── Multi-Coder Harvest (Zotero annotations, JSON bundles, REFI-QDA, Vault notes) ──
+
+  function normalizeQuoteForMatch(q) {
+    return String(q || "")
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  }
+
+  function quotesOverlap(a, b) {
+    if (!a || !b) return false;
+    if (a === b || a.includes(b) || b.includes(a)) return true;
+    const ta = new Set(a.split(" ").filter((w) => w.length > 2));
+    const tb = new Set(b.split(" ").filter((w) => w.length > 2));
+    if (!ta.size || !tb.size) return false;
+    let inter = 0;
+    for (const w of ta) if (tb.has(w)) inter++;
+    return inter / Math.min(ta.size, tb.size) >= 0.6;
+  }
+
+  function slotFromHex(hex, taxonomy) {
+    const h = validHex(hex, "");
+    if (!h) return null;
+    const slotsArr = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy);
+    const hit = slotsArr.find((s) => s.hex === h);
+    return hit ? parseInt(hit.num, 10) : null;
+  }
+
+  /**
+   * Groups per-coder codings into shared units by source + page + overlapping quote.
+   * Each coding: `{ coderId | tags | comment, sourceKey, page, quote|text, slot | color }`.
+   */
+  function buildCodedUnitsFromCodings(codings, { taxonomy = null } = {}) {
+    const list = Array.isArray(codings) ? codings : [];
+    const buckets = new Map();
+    const units = [];
+    let skipped = 0;
+    for (const c of list) {
+      if (!c) continue;
+      const coderId = normalizeCoderId(c.coderId) || extractCoderIdFromAnnotation(c.tags, c.comment);
+      const slot = normalizeSlotRating(c.slot) != null ? normalizeSlotRating(c.slot) : slotFromHex(c.color || c.hex, taxonomy);
+      const quote = String(c.quote || c.text || "").trim();
+      const nq = normalizeQuoteForMatch(quote);
+      if (!coderId || slot == null || !nq) {
+        skipped++;
+        continue;
+      }
+      const sourceKey = String(c.sourceKey || "");
+      const page = c.page == null ? "" : String(c.page);
+      const bucketKey = `${sourceKey}|${page}`;
+      if (!buckets.has(bucketKey)) buckets.set(bucketKey, []);
+      const bucket = buckets.get(bucketKey);
+      let unit = bucket.find((u) => !(coderId in u.ratings) && quotesOverlap(u._nq, nq));
+      if (!unit) {
+        unit = {
+          unitId: `u_${fnv1aHash(`${bucketKey}|${nq}|${units.length}`)}`,
+          sourceKey,
+          page,
+          quote,
+          ratings: {},
+          _nq: nq,
+        };
+        bucket.push(unit);
+        units.push(unit);
+      } else if (quote.length > unit.quote.length) {
+        unit.quote = quote;
+        unit._nq = nq;
+      }
+      unit.ratings[coderId] = slot;
+    }
+    const out = units.map(({ _nq, ...rest }) => rest);
+    const multi = out.filter((u) => Object.keys(u.ratings).length >= 2).length;
+    return { units: out, multiCoderUnits: multi, singletonUnits: out.length - multi, skipped };
+  }
+
+  /** Per-coder export bundle so teammates can exchange codings without a shared Zotero group. */
+  function buildIrrCodingBundle({ coderId = "", codings = [], studyName = "", dateISO = "" } = {}) {
+    const cid = normalizeCoderId(coderId);
+    return {
+      schema: IRR_BUNDLE_SCHEMA,
+      coderId: cid,
+      studyName: String(studyName || "").trim(),
+      dateISO: String(dateISO || nowIsoString().slice(0, 10)),
+      codings: (Array.isArray(codings) ? codings : [])
+        .map((c) => ({
+          sourceKey: String((c && c.sourceKey) || ""),
+          page: c && c.page != null ? String(c.page) : "",
+          quote: String((c && (c.quote || c.text)) || "").trim(),
+          slot: normalizeSlotRating(c && c.slot),
+        }))
+        .filter((c) => c.quote && c.slot != null),
+    };
+  }
+
+  function xmlAttr(tagText, name) {
+    const m = new RegExp(`\\s${name}="([^"]*)"`).exec(tagText);
+    return m ? decodeHtmlEntities(m[1]) : "";
+  }
+
+  /** Extracts per-coder codings from REFI-QDA project XML (users → coders, codes → slots). */
+  function parseRefiQdaCodingsXML(xml, { taxonomy = null } = {}) {
+    const text = String(xml || "");
+    const users = new Map();
+    for (const m of text.matchAll(/<User\b[^>]*\/?>/g)) {
+      const guid = xmlAttr(m[0], "guid");
+      const id = xmlAttr(m[0], "id");
+      const name = xmlAttr(m[0], "name");
+      const fromId = /^coder-([a-z0-9]{2,12})$/i.exec(id) || /^tpt-ai-([a-z0-9]{2,12})$/i.exec(id);
+      const fromName = /·\s*([A-Za-z0-9]{2,12})\)?\s*$/.exec(name) || /^Coder\s+([A-Za-z0-9]{2,12})$/i.exec(name);
+      const coderId = normalizeCoderId(fromId ? fromId[1] : fromName ? fromName[1] : id || name);
+      if (guid) users.set(guid, coderId);
+    }
+    const codes = new Map();
+    const slotsArr = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy);
+    for (const m of text.matchAll(/<Code\b[^>]*>/g)) {
+      const guid = xmlAttr(m[0], "guid");
+      const name = xmlAttr(m[0], "name");
+      const color = xmlAttr(m[0], "color");
+      let slot = slotFromHex(color, taxonomy);
+      if (slot == null) {
+        const byName = slotsArr.find((s) => s.name.toLowerCase() === name.toLowerCase());
+        if (byName) slot = parseInt(byName.num, 10);
+      }
+      if (guid && slot != null && !/^Objective:/i.test(name)) codes.set(guid, slot);
+    }
+    const codings = [];
+    const sourceRe = /<(TextSource|PDFSource)\b([^>]*)>([\s\S]*?)<\/\1>/g;
+    for (const sm of text.matchAll(sourceRe)) {
+      const srcName = xmlAttr(`<x${sm[2]}>`, "name");
+      const srcGuid = xmlAttr(`<x${sm[2]}>`, "guid");
+      const selRe = /<(PlainTextSelection|PDFSelection)\b([^>]*)>([\s\S]*?)<\/\1>/g;
+      for (const sel of sm[3].matchAll(selRe)) {
+        const head = `<x${sel[2]}>`;
+        const quote = xmlAttr(head, "name");
+        const page = sel[1] === "PDFSelection" ? String((parseInt(xmlAttr(head, "page"), 10) || 0) + 1) : xmlAttr(head, "startPosition");
+        const selUser = users.get(xmlAttr(head, "creatingUser")) || "";
+        for (const cm of sel[3].matchAll(/<Coding\b([^>]*)>([\s\S]*?)<\/Coding>/g)) {
+          const coder = users.get(xmlAttr(`<x${cm[1]}>`, "creatingUser")) || selUser;
+          const ref = /<CodeRef\b[^>]*targetGUID="([^"]+)"/.exec(cm[2]);
+          const slot = ref ? codes.get(ref[1]) : null;
+          if (coder && slot != null && quote) codings.push({ coderId: coder, sourceKey: srcName || srcGuid, page, quote, slot });
+        }
+      }
+    }
+    return codings;
+  }
+
+  /**
+   * Parses a multi-coder input: `tpt-irr-bundle-v1` JSON, an array of bundles/units,
+   * REFI-QDA `.qde` XML, or `.qdpx` bytes (needs `triageCore.readZipEntries`).
+   * Returns `{ codings, units }` (units already carry multi-coder ratings when provided).
+   */
+  function parseIrrCodingInput(input, { taxonomy = null, triageCore = null } = {}) {
+    const isBytes = input instanceof Uint8Array || input instanceof ArrayBuffer || ArrayBuffer.isView(input);
+    if (isBytes) {
+      if (!triageCore || typeof triageCore.readZipEntries !== "function") throw new Error("QDPX parsing requires triageCore.readZipEntries");
+      const zip = triageCore.readZipEntries(input);
+      const entry = zip.entries.find((e) => /(?:^|\/)project\.qde$/i.test(e.name)) || zip.entries.find((e) => /\.qde$/i.test(e.name));
+      if (!entry) throw new Error("No project.qde found inside QDPX archive");
+      return { codings: parseRefiQdaCodingsXML(entry.text(), { taxonomy }), units: [] };
+    }
+    if (typeof input === "string") {
+      const t = input.trim();
+      if (t.startsWith("<")) return { codings: parseRefiQdaCodingsXML(t, { taxonomy }), units: [] };
+      return parseIrrCodingInput(JSON.parse(t), { taxonomy, triageCore });
+    }
+    const list = Array.isArray(input) ? input : input && typeof input === "object" ? [input] : [];
+    const codings = [];
+    const units = [];
+    for (const obj of list) {
+      if (!obj || typeof obj !== "object") continue;
+      if (obj.schema === IRR_BUNDLE_SCHEMA) {
+        for (const c of obj.codings || []) codings.push(Object.assign({}, c, { coderId: obj.coderId }));
+      } else if (obj.ratings && typeof obj.ratings === "object") units.push(obj);
+      else if (Array.isArray(obj.units)) units.push(...obj.units);
+      else if (Array.isArray(obj.bundles)) {
+        const sub = parseIrrCodingInput(obj.bundles, { taxonomy, triageCore });
+        codings.push(...sub.codings);
+        units.push(...sub.units);
+      } else if (obj.coderId && (obj.quote || obj.text)) codings.push(obj);
+    }
+    return { codings, units };
+  }
+
+  /**
+   * Extracts per-coder codings from Markdown notes tagged `#coder-<id>` (frontmatter
+   * `coder:` / tags, or inline tag). Reads `<mark class="hl-...">`, `<mark style="background...">`
+   * and `==text==` with a trailing slot hint `{slot N}`.
+   */
+  function extractCodingsFromMarkdownNote(markdown, { sourceKey = "", taxonomy = null } = {}) {
+    const text = String(markdown || "");
+    let coderId = "";
+    const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+    if (fm) {
+      const cm = /^coder(?:_?id)?\s*:\s*["']?([A-Za-z0-9#-]+)["']?\s*$/im.exec(fm[1]);
+      if (cm) coderId = normalizeCoderId(cm[1]);
+      if (!coderId) {
+        const tm = /(?:^|[\s,[\-])#?coder-([a-z0-9]{2,12})\b/i.exec(fm[1]);
+        if (tm) coderId = normalizeCoderId(tm[1]);
+      }
+    }
+    if (!coderId) {
+      const im = /(?:^|\s)#coder-([a-z0-9]{2,12})\b/i.exec(text);
+      if (im) coderId = normalizeCoderId(im[1]);
+    }
+    if (!coderId) return [];
+    const slotsArr = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy);
+    const byMark = new Map(slotsArr.map((s) => [String(s.mark || "").toLowerCase(), parseInt(s.num, 10)]));
+    const codings = [];
+    const page = "";
+    const body = fm ? text.slice(fm[0].length) : text;
+    for (const m of body.matchAll(/<(mark|span)\b([^>]*)>([^<]*(?:<(?!\/?(?:mark|span)\b)[^<]*)*)<\/\1>/gi)) {
+      const attrs = m[2];
+      const cls = /class="([^"]*)"/i.exec(attrs);
+      const style = /style="([^"]*)"/i.exec(attrs);
+      let slot = null;
+      if (cls) {
+        for (const c of cls[1].split(/\s+/)) {
+          if (byMark.has(c.toLowerCase())) slot = byMark.get(c.toLowerCase());
+          const sm = /^(?:hl|tpt)-slot-([1-9])$/i.exec(c);
+          if (slot == null && sm) slot = parseInt(sm[1], 10);
+        }
+      }
+      if (slot == null && style) {
+        const hm = /#([0-9a-f]{6})/i.exec(style[1]);
+        if (hm) slot = slotFromHex(`#${hm[1]}`, taxonomy);
+      }
+      const quote = m[3].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+      if (slot != null && quote) codings.push({ coderId, sourceKey, page, quote, slot });
+    }
+    for (const m of body.matchAll(/==([^=\n]+)==\s*\{slot\s*([1-9])\}/gi)) {
+      codings.push({ coderId, sourceKey, page, quote: m[1].trim(), slot: parseInt(m[2], 10) });
+    }
+    return codings;
+  }
+
   return {
     STUDY_PACK_SCHEMA,
     PALETTE_SCHEMA,
@@ -5443,5 +6650,35 @@
     buildNeotericAvenuesPrompt,
     parseNeotericAvenuesResponse,
     forkNeotericAsObjective,
+    GROUP_STANDARD_SCHEMA,
+    GROUP_STANDARD_PIN_TAG,
+    CODER_TAG_PREFIX,
+    IRR_BUNDLE_SCHEMA,
+    ADJUDICATION_SCHEMA,
+    evaluateLibraryCapabilities,
+    buildZoteroItemUri,
+    normalizeCoderId,
+    formatCoderTag,
+    formatCoderPrefix,
+    extractCoderIdFromAnnotation,
+    shouldClearAnnotationInGroup,
+    partitionClearTargets,
+    serializeGroupStandardPin,
+    parseGroupStandardPin,
+    compareLocalVsGroupStandard,
+    applyGroupStandardToLocal,
+    landisKochLabel,
+    computeInterRaterReliability,
+    extractDisagreementQueue,
+    buildAdjudicationRecord,
+    applyAdjudications,
+    summarizeAdjudicationProgress,
+    buildApaIrrParagraph,
+    renderIrrConfusionMatrixSVG,
+    buildCodedUnitsFromCodings,
+    buildIrrCodingBundle,
+    parseRefiQdaCodingsXML,
+    parseIrrCodingInput,
+    extractCodingsFromMarkdownNote,
   };
 });

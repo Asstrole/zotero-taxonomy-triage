@@ -1309,3 +1309,392 @@ describe("command-center-core", () => {
     assert.ok(cleanEntry.summarySnapshot.summaryBlock.length > 20);
   });
 });
+
+// ── Pillar 3: Group Libraries, Coder Isolation, Lab Standard Pin & IRR (κ) ──
+
+function unitsFromPairTable(table, slotsAxis, coders = ["aa", "bb"]) {
+  const units = [];
+  table.forEach((row, i) => {
+    row.forEach((count, j) => {
+      for (let k = 0; k < count; k++) {
+        units.push({
+          unitId: `u${units.length + 1}`,
+          sourceKey: "SRC1",
+          page: 1,
+          quote: `Quote ${units.length + 1}`,
+          ratings: { [coders[0]]: slotsAxis[i], [coders[1]]: slotsAxis[j] },
+        });
+      }
+    });
+  });
+  return units;
+}
+
+function unitsFromFleissCounts(rows, slotsAxis) {
+  const m = rows[0].reduce((a, b) => a + b, 0);
+  const coders = Array.from({ length: m }, (_, i) => `c${String(i + 1).padStart(2, "0")}`);
+  return rows.map((row, ui) => {
+    const ratings = {};
+    let r = 0;
+    row.forEach((count, j) => {
+      for (let k = 0; k < count; k++) ratings[coders[r++]] = slotsAxis[j];
+    });
+    return { unitId: `f${ui + 1}`, sourceKey: "SRC", page: ui + 1, quote: `Excerpt ${ui + 1}`, ratings };
+  });
+}
+
+function assertWellFormedSvg(svg) {
+  execFileSync(
+    "python3",
+    ["-c", "import sys, xml.etree.ElementTree as ET; root = ET.fromstring(sys.stdin.read()); assert root.tag.endswith('svg')"],
+    { input: svg, stdio: ["pipe", "pipe", "pipe"] }
+  );
+}
+
+describe("Pillar 3: group capabilities, coder isolation & lab standard pin", () => {
+  it("evaluates all four library modes with exact capability flags and URIs", () => {
+    const personal = cc.evaluateLibraryCapabilities({ isGroup: false, libraryID: 1, libraryName: "My Library", editable: true, filesEditable: true });
+    assert.equal(personal.mode, "personal_rw");
+    assert.equal(personal.uriPrefix, "library");
+    assert.equal(personal.defaultClearScope, "all");
+    assert.equal(personal.canAttachFiles, true);
+    assert.equal(personal.fallbackExportMode, "attach_to_item");
+    assert.equal(personal.badgeLabel, "Personal RW");
+
+    const rw = cc.evaluateLibraryCapabilities({ isGroup: true, libraryID: 42, libraryName: "Lab", editable: true, filesEditable: true });
+    assert.equal(rw.mode, "group_rw");
+    assert.equal(rw.uriPrefix, "groups/42");
+    assert.equal(rw.defaultClearScope, "coder_only");
+    assert.equal(rw.canAttachFiles, true);
+    assert.equal(rw.badgeLabel, "Group Editable");
+
+    const notes = cc.evaluateLibraryCapabilities({ isGroup: true, libraryID: 7, groupID: 998877, editable: true, filesEditable: false });
+    assert.equal(notes.mode, "group_notes_only");
+    assert.equal(notes.uriPrefix, "groups/998877", "groupID takes precedence over libraryID for URIs");
+    assert.equal(notes.canWriteNotes, true);
+    assert.equal(notes.canWriteAnnotations, true);
+    assert.equal(notes.canTag, true);
+    assert.equal(notes.canAttachFiles, false);
+    assert.equal(notes.fallbackExportMode, "local_file_picker");
+    assert.equal(notes.badgeLabel, "Notes-Only");
+
+    const ro = cc.evaluateLibraryCapabilities({ isGroup: true, libraryID: 9, editable: false, filesEditable: true });
+    assert.equal(ro.mode, "group_readonly");
+    assert.equal(ro.canWriteNotes, false);
+    assert.equal(ro.canWriteAnnotations, false);
+    assert.equal(ro.canAttachFiles, false);
+    assert.equal(ro.canTag, false);
+    assert.equal(ro.filesEditable, false, "filesEditable collapses when library is read-only");
+    assert.equal(ro.fallbackExportMode, "local_export_only");
+    assert.equal(ro.readOnlyTooltip, "Read-Only Zotero Group");
+    for (const caps of [personal, rw, notes, ro]) {
+      for (const k of ["isGroup", "libraryID", "libraryName", "editable", "filesEditable", "mode", "canWriteNotes", "canWriteAnnotations", "canAttachFiles", "canTag", "defaultClearScope", "uriPrefix", "fallbackExportMode", "badgeLabel", "advisoryText"]) {
+        assert.ok(k in caps, `capability object exposes ${k}`);
+      }
+      assert.ok(!caps.advisoryText.includes(" \u2014 "), "no spaced em-dashes in advisory text");
+    }
+
+    assert.equal(cc.buildZoteroItemUri(notes, "abcd1234", { action: "open-pdf", page: 3, annotation: "ANN1" }), "zotero://open-pdf/groups/998877/items/ABCD1234?page=3&annotation=ANN1");
+    assert.equal(cc.buildZoteroItemUri(rw, "KEY9"), "zotero://select/groups/42/items/KEY9");
+    assert.equal(cc.buildZoteroItemUri(personal, "KEY9"), "zotero://select/library/items/KEY9");
+    assert.equal(cc.buildZoteroItemUri("bogus/../x", "KEY9"), "zotero://select/library/items/KEY9");
+  });
+
+  it("normalizes coder identity and isolates per-coder clears in shared groups", () => {
+    assert.equal(cc.normalizeCoderId(" ML "), "ml");
+    assert.equal(cc.normalizeCoderId("#coder-SR"), "sr");
+    assert.equal(cc.normalizeCoderId("D.K."), "dk");
+    assert.equal(cc.normalizeCoderId("x"), "", "single char rejected");
+    assert.equal(cc.normalizeCoderId("abcdefghijklmnop"), "abcdefghijkl", "capped at 12 chars");
+    assert.equal(cc.formatCoderTag("ML"), "#coder-ml");
+    assert.equal(cc.formatCoderPrefix("ml"), "[AI · ML]");
+    assert.equal(cc.formatCoderPrefix(""), "[AI]");
+
+    const mineTags = [{ tag: "#ai-first-pass" }, { tag: "#coder-a1" }];
+    const theirsTags = ["#ai-first-pass", "#coder-b1"];
+    const opts = { coderId: "a1", clearScope: "coder_only" };
+    assert.equal(cc.shouldClearAnnotationInGroup(mineTags, "[AI · A1] Findings", opts), true);
+    assert.equal(cc.shouldClearAnnotationInGroup(theirsTags, "[AI · B1] Findings", opts), false, "teammate #coder-b1 preserved");
+    assert.equal(cc.shouldClearAnnotationInGroup(["#ai-first-pass"], "[AI · A1] tag lost but prefix present", opts), true);
+    assert.equal(cc.shouldClearAnnotationInGroup(["#ai-first-pass"], "[AI] legacy", opts), false, "unattributed legacy kept in groups");
+    assert.equal(cc.shouldClearAnnotationInGroup(["#ai-first-pass"], "[AI] legacy", Object.assign({ includeUnattributed: true }, opts)), true);
+    assert.equal(cc.shouldClearAnnotationInGroup(theirsTags, "", { coderId: "", clearScope: "coder_only" }), false, "no coder id never clears in groups");
+    assert.equal(cc.shouldClearAnnotationInGroup(theirsTags, "", { clearScope: "all" }), true);
+
+    const part = cc.partitionClearTargets(
+      [
+        { key: "1", tags: mineTags, comment: "[AI · A1] x" },
+        { key: "2", tags: theirsTags, comment: "[AI · B1] y" },
+        { key: "3", tags: ["#coder-b1"], comment: "" },
+        { key: "4", tags: ["#ai-first-pass"], comment: "[AI] old" },
+      ],
+      opts
+    );
+    assert.deepEqual(part.toClear.map((x) => x.key), ["1"]);
+    assert.equal(part.preservedCount, 3);
+    assert.deepEqual(part.preservedByCoder, { b1: 2, unattributed: 1 });
+  });
+
+  it("round-trips the #group-methodology-pin standard and detects drift", () => {
+    const objectives = [
+      { id: "obj_a", name: "Authenticity Framing", version: "2.1", color: "#38BDF8", objective: "Explore how collectors construct authenticity", lenses: ["Provenance", "Scarcity"] },
+      { id: "obj_b", name: "Market Signals", version: "1.0", color: "#FFD400", objective: "Describe platform signals" },
+    ];
+    const pin = cc.serializeGroupStandardPin({
+      packName: "Lab Codebook",
+      version: "2.1",
+      pinnedBy: "PI",
+      dateISO: "2026-12-17",
+      taxonomy: { slots: cc.DEFAULT_SLOTS },
+      objectives,
+    });
+    assert.equal(pin.tag, "#group-methodology-pin");
+    assert.ok(pin.html.includes("<!-- TPT_GROUP_STANDARD_V1 "));
+    assert.ok(pin.markdown.includes("<!-- TPT_GROUP_STANDARD_V1 "));
+    assert.ok(pin.html.includes("Lab Methodology Standard v2.1"));
+    assert.ok(!pin.html.includes(FLOWER_CHAR) && !pin.markdown.includes(FLOWER_CHAR));
+    assert.ok(pin.html.includes("●"));
+
+    for (const body of [pin.html, pin.markdown]) {
+      const parsed = cc.parseGroupStandardPin(body);
+      assert.ok(parsed, "pin parses");
+      assert.equal(parsed.version, "2.1");
+      assert.equal(parsed.packName, "Lab Codebook");
+      assert.equal(parsed.pinnedBy, "pi");
+      assert.equal(parsed.slots.length, 9);
+      assert.equal(parsed.objectives.length, 2);
+      assert.equal(parsed.fingerprint, pin.payload.fingerprint);
+    }
+    // Zotero note-editor drops HTML comments: the <pre> JSON fallback must still parse
+    const stripped = pin.html.replace(/<!--[\s\S]*?-->/g, "");
+    const parsedFallback = cc.parseGroupStandardPin(stripped);
+    assert.ok(parsedFallback && parsedFallback.fingerprint === pin.payload.fingerprint);
+    assert.equal(cc.parseGroupStandardPin("<p>no pin here</p>"), null);
+    // Hostile text inside an objective cannot break out of the HTML comment
+    const hostile = cc.serializeGroupStandardPin({ version: "1.0", objectives: [{ id: "x", name: "A --> <b>", objective: "</pre><!-- y -->" }] });
+    assert.equal((hostile.html.match(/-->/g) || []).length, 1);
+    assert.equal(cc.parseGroupStandardPin(hostile.html).objectives[0].name, "A --> <b>");
+
+    const inSync = cc.compareLocalVsGroupStandard({ slots: cc.DEFAULT_SLOTS }, objectives, pin.payload);
+    assert.equal(inSync.inSync, true);
+    assert.equal(inSync.bannerLabel, "");
+
+    const driftedSlots = cc.DEFAULT_SLOTS.map((s) => (s.num === "2" ? Object.assign({}, s, { hex: "#000000" }) : s.num === "7" ? Object.assign({}, s, { label: "Personal gaps" }) : s));
+    const driftedObjectives = [Object.assign({}, objectives[0], { objective: "A different framing" })];
+    const drift = cc.compareLocalVsGroupStandard(driftedSlots, driftedObjectives, cc.parseGroupStandardPin(pin.html));
+    assert.equal(drift.inSync, false);
+    assert.equal(drift.paletteDriftCount, 2);
+    assert.equal(drift.objectiveDriftCount, 2);
+    assert.deepEqual(drift.objectiveDiffs.map((d) => d.status).sort(), ["changed", "missing"]);
+    assert.equal(drift.bannerLabel, "📌 Lab Standard v2.1 available");
+
+    const applied = cc.applyGroupStandardToLocal(pin.payload, { localObjectives: [...driftedObjectives, { id: "mine", name: "Personal Side Study", objective: "Mine" }], nowISO: "2026-12-17T00:00:00.000Z" });
+    assert.equal(applied.objectives.length, 3, "local-only objectives are kept");
+    const after = cc.compareLocalVsGroupStandard(applied.slots, applied.objectives, pin.payload);
+    assert.equal(after.inSync, true, "sync brings local settings back in line");
+  });
+});
+
+describe("Pillar 3: inter-rater reliability engine (exact κ)", () => {
+  it("computes Cohen's κ exactly: perfect, chance, 0.60, 0.75 and a 3x3 hand-verified table", () => {
+    const perfect = cc.computeInterRaterReliability(unitsFromPairTable([[5, 0, 0], [0, 4, 0], [0, 0, 3]], [1, 4, 6]));
+    assert.equal(perfect.method, "cohen");
+    assert.equal(perfect.kappa, 1);
+    assert.equal(perfect.percentAgreement, 100);
+    assert.equal(perfect.label, "Almost Perfect");
+
+    const chance = cc.computeInterRaterReliability(unitsFromPairTable([[25, 25], [25, 25]], [4, 5]));
+    assert.equal(chance.kappa.toFixed(4), "0.0000");
+    assert.equal(chance.P_o, 0.5);
+    assert.equal(chance.P_e, 0.5);
+
+    const k60 = cc.computeInterRaterReliability(unitsFromPairTable([[40, 10], [10, 40]], [4, 5]));
+    assert.equal(k60.kappa.toFixed(4), "0.6000");
+    assert.equal(k60.kappaRounded, 0.6);
+    assert.equal(k60.label, "Moderate");
+    assert.equal(k60.N_units, 100);
+    assert.equal(k60.matrix[3][3], 40);
+    assert.equal(k60.matrix[3][4], 10);
+    assert.equal(k60.matrix[4][3], 10);
+    assert.equal(k60.disagreementCount, 20);
+
+    const k75 = cc.computeInterRaterReliability(unitsFromPairTable([[35, 5], [5, 35]], [2, 7]));
+    assert.equal(k75.kappa.toFixed(4), "0.7500");
+    assert.equal(k75.label, "Substantial");
+
+    // Po = 45/60 = .75; Pe = (25*24 + 20*24 + 15*12)/3600 = .35; κ = .40/.65 = .615385
+    const k3 = cc.computeInterRaterReliability(unitsFromPairTable([[20, 5, 0], [3, 15, 2], [1, 4, 10]], [1, 2, 3]));
+    assert.equal(k3.P_o.toFixed(4), "0.7500");
+    assert.equal(k3.P_e.toFixed(4), "0.3500");
+    assert.equal(k3.kappa.toFixed(4), "0.6154");
+    assert.equal(k3.matrixRowCoder, "aa");
+    assert.equal(k3.matrixColCoder, "bb");
+    // Per-slot (binary collapse) κ for slot 1: a=20,b=5,c=4,d=31 → Po=51/60, Pe=(25*24+35*36)/3600
+    const s1 = k3.perSlot.find((p) => p.slot === 1);
+    const po1 = 51 / 60;
+    const pe1 = (25 * 24 + 35 * 36) / 3600;
+    assert.equal(s1.kappa.toFixed(6), ((po1 - pe1) / (1 - pe1)).toFixed(6));
+    assert.equal(k3.perSlot.find((p) => p.slot === 9).kappa, null, "unused slots report null, never NaN");
+    assert.equal(k3.perSlot.length, 9);
+
+    // Units rated by one coder only are excluded and counted
+    const withSingle = cc.computeInterRaterReliability(unitsFromPairTable([[40, 10], [10, 40]], [4, 5]).concat([{ unitId: "solo", ratings: { aa: 3 } }]));
+    assert.equal(withSingle.N_units, 100);
+    assert.equal(withSingle.unitsExcluded, 1);
+    assert.equal(withSingle.kappa.toFixed(4), "0.6000");
+
+    assert.equal(cc.computeInterRaterReliability([{ unitId: "x", ratings: { aa: 1 } }]).method, "none");
+    assert.equal(cc.landisKochLabel(-0.1), "Poor");
+    assert.equal(cc.landisKochLabel(0.2), "Slight");
+    assert.equal(cc.landisKochLabel(0.81), "Almost Perfect");
+  });
+
+  it("computes Fleiss' κ exactly for a 3-coder matrix and the 14-rater textbook table", () => {
+    // P̄ = 17/30, Pe = 308/900, κ = 202/592 = .341216
+    const three = [[3, 0, 0], [0, 3, 0], [0, 0, 3], [2, 1, 0], [1, 2, 0], [0, 2, 1], [1, 1, 1], [3, 0, 0], [0, 1, 2], [2, 0, 1]];
+    const r3 = cc.computeInterRaterReliability(unitsFromFleissCounts(three, [1, 5, 6]));
+    assert.equal(r3.method, "fleiss");
+    assert.equal(r3.N_coders, 3);
+    assert.equal(r3.N_units, 10);
+    assert.equal(r3.balanced, true);
+    assert.equal(r3.P_o.toFixed(4), "0.5667");
+    assert.equal(r3.P_e.toFixed(4), "0.3422");
+    assert.equal(r3.kappa.toFixed(4), "0.3412");
+    assert.equal(r3.kappa.toFixed(6), (202 / 592).toFixed(6));
+    assert.equal(r3.unanimousPct, 40);
+    assert.equal(r3.label, "Fair");
+    // Per-category Fleiss κ_j = 1 - Σ n(m-n) / (N m (m-1) p q): slot 1 → 1 - 8/14.4 = .4444; slot 5 → .25
+    assert.equal(r3.perSlot.find((p) => p.slot === 1).kappa.toFixed(4), "0.4444");
+    assert.equal(r3.perSlot.find((p) => p.slot === 5).kappa.toFixed(4), "0.2500");
+    assert.equal(r3.perSlot.find((p) => p.slot === 6).kappa.toFixed(4), "0.3182");
+    const pairTotal = r3.matrix.reduce((a, row) => a + row.reduce((x, y) => x + y, 0), 0);
+    assert.equal(pairTotal, 30, "3 coder pairs x 10 units");
+
+    // Fleiss (1971) / Wikipedia worked example: N=10, n=14, k=5 → κ = 0.2099
+    const wiki = [[0, 0, 0, 0, 14], [0, 2, 6, 4, 2], [0, 0, 3, 5, 6], [0, 3, 9, 2, 0], [2, 2, 8, 1, 1], [7, 7, 0, 0, 0], [3, 2, 6, 3, 0], [2, 5, 3, 2, 2], [6, 5, 2, 1, 0], [0, 2, 2, 3, 7]];
+    const rw = cc.computeInterRaterReliability(unitsFromFleissCounts(wiki, [1, 2, 3, 4, 5]));
+    assert.equal(rw.N_coders, 14);
+    assert.equal(rw.P_o.toFixed(4), "0.3780");
+    assert.equal(rw.P_e.toFixed(4), "0.2128");
+    assert.equal(rw.kappa.toFixed(4), "0.2099");
+
+    // Unbalanced (missing ratings) still computes with no NaN and flags balanced=false
+    const unbalanced = unitsFromFleissCounts(three, [1, 5, 6]);
+    delete unbalanced[0].ratings.c01;
+    const ru = cc.computeInterRaterReliability(unbalanced);
+    assert.equal(ru.balanced, false);
+    assert.ok(Number.isFinite(ru.kappa));
+  });
+
+  it("builds the disagreement queue, adjudication records, progress and APA 7 paragraph", () => {
+    const units = [
+      { unitId: "u1", sourceKey: "S1", page: 2, quote: "Agreed", ratings: { ml: 4, sr: 4, dk: 4 } },
+      { unitId: "u2", sourceKey: "S1", page: 3, quote: "Two-way split", ratings: { ml: 4, sr: 4, dk: 5 } },
+      { unitId: "u3", sourceKey: "S2", page: 1, quote: "Three-way split", ratings: { ml: 1, sr: 6, dk: 9 } },
+      { unitId: "u4", sourceKey: "S2", page: 5, quote: "Solo", ratings: { ml: 2 } },
+    ];
+    const queue = cc.extractDisagreementQueue(units, { taxonomy: { slots: cc.DEFAULT_SLOTS } });
+    assert.deepEqual(queue.map((q) => q.unitId), ["u3", "u2"], "most conflicted first");
+    assert.equal(queue[0].distinctSlots, 3);
+    assert.equal(queue[0].majoritySlot, null);
+    assert.equal(queue[1].majoritySlot, 4);
+    assert.equal(queue[1].coders.find((c) => c.coderId === "dk").hex, "#2EA8E5");
+
+    assert.equal(cc.buildAdjudicationRecord(queue[1], { consensusSlot: 12 }), null, "invalid consensus slot rejected");
+    const rec = cc.buildAdjudicationRecord(queue[1], { consensusSlot: 4, rationale: "Reports an outcome", adjudicatedBy: "ML", dateISO: "2026-12-17" });
+    assert.equal(rec.schema, "tpt-adjudication-v1");
+    assert.deepEqual(rec.agreedWith, ["ml", "sr"]);
+    assert.deepEqual(rec.overruled, ["dk"]);
+    assert.equal(rec.adjudicatedBy, "ml");
+
+    const remaining = cc.extractDisagreementQueue(units, { adjudications: [rec] });
+    assert.deepEqual(remaining.map((q) => q.unitId), ["u3"]);
+    const prog = cc.summarizeAdjudicationProgress(units, [rec]);
+    assert.equal(prog.totalDisagreements, 2);
+    assert.equal(prog.resolvedCount, 1);
+    assert.equal(prog.remainingCount, 1);
+    assert.equal(prog.coderAlignment.find((c) => c.coderId === "dk").pct, 50);
+
+    const k60 = cc.computeInterRaterReliability(unitsFromPairTable([[40, 10], [10, 40]], [4, 5]));
+    const apa = cc.buildApaIrrParagraph(k60, { studyName: "NFT Authenticity", standardVersion: "2.1", resolvedCount: 20, totalDisagreements: 20 });
+    assert.ok(apa.startsWith("Two coders independently applied"));
+    assert.ok(apa.includes("Cohen's kappa"));
+    assert.ok(apa.includes("κ = .60"));
+    assert.ok(apa.includes("80.0%"));
+    assert.ok(apa.includes("moderate agreement (Landis & Koch, 1977)"));
+    assert.ok(apa.includes("Lab Standard v2.1"));
+    assert.ok(apa.includes("All 20 coding disagreements were resolved"));
+    assert.ok(!apa.includes("\u2014"), "no em-dashes in APA boilerplate");
+    assert.ok(!/\b(?:psychometric|confound|impact|influence|delve|pivotal)\b/i.test(apa));
+    const fleissApa = cc.buildApaIrrParagraph(cc.computeInterRaterReliability(units), { resolvedCount: 0 });
+    assert.ok(fleissApa.startsWith("Three coders"));
+    assert.ok(fleissApa.includes("Fleiss' kappa"));
+    assert.ok(fleissApa.includes("1 excerpt was coded by only one coder"));
+    assert.ok(cc.buildApaIrrParagraph(null).includes("could not be computed"));
+  });
+
+  it("renders a well-formed Dark/Light confusion matrix SVG with zero NaN", () => {
+    const r = cc.computeInterRaterReliability(unitsFromPairTable([[20, 5, 0], [3, 15, 2], [1, 4, 10]], [1, 2, 9]));
+    for (const theme of ["dark", "light"]) {
+      const out = cc.renderIrrConfusionMatrixSVG(r, { taxonomy: { slots: cc.DEFAULT_SLOTS }, theme, dateISO: "2026-12-17" });
+      const svg = out.svg;
+      assert.ok(svg.startsWith("<svg ") && svg.endsWith("</svg>"));
+      for (const sec of ["irr-header", "irr-matrix", "irr-per-slot", "irr-legend"]) assert.ok(svg.includes(`data-section="${sec}"`));
+      assert.ok(svg.includes('data-cell="1-1" data-kind="agree"'));
+      assert.ok(svg.includes('data-cell="1-2" data-kind="disagree-high"'));
+      assert.ok(svg.includes('data-cell="9-1" data-kind="disagree-low"'));
+      assert.ok(svg.includes('stroke="#FFFFFF"'), "true-color dots carry the white ring");
+      assert.ok(!svg.includes(FLOWER_CHAR));
+      assert.ok(!/\b(?:NaN|Infinity|undefined)\b/.test(svg));
+      if (theme === "dark") assert.ok(svg.includes('fill="#05070A"'));
+      else assert.ok(svg.includes('fill="#F8FAFC"'));
+      assert.ok(out.fileName.endsWith(".svg"));
+      assertWellFormedSvg(svg);
+    }
+    const empty = cc.renderIrrConfusionMatrixSVG(cc.computeInterRaterReliability([]), { theme: "dark" }).svg;
+    assert.ok(!/\b(?:NaN|Infinity|undefined)\b/.test(empty));
+    assertWellFormedSvg(empty);
+  });
+
+  it("harvests multi-coder units from Zotero annotations, JSON bundles, REFI-QDA XML and Vault notes", () => {
+    const anns = [
+      { tags: ["#ai-first-pass", "#coder-ml"], comment: "[AI · ML] x", sourceKey: "ATT1", page: 4, text: "Collectors value provenance records over the image itself.", color: "#5FB236" },
+      { tags: ["#coder-sr"], comment: "", sourceKey: "ATT1", page: 4, text: "collectors value provenance records over the image itself", color: "#2EA8E5" },
+      { tags: ["#coder-dk"], sourceKey: "ATT1", page: 4, text: "Collectors value provenance records", slot: 4 },
+      { tags: ["#coder-ml"], sourceKey: "ATT1", page: 5, text: "A solitary coded passage", color: "#FFD400" },
+      { tags: [], sourceKey: "ATT1", page: 5, text: "no coder", color: "#FFD400" },
+    ];
+    const harvest = cc.buildCodedUnitsFromCodings(anns, { taxonomy: { slots: cc.DEFAULT_SLOTS } });
+    assert.equal(harvest.units.length, 2);
+    assert.equal(harvest.multiCoderUnits, 1);
+    assert.equal(harvest.singletonUnits, 1);
+    assert.equal(harvest.skipped, 1);
+    assert.deepEqual(harvest.units[0].ratings, { ml: 4, sr: 5, dk: 4 });
+
+    const b1 = cc.buildIrrCodingBundle({ coderId: "ML", codings: [{ sourceKey: "K1", page: 1, quote: "Shared quote one", slot: 4 }, { sourceKey: "K1", page: 2, quote: "Shared quote two", slot: 6 }] });
+    const b2 = cc.buildIrrCodingBundle({ coderId: "SR", codings: [{ sourceKey: "K1", page: 1, quote: "Shared quote one", slot: 4 }, { sourceKey: "K1", page: 2, quote: "Shared quote two", slot: 7 }] });
+    const parsed = cc.parseIrrCodingInput(JSON.stringify([b1, b2]));
+    const fromBundles = cc.buildCodedUnitsFromCodings(parsed.codings);
+    const irr = cc.computeInterRaterReliability(fromBundles.units);
+    assert.equal(irr.N_units, 2);
+    assert.equal(irr.percentAgreement, 50);
+
+    const xml = [
+      '<Project xmlns="urn:QDA-XML:project:1.0" name="T">',
+      '<Users><User guid="U1" name="Coder ML" id="coder-ml"/><User guid="U2" name="Taxonomy PDF Triage (AI · SR)" id="tpt-ai-sr"/></Users>',
+      '<CodeBook><Codes><Code guid="C4" name="Green" isCodable="true" color="#5FB236"></Code><Code guid="C6" name="Deep Violet" isCodable="true" color="#9956BE"></Code></Codes></CodeBook>',
+      '<Sources><PDFSource guid="S1" name="Paper A" path="x.pdf">',
+      '<PDFSelection guid="P1" name="Shared finding text" page="2" creatingUser="U1"><Coding guid="G1" creatingUser="U1"><CodeRef targetGUID="C4"/></Coding></PDFSelection>',
+      '<PDFSelection guid="P2" name="Shared finding text" page="2" creatingUser="U2"><Coding guid="G2" creatingUser="U2"><CodeRef targetGUID="C6"/></Coding></PDFSelection>',
+      "</PDFSource></Sources></Project>",
+    ].join("");
+    const qc = cc.parseIrrCodingInput(xml, { taxonomy: { slots: cc.DEFAULT_SLOTS } }).codings;
+    assert.deepEqual(qc.map((c) => [c.coderId, c.slot, c.page]), [["ml", 4, "3"], ["sr", 6, "3"]]);
+    assert.deepEqual(cc.buildCodedUnitsFromCodings(qc).units[0].ratings, { ml: 4, sr: 6 });
+
+    const md = '---\ntags:\n  - coder-dk\n---\nSome <mark class="hl-green" data-tnt-ai="1">coded finding</mark> and <span style="background-color: #9956BE80" data-tnt-ai="1">a method</span> plus ==manual== {slot 7}.';
+    const mc = cc.extractCodingsFromMarkdownNote(md, { sourceKey: "Notes/A.md" });
+    assert.deepEqual(mc.map((c) => [c.coderId, c.slot, c.quote]), [["dk", 4, "coded finding"], ["dk", 6, "a method"], ["dk", 7, "manual"]]);
+    assert.deepEqual(cc.extractCodingsFromMarkdownNote("no coder tag <mark class=\"hl-green\">x</mark>"), []);
+  });
+});
