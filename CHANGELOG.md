@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.15.0 · 2026-12-17
+
+- **🎛️ Researcher Suite Command Center V2 Foundation — Run Provenance Ledger, Authoring Studio 2.0 & Dual-Tier Model Escalation (`command-center-core.js` & `triage-core.js` — `cmp -s` Byte-Identical with Obsidian `1.15.0`):**
+  - **Immutable Run Provenance Ledger (`tpt-run-v1`), Side-by-Side Diff & 1-Click Surgical Pass-2 Re-Synthesis:**
+    - Persists `<!-- TPT_RUN_LEDGER_V1 {...} -->` provenance blocks cleanly inside Zotero `#ai-summary` notes and mirrors history in `extensions.taxonomy-triage.runLedger.json`.
+    - Added **`🕰️ Run History, Diff & Surgical Pass-2 Re-Synthesis`** drawer inside Command Center Tab 6 (`🗂️ Assets & Stats`), reading verified Pass-1 `#ai-first-pass` PDF annotations directly from the item's child PDF attachment (zero PDF re-extraction!), showing `%` token savings, interactive 2-version `diffTriageRuns` comparison, optional PDF Visual Book regeneration, and 1-click **`↩ Restore Snapshot`** rollback preserving complete immutable history.
+  - **Research Objective Authoring Studio 2.0 (4 Grounded Modes inside Tab 1):**
+    - **`🧪 Distill Full Objective`:** Distills 1–8 attached Zotero items/notes into Title, Research Question, operationalized Lenses (with slot hints), Boundary Criteria, and Primed Framework Brief.
+    - **`🧩 Fill-in-the-Blank Scaffold`:** Interactive clickable `[CHIP ↻]` cycling chips, **📌 Pin/Lock toggle on every chip**, **double-click inline custom phrase editing**, **`🎲 Re-roll Unlocked Blanks`** preserving pinned wording verbatim, and **`💾 Lock into Objective`**.
+    - **`🩺 Diagnostic Critique`:** Audits the Objective against attached Zotero sources, sibling armed Objectives, and live library corpus saturation across 4 categorized diagnostics with 1-click **`+ Apply to Objective`** version bumps (`v1.0 → v1.1`).
+    - **`⚡ Neoteric Spark`:** Generates 3–5 grounded novel/contrarian research avenues with verbatim citations and **`🧬 Fork as Experimental Objective`** saving directly into active Research Objectives and as a reloadable Zotero `#research-objective` note.
+  - **Dual-Tier Model Escalation (`bulkModel` vs. `frontierModel`):**
+    - Added optional collapsible **🧠 Frontier Reasoning Model** controls in Preferences (`frontier.*` prefs, live Fetch & Test Frontier, automatic same-provider key inheritance, graceful fallback to Standard when unconfigured) and live **`⚡ Standard` | `🧠 Frontier`** escalation pills with pre-flight token estimates across Authoring Studio 2.0 and Surgical Pass-2 Re-Synthesis.
+
 ## v1.14.0 · 2026-12-17
 
 - **🗂️ Researcher Suite Command Center — Tab 6: `Assets & Stats` (`command-center-core.js` — `cmp -s` Byte-Identical with Obsidian `1.14.0`, `command-center.{js,css}`, `taxonomy-triage.js`):**

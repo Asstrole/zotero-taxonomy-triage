@@ -26,6 +26,9 @@
     #tpt-prefpane .tpt-profile-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px 0; }
     #tpt-prefpane .tpt-preset-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-block: 4px; }
     #tpt-prefpane .tpt-provider-block { margin-block: 4px; padding: 6px 8px; border-radius: 5px; border: 1px solid rgba(128, 128, 128, 0.25); }
+    #tpt-prefpane .tpt-frontier-details { margin-block: 8px 4px; padding: 7px 10px; border-radius: 6px; border: 1px solid rgba(167, 139, 250, 0.42); background: rgba(139, 92, 246, 0.08); }
+    #tpt-prefpane .tpt-frontier-details summary { cursor: pointer; font-weight: 600; font-size: 0.94em; }
+    #tpt-prefpane .tpt-frontier-body { margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(128, 128, 128, 0.25); }
     #tpt-prefpane .tpt-suite-strip { display: flex; flex-direction: column; gap: 6px; margin-block: 4px 10px; padding: 9px 12px; border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.35); background: rgba(14, 165, 233, 0.08); transition: box-shadow 220ms ease, border-color 220ms ease; }
     #tpt-prefpane .tpt-suite-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
     #tpt-prefpane .tpt-suite-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -118,6 +121,48 @@
       </html:div>
     </html:div>
     <html:div id="tpt-conn-status" class="tpt-status" hidden="true"></html:div>
+
+    <html:details id="tpt-frontier-details" class="tpt-frontier-details">
+      <html:summary id="tpt-frontier-summary">🧠 Frontier Reasoning Model (Dual-Tier Escalation — Optional)</html:summary>
+      <html:div class="tpt-frontier-body">
+        <html:div class="tpt-hint">
+          Keep a fast, inexpensive model for bulk Pass-1 PDF scanning and escalate on demand (⚡ Standard | 🧠 Frontier) for Diagnostic Critique, Neoteric Spark, and Surgical Pass-2 Re-Synthesis. Automatically falls back to your Standard model if unconfigured.
+        </html:div>
+        <html:div class="tpt-row">
+          <checkbox id="tpt-frontier-enabled" label="Enable Frontier reasoning tier" preference="extensions.taxonomy-triage.frontier.enabled" native="true"/>
+          <label value="Default high-cognition tier:"/>
+          <menulist id="tpt-frontier-default-tier" preference="extensions.taxonomy-triage.frontier.defaultHighCognitionTier" native="true">
+            <menupopup>
+              <menuitem value="bulk" label="⚡ Standard (Fast Bulk Model)"/>
+              <menuitem value="frontier" label="🧠 Frontier (Reasoning Escalation)"/>
+            </menupopup>
+          </menulist>
+        </html:div>
+        <html:div class="tpt-row">
+          <label value="Frontier provider:"/>
+          <menulist id="tpt-frontier-provider" preference="extensions.taxonomy-triage.frontier.provider" native="true">
+            <menupopup>
+              <menuitem value="gemini" label="Google Gemini API"/>
+              <menuitem value="anthropic" label="Anthropic Claude API"/>
+              <menuitem value="openai" label="OpenAI-compatible / Local Ollama / OpenRouter / Groq"/>
+            </menupopup>
+          </menulist>
+          <label value="Frontier model ID:"/>
+          <html:input id="tpt-frontier-model" type="text" style="width: 15em" placeholder="gemini-3.5-pro / claude-opus-4-6 / o3" preference="extensions.taxonomy-triage.frontier.model"/>
+          <button id="tpt-frontier-fetch-models" label="↻ Fetch Models"/>
+          <button id="tpt-frontier-test" label="Test Frontier"/>
+        </html:div>
+        <html:div class="tpt-row">
+          <label value="Frontier API key (blank inherits same-provider key):"/>
+          <html:input type="password" class="tpt-key" placeholder="Optional when matching primary provider" preference="extensions.taxonomy-triage.frontier.apiKey"/>
+        </html:div>
+        <html:div id="tpt-frontier-baseurl-row" class="tpt-row">
+          <label value="Frontier Base URL (OpenAI-compatible only):"/>
+          <html:input id="tpt-frontier-baseurl" type="text" style="width: 22em" placeholder="https://api.openai.com/v1 or http://localhost:11434/v1" preference="extensions.taxonomy-triage.frontier.baseURL"/>
+        </html:div>
+        <html:div id="tpt-frontier-status" class="tpt-status" hidden="true"></html:div>
+      </html:div>
+    </html:details>
   </groupbox>
 
   <groupbox>

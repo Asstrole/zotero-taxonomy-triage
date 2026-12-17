@@ -11,6 +11,10 @@
 
   const STUDY_PACK_SCHEMA = "tpt-study-pack-v1";
   const PALETTE_SCHEMA = "tnt-palette-v1";
+  const RUN_LEDGER_SCHEMA = "tpt-run-v1";
+  const RUN_LEDGER_MARKER_PREFIX = "<!-- TPT_RUN_LEDGER_V1 ";
+  const RUN_LEDGER_MARKER_SUFFIX = " -->";
+  const MAX_RUN_LEDGER_ENTRIES = 25;
   const MAX_SNAPSHOTS = 10;
   const HEX_RE = /^#[0-9a-f]{6}$/i;
   const DEFAULT_OBJECTIVE_COLOR = "#FFD400";
@@ -229,7 +233,8 @@
       key: s.key,
       title: s.title,
     }));
-    const canonical = JSON.stringify({
+    const boundaryCriteria = String(profile.boundaryCriteria || "").trim();
+    const canonicalObj = {
       id: String(profile.id || "").trim(),
       name: String(profile.name || "").trim(),
       studyTag: String(profile.studyTag || "").trim(),
@@ -239,7 +244,9 @@
       contextBrief: String(profile.contextBrief || "").trim(),
       lensEntries,
       sources,
-    });
+    };
+    if (boundaryCriteria) canonicalObj.boundaryCriteria = boundaryCriteria;
+    const canonical = JSON.stringify(canonicalObj);
     return fnv1aHash(canonical);
   }
 
@@ -271,12 +278,13 @@
     const color = validHex(raw.color, DEFAULT_OBJECTIVE_COLOR);
     const objective = String(raw.objective || "").trim();
     const contextBrief = String(raw.contextBrief || "").trim();
+    const boundaryCriteria = String(raw.boundaryCriteria || "").trim();
     const sources = normalizeSources(raw.sources);
     const lensEntries = parseLensEntries(
       Array.isArray(raw.lensEntries) && raw.lensEntries.length ? raw.lensEntries : raw.lenses
     );
     const lenses = lensEntries.map((l) => l.name);
-    return {
+    const out = {
       id,
       name,
       enabled,
@@ -295,6 +303,8 @@
       lensEntries,
       lenses,
     };
+    if (boundaryCriteria) out.boundaryCriteria = boundaryCriteria;
+    return out;
   }
 
   function normalizeCommandCenterObjectives(rawList) {
@@ -353,6 +363,9 @@
     }
     if (norm.contextBrief) {
       lines.push("", "Primed Framework Brief:", norm.contextBrief);
+    }
+    if (norm.boundaryCriteria) {
+      lines.push("", "Boundary & Scope Criteria:", norm.boundaryCriteria);
     }
     lines.push(
       "",
@@ -3782,9 +3795,1514 @@
     return registry;
   }
 
+  // ── Run Provenance Ledger (`tpt-run-v1`), Diff Engine & Token Savings ──────
+
+  function parseRunVersionNumber(ver) {
+    if (typeof ver === "number" && Number.isFinite(ver) && ver >= 1) return Math.floor(ver);
+    const m = /^v?(\d+)$/i.exec(String(ver || "").trim());
+    return m ? Math.max(1, parseInt(m[1], 10)) : 0;
+  }
+
+  function normalizeRunBySlot(raw) {
+    const out = {};
+    if (!raw || typeof raw !== "object") return out;
+    for (let i = 1; i <= 9; i++) {
+      const k = String(i);
+      const n = Number(raw[k]);
+      if (Number.isFinite(n) && n > 0) out[k] = Math.floor(n);
+    }
+    return out;
+  }
+
+  function normalizeReadingTierLabel(raw) {
+    if (!raw) return "";
+    if (typeof raw === "string") return raw.trim().slice(0, 64);
+    if (typeof raw === "object") {
+      const tierNum = Number(raw.tier);
+      const lbl = String(raw.label || "").trim();
+      const badge = String(raw.badge || raw.shortLabel || "").trim();
+      if (badge) return badge.slice(0, 64);
+      if (Number.isFinite(tierNum) && tierNum >= 1) {
+        return lbl ? `T${tierNum} · ${lbl}`.slice(0, 64) : `T${tierNum}`;
+      }
+      return lbl.slice(0, 64);
+    }
+    return String(raw).trim().slice(0, 64);
+  }
+
+  function normalizeRunLensHits(raw) {
+    const out = [];
+    const seen = new Set();
+    const pushName = (val) => {
+      const s = String(val || "").trim();
+      if (!s) return;
+      const k = s.toLowerCase();
+      if (seen.has(k)) return;
+      seen.add(k);
+      out.push(s.slice(0, 120));
+    };
+    if (Array.isArray(raw)) {
+      for (const item of raw) {
+        if (!item) continue;
+        if (typeof item === "string") pushName(item);
+        else if (typeof item === "object") pushName(item.lens || item.name || item.title);
+      }
+    } else if (raw && typeof raw === "object") {
+      for (const [k, v] of Object.entries(raw)) {
+        if (Number(v) > 0) pushName(k);
+      }
+    }
+    return out;
+  }
+
+  function normalizeObjectiveSnapshots(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    const seen = new Set();
+    for (const item of raw) {
+      if (!item) continue;
+      if (typeof item === "string") {
+        const nm = item.trim();
+        if (!nm || seen.has(nm.toLowerCase())) continue;
+        seen.add(nm.toLowerCase());
+        out.push({ id: slugifyId(nm, "obj"), name: nm, version: "1.0", color: DEFAULT_OBJECTIVE_COLOR });
+      } else if (typeof item === "object") {
+        const id = String(item.id || "").trim() || slugifyId(item.name || "obj", "obj");
+        if (seen.has(id)) continue;
+        seen.add(id);
+        out.push({
+          id,
+          name: String(item.name || id).trim().slice(0, 120),
+          version: String(item.version || "1.0").trim() || "1.0",
+          color: validHex(item.color, DEFAULT_OBJECTIVE_COLOR),
+        });
+      }
+    }
+    return out;
+  }
+
+  function normalizeRunOutputAssets(raw) {
+    if (!Array.isArray(raw)) return [];
+    const out = [];
+    for (const item of raw) {
+      if (!item) continue;
+      if (typeof item === "string") {
+        const s = item.trim();
+        if (s) out.push({ kind: "asset", label: s.slice(0, 120), ref: s.slice(0, 260) });
+      } else if (typeof item === "object") {
+        const ref = String(item.ref || item.path || item.key || item.label || "").trim();
+        const label = String(item.label || item.title || ref).trim();
+        if (!label && !ref) continue;
+        out.push({
+          kind: String(item.kind || item.category || "asset").trim().slice(0, 48),
+          label: label.slice(0, 120),
+          ref: ref.slice(0, 260),
+        });
+      }
+    }
+    return out.slice(0, 16);
+  }
+
+  function normalizeSummarySnapshot(raw, maxBlockChars = 16000) {
+    if (!raw || typeof raw !== "object") return null;
+    const thesis = String(raw.thesis || "").trim().slice(0, 1200);
+    const summaryBlock = String(raw.summaryBlock || "").trim().slice(0, maxBlockChars);
+    const projectConnectionsList = Array.isArray(raw.projectConnectionsList)
+      ? raw.projectConnectionsList
+          .filter((b) => b && typeof b === "object")
+          .slice(0, 12)
+          .map((b) => ({
+            profileId: String(b.profileId || "").trim(),
+            profileName: String(b.profileName || "").trim().slice(0, 120),
+            color: validHex(b.color, DEFAULT_OBJECTIVE_COLOR),
+            items: Array.isArray(b.items)
+              ? b.items.slice(0, 16).map((it) => ({
+                  lens: String(it.lens || "").trim().slice(0, 120),
+                  text: String(it.text || "").trim().slice(0, 800),
+                  highlightIds: Array.isArray(it.highlightIds) ? it.highlightIds.map(String).slice(0, 12) : [],
+                }))
+              : [],
+          }))
+      : [];
+    if (!thesis && !summaryBlock && !projectConnectionsList.length) return null;
+    const snap = {};
+    if (thesis) snap.thesis = thesis;
+    if (summaryBlock) snap.summaryBlock = summaryBlock;
+    if (projectConnectionsList.length) snap.projectConnectionsList = projectConnectionsList;
+    return snap;
+  }
+
+  function createRunLedgerEntry(raw = {}) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const timestampISO = nowIsoString(src.timestampISO);
+    const verNum = parseRunVersionNumber(src.version);
+    const version = verNum >= 1 ? `v${verNum}` : "v1";
+    const provider = String(src.provider || "").trim().slice(0, 48);
+    const model = String(src.model || "").trim().slice(0, 120);
+    const modelTier = /frontier/i.test(String(src.modelTier || "")) ? "frontier" : "bulk";
+    const bySlot = normalizeRunBySlot(src.bySlot);
+    const slotSum = Object.values(bySlot).reduce((a, b) => a + b, 0);
+    const pass1Verified = Number.isFinite(Number(src.pass1Verified))
+      ? Math.max(0, Math.floor(Number(src.pass1Verified)))
+      : slotSum;
+    const pass1Dropped = Number.isFinite(Number(src.pass1Dropped))
+      ? Math.max(0, Math.floor(Number(src.pass1Dropped)))
+      : 0;
+    const objectiveSnapshots = normalizeObjectiveSnapshots(src.objectiveSnapshots);
+    const lensHits = normalizeRunLensHits(src.lensHits);
+    const thesis = String(src.thesis || "").replace(/\s+/g, " ").trim().slice(0, 1200);
+    const readingTier = normalizeReadingTierLabel(src.readingTier);
+    const auditHealth =
+      typeof src.auditHealth === "object" && src.auditHealth
+        ? String(src.auditHealth.summaryBadge || src.auditHealth.status || "").trim().slice(0, 120)
+        : String(src.auditHealth || "").trim().slice(0, 120);
+    const runId =
+      String(src.runId || "").trim() ||
+      `run_${fnv1aHash(`${timestampISO}|${version}|${provider}|${model}|${pass1Verified}|${thesis.slice(0, 64)}`)}`;
+    const entry = {
+      schema: RUN_LEDGER_SCHEMA,
+      runId,
+      parentRunId: src.parentRunId ? String(src.parentRunId).trim() : null,
+      version,
+      timestampISO,
+      coderId: String(src.coderId || "").trim().slice(0, 40),
+      provider,
+      model,
+      modelTier,
+      paletteHash: String(src.paletteHash || "").trim().slice(0, 32),
+      objectiveSnapshots,
+      pass1Verified,
+      pass1Dropped,
+      bySlot,
+      readingTier,
+      thesis,
+      lensHits,
+      auditHealth,
+      outputAssets: normalizeRunOutputAssets(src.outputAssets),
+      pass2Only: Boolean(src.pass2Only),
+    };
+    if (src.restoredFromRunId) entry.restoredFromRunId = String(src.restoredFromRunId).trim();
+    const snap = normalizeSummarySnapshot(src.summarySnapshot);
+    if (snap) entry.summarySnapshot = snap;
+    return entry;
+  }
+
+  function appendRunLedgerEntry(existingRuns, entry, { maxEntries = MAX_RUN_LEDGER_ENTRIES } = {}) {
+    const prev = Array.isArray(existingRuns)
+      ? existingRuns.filter((r) => r && typeof r === "object").map((r) => createRunLedgerEntry(r))
+      : [];
+    let maxVer = 0;
+    const usedIds = new Set();
+    for (const r of prev) {
+      const vn = parseRunVersionNumber(r.version);
+      if (vn > maxVer) maxVer = vn;
+      usedIds.add(r.runId);
+    }
+    const nextNum = Math.max(maxVer, prev.length) + 1;
+    const lastPrev = prev.length ? prev[prev.length - 1] : null;
+    const raw = entry && typeof entry === "object" ? Object.assign({}, entry) : {};
+    raw.version = `v${nextNum}`;
+    if (!raw.parentRunId && lastPrev) {
+      raw.parentRunId = lastPrev.runId;
+    } else if (!raw.parentRunId) {
+      raw.parentRunId = null;
+    }
+    let normalized = createRunLedgerEntry(raw);
+    if (usedIds.has(normalized.runId)) {
+      normalized = Object.assign({}, normalized, {
+        runId: `run_v${nextNum}_${fnv1aHash(`${normalized.runId}|${nextNum}|${prev.length}`)}`,
+      });
+    }
+    const combined = [...prev, normalized];
+    const cap = Number.isFinite(Number(maxEntries)) && Number(maxEntries) > 0 ? Math.floor(Number(maxEntries)) : MAX_RUN_LEDGER_ENTRIES;
+    return combined.length > cap ? combined.slice(combined.length - cap) : combined;
+  }
+
+  function serializeRunLedgerBlock(runs, { maxEntries = MAX_RUN_LEDGER_ENTRIES, maxSummaryBlockChars = 3200 } = {}) {
+    const list = Array.isArray(runs)
+      ? runs.filter((r) => r && typeof r === "object").map((r) => createRunLedgerEntry(r))
+      : [];
+    const cap = Number.isFinite(Number(maxEntries)) && Number(maxEntries) > 0 ? Math.floor(Number(maxEntries)) : MAX_RUN_LEDGER_ENTRIES;
+    const trimmed = (list.length > cap ? list.slice(list.length - cap) : list).map((r) => {
+      const copy = cloneDeep(r);
+      if (copy.summarySnapshot && copy.summarySnapshot.summaryBlock && copy.summarySnapshot.summaryBlock.length > maxSummaryBlockChars) {
+        copy.summarySnapshot.summaryBlock = copy.summarySnapshot.summaryBlock.slice(0, maxSummaryBlockChars);
+      }
+      return copy;
+    });
+    const payload = {
+      schema: RUN_LEDGER_SCHEMA,
+      runs: trimmed,
+    };
+    // Escape `--` and angle brackets so JSON is 100% safe inside HTML/Markdown comments
+    const safeJson = JSON.stringify(payload)
+      .replace(/--/g, "\\u002d\\u002d")
+      .replace(/</g, "\\u003c")
+      .replace(/>/g, "\\u003e");
+    return `${RUN_LEDGER_MARKER_PREFIX}${safeJson}${RUN_LEDGER_MARKER_SUFFIX}`;
+  }
+
+  function parseRunLedgerBlock(markdownOrHtml) {
+    const text = String(markdownOrHtml || "");
+    if (!text) return [];
+    const re = /<!--\s*TPT_RUN_LEDGER_V1\s+([\s\S]*?)\s*-->/g;
+    let match = null;
+    let lastPayload = null;
+    while ((match = re.exec(text)) !== null) {
+      lastPayload = match[1];
+    }
+    if (!lastPayload) return [];
+    try {
+      const parsed = JSON.parse(lastPayload.trim());
+      const rawRuns = Array.isArray(parsed)
+        ? parsed
+        : parsed && Array.isArray(parsed.runs)
+        ? parsed.runs
+        : [];
+      return rawRuns.filter((r) => r && typeof r === "object").map((r) => createRunLedgerEntry(r));
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function upsertRunLedgerBlock(doc, runs, opts = {}) {
+    const text = String(doc || "");
+    const block = serializeRunLedgerBlock(runs, opts);
+    const re = /<!--\s*TPT_RUN_LEDGER_V1\s+[\s\S]*?\s*-->/g;
+    if (re.test(text)) {
+      let replaced = false;
+      return text.replace(/<!--\s*TPT_RUN_LEDGER_V1\s+[\s\S]*?\s*-->/g, () => {
+        if (!replaced) {
+          replaced = true;
+          return block;
+        }
+        return "";
+      });
+    }
+    const trimmed = text.trimEnd();
+    if (!trimmed) return block;
+    // For Zotero HTML notes wrapped in <div ...>...</div>, place ledger cleanly before closing </div>
+    if (/<\/div>\s*$/i.test(trimmed)) {
+      return trimmed.replace(/<\/div>\s*$/i, `\n${block}\n</div>`);
+    }
+    return `${trimmed}\n\n${block}\n`;
+  }
+
+  function extractKeyTerms(text) {
+    const words = String(text || "")
+      .toLowerCase()
+      .match(/[a-z][a-z0-9-]{3,}/g) || [];
+    const out = new Set();
+    for (const w of words) {
+      if (!STOP_WORDS.has(w)) out.add(w);
+    }
+    return out;
+  }
+
+  function diffTriageRuns(runA, runB) {
+    const a = createRunLedgerEntry(runA || {});
+    const b = createRunLedgerEntry(runB || {});
+
+    const verifiedDelta = b.pass1Verified - a.pass1Verified;
+    const droppedDelta = b.pass1Dropped - a.pass1Dropped;
+
+    const slotDeltas = [];
+    for (let i = 1; i <= 9; i++) {
+      const slot = String(i);
+      const before = Number(a.bySlot[slot] || 0);
+      const after = Number(b.bySlot[slot] || 0);
+      if (before > 0 || after > 0) {
+        slotDeltas.push({ slot, before, after, delta: after - before });
+      }
+    }
+
+    const tierChanged = {
+      before: a.readingTier || "",
+      after: b.readingTier || "",
+      changed: (a.readingTier || "") !== (b.readingTier || ""),
+    };
+
+    const aLensMap = new Map(a.lensHits.map((l) => [l.toLowerCase(), l]));
+    const bLensMap = new Map(b.lensHits.map((l) => [l.toLowerCase(), l]));
+    const addedLenses = [];
+    const removedLenses = [];
+    for (const [k, label] of bLensMap.entries()) {
+      if (!aLensMap.has(k)) addedLenses.push(label);
+    }
+    for (const [k, label] of aLensMap.entries()) {
+      if (!bLensMap.has(k)) removedLenses.push(label);
+    }
+
+    const fmtModel = (r) => {
+      const parts = [];
+      if (r.provider) parts.push(r.provider);
+      if (r.model) parts.push(r.model);
+      return parts.join(" · ") || "Unknown";
+    };
+    const modelChanged = {
+      before: fmtModel(a),
+      after: fmtModel(b),
+      beforeProvider: a.provider,
+      afterProvider: b.provider,
+      beforeModel: a.model,
+      afterModel: b.model,
+      beforeTier: a.modelTier,
+      afterTier: b.modelTier,
+      changed: a.provider !== b.provider || a.model !== b.model || a.modelTier !== b.modelTier,
+    };
+
+    const aObjMap = new Map(a.objectiveSnapshots.map((o) => [o.id || o.name.toLowerCase(), o]));
+    const bObjMap = new Map(b.objectiveSnapshots.map((o) => [o.id || o.name.toLowerCase(), o]));
+    const objAdded = [];
+    const objRemoved = [];
+    const objVersionBumped = [];
+    const objUnchanged = [];
+    for (const [k, bo] of bObjMap.entries()) {
+      const ao = aObjMap.get(k);
+      if (!ao) {
+        objAdded.push({ id: bo.id, name: bo.name, version: bo.version });
+      } else if (ao.version !== bo.version || ao.name !== bo.name) {
+        objVersionBumped.push({
+          id: bo.id,
+          name: bo.name,
+          beforeVersion: ao.version,
+          afterVersion: bo.version,
+        });
+      } else {
+        objUnchanged.push({ id: bo.id, name: bo.name, version: bo.version });
+      }
+    }
+    for (const [k, ao] of aObjMap.entries()) {
+      if (!bObjMap.has(k)) {
+        objRemoved.push({ id: ao.id, name: ao.name, version: ao.version });
+      }
+    }
+    const objectiveChanges = {
+      added: objAdded,
+      removed: objRemoved,
+      versionBumped: objVersionBumped,
+      unchanged: objUnchanged,
+      hasChanges: objAdded.length > 0 || objRemoved.length > 0 || objVersionBumped.length > 0,
+    };
+
+    const aTerms = extractKeyTerms(a.thesis);
+    const bTerms = extractKeyTerms(b.thesis);
+    const addedTerms = [...bTerms].filter((t) => !aTerms.has(t)).slice(0, 12);
+    const removedTerms = [...aTerms].filter((t) => !bTerms.has(t)).slice(0, 12);
+    const thesisDiff = {
+      before: a.thesis,
+      after: b.thesis,
+      changed: a.thesis !== b.thesis,
+      addedTerms,
+      removedTerms,
+    };
+
+    return {
+      fromRunId: a.runId,
+      toRunId: b.runId,
+      fromVersion: a.version,
+      toVersion: b.version,
+      verifiedDelta,
+      droppedDelta,
+      slotDeltas,
+      tierChanged,
+      addedLenses,
+      removedLenses,
+      modelChanged,
+      objectiveChanges,
+      thesisDiff,
+      paletteChanged: Boolean(a.paletteHash && b.paletteHash && a.paletteHash !== b.paletteHash),
+      pass2Only: b.pass2Only,
+    };
+  }
+
+  function estimatePass2TokenSavings(pass1CharCount, verifiedQuotesCharCount) {
+    const p1Chars = Math.max(0, Number(pass1CharCount) || 0);
+    const p2Chars = Math.max(0, Number(verifiedQuotesCharCount) || 0);
+    if (p1Chars <= 0) {
+      const p2Tok = p2Chars > 0 ? Math.round(p2Chars / 4) + 650 : 0;
+      return {
+        pass1Chars: 0,
+        pass2Chars: p2Chars,
+        pass1Tokens: 0,
+        pass2Tokens: p2Tok,
+        savedTokens: 0,
+        savingsPct: 0,
+        label: "Pass 2 synthesis only (zero PDF re-extraction)",
+      };
+    }
+    const chunks = Math.max(1, Math.ceil(p1Chars / 24000));
+    const pass1Tokens = Math.round(p1Chars / 4) + chunks * 850;
+    const pass2Tokens = Math.round(p2Chars / 4) + 650;
+    const savedTokens = Math.max(0, pass1Tokens - pass2Tokens);
+    const savingsPct = Math.max(0, Math.min(99, Math.round((savedTokens / Math.max(1, pass1Tokens)) * 100)));
+    return {
+      pass1Chars: p1Chars,
+      pass2Chars: p2Chars,
+      pass1Tokens,
+      pass2Tokens,
+      savedTokens,
+      savingsPct,
+      label: savingsPct > 0 ? `~${savingsPct}% fewer tokens than full Pass 1+2` : "Pass 2 synthesis only",
+    };
+  }
+
+  function estimatePromptTokens(promptOrText) {
+    if (!promptOrText) return 0;
+    if (typeof promptOrText === "string") return Math.max(1, Math.ceil(promptOrText.length / 4));
+    const sys = String(promptOrText.system || "");
+    const usr = String(promptOrText.user || "");
+    const total = sys.length + usr.length;
+    return total > 0 ? Math.max(1, Math.ceil(total / 4)) : 0;
+  }
+
+  // ── Dual-Tier Model Escalation (`bulk` vs `frontier`) ──────────────────────
+
+  function resolveModelTierConfig(settings, requestedTier = "bulk") {
+    const s = settings && typeof settings === "object" ? settings : {};
+    const wantFrontier = /^frontier$/i.test(String(requestedTier || "").trim());
+
+    const bulkProvider = String(s.bulkProvider || s.provider || "gemini").trim().toLowerCase() || "gemini";
+    let bulkModel = String(s.bulkModel || s.model || "").trim();
+    let bulkApiKey = String(s.bulkApiKey !== undefined ? s.bulkApiKey : s.apiKey !== undefined ? s.apiKey : "").trim();
+    let bulkBaseUrl = String(s.bulkBaseUrl || s.bulkBaseURL || s.baseUrl || s.baseURL || "").trim();
+    const bulkJsonMode = s.openaiJsonMode !== undefined ? Boolean(s.openaiJsonMode) : s.jsonMode !== undefined ? Boolean(s.jsonMode) : true;
+
+    if (bulkProvider === "gemini") {
+      if (!bulkModel) bulkModel = String(s.geminiModel || "gemini-3.8-flash").trim() || "gemini-3.8-flash";
+      if (!bulkApiKey) bulkApiKey = String(s.geminiApiKey || "").trim();
+    } else if (bulkProvider === "anthropic") {
+      if (!bulkModel) bulkModel = String(s.anthropicModel || "claude-sonnet-5-5").trim() || "claude-sonnet-5-5";
+      if (!bulkApiKey) bulkApiKey = String(s.anthropicApiKey || "").trim();
+    } else {
+      if (!bulkModel) bulkModel = String(s.openaiModel || "qwen2.5:7b").trim() || "qwen2.5:7b";
+      if (!bulkApiKey) bulkApiKey = String(s.openaiApiKey || "").trim();
+      if (!bulkBaseUrl) bulkBaseUrl = String(s.openaiBaseURL || "http://localhost:11434/v1").trim() || "http://localhost:11434/v1";
+    }
+
+    const bulkResult = {
+      provider: bulkProvider,
+      model: bulkModel,
+      apiKey: bulkApiKey,
+      baseUrl: bulkBaseUrl,
+      baseURL: bulkBaseUrl,
+      jsonMode: bulkJsonMode,
+      tier: "bulk",
+      tierLabel: "⚡ Standard",
+      isEscalated: false,
+      fallbackUsed: false,
+      fallbackReason: "",
+    };
+
+    if (!wantFrontier) return bulkResult;
+
+    const frontierExplicitlyDisabled = s.frontierEnabled === false;
+    const fProviderRaw = String(s.frontierProvider || "").trim().toLowerCase();
+    const fProvider = fProviderRaw || bulkProvider;
+    const fModel = String(s.frontierModel || "").trim();
+    let fApiKey = String(s.frontierApiKey || "").trim();
+    let fBaseUrl = String(s.frontierBaseUrl || s.frontierBaseURL || "").trim();
+
+    // Inherit credentials from same-provider bulk config when user leaves frontier key/URL blank
+    if (!fApiKey) {
+      if (fProvider === bulkProvider) fApiKey = bulkApiKey;
+      else if (fProvider === "gemini") fApiKey = String(s.geminiApiKey || "").trim();
+      else if (fProvider === "anthropic") fApiKey = String(s.anthropicApiKey || "").trim();
+      else if (fProvider === "openai") fApiKey = String(s.openaiApiKey || "").trim();
+    }
+    if (fProvider === "openai" && !fBaseUrl) {
+      fBaseUrl = String(s.openaiBaseURL || bulkBaseUrl || "http://localhost:11434/v1").trim();
+    }
+
+    const hasFrontierCredentials =
+      fProvider === "openai" ? Boolean(fBaseUrl) : Boolean(fApiKey || (!bulkApiKey && fProvider === bulkProvider));
+
+    if (frontierExplicitlyDisabled || !fModel || !hasFrontierCredentials) {
+      const reason = frontierExplicitlyDisabled
+        ? "Frontier tier disabled in settings; fell back to Standard model."
+        : !fModel
+        ? "No Frontier model configured; fell back to Standard model."
+        : `Missing credentials for Frontier provider (${fProvider}); fell back to Standard model.`;
+      return Object.assign({}, bulkResult, {
+        tierLabel: "⚡ Standard (Fallback)",
+        fallbackUsed: true,
+        fallbackReason: reason,
+      });
+    }
+
+    return {
+      provider: fProvider,
+      model: fModel,
+      apiKey: fApiKey,
+      baseUrl: fBaseUrl,
+      baseURL: fBaseUrl,
+      jsonMode: fProvider === "openai" ? bulkJsonMode : true,
+      tier: "frontier",
+      tierLabel: "🧠 Frontier",
+      isEscalated: true,
+      fallbackUsed: false,
+      fallbackReason: "",
+    };
+  }
+
+  // ── Authoring Studio 2.0 — Resilient JSON / Prose Parsers & Prompt Builders ──
+
+  function formatAuthoringSourceBlocks(sources, { maxSources = 8, maxPerSourceChars = 4800 } = {}) {
+    const list = Array.isArray(sources) ? sources.slice(0, maxSources) : [];
+    const blocks = [];
+    for (let i = 0; i < list.length; i++) {
+      const src = list[i];
+      if (!src) continue;
+      if (typeof src === "string") {
+        const clean = src.trim().slice(0, maxPerSourceChars);
+        if (clean) blocks.push(`### Source ${i + 1}\n${clean}`);
+        continue;
+      }
+      const title = String(src.title || src.path || src.key || `Source ${i + 1}`).trim();
+      const cite = src.citekey ? ` (@${String(src.citekey).replace(/^@+/, "")})` : "";
+      const body = String(src.text || src.excerpt || src.content || "").trim().slice(0, maxPerSourceChars);
+      if (!body && !title) continue;
+      blocks.push(`### Source ${i + 1}: ${title}${cite}\n${body || "(Metadata only — title provided)"}`);
+    }
+    return blocks;
+  }
+
+  function extractLooseJsonObject(rawText) {
+    let s = String(rawText || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    if (!s) return null;
+    const fence = /```(?:json)?\s*([\s\S]*?)\s*```/i.exec(s);
+    if (fence && fence[1]) s = fence[1].trim();
+    const first = s.indexOf("{");
+    const last = s.lastIndexOf("}");
+    if (first === -1 || last === -1 || last < first) return null;
+    const slice = s.slice(first, last + 1);
+    try {
+      return JSON.parse(slice);
+    } catch (_) {
+      // Try stripping trailing commas before closing brackets/braces
+      try {
+        const cleaned = slice.replace(/,\s*([}\]])/g, "$1");
+        return JSON.parse(cleaned);
+      } catch (_2) {
+        return null;
+      }
+    }
+  }
+
+  function extractBulletLinesFromProse(rawText, limit = 8) {
+    const lines = String(rawText || "")
+      .replace(/<think>[\s\S]*?<\/think>/gi, "")
+      .replace(/\r\n?/g, "\n")
+      .split("\n");
+    const out = [];
+    for (const ln of lines) {
+      const m = /^\s*(?:[-*•▸★]|\d+[.)])\s+(.+)$/.exec(ln);
+      if (m && m[1].trim().length >= 3) {
+        out.push(m[1].replace(/\*\*/g, "").trim());
+        if (out.length >= limit) break;
+      }
+    }
+    return out;
+  }
+
+  // Mode 1: 🧪 Distill Full Objective
+  function buildFullObjectiveDistillPrompt(sources, { existingObjective = null, language = "English" } = {}) {
+    const blocks = formatAuthoringSourceBlocks(sources);
+    const exist = existingObjective && typeof existingObjective === "object" ? normalizeCommandCenterObjective(existingObjective, 0) : null;
+    const lang = String(language || "English").trim() || "English";
+
+    const system = [
+      `You are a scholarly research methodology architect distilling grounded sources into a complete, operationalized Research Objective (language: ${lang}).`,
+      "Rely ONLY on the supplied source excerpts and existing draft. Do NOT fabricate citations, authors, or empirical claims.",
+      "Preserve scholarly precision, avoid hype or generic buzzwords, and produce strictly valid JSON with:",
+      "1. `title`: Concise, memorable Research Objective title (3-9 words).",
+      "2. `researchQuestion`: Clear, construct-grounded overarching research question / inquiry goal (1-2 sentences).",
+      "3. `contextBrief`: Dense 160-320 word Primed Framework Brief synthesizing the core constructs, mechanisms, and theoretical tensions across the attached sources.",
+      "4. `lenses`: 3 to 5 structured analytical lenses (`{ name, description, slotHint }`), where `slotHint` is a taxonomy slot number `\"1\"`..`\"9\"` (e.g., `\"4\"` Findings, `\"5\"` Framework, `\"6\"` Methods, `\"7\"` Gaps, `\"2\"` Critiques/Conflicts).",
+      "5. `boundaryCriteria`: Concise inclusion/exclusion boundary criteria specifying what evidence qualifies vs. stays out of scope (1-2 sentences).",
+    ].join("\n");
+
+    const userParts = [];
+    if (exist) {
+      userParts.push(`Existing Draft Title: ${exist.name}`);
+      if (exist.objective) userParts.push(`Existing Draft Objective: ${exist.objective}`);
+      if (exist.boundaryCriteria) userParts.push(`Existing Boundary Criteria: ${exist.boundaryCriteria}`);
+      if (exist.lensEntries.length) {
+        userParts.push(
+          "Existing Lenses:",
+          ...exist.lensEntries.map((l) => `- ${l.name}${l.description ? `: ${l.description}` : ""}`)
+        );
+      }
+      userParts.push("");
+    }
+    userParts.push(
+      `Grounding Sources (${blocks.length}):`,
+      blocks.length ? blocks.join("\n\n") : "(No source excerpts attached — synthesize cleanly from the existing draft above.)"
+    );
+
+    const schema = {
+      type: "OBJECT",
+      properties: {
+        title: { type: "STRING" },
+        researchQuestion: { type: "STRING" },
+        contextBrief: { type: "STRING" },
+        boundaryCriteria: { type: "STRING" },
+        lenses: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              name: { type: "STRING" },
+              description: { type: "STRING" },
+              slotHint: { type: "STRING" },
+            },
+            required: ["name", "description"],
+          },
+        },
+      },
+      required: ["title", "researchQuestion", "contextBrief", "lenses", "boundaryCriteria"],
+    };
+
+    const jsonExample =
+      'Respond ONLY with one valid JSON object: {"title":"...","researchQuestion":"...","contextBrief":"...","lenses":[{"name":"...","description":"...","slotHint":"5"}],"boundaryCriteria":"..."}.';
+
+    const user = userParts.join("\n");
+    return { system, user, schema, jsonExample, estimatedTokens: estimatePromptTokens({ system, user }) };
+  }
+
+  function parseFullObjectiveDistillResponse(rawText, { fallbackName = "Distilled Research Objective" } = {}) {
+    const obj = extractLooseJsonObject(rawText);
+    if (obj && typeof obj === "object") {
+      const rawLenses = Array.isArray(obj.lenses)
+        ? obj.lenses
+        : Array.isArray(obj.suggestedLenses)
+        ? obj.suggestedLenses
+        : [];
+      const lenses = [];
+      const seen = new Set();
+      for (const item of rawLenses) {
+        if (!item) continue;
+        const name = String(typeof item === "string" ? item : item.name || item.lens || "").trim();
+        if (!name || seen.has(name.toLowerCase())) continue;
+        seen.add(name.toLowerCase());
+        const description = String(typeof item === "object" ? item.description || item.desc || "" : "").trim().slice(0, 420);
+        const rawSlot = String(typeof item === "object" ? item.slotHint || item.slot || "" : "").trim();
+        const slotHint = /^[1-9]$/.test(rawSlot) ? rawSlot : "";
+        lenses.push({ name: name.slice(0, 96), description, slotHint });
+      }
+      return {
+        title: String(obj.title || obj.name || fallbackName).trim().slice(0, 120) || fallbackName,
+        researchQuestion: String(obj.researchQuestion || obj.objective || "").trim().slice(0, 1200),
+        contextBrief: String(obj.contextBrief || obj.brief || "").trim().slice(0, 3200),
+        lenses,
+        boundaryCriteria: String(obj.boundaryCriteria || obj.boundaries || "").trim().slice(0, 800),
+        parseMode: "json",
+      };
+    }
+
+    // Graceful prose fallback — never crashes on malformed LLM replies
+    const plain = String(rawText || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    const lines = plain.replace(/\r\n?/g, "\n").split("\n").map((l) => l.trim()).filter(Boolean);
+    const heading = lines.find((l) => /^#+\s+/.test(l));
+    const title = heading ? heading.replace(/^#+\s+/, "").trim().slice(0, 120) : fallbackName;
+    const bullets = extractBulletLinesFromProse(plain, 6);
+    const lenses = parseLensEntries(bullets).map((l) => ({ name: l.name, description: l.description, slotHint: "" }));
+    const firstPara = lines.find((l) => !/^#+\s+/.test(l) && !/^[-*•\d]/.test(l)) || "";
+    return {
+      title,
+      researchQuestion: firstPara.slice(0, 600),
+      contextBrief: plain.slice(0, 2200),
+      lenses,
+      boundaryCriteria: "",
+      parseMode: "fallback",
+    };
+  }
+
+  // Mode 2: 🧩 Fill-in-the-Blank Scaffold (with Pinned Slot Locking!)
+  const SCAFFOLD_SLOT_KEYS = [
+    { slotKey: "construct", chipKey: "constructs", label: "CONSTRUCT" },
+    { slotKey: "mechanism", chipKey: "mechanisms", label: "MECHANISM" },
+    { slotKey: "outcome", chipKey: "outcomes", label: "OUTCOME" },
+    { slotKey: "boundary", chipKey: "boundaries", label: "BOUNDARY" },
+  ];
+
+  function normalizePinnedSlotsMap(raw) {
+    const out = {};
+    if (!raw || typeof raw !== "object") return out;
+    const aliasToSlot = {
+      construct: "construct",
+      constructs: "construct",
+      mechanism: "mechanism",
+      mechanisms: "mechanism",
+      outcome: "outcome",
+      outcomes: "outcome",
+      boundary: "boundary",
+      boundaries: "boundary",
+    };
+    for (const [k, v] of Object.entries(raw)) {
+      const normKey = aliasToSlot[String(k || "").trim().toLowerCase()];
+      const cleanVal = String(v || "").trim();
+      if (normKey && cleanVal) out[normKey] = cleanVal.slice(0, 180);
+    }
+    return out;
+  }
+
+  function buildFillInBlankScaffoldPrompt(sources, { existingObjective = null, pinnedSlots = null } = {}) {
+    const blocks = formatAuthoringSourceBlocks(sources);
+    const exist = existingObjective && typeof existingObjective === "object" ? normalizeCommandCenterObjective(existingObjective, 0) : null;
+    const pinned = normalizePinnedSlotsMap(pinnedSlots);
+    const pinnedEntries = Object.entries(pinned);
+
+    const system = [
+      "You are a human-first scholarly scaffolding coach. Do NOT overwrite the researcher's voice with generic prose.",
+      "Instead, extract grounded candidate phrases from the supplied sources and return a structured fill-in-the-blank Research Objective template with clickable chip options.",
+      "Produce strictly valid JSON containing:",
+      "1. `templateSegments`: Ordered array of segments alternating `{ \"type\": \"text\", \"value\": \"...\" }` and `{ \"type\": \"blank\", \"slotKey\": \"construct\"|\"mechanism\"|\"outcome\"|\"boundary\", \"label\": \"CONSTRUCT\"|\"MECHANISM\"|\"OUTCOME\"|\"BOUNDARY\" }`.",
+      "2. `chips`: An object with 4 arrays (`constructs`, `mechanisms`, `outcomes`, `boundaries`), each containing 3 to 5 concise, source-grounded candidate phrases (2-8 words each).",
+      "3. `suggestedLenses`: 2 to 4 concise `{ name, description }` lenses aligned to the scaffold.",
+      pinnedEntries.length
+        ? "CRITICAL PINNING RULE: The researcher has PINNED specific slot phrases below. You MUST preserve every pinned slot value VERBATIM as the first item of its chip list and tailor ONLY the unlocked blanks and surrounding text to harmonize with the pinned wording!"
+        : "Keep every blank crisp, concrete, and strictly grounded in the supplied sources.",
+    ].join("\n");
+
+    const userParts = [];
+    if (exist) {
+      userParts.push(`Current Objective Title: ${exist.name}`);
+      if (exist.objective) userParts.push(`Current Draft Text: ${exist.objective}`);
+    }
+    if (pinnedEntries.length) {
+      userParts.push("", "LOCKED / PINNED SLOTS (DO NOT ALTER THESE VALUES):");
+      for (const [sk, val] of pinnedEntries) {
+        userParts.push(`- ${sk.toUpperCase()} (PINNED VERBATIM): "${val}"`);
+      }
+      const unlocked = SCAFFOLD_SLOT_KEYS.map((s) => s.slotKey).filter((k) => !pinned[k]);
+      userParts.push(`Unlocked slots to regenerate fresh options for: ${unlocked.join(", ") || "(none — harmonize framing text only)"}`);
+    }
+    userParts.push(
+      "",
+      `Grounding Sources (${blocks.length}):`,
+      blocks.length ? blocks.join("\n\n") : "(No source excerpts attached — propose grounded academic scaffold options from the current draft.)"
+    );
+
+    const schema = {
+      type: "OBJECT",
+      properties: {
+        templateSegments: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              type: { type: "STRING", enum: ["text", "blank"] },
+              value: { type: "STRING" },
+              slotKey: { type: "STRING" },
+              label: { type: "STRING" },
+            },
+            required: ["type"],
+          },
+        },
+        chips: {
+          type: "OBJECT",
+          properties: {
+            constructs: { type: "ARRAY", items: { type: "STRING" } },
+            mechanisms: { type: "ARRAY", items: { type: "STRING" } },
+            outcomes: { type: "ARRAY", items: { type: "STRING" } },
+            boundaries: { type: "ARRAY", items: { type: "STRING" } },
+          },
+          required: ["constructs", "mechanisms", "outcomes", "boundaries"],
+        },
+        suggestedLenses: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              name: { type: "STRING" },
+              description: { type: "STRING" },
+            },
+            required: ["name", "description"],
+          },
+        },
+      },
+      required: ["templateSegments", "chips"],
+    };
+
+    const jsonExample =
+      'Respond ONLY with one valid JSON object: {"templateSegments":[{"type":"text","value":"This study examines how "},{"type":"blank","slotKey":"construct","label":"CONSTRUCT"},{"type":"text","value":" operates through "},{"type":"blank","slotKey":"mechanism","label":"MECHANISM"},{"type":"text","value":" to shape "},{"type":"blank","slotKey":"outcome","label":"OUTCOME"},{"type":"text","value":" within "},{"type":"blank","slotKey":"boundary","label":"BOUNDARY"},{"type":"text","value":"."}],"chips":{"constructs":["..."],"mechanisms":["..."],"outcomes":["..."],"boundaries":["..."]},"suggestedLenses":[{"name":"...","description":"..."}]}.';
+
+    const user = userParts.join("\n");
+    return { system, user, schema, jsonExample, estimatedTokens: estimatePromptTokens({ system, user }) };
+  }
+
+  function defaultScaffoldSegments() {
+    return [
+      { type: "text", value: "This inquiry examines how " },
+      { type: "blank", slotKey: "construct", label: "CONSTRUCT" },
+      { type: "text", value: " operates through " },
+      { type: "blank", slotKey: "mechanism", label: "MECHANISM" },
+      { type: "text", value: " to shape " },
+      { type: "blank", slotKey: "outcome", label: "OUTCOME" },
+      { type: "text", value: " within " },
+      { type: "blank", slotKey: "boundary", label: "BOUNDARY" },
+      { type: "text", value: "." },
+    ];
+  }
+
+  function parseFillInBlankScaffoldResponse(rawText, { pinnedSlots = null } = {}) {
+    const pinned = normalizePinnedSlotsMap(pinnedSlots);
+    const obj = extractLooseJsonObject(rawText);
+    const chips = { constructs: [], mechanisms: [], outcomes: [], boundaries: [] };
+    let templateSegments = [];
+    let suggestedLenses = [];
+    let parseMode = "fallback";
+
+    const cleanChipList = (arr) => {
+      const out = [];
+      const seen = new Set();
+      for (const item of Array.isArray(arr) ? arr : []) {
+        const s = String(item || "").replace(/\s+/g, " ").trim().slice(0, 140);
+        if (!s) continue;
+        const k = s.toLowerCase();
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(s);
+      }
+      return out.slice(0, 8);
+    };
+
+    if (obj && typeof obj === "object") {
+      parseMode = "json";
+      const rawChips = obj.chips && typeof obj.chips === "object" ? obj.chips : obj;
+      chips.constructs = cleanChipList(rawChips.constructs || rawChips.construct);
+      chips.mechanisms = cleanChipList(rawChips.mechanisms || rawChips.mechanism);
+      chips.outcomes = cleanChipList(rawChips.outcomes || rawChips.outcome);
+      chips.boundaries = cleanChipList(rawChips.boundaries || rawChips.boundary);
+
+      if (Array.isArray(obj.templateSegments)) {
+        const validSlots = new Set(SCAFFOLD_SLOT_KEYS.map((s) => s.slotKey));
+        for (const seg of obj.templateSegments) {
+          if (!seg || typeof seg !== "object") continue;
+          if (seg.type === "blank") {
+            const rawSk = String(seg.slotKey || "").trim().toLowerCase().replace(/s$/, "");
+            const sk = validSlots.has(rawSk) ? rawSk : "construct";
+            const meta = SCAFFOLD_SLOT_KEYS.find((s) => s.slotKey === sk);
+            templateSegments.push({
+              type: "blank",
+              slotKey: sk,
+              label: String(seg.label || (meta && meta.label) || sk.toUpperCase()).trim().slice(0, 32),
+            });
+          } else {
+            const val = String(seg.value || seg.text || "");
+            if (val) templateSegments.push({ type: "text", value: val });
+          }
+        }
+      }
+      if (Array.isArray(obj.suggestedLenses)) {
+        suggestedLenses = parseLensEntries(obj.suggestedLenses);
+      }
+    } else {
+      // Graceful prose fallback
+      const bullets = extractBulletLinesFromProse(rawText, 12);
+      const chunk = (start) => bullets.slice(start, start + 3);
+      chips.constructs = cleanChipList(chunk(0));
+      chips.mechanisms = cleanChipList(chunk(3));
+      chips.outcomes = cleanChipList(chunk(6));
+      chips.boundaries = cleanChipList(chunk(9));
+    }
+
+    if (!templateSegments.some((s) => s.type === "blank")) {
+      templateSegments = defaultScaffoldSegments();
+    }
+
+    const fallbackDefaults = {
+      constructs: ["core theoretical construct", "focal empirical phenomenon"],
+      mechanisms: ["mediating institutional process", "interpretive practice"],
+      outcomes: ["observed analytical pattern", "practitioner judgment"],
+      boundaries: ["empirical study scope", "selected literature corpus"],
+    };
+
+    const selected = {};
+    const locked = {};
+    for (const def of SCAFFOLD_SLOT_KEYS) {
+      if (!chips[def.chipKey].length) {
+        chips[def.chipKey] = fallbackDefaults[def.chipKey].slice();
+      }
+      if (pinned[def.slotKey]) {
+        const pinnedVal = pinned[def.slotKey];
+        chips[def.chipKey] = [
+          pinnedVal,
+          ...chips[def.chipKey].filter((c) => c.toLowerCase() !== pinnedVal.toLowerCase()),
+        ];
+        selected[def.slotKey] = pinnedVal;
+        locked[def.slotKey] = true;
+      } else {
+        selected[def.slotKey] = chips[def.chipKey][0] || "";
+        locked[def.slotKey] = false;
+      }
+    }
+
+    return {
+      templateSegments,
+      chips,
+      selected,
+      pinnedSlots: locked,
+      suggestedLenses,
+      assembledPreview: assembleScaffoldObjectiveText(templateSegments, selected),
+      parseMode,
+    };
+  }
+
+  function assembleScaffoldObjectiveText(templateSegments, selectedValues) {
+    const segs = Array.isArray(templateSegments) && templateSegments.length ? templateSegments : defaultScaffoldSegments();
+    const sel = selectedValues && typeof selectedValues === "object" ? selectedValues : {};
+    return segs
+      .map((seg) => {
+        if (seg.type === "blank") {
+          const val = String(sel[seg.slotKey] || "").trim();
+          return val || `[${seg.label || seg.slotKey}]`;
+        }
+        return String(seg.value || "");
+      })
+      .join("")
+      .replace(/\s+/g, " ")
+      .replace(/\s+([.,;:])/g, "$1")
+      .trim();
+  }
+
+  // Mode 3: 🩺 Diagnostic Critique + 1-Click Immutable Patch Engine
+  function buildObjectiveCritiquePrompt(objective, sources, { siblingObjectives = [], corpusStats = null } = {}) {
+    const obj = normalizeCommandCenterObjective(objective || {}, 0) || {
+      name: "Untitled Objective",
+      version: "1.0",
+      objective: "",
+      contextBrief: "",
+      boundaryCriteria: "",
+      lensEntries: [],
+    };
+    const blocks = formatAuthoringSourceBlocks(sources);
+    const siblings = Array.isArray(siblingObjectives)
+      ? siblingObjectives
+          .map((s, i) => normalizeCommandCenterObjective(s, i))
+          .filter((s) => s && s.id !== obj.id && !s.archived)
+          .slice(0, 6)
+      : [];
+
+    const system = [
+      "You are a rigorous peer-review methodologist conducting a Diagnostic Critique of a Research Objective.",
+      "Audit the objective against attached framework sources, sibling armed objectives, and corpus saturation telemetry.",
+      "Do NOT invent source claims. Return strictly valid JSON with 4 categorized diagnostic arrays:",
+      "1. `unaddressedConstructs`: Key constructs present in the attached sources that are missing from the objective or lenses.",
+      "2. `ambiguities`: Jingle-jangle fallacies, conflated constructs, or under-defined terms that could blur Pass 2 coding.",
+      "3. `collisions`: Redundant lenses or overlapping boundaries with sibling armed objectives.",
+      "4. `clarifications`: Concrete tightening improvements to objective wording, framework brief, or boundary criteria.",
+      "Every diagnostic item MUST carry an actionable `patch` object `{ field, action, value, label }` where:",
+      "- `field` is one of `\"objective\"`, `\"contextBrief\"`, `\"lenses\"`, `\"boundaryCriteria\"`, `\"name\"`",
+      "- `action` is one of `\"append\"`, `\"replace\"`, `\"add_lens\"`, `\"update_lens\"`, `\"remove_lens\"`",
+      "- `value` is the exact string (for `lenses`, use `\"Lens Name: Operational definition\"` or string) to apply.",
+      "- `label` is a concise 2-5 word button label (e.g., `\"+ Add Governance Lens\"`, `\"+ Tighten Scope\"`).",
+    ].join("\n");
+
+    const userParts = [
+      `Target Objective: ${obj.name} (v${obj.version})`,
+      `Overarching Inquiry: ${obj.objective || "(empty)"}`,
+      obj.boundaryCriteria ? `Boundary Criteria: ${obj.boundaryCriteria}` : "",
+      obj.contextBrief ? `Primed Framework Brief: ${obj.contextBrief.slice(0, 1800)}` : "",
+      "Current Lenses:",
+      obj.lensEntries.length
+        ? obj.lensEntries.map((l) => `- ${l.name}${l.description ? `: ${l.description}` : ""}`).join("\n")
+        : "(none)",
+    ].filter(Boolean);
+
+    if (siblings.length) {
+      userParts.push("", "Sibling Armed Objectives (check for collisions/overlap):");
+      for (const sib of siblings) {
+        userParts.push(`- ${sib.name} (v${sib.version}): ${sib.objective.slice(0, 220)} | Lenses: ${sib.lenses.join(", ")}`);
+      }
+    }
+    if (corpusStats && typeof corpusStats === "object") {
+      userParts.push(
+        "",
+        "Corpus Telemetry Snapshot:",
+        `- Papers: ${Number(corpusStats.totalPapers || 0)}, Verified Passages: ${Number(corpusStats.totalPassages || 0)}`
+      );
+      if (Array.isArray(corpusStats.underSaturatedLenses) && corpusStats.underSaturatedLenses.length) {
+        userParts.push(`- Under-saturated lenses: ${corpusStats.underSaturatedLenses.slice(0, 8).join(", ")}`);
+      }
+    }
+    userParts.push(
+      "",
+      `Attached Grounding Sources (${blocks.length}):`,
+      blocks.length ? blocks.join("\n\n") : "(No sources attached — critique internal construct coherence, lens crispness, and sibling overlap.)"
+    );
+
+    const itemSchema = {
+      type: "OBJECT",
+      properties: {
+        id: { type: "STRING" },
+        severity: { type: "STRING", enum: ["high", "medium", "low"] },
+        title: { type: "STRING" },
+        rationale: { type: "STRING" },
+        sourceCitation: { type: "STRING" },
+        patch: {
+          type: "OBJECT",
+          properties: {
+            field: { type: "STRING", enum: ["objective", "contextBrief", "lenses", "boundaryCriteria", "name"] },
+            action: { type: "STRING", enum: ["append", "replace", "add_lens", "update_lens", "remove_lens"] },
+            value: { type: "STRING" },
+            label: { type: "STRING" },
+          },
+          required: ["field", "action", "value", "label"],
+        },
+      },
+      required: ["title", "rationale", "patch"],
+    };
+
+    const schema = {
+      type: "OBJECT",
+      properties: {
+        unaddressedConstructs: { type: "ARRAY", items: itemSchema },
+        ambiguities: { type: "ARRAY", items: itemSchema },
+        collisions: { type: "ARRAY", items: itemSchema },
+        clarifications: { type: "ARRAY", items: itemSchema },
+      },
+      required: ["unaddressedConstructs", "ambiguities", "collisions", "clarifications"],
+    };
+
+    const jsonExample =
+      'Respond ONLY with one valid JSON object: {"unaddressedConstructs":[{"title":"...","severity":"high","rationale":"...","sourceCitation":"...","patch":{"field":"lenses","action":"add_lens","value":"Name: Operational definition","label":"+ Add Lens"}}],"ambiguities":[],"collisions":[],"clarifications":[]}.';
+
+    const user = userParts.join("\n");
+    return { system, user, schema, jsonExample, estimatedTokens: estimatePromptTokens({ system, user }) };
+  }
+
+  function parseObjectiveCritiqueResponse(rawText) {
+    const validFields = new Set(["objective", "contextBrief", "lenses", "boundaryCriteria", "name"]);
+    const validActions = new Set(["append", "replace", "add_lens", "update_lens", "remove_lens"]);
+
+    const normList = (arr, category) => {
+      const out = [];
+      for (let i = 0; i < (Array.isArray(arr) ? arr.length : 0); i++) {
+        const it = arr[i];
+        if (!it || typeof it !== "object") continue;
+        const title = String(it.title || it.issue || "").trim().slice(0, 140);
+        const rationale = String(it.rationale || it.detail || it.explanation || "").trim().slice(0, 600);
+        if (!title && !rationale) continue;
+        const rawPatch = it.patch && typeof it.patch === "object" ? it.patch : {};
+        const field = validFields.has(rawPatch.field) ? rawPatch.field : "objective";
+        const action = validActions.has(rawPatch.action)
+          ? rawPatch.action
+          : field === "lenses"
+          ? "add_lens"
+          : "append";
+        const value =
+          typeof rawPatch.value === "object" && rawPatch.value
+            ? rawPatch.value.name
+              ? `${rawPatch.value.name}${rawPatch.value.description ? `: ${rawPatch.value.description}` : ""}`
+              : JSON.stringify(rawPatch.value)
+            : String(rawPatch.value || rationale || title).trim().slice(0, 800);
+        const label = String(rawPatch.label || "+ Apply to Objective").trim().slice(0, 48) || "+ Apply to Objective";
+        const sevRaw = String(it.severity || "medium").toLowerCase();
+        const severity = sevRaw === "high" || sevRaw === "low" ? sevRaw : "medium";
+        out.push({
+          id: String(it.id || `${category}_${i + 1}`).trim(),
+          category,
+          severity,
+          title: title || "Suggested refinement",
+          rationale,
+          sourceCitation: String(it.sourceCitation || "").trim().slice(0, 160),
+          patch: { field, action, value, label },
+        });
+      }
+      return out.slice(0, 8);
+    };
+
+    const obj = extractLooseJsonObject(rawText);
+    if (obj && typeof obj === "object") {
+      return {
+        unaddressedConstructs: normList(obj.unaddressedConstructs, "unaddressedConstructs"),
+        ambiguities: normList(obj.ambiguities, "ambiguities"),
+        collisions: normList(obj.collisions, "collisions"),
+        clarifications: normList(obj.clarifications, "clarifications"),
+        parseMode: "json",
+      };
+    }
+
+    // Graceful prose fallback
+    const bullets = extractBulletLinesFromProse(rawText, 6);
+    const clarifications = bullets.map((b, i) => ({
+      id: `clarifications_${i + 1}`,
+      category: "clarifications",
+      severity: "medium",
+      title: b.slice(0, 96),
+      rationale: b,
+      sourceCitation: "",
+      patch: {
+        field: "contextBrief",
+        action: "append",
+        value: b,
+        label: "+ Apply to Objective",
+      },
+    }));
+    return {
+      unaddressedConstructs: [],
+      ambiguities: [],
+      collisions: [],
+      clarifications,
+      parseMode: "fallback",
+    };
+  }
+
+  function applyObjectiveCritiquePatch(objective, patch, { nowISO = "" } = {}) {
+    const base = normalizeCommandCenterObjective(cloneDeep(objective || {}), 0);
+    if (!base) throw new Error("Cannot apply critique patch to empty objective");
+    if (!patch || typeof patch !== "object") return base;
+
+    const field = String(patch.field || "").trim();
+    const action = String(patch.action || "append").trim();
+    const rawVal = patch.value;
+    const strVal =
+      typeof rawVal === "object" && rawVal
+        ? rawVal.name
+          ? `${String(rawVal.name).trim()}${rawVal.description ? `: ${String(rawVal.description).trim()}` : ""}`
+          : ""
+        : String(rawVal || "").trim();
+
+    const next = cloneDeep(base);
+    let mutated = false;
+
+    if (field === "lenses") {
+      const entries = Array.isArray(next.lensEntries) ? next.lensEntries.slice() : [];
+      const parsedVal =
+        typeof rawVal === "object" && rawVal && rawVal.name
+          ? { name: String(rawVal.name).trim(), description: String(rawVal.description || "").trim() }
+          : parseLensEntries([strVal])[0] || null;
+      if (action === "remove_lens" && parsedVal) {
+        const beforeLen = entries.length;
+        next.lensEntries = entries.filter((e) => e.name.toLowerCase() !== parsedVal.name.toLowerCase());
+        mutated = next.lensEntries.length !== beforeLen;
+      } else if (parsedVal && parsedVal.name) {
+        const idx = entries.findIndex((e) => e.name.toLowerCase() === parsedVal.name.toLowerCase());
+        if (idx >= 0) {
+          entries[idx] = {
+            name: parsedVal.name,
+            description: parsedVal.description || entries[idx].description,
+          };
+        } else {
+          entries.push(parsedVal);
+        }
+        next.lensEntries = entries;
+        mutated = true;
+      }
+      next.lenses = next.lensEntries.map((l) => l.name);
+    } else if (field === "objective" && strVal) {
+      next.objective =
+        action === "replace"
+          ? strVal
+          : next.objective
+          ? `${next.objective.replace(/\s+$/, "")} ${strVal}`
+          : strVal;
+      mutated = true;
+    } else if (field === "contextBrief" && strVal) {
+      next.contextBrief =
+        action === "replace"
+          ? strVal
+          : next.contextBrief
+          ? `${next.contextBrief.replace(/\s+$/, "")}\n\n${strVal}`
+          : strVal;
+      mutated = true;
+    } else if (field === "boundaryCriteria" && strVal) {
+      next.boundaryCriteria =
+        action === "replace"
+          ? strVal
+          : next.boundaryCriteria
+          ? `${next.boundaryCriteria.replace(/\s+$/, "")} ${strVal}`
+          : strVal;
+      mutated = true;
+    } else if (field === "name" && strVal) {
+      next.name = strVal.slice(0, 120);
+      mutated = true;
+    }
+
+    if (mutated) {
+      next.version = bumpSemverMinor(base.version || "1.0");
+      next.updatedAt = nowIsoString(nowISO);
+      next.lastSavedHash = "";
+    }
+    return normalizeCommandCenterObjective(next, 0);
+  }
+
+  // Mode 4: ⚡ Neoteric / Novel Avenues + Experimental Objective Forking
+  function buildNeotericAvenuesPrompt(objective, sources, { slot7Gaps = [], constellationBridges = [] } = {}) {
+    const obj = normalizeCommandCenterObjective(objective || {}, 0) || {
+      name: "Research Inquiry",
+      version: "1.0",
+      objective: "",
+      lensEntries: [],
+    };
+    const blocks = formatAuthoringSourceBlocks(sources);
+    const gaps = Array.isArray(slot7Gaps) ? slot7Gaps.map((g) => String(g || "").trim()).filter(Boolean).slice(0, 12) : [];
+    const bridges = Array.isArray(constellationBridges)
+      ? constellationBridges.map((b) => String(b || "").trim()).filter(Boolean).slice(0, 10)
+      : [];
+
+    const system = [
+      "You are a frontier theoretical synthesizer surfacing genuinely neoteric, contrarian, or cross-disciplinary research avenues.",
+      "Ground EVERY avenue strictly in the supplied source excerpts, Slot 7 Knowledge Gaps, and cross-corpus bridges. Never invent papers or fabricate citations.",
+      "Avoid generic filler. Return strictly valid JSON with an `avenues` array of 3 to 5 novel research directions, each containing:",
+      "1. `title`: Crisp, distinctive avenue title (4-10 words).",
+      "2. `conventionalAssumption`: The prevailing assumption in the literature that this avenue interrogates (1-2 sentences).",
+      "3. `neotericInversion`: The novel inversion, mechanism, or cross-disciplinary reframing proposed (1-3 sentences).",
+      "4. `groundingCitations`: Array of 1 to 4 exact source citations / anchors drawn strictly from the supplied sources (e.g., `\"Source Title (p. 12)\"` or `\"@citekey\"`).",
+      "5. `experimentalLenses`: Array of 2 to 4 operationalized `{ name, description }` lenses to test this avenue in Pass 2 triage.",
+    ].join("\n");
+
+    const userParts = [
+      `Base Research Objective: ${obj.name} (v${obj.version})`,
+      obj.objective ? `Current Inquiry: ${obj.objective}` : "",
+      obj.lensEntries.length ? `Current Lenses: ${obj.lensEntries.map((l) => l.name).join(", ")}` : "",
+    ].filter(Boolean);
+
+    if (gaps.length) {
+      userParts.push("", "Slot 7 Knowledge Gaps from Corpus:", ...gaps.map((g) => `- ${g}`));
+    }
+    if (bridges.length) {
+      userParts.push("", "Cross-Corpus Constellation Bridges / Clashes:", ...bridges.map((b) => `- ${b}`));
+    }
+    userParts.push(
+      "",
+      `Attached Grounding Sources (${blocks.length}):`,
+      blocks.length ? blocks.join("\n\n") : "(No source excerpts attached — propose bounded contrarian inversions grounded strictly in the base objective and gaps above.)"
+    );
+
+    const schema = {
+      type: "OBJECT",
+      properties: {
+        avenues: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              id: { type: "STRING" },
+              title: { type: "STRING" },
+              conventionalAssumption: { type: "STRING" },
+              neotericInversion: { type: "STRING" },
+              groundingCitations: { type: "ARRAY", items: { type: "STRING" } },
+              experimentalLenses: {
+                type: "ARRAY",
+                items: {
+                  type: "OBJECT",
+                  properties: {
+                    name: { type: "STRING" },
+                    description: { type: "STRING" },
+                  },
+                  required: ["name", "description"],
+                },
+              },
+            },
+            required: ["title", "conventionalAssumption", "neotericInversion", "groundingCitations", "experimentalLenses"],
+          },
+        },
+      },
+      required: ["avenues"],
+    };
+
+    const jsonExample =
+      'Respond ONLY with one valid JSON object: {"avenues":[{"title":"...","conventionalAssumption":"...","neotericInversion":"...","groundingCitations":["..."],"experimentalLenses":[{"name":"...","description":"..."}]}]}.';
+
+    const user = userParts.join("\n");
+    return { system, user, schema, jsonExample, estimatedTokens: estimatePromptTokens({ system, user }) };
+  }
+
+  function parseNeotericAvenuesResponse(rawText) {
+    const obj = extractLooseJsonObject(rawText);
+    const rawList = obj && Array.isArray(obj.avenues) ? obj.avenues : Array.isArray(obj) ? obj : null;
+    if (rawList) {
+      const avenues = [];
+      for (let i = 0; i < rawList.length; i++) {
+        const av = rawList[i];
+        if (!av || typeof av !== "object") continue;
+        const title = String(av.title || `Novel Avenue ${i + 1}`).trim().slice(0, 120);
+        const conventionalAssumption = String(av.conventionalAssumption || av.assumption || "").trim().slice(0, 600);
+        const neotericInversion = String(av.neotericInversion || av.inversion || av.proposal || "").trim().slice(0, 900);
+        if (!neotericInversion && !conventionalAssumption) continue;
+        const groundingCitations = Array.isArray(av.groundingCitations)
+          ? av.groundingCitations.map((c) => String(c || "").trim()).filter(Boolean).slice(0, 6)
+          : [];
+        const experimentalLenses = parseLensEntries(av.experimentalLenses || av.lenses || []);
+        avenues.push({
+          id: String(av.id || `neo_${i + 1}`).trim(),
+          title,
+          conventionalAssumption,
+          neotericInversion,
+          groundingCitations,
+          experimentalLenses,
+        });
+      }
+      return { avenues: avenues.slice(0, 6), parseMode: "json" };
+    }
+
+    // Graceful prose fallback
+    const bullets = extractBulletLinesFromProse(rawText, 5);
+    const avenues = bullets.map((b, i) => ({
+      id: `neo_${i + 1}`,
+      title: b.slice(0, 80),
+      conventionalAssumption: "Prevailing framing in base objective.",
+      neotericInversion: b,
+      groundingCitations: [],
+      experimentalLenses: [],
+    }));
+    return { avenues, parseMode: "fallback" };
+  }
+
+  function forkNeotericAsObjective(avenue, baseObjective = null, { id = "", nowISO = "", dateISO = "" } = {}) {
+    if (!avenue || typeof avenue !== "object") throw new Error("Cannot fork empty neoteric avenue");
+    const base = baseObjective ? normalizeCommandCenterObjective(baseObjective, 0) : null;
+    const stamp = nowIsoString(nowISO);
+    const dateStr = dateISO || stamp.slice(0, 10);
+    const title = String(avenue.title || "Experimental Research Avenue").trim().slice(0, 110);
+    const newId = id || `${slugifyId(title, "exp")}_${fnv1aHash(stamp + title).slice(0, 5)}`;
+    const studyTag = base && base.studyTag ? `${base.studyTag} · Experimental` : "Experimental";
+    const conventional = String(avenue.conventionalAssumption || "").trim();
+    const inversion = String(avenue.neotericInversion || "").trim();
+    const citations = Array.isArray(avenue.groundingCitations)
+      ? avenue.groundingCitations.map((c) => String(c || "").trim()).filter(Boolean)
+      : [];
+    const lensEntries = parseLensEntries(avenue.experimentalLenses || avenue.lenses || []);
+    const objectiveProse = [
+      inversion,
+      conventional ? `Interrogates conventional assumption: ${conventional}` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const contextParts = [];
+    if (conventional) contextParts.push(`Conventional Assumption: ${conventional}`);
+    if (inversion) contextParts.push(`Neoteric Inversion: ${inversion}`);
+    if (citations.length) contextParts.push(`Grounding Citations: ${citations.join("; ")}`);
+    if (base && base.name) contextParts.push(`Forked experimentally from: ${base.name} (v${base.version})`);
+    const contextBrief = contextParts.join("\n\n");
+
+    const color = "#E56EEE";
+    const sources = base ? cloneDeep(base.sources) : [];
+    const profile = normalizeCommandCenterObjective(
+      {
+        id: newId,
+        name: title,
+        enabled: true,
+        enabledInBatch: true,
+        enabledInPreview: true,
+        enabledInConstellation: true,
+        archived: false,
+        studyTag,
+        version: "1.0",
+        updatedAt: stamp,
+        lastSavedHash: "",
+        color,
+        objective: objectiveProse,
+        contextBrief,
+        sources,
+        lensEntries,
+      },
+      0
+    );
+
+    const machine = {
+      schema: "research-objective-v1",
+      version: 1,
+      objective: {
+        id: profile.id,
+        name: profile.name,
+        enabled: profile.enabled,
+        enabledInBatch: profile.enabledInBatch,
+        enabledInPreview: profile.enabledInPreview,
+        enabledInConstellation: profile.enabledInConstellation,
+        archived: false,
+        studyTag: profile.studyTag,
+        version: profile.version,
+        updatedAt: dateStr,
+        color: profile.color,
+        objective: profile.objective,
+        contextBrief: profile.contextBrief,
+        lensEntries: profile.lensEntries,
+        lenses: profile.lenses,
+        sources: profile.sources.map((s) => ({
+          kind: s.kind,
+          key: s.key,
+          path: s.path,
+          title: s.title,
+          excerpt: (s.excerpt || "").slice(0, 1200),
+        })),
+      },
+    };
+
+    const mdLines = [
+      "---",
+      'tpt_schema: "research-objective-v1"',
+      `id: "${profile.id.replace(/"/g, '\\"')}"`,
+      `name: "${profile.name.replace(/"/g, '\\"')}"`,
+      `study_tag: "${profile.studyTag.replace(/"/g, '\\"')}"`,
+      `version: "${profile.version}"`,
+      `color: "${profile.color}"`,
+      `updated: "${dateStr}"`,
+      "experimental_fork: true",
+      base ? `forked_from: "${base.id.replace(/"/g, '\\"')}"` : null,
+      "tags:",
+      "  - research-objective",
+      "  - taxonomy-triage",
+      "  - experimental-objective",
+      "---",
+      "",
+      `# ⚡ Experimental Research Objective — ${profile.name}`,
+      "",
+      `> **Version:** \`v${profile.version}\` · **Study Tag:** ${profile.studyTag} · **Color:** \`${profile.color}\` · **Updated:** ${dateStr}`,
+      "",
+      "## Overarching Framework / Neoteric Inversion",
+      "",
+      profile.objective,
+      "",
+    ].filter((ln) => ln !== null && ln !== undefined);
+
+    if (conventional) {
+      mdLines.push("## Conventional Assumption Interrogated", "", conventional, "");
+    }
+    if (profile.lensEntries.length) {
+      mdLines.push("## Experimental Analytical Lenses", "");
+      for (const l of profile.lensEntries) {
+        mdLines.push(l.description ? `- **${l.name}:** ${l.description}` : `- **${l.name}**`);
+      }
+      mdLines.push("");
+    }
+    if (citations.length) {
+      mdLines.push("## Source Grounding Citations", "");
+      for (const c of citations) mdLines.push(`- ${c}`);
+      mdLines.push("");
+    }
+    mdLines.push(
+      "<details>",
+      "<summary>Machine-Readable Objective (research-objective-v1 — reloadable in Obsidian & Zotero)</summary>",
+      "",
+      "```json",
+      JSON.stringify(machine, null, 2),
+      "```",
+      "",
+      "</details>",
+      ""
+    );
+
+    const fileName = `${sanitizeFileName(`Objective — ${profile.name}`, "Objective — Experimental")}.md`;
+    return Object.assign({}, profile, {
+      experimentalFork: true,
+      forkedFromId: base ? base.id : "",
+      conventionalAssumption: conventional,
+      neotericInversion: inversion,
+      groundingCitations: citations,
+      fileName,
+      markdown: mdLines.join("\n"),
+    });
+  }
+
   return {
     STUDY_PACK_SCHEMA,
     PALETTE_SCHEMA,
+    RUN_LEDGER_SCHEMA,
+    MAX_RUN_LEDGER_ENTRIES,
     MAX_SNAPSHOTS,
     DEFAULT_OBJECTIVE_COLOR,
     OBJECTIVE_COLOR_SWATCHES,
@@ -3842,5 +5360,26 @@
     renderTriageAnalyticsSVG,
     renderTriageAnalyticsHTML,
     createSuiteRegistryAdapter,
+    createRunLedgerEntry,
+    appendRunLedgerEntry,
+    serializeRunLedgerBlock,
+    parseRunLedgerBlock,
+    upsertRunLedgerBlock,
+    diffTriageRuns,
+    estimatePass2TokenSavings,
+    estimatePromptTokens,
+    resolveModelTierConfig,
+    SCAFFOLD_SLOT_KEYS,
+    buildFullObjectiveDistillPrompt,
+    parseFullObjectiveDistillResponse,
+    buildFillInBlankScaffoldPrompt,
+    parseFillInBlankScaffoldResponse,
+    assembleScaffoldObjectiveText,
+    buildObjectiveCritiquePrompt,
+    parseObjectiveCritiqueResponse,
+    applyObjectiveCritiquePatch,
+    buildNeotericAvenuesPrompt,
+    parseNeotericAvenuesResponse,
+    forkNeotericAsObjective,
   };
 });

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Taxonomy PDF Triage",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "description": "Optional, verbatim-grounded AI first-pass PDF highlighter, colored summary notes, standalone vector SVG & shareable PDF Visual Books (with offline mode & Research Objectives), and 1-click Obsidian Excalidraw launch.",
   "homepage_url": "https://github.com/Asstrole/zotero-taxonomy-triage",
   "author": "Asstrole",

@@ -888,4 +888,381 @@ describe("command-center-core", () => {
     assert.ok(folders.includes("_Constellation_Exports"));
     assert.ok(folders.includes("_Provenance_Reports"));
   });
+
+  it("v1.15.0 Run Provenance Ledger (tpt-run-v1): immutable append, MD/HTML comment round-trip, diffTriageRuns & Pass-2 token savings", () => {
+    const initial = [];
+    const r1 = cc.createRunLedgerEntry({
+      timestampISO: "2026-12-17T08:00:00.000Z",
+      coderId: "R1",
+      provider: "gemini",
+      model: "gemini-3.8-flash",
+      modelTier: "bulk",
+      paletteHash: "abc12345",
+      objectiveSnapshots: [
+        { id: "obj_1", name: "Urban Canopy Equity", version: "1.0" },
+        { id: "obj_2", name: "Municipal Governance", version: "1.0" },
+      ],
+      pass1Verified: 12,
+      pass1Dropped: 3,
+      bySlot: { "1": 4, "4": 5, "7": 1, "5": 2 },
+      readingTier: "T2 · Targeted",
+      thesis: "Initial synthesis -- highlights municipal tree-siting patterns & <cost> tradeoffs.",
+      lensHits: ["Spatial Equity", "Budget Allocation"],
+      auditHealth: "healthy",
+      outputAssets: [{ kind: "visual_book", label: "Visual Book", ref: "VS — Demo.pdf" }],
+      pass2Only: false,
+    });
+
+    const runs1 = cc.appendRunLedgerEntry(initial, r1);
+    assert.equal(initial.length, 0, "appendRunLedgerEntry must be immutable");
+    assert.equal(runs1.length, 1);
+    assert.equal(runs1[0].version, "v1");
+    assert.equal(runs1[0].parentRunId, null);
+
+    const runs2 = cc.appendRunLedgerEntry(runs1, {
+      timestampISO: "2026-12-17T09:15:00.000Z",
+      coderId: "R1",
+      provider: "anthropic",
+      model: "claude-opus-4-6",
+      modelTier: "frontier",
+      paletteHash: "abc12345",
+      objectiveSnapshots: [
+        { id: "obj_1", name: "Urban Canopy Equity", version: "1.1" },
+        { id: "obj_3", name: "Procedural Justice", version: "1.0" },
+      ],
+      pass1Verified: 14,
+      pass1Dropped: 1,
+      bySlot: { "1": 4, "4": 4, "7": 4, "5": 2 },
+      readingTier: "T1 · Full Read",
+      thesis: "Frontier Pass-2 synthesis reveals procedural veto barriers across district siting budgets.",
+      lensHits: ["Spatial Equity", "Procedural Veto"],
+      auditHealth: "healthy",
+      pass2Only: true,
+    });
+
+    assert.equal(runs1.length, 1, "previous runs array remains unmutated");
+    assert.equal(runs2.length, 2);
+    assert.equal(runs2[1].version, "v2");
+    assert.equal(runs2[1].parentRunId, runs2[0].runId);
+    assert.equal(runs2[1].pass2Only, true);
+    assert.equal(runs2[1].modelTier, "frontier");
+
+    // Cap enforcement
+    let capped = runs2;
+    for (let i = 0; i < 30; i++) {
+      capped = cc.appendRunLedgerEntry(capped, { thesis: `Run ${i}`, pass1Verified: 5 }, { maxEntries: 10 });
+    }
+    assert.equal(capped.length, 10, "Ledger history caps cleanly at maxEntries");
+    assert.equal(capped[capped.length - 1].version, "v32", "Version counter continues monotonically");
+
+    // Round-trip serialization through Markdown AND Zotero HTML (with `--` and `<>` escaping!)
+    const serialized = cc.serializeRunLedgerBlock(runs2);
+    assert.ok(serialized.startsWith("<!-- TPT_RUN_LEDGER_V1 ") && serialized.endsWith(" -->"));
+    const inner = serialized.slice("<!-- TPT_RUN_LEDGER_V1 ".length, -" -->".length);
+    assert.ok(!inner.includes("--"), "JSON payload must escape `--` inside HTML comment");
+    assert.ok(!inner.includes("<") && !inner.includes(">"), "JSON payload must escape angle brackets inside HTML comment");
+
+    const mdDoc = "# Summary Note\n\nBody text.\n";
+    const mdWithLedger = cc.upsertRunLedgerBlock(mdDoc, runs2);
+    const mdUpdatedAgain = cc.upsertRunLedgerBlock(mdWithLedger, runs2);
+    assert.equal((mdUpdatedAgain.match(/TPT_RUN_LEDGER_V1/g) || []).length, 1, "Idempotent Markdown upsert");
+    const parsedFromMd = cc.parseRunLedgerBlock(mdUpdatedAgain);
+    assert.equal(parsedFromMd.length, 2);
+    assert.equal(parsedFromMd[0].thesis, r1.thesis, "Lossless round-trip preserves `--` and `<cost>`");
+    assert.equal(parsedFromMd[1].version, "v2");
+
+    const zotHtml = '<div data-schema-version="9"><h1>📊 AI Taxonomy Summary — Demo</h1><p>Content</p></div>';
+    const zotWithLedger = cc.upsertRunLedgerBlock(zotHtml, runs2);
+    assert.ok(zotWithLedger.trimEnd().endsWith("</div>"), "Zotero HTML ledger sits cleanly inside root <div>");
+    const parsedFromZot = cc.parseRunLedgerBlock(zotWithLedger);
+    assert.equal(parsedFromZot.length, 2);
+    assert.equal(parsedFromZot[1].model, "claude-opus-4-6");
+    assert.deepEqual(cc.parseRunLedgerBlock("<!-- TPT_RUN_LEDGER_V1 {broken json -->"), [], "Malformed ledger comment degrades cleanly");
+
+    // Deterministic diffTriageRuns
+    const diff = cc.diffTriageRuns(runs2[0], runs2[1]);
+    assert.equal(diff.fromVersion, "v1");
+    assert.equal(diff.toVersion, "v2");
+    assert.equal(diff.verifiedDelta, 2);
+    assert.equal(diff.droppedDelta, -2);
+    const slot7 = diff.slotDeltas.find((d) => d.slot === "7");
+    const slot4 = diff.slotDeltas.find((d) => d.slot === "4");
+    assert.deepEqual(slot7, { slot: "7", before: 1, after: 4, delta: 3 });
+    assert.deepEqual(slot4, { slot: "4", before: 5, after: 4, delta: -1 });
+    assert.equal(diff.tierChanged.changed, true);
+    assert.equal(diff.tierChanged.before, "T2 · Targeted");
+    assert.equal(diff.tierChanged.after, "T1 · Full Read");
+    assert.deepEqual(diff.addedLenses, ["Procedural Veto"]);
+    assert.deepEqual(diff.removedLenses, ["Budget Allocation"]);
+    assert.equal(diff.modelChanged.changed, true);
+    assert.equal(diff.modelChanged.afterTier, "frontier");
+    assert.equal(diff.objectiveChanges.added.length, 1);
+    assert.equal(diff.objectiveChanges.removed.length, 1);
+    assert.equal(diff.objectiveChanges.versionBumped.length, 1);
+    assert.equal(diff.objectiveChanges.versionBumped[0].afterVersion, "1.1");
+    assert.equal(diff.thesisDiff.changed, true);
+    assert.ok(diff.thesisDiff.addedTerms.includes("procedural"));
+
+    // Pass-2 token savings estimator
+    const savings = cc.estimatePass2TokenSavings(60000, 4800);
+    assert.ok(savings.savingsPct >= 75 && savings.savingsPct <= 99, `Expected high savingsPct, got ${savings.savingsPct}`);
+    assert.ok(savings.pass1Tokens > savings.pass2Tokens);
+    const zeroSav = cc.estimatePass2TokenSavings(0, 0);
+    assert.equal(zeroSav.savingsPct, 0);
+    assert.ok(!Number.isNaN(zeroSav.savingsPct));
+  });
+
+  it("v1.15.0 Dual-Tier Model Escalation (resolveModelTierConfig): bulk default, frontier configured, same-provider key inheritance & graceful fallback", () => {
+    const baseSettings = {
+      provider: "gemini",
+      geminiModel: "gemini-3.8-flash",
+      geminiApiKey: "test-gem-key",
+      frontierEnabled: true,
+      frontierProvider: "gemini",
+      frontierModel: "gemini-3.5-pro",
+      frontierApiKey: "", // blank inherits geminiApiKey!
+    };
+
+    const bulkCfg = cc.resolveModelTierConfig(baseSettings, "bulk");
+    assert.equal(bulkCfg.provider, "gemini");
+    assert.equal(bulkCfg.model, "gemini-3.8-flash");
+    assert.equal(bulkCfg.apiKey, "test-gem-key");
+    assert.equal(bulkCfg.isEscalated, false);
+    assert.equal(bulkCfg.fallbackUsed, false);
+
+    const frontierSameProv = cc.resolveModelTierConfig(baseSettings, "frontier");
+    assert.equal(frontierSameProv.provider, "gemini");
+    assert.equal(frontierSameProv.model, "gemini-3.5-pro");
+    assert.equal(frontierSameProv.apiKey, "test-gem-key", "Inherits same-provider primary API key when blank");
+    assert.equal(frontierSameProv.isEscalated, true);
+    assert.equal(frontierSameProv.fallbackUsed, false);
+
+    const crossProv = cc.resolveModelTierConfig(
+      Object.assign({}, baseSettings, {
+        frontierProvider: "anthropic",
+        frontierModel: "claude-opus-4-6",
+        frontierApiKey: "test-anth-key",
+      }),
+      "frontier"
+    );
+    assert.equal(crossProv.provider, "anthropic");
+    assert.equal(crossProv.model, "claude-opus-4-6");
+    assert.equal(crossProv.apiKey, "test-anth-key");
+    assert.equal(crossProv.isEscalated, true);
+    assert.equal(crossProv.fallbackUsed, false);
+
+    // Unconfigured / disabled / missing-key graceful fallback
+    const disabledFallback = cc.resolveModelTierConfig(
+      Object.assign({}, baseSettings, { frontierEnabled: false }),
+      "frontier"
+    );
+    assert.equal(disabledFallback.model, "gemini-3.8-flash");
+    assert.equal(disabledFallback.isEscalated, false);
+    assert.equal(disabledFallback.fallbackUsed, true);
+
+    const emptyModelFallback = cc.resolveModelTierConfig(
+      Object.assign({}, baseSettings, { frontierModel: "" }),
+      "frontier"
+    );
+    assert.equal(emptyModelFallback.model, "gemini-3.8-flash");
+    assert.equal(emptyModelFallback.fallbackUsed, true);
+
+    const missingKeyFallback = cc.resolveModelTierConfig(
+      Object.assign({}, baseSettings, { frontierProvider: "anthropic", frontierModel: "claude-opus-4-6", frontierApiKey: "" }),
+      "frontier"
+    );
+    assert.equal(missingKeyFallback.provider, "gemini");
+    assert.equal(missingKeyFallback.fallbackUsed, true);
+  });
+
+  it("v1.15.0 Authoring Studio 2.0: Distill, Scaffold (pinnedSlots verbatim), Critique (+Apply version bump), Neoteric Fork & resilient prose fallbacks", () => {
+    const sampleSources = [
+      {
+        title: "Municipal Canopy Governance (2024)",
+        citekey: "okafor2024",
+        text: "Community advisory boards often lack binding veto power over municipal tree-siting budgets, creating persistent spatial disparities.",
+      },
+      {
+        title: "Participatory Budgeting & Maintenance (2025)",
+        citekey: "patel2025",
+        text: "Long-term survival of urban green infrastructure depends on co-managed maintenance compacts rather than one-off planting grants.",
+      },
+    ];
+    const baseObj = cc.normalizeCommandCenterObjective({
+      id: "obj_canopy",
+      name: "Urban Canopy Governance",
+      studyTag: "Chapter 2",
+      version: "1.0",
+      objective: "Examine how municipal rules shape urban tree canopy distribution.",
+      lenses: ["Spatial Equity: Distribution across neighborhoods"],
+    });
+
+    // 1. Distill Full Objective (JSON + prose fallback)
+    const distillPrompt = cc.buildFullObjectiveDistillPrompt(sampleSources, { existingObjective: baseObj });
+    assert.ok(distillPrompt.system.includes("boundaryCriteria") && distillPrompt.user.includes("Municipal Canopy Governance"));
+    assert.ok(distillPrompt.estimatedTokens > 50);
+
+    const distilledJson = cc.parseFullObjectiveDistillResponse(
+      JSON.stringify({
+        title: "Co-Managed Urban Canopy Equity",
+        researchQuestion: "How do participatory governance compacts shape long-term urban tree canopy equity?",
+        contextBrief: "Synthesizes municipal governance, binding veto power, and maintenance compacts.",
+        lenses: [
+          { name: "Procedural Veto", description: "Binding resident authority over siting budgets", slotHint: "2" },
+          { name: "Maintenance Compacts", description: "Multi-year stewardship agreements", slotHint: "4" },
+        ],
+        boundaryCriteria: "Include municipal urban forestry studies; exclude rural timber management.",
+      })
+    );
+    assert.equal(distilledJson.parseMode, "json");
+    assert.equal(distilledJson.lenses.length, 2);
+    assert.equal(distilledJson.lenses[0].slotHint, "2");
+    assert.ok(distilledJson.boundaryCriteria.includes("rural timber"));
+
+    const distilledFallback = cc.parseFullObjectiveDistillResponse(
+      "# Canopy Equity Framework\n\nExplore municipal co-governance.\n- Procedural Authority: Resident budget control\n- Stewardship Survival: Multi-year tree survival",
+      { fallbackName: "Fallback" }
+    );
+    assert.equal(distilledFallback.parseMode, "fallback");
+    assert.equal(distilledFallback.title, "Canopy Equity Framework");
+    assert.equal(distilledFallback.lenses.length, 2);
+
+    // 2. Fill-in-the-Blank Scaffold honoring pinnedSlots VERBATIM
+    const pinnedSlots = { construct: "Binding Neighborhood Veto", boundary: "Mid-sized Rust Belt cities" };
+    const scPrompt = cc.buildFillInBlankScaffoldPrompt(sampleSources, { existingObjective: baseObj, pinnedSlots });
+    assert.ok(scPrompt.user.includes("Binding Neighborhood Veto") && scPrompt.user.includes("Mid-sized Rust Belt cities"));
+
+    // Even if model drifts on a pinned slot, parser strictly enforces pinnedSlots verbatim!
+    const scParsed = cc.parseFillInBlankScaffoldResponse(
+      JSON.stringify({
+        templateSegments: [
+          { type: "text", value: "This study examines how " },
+          { type: "blank", slotKey: "construct", label: "CONSTRUCT" },
+          { type: "text", value: " operates through " },
+          { type: "blank", slotKey: "mechanism", label: "MECHANISM" },
+          { type: "text", value: " to shape " },
+          { type: "blank", slotKey: "outcome", label: "OUTCOME" },
+          { type: "text", value: " within " },
+          { type: "blank", slotKey: "boundary", label: "BOUNDARY" },
+          { type: "text", value: "." },
+        ],
+        chips: {
+          constructs: ["Model Drift Value", "Advisory Power"],
+          mechanisms: ["Co-managed maintenance compacts", "Annual planting grants"],
+          outcomes: ["Five-year sapling survival", "Spatial equity"],
+          boundaries: ["Global megacities"],
+        },
+      }),
+      { pinnedSlots }
+    );
+    assert.equal(scParsed.selected.construct, "Binding Neighborhood Veto", "Pinned construct enforced verbatim");
+    assert.equal(scParsed.selected.boundary, "Mid-sized Rust Belt cities", "Pinned boundary enforced verbatim");
+    assert.equal(scParsed.pinnedSlots.construct, true);
+    assert.equal(scParsed.pinnedSlots.mechanism, false);
+    assert.equal(scParsed.selected.mechanism, "Co-managed maintenance compacts");
+    assert.ok(scParsed.assembledPreview.includes("Binding Neighborhood Veto"));
+    assert.ok(scParsed.assembledPreview.includes("Mid-sized Rust Belt cities"));
+
+    const scFallback = cc.parseFillInBlankScaffoldResponse("Non-JSON response\n- Option A\n- Option B", { pinnedSlots });
+    assert.equal(scFallback.parseMode, "fallback");
+    assert.equal(scFallback.selected.construct, "Binding Neighborhood Veto");
+
+    // 3. Diagnostic Critique + Immutable applyObjectiveCritiquePatch version bump
+    const critPrompt = cc.buildObjectiveCritiquePrompt(baseObj, sampleSources, {
+      siblingObjectives: [{ id: "obj_sib", name: "Municipal Finance", version: "1.0", objective: "Study city budgets", lenses: ["Budget"] }],
+      corpusStats: { totalPapers: 12, totalPassages: 140, underSaturatedLenses: ["Spatial Equity"] },
+    });
+    assert.ok(critPrompt.user.includes("Municipal Finance") && critPrompt.user.includes("Under-saturated lenses"));
+
+    const critParsed = cc.parseObjectiveCritiqueResponse(
+      JSON.stringify({
+        unaddressedConstructs: [
+          {
+            id: "u1",
+            severity: "high",
+            title: "Missing Maintenance Compacts lens",
+            rationale: "Patel (2025) emphasizes post-planting stewardship.",
+            sourceCitation: "patel2025",
+            patch: { field: "lenses", action: "add_lens", value: "Maintenance Compacts: Post-planting co-stewardship agreements", label: "+ Add Lens" },
+          },
+        ],
+        ambiguities: [],
+        collisions: [],
+        clarifications: [
+          {
+            id: "c1",
+            severity: "medium",
+            title: "Specify scope boundary",
+            rationale: "Exclude rural silviculture.",
+            patch: { field: "boundaryCriteria", action: "replace", value: "Municipal urban forestry only; exclude rural timber.", label: "+ Set Boundary" },
+          },
+        ],
+      })
+    );
+    assert.equal(critParsed.parseMode, "json");
+    assert.equal(critParsed.unaddressedConstructs.length, 1);
+
+    const patched1 = cc.applyObjectiveCritiquePatch(baseObj, critParsed.unaddressedConstructs[0].patch, { nowISO: "2026-12-17T11:00:00.000Z" });
+    assert.equal(baseObj.version, "1.0", "Original objective stays immutable");
+    assert.equal(baseObj.lensEntries.length, 1);
+    assert.equal(patched1.version, "1.1", "Minor version auto-bumped v1.0 → v1.1");
+    assert.equal(patched1.lensEntries.length, 2);
+    assert.ok(patched1.lenses.includes("Maintenance Compacts"));
+
+    const patched2 = cc.applyObjectiveCritiquePatch(patched1, critParsed.clarifications[0].patch, { nowISO: "2026-12-17T11:05:00.000Z" });
+    assert.equal(patched2.version, "1.2", "Second patch bumps v1.1 → v1.2");
+    assert.equal(patched2.boundaryCriteria, "Municipal urban forestry only; exclude rural timber.");
+
+    const critFallback = cc.parseObjectiveCritiqueResponse("Some plain prose:\n- Clarify binding vs advisory authority");
+    assert.equal(critFallback.parseMode, "fallback");
+    assert.equal(critFallback.clarifications.length, 1);
+
+    // 4. Neoteric Avenues + forkNeotericAsObjective ready-to-save experimental Markdown
+    const neoPrompt = cc.buildNeotericAvenuesPrompt(patched2, sampleSources, {
+      slot7Gaps: ["Zero longitudinal studies tracking resident veto overrides past year 3"],
+      constellationBridges: ["Bridge between urban forestry maintenance and civic commons governance"],
+    });
+    assert.ok(neoPrompt.user.includes("Slot 7 Knowledge Gaps") && neoPrompt.user.includes("Constellation Bridges"));
+
+    const neoParsed = cc.parseNeotericAvenuesResponse(
+      JSON.stringify({
+        avenues: [
+          {
+            id: "neo_1",
+            title: "Maintenance Fatigue as Governance Metric",
+            conventionalAssumption: "Tree planting counts measure urban canopy equity.",
+            neotericInversion: "Reframe canopy equity around multi-year stewardship retention under binding resident compacts.",
+            groundingCitations: ["okafor2024", "patel2025"],
+            experimentalLenses: [
+              { name: "Stewardship Attrition", description: "Rates of unmaintained sapling loss after year 2" },
+              { name: "Veto Enforceability", description: "Mechanisms preventing municipal override of resident siting" },
+            ],
+          },
+        ],
+      })
+    );
+    assert.equal(neoParsed.parseMode, "json");
+    assert.equal(neoParsed.avenues.length, 1);
+
+    const forkedExp = cc.forkNeotericAsObjective(neoParsed.avenues[0], patched2, {
+      nowISO: "2026-12-17T11:10:00.000Z",
+      dateISO: "2026-12-17",
+    });
+    assert.equal(forkedExp.version, "1.0");
+    assert.equal(forkedExp.studyTag, "Chapter 2 · Experimental");
+    assert.equal(forkedExp.experimentalFork, true);
+    assert.equal(forkedExp.lenses.length, 2);
+    assert.ok(forkedExp.fileName.endsWith(".md"));
+    assert.ok(forkedExp.markdown.includes('tpt_schema: "research-objective-v1"'));
+    assert.ok(forkedExp.markdown.includes("experimental_fork: true"));
+    // Verify the generated experimental Markdown round-trips cleanly through triageCore parser!
+    const reloaded = triageCore.parseResearchObjectiveMD(forkedExp.markdown);
+    assert.equal(reloaded.length, 1);
+    assert.equal(reloaded[0].name, "Maintenance Fatigue as Governance Metric");
+    assert.equal(reloaded[0].lenses.length, 2);
+
+    const neoFallback = cc.parseNeotericAvenuesResponse("Plain list:\n- Invert canopy planting metrics into stewardship durability");
+    assert.equal(neoFallback.parseMode, "fallback");
+    assert.equal(neoFallback.avenues.length, 1);
+  });
 });

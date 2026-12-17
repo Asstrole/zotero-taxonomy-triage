@@ -1143,6 +1143,12 @@
         });
 
         if (!classified.isSuiteAsset) continue;
+        const ledgerMap = getRunLedgerIndex();
+        const ledgerKey = getZoteroLedgerKey(item, parentInfo);
+        const ledgerArr = Array.isArray(ledgerMap[ledgerKey]) ? ledgerMap[ledgerKey] : [];
+        classified.runCount = ledgerArr.length;
+        classified.latestRunVersion = ledgerArr.length ? ledgerArr[ledgerArr.length - 1].version || `v${ledgerArr.length}` : "";
+        classified.latestRunTier = ledgerArr.length ? ledgerArr[ledgerArr.length - 1].modelTier || "bulk" : "";
         rawAssets.push(classified);
       } catch (_) {}
     }
@@ -2230,33 +2236,77 @@
     return `obsidian://taxonomy-triage?${parts.join("&")}`;
   }
 
-  function getLlmConfig() {
-    const provider = String(getPref("provider", "gemini") || "gemini");
-    if (provider === "openai") {
-      return {
-        provider: "openai",
-        baseURL: String(getPref("openai.baseURL", "http://localhost:11434/v1") || "http://localhost:11434/v1").trim(),
-        apiKey: String(getPref("openai.apiKey", "") || "").trim(),
-        model: String(getPref("openai.model", "qwen2.5:7b") || "qwen2.5:7b").trim(),
-        jsonMode: !!getPref("openai.jsonMode", true),
-      };
-    }
-    if (provider === "anthropic") {
-      return {
-        provider: "anthropic",
-        apiKey: String(getPref("anthropic.apiKey", "") || "").trim(),
-        model: String(getPref("anthropic.model", TriageCore.DEFAULT_ANTHROPIC_MODEL) || TriageCore.DEFAULT_ANTHROPIC_MODEL).trim(),
-      };
-    }
+  function getTierLlmConfig(requestedTier = "bulk") {
+    const rawSettings = {
+      provider: String(getPref("provider", "gemini") || "gemini").trim(),
+      geminiModel: String(getPref("gemini.model", TriageCore.DEFAULT_GEMINI_MODEL) || TriageCore.DEFAULT_GEMINI_MODEL).trim(),
+      geminiApiKey: String(getPref("gemini.apiKey", "") || "").trim(),
+      anthropicModel: String(getPref("anthropic.model", TriageCore.DEFAULT_ANTHROPIC_MODEL) || TriageCore.DEFAULT_ANTHROPIC_MODEL).trim(),
+      anthropicApiKey: String(getPref("anthropic.apiKey", "") || "").trim(),
+      openaiBaseURL: String(getPref("openai.baseURL", "http://localhost:11434/v1") || "http://localhost:11434/v1").trim(),
+      openaiModel: String(getPref("openai.model", "qwen2.5:7b") || "qwen2.5:7b").trim(),
+      openaiApiKey: String(getPref("openai.apiKey", "") || "").trim(),
+      openaiJsonMode: !!getPref("openai.jsonMode", true),
+      frontierEnabled: !!getPref("frontier.enabled", false),
+      frontierProvider: String(getPref("frontier.provider", getPref("provider", "gemini")) || "gemini").trim(),
+      frontierModel: String(getPref("frontier.model", "") || "").trim(),
+      frontierApiKey: String(getPref("frontier.apiKey", "") || "").trim(),
+      frontierBaseUrl: String(getPref("frontier.baseURL", "") || "").trim(),
+    };
+    return CommandCenterCore.resolveModelTierConfig(rawSettings, requestedTier);
+  }
+
+  function getFrontierTierInfo() {
+    const bulk = getTierLlmConfig("bulk");
+    const frontier = getTierLlmConfig("frontier");
+    const prefTier = String(getPref("frontier.defaultHighCognitionTier", "bulk") || "bulk").trim();
     return {
-      provider: "gemini",
-      apiKey: String(getPref("gemini.apiKey", "") || "").trim(),
-      model: String(getPref("gemini.model", TriageCore.DEFAULT_GEMINI_MODEL) || TriageCore.DEFAULT_GEMINI_MODEL).trim(),
+      bulk,
+      frontier,
+      frontierConfigured: Boolean(frontier.isEscalated && !frontier.fallbackUsed),
+      defaultHighCognitionTier: prefTier === "frontier" && frontier.isEscalated ? "frontier" : "bulk",
     };
   }
 
+  function getLlmConfig(requestedTier = "bulk") {
+    return getTierLlmConfig(requestedTier);
+  }
+
+  function ensureLlmReady(cfg) {
+    if (cfg.provider === "gemini" && !cfg.apiKey) {
+      throw new Error("Enter your Gemini API key first.");
+    }
+    if (cfg.provider === "anthropic" && !cfg.apiKey) {
+      throw new Error("Enter your Anthropic API key first.");
+    }
+    if (cfg.provider === "openai" && !cfg.baseURL && !cfg.baseUrl) {
+      throw new Error("Enter an OpenAI-compatible Base URL first.");
+    }
+  }
+
   async function listProviderModels() {
-    const cfg = getLlmConfig();
+    const cfg = getLlmConfig("bulk");
+    return TriageCore.listProviderModels(cfg, httpZotero);
+  }
+
+  async function listProviderModelsForTier(tier = "frontier") {
+    const fProv = String(getPref("frontier.provider", getPref("provider", "gemini")) || "gemini").trim().toLowerCase();
+    const resolved = getTierLlmConfig(tier);
+    const cfg = {
+      provider: fProv,
+      apiKey:
+        String(getPref("frontier.apiKey", "") || "").trim() ||
+        (fProv === "gemini"
+          ? String(getPref("gemini.apiKey", "") || "").trim()
+          : fProv === "anthropic"
+          ? String(getPref("anthropic.apiKey", "") || "").trim()
+          : String(getPref("openai.apiKey", "") || "").trim()),
+      baseURL:
+        String(getPref("frontier.baseURL", "") || "").trim() ||
+        resolved.baseURL ||
+        String(getPref("openai.baseURL", "http://localhost:11434/v1") || "http://localhost:11434/v1").trim(),
+      model: String(getPref("frontier.model", "") || resolved.model || "").trim(),
+    };
     return TriageCore.listProviderModels(cfg, httpZotero);
   }
 
@@ -2289,16 +2339,12 @@
   }
 
   async function testConnection() {
-    const cfg = getLlmConfig();
-    if (cfg.provider === "gemini" && !cfg.apiKey) {
-      throw new Error("Enter your Gemini API key first.");
-    }
-    if (cfg.provider === "anthropic" && !cfg.apiKey) {
-      throw new Error("Enter your Anthropic API key first.");
-    }
-    if (cfg.provider === "openai" && !cfg.baseURL) {
-      throw new Error("Enter an OpenAI-compatible Base URL first.");
-    }
+    return testConnectionForTier("bulk");
+  }
+
+  async function testConnectionForTier(tier = "bulk") {
+    const cfg = getTierLlmConfig(tier);
+    ensureLlmReady(cfg);
     const prompt = {
       system: "Return valid JSON only.",
       user: "Return {\"ok\":true}.",
@@ -2309,6 +2355,426 @@
       },
     };
     await TriageCore.callLLM(cfg, prompt, httpZotero);
+    return cfg;
+  }
+
+  // ── v1.15.0 Run Provenance Ledger (`tpt-run-v1`) & Surgical Pass-2 Re-Synth ─
+
+  function getRunLedgerIndex() {
+    try {
+      const raw = JSON.parse(String(getPref("runLedger.json", "{}") || "{}"));
+      return raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function saveRunLedgerIndex(map) {
+    const clean = map && typeof map === "object" ? map : {};
+    const keys = Object.keys(clean);
+    if (keys.length > 200) {
+      for (const oldKey of keys.slice(0, keys.length - 200)) delete clean[oldKey];
+    }
+    setPref("runLedger.json", JSON.stringify(clean));
+  }
+
+  function getZoteroLedgerKey(itemOrNote, parentInfo = null) {
+    const pKey =
+      (parentInfo && parentInfo.key) ||
+      (itemOrNote && itemOrNote.parentItem && itemOrNote.parentItem.key) ||
+      "";
+    if (pKey) return `parent:${pKey}`;
+    const k = (itemOrNote && itemOrNote.key) || String(itemOrNote || "");
+    return `item:${k}`;
+  }
+
+  function computePaletteHash(taxonomy) {
+    const slots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : CommandCenterCore.DEFAULT_SLOTS)
+      .map((s) => ({ num: String(s.num), hex: String(s.hex || "").toUpperCase(), label: String(s.label || "") }));
+    return CommandCenterCore.fnv1aHash(JSON.stringify(slots));
+  }
+
+  function extractLensHitsFromSynthesis(synthesis) {
+    const out = [];
+    const seen = new Set();
+    const push = (name) => {
+      const s = String(name || "").trim();
+      if (!s || seen.has(s.toLowerCase())) return;
+      seen.add(s.toLowerCase());
+      out.push(s);
+    };
+    const blocks = Array.isArray(synthesis?.projectConnectionsList)
+      ? synthesis.projectConnectionsList
+      : synthesis?.projectConnections
+      ? [synthesis.projectConnections]
+      : [];
+    for (const blk of blocks) {
+      for (const it of Array.isArray(blk?.items) ? blk.items : []) {
+        if (it && it.lens) push(it.lens);
+      }
+    }
+    return out;
+  }
+
+  function mergeRunHistories(indexRuns, noteRuns) {
+    const map = new Map();
+    const order = [];
+    const pushAll = (arr) => {
+      for (const r of Array.isArray(arr) ? arr : []) {
+        if (!r || typeof r !== "object") continue;
+        const norm = CommandCenterCore.createRunLedgerEntry(r);
+        if (!map.has(norm.runId)) {
+          map.set(norm.runId, norm);
+          order.push(norm.runId);
+        } else {
+          const prev = map.get(norm.runId);
+          if (!prev.summarySnapshot && norm.summarySnapshot) map.set(norm.runId, norm);
+        }
+      }
+    };
+    pushAll(noteRuns);
+    pushAll(indexRuns);
+    return order
+      .map((id) => map.get(id))
+      .sort((a, b) => {
+        const va = parseInt(String(a.version || "v0").replace(/^v/i, ""), 10) || 0;
+        const vb = parseInt(String(b.version || "v0").replace(/^v/i, ""), 10) || 0;
+        return va - vb || String(a.timestampISO || "").localeCompare(String(b.timestampISO || ""));
+      });
+  }
+
+  async function resolveParentAndSummaryNote(itemOrId) {
+    let item = null;
+    if (typeof itemOrId === "number" || (typeof itemOrId === "string" && /^\d+$/.test(itemOrId))) {
+      item = await Zotero.Items.getAsync(Number(itemOrId));
+    } else if (itemOrId && typeof itemOrId === "object" && typeof itemOrId.id === "number") {
+      item = itemOrId;
+    } else if (itemOrId && itemOrId.itemID) {
+      item = await Zotero.Items.getAsync(Number(itemOrId.itemID));
+    }
+    if (!item || item.deleted) return { parent: null, summaryNote: null, pdfAtt: null };
+
+    let parent = item;
+    let summaryNote = null;
+    if ((item.isNote?.() || item.isAttachment?.()) && item.parentItemID) {
+      const p = await Zotero.Items.getAsync(item.parentItemID);
+      if (p && !p.deleted) parent = p;
+    }
+    if (item.isNote?.() && (String(item.getNote() || "").includes("<h1>📊 AI Taxonomy Summary — ") || item.hasTag?.("#ai-summary"))) {
+      summaryNote = item;
+    }
+    if (!summaryNote && parent && typeof parent.getNotes === "function") {
+      for (const nId of parent.getNotes()) {
+        const n = await Zotero.Items.getAsync(nId);
+        if (n && !n.deleted && (String(n.getNote() || "").includes("<h1>📊 AI Taxonomy Summary — ") || n.hasTag?.("#ai-summary"))) {
+          summaryNote = n;
+          break;
+        }
+      }
+    }
+    let pdfAtt = null;
+    if (item.isPDFAttachment?.() && isSourcePDFAttachment(item)) {
+      pdfAtt = item;
+    } else if (parent && typeof parent.getAttachments === "function") {
+      for (const aId of parent.getAttachments()) {
+        const a = await Zotero.Items.getAsync(aId);
+        if (a && !a.deleted && isSourcePDFAttachment(a)) {
+          pdfAtt = a;
+          break;
+        }
+      }
+    }
+    return { parent, summaryNote, pdfAtt };
+  }
+
+  async function getRunHistoryForZoteroItem(itemOrId) {
+    const { parent, summaryNote } = await resolveParentAndSummaryNote(itemOrId);
+    const key = getZoteroLedgerKey(summaryNote || parent, parent);
+    const ledgerMap = getRunLedgerIndex();
+    const indexRuns = Array.isArray(ledgerMap[key]) ? ledgerMap[key] : [];
+    let noteRuns = [];
+    if (summaryNote && typeof summaryNote.getNote === "function") {
+      noteRuns = CommandCenterCore.parseRunLedgerBlock(summaryNote.getNote() || "");
+    }
+    return mergeRunHistories(indexRuns, noteRuns);
+  }
+
+  async function recordRunLedgerForZoteroNote(
+    targetNote,
+    parent,
+    {
+      plan = null,
+      synthesis = null,
+      taxonomy = null,
+      cfg = null,
+      modelTier = "bulk",
+      activeProfiles = [],
+      readingTier = "",
+      audit = null,
+      pass2Only = false,
+      outputAssets = [],
+      summaryHtml = "",
+      restoredFromRunId = "",
+    } = {}
+  ) {
+    if (!targetNote) return null;
+    const tax = taxonomy || resolveTaxonomy();
+    const resolvedCfg = cfg || getLlmConfig(modelTier);
+    const key = getZoteroLedgerKey(targetNote, parent);
+    const ledgerMap = getRunLedgerIndex();
+    const indexRuns = Array.isArray(ledgerMap[key]) ? ledgerMap[key] : [];
+    const noteRuns = CommandCenterCore.parseRunLedgerBlock(targetNote.getNote() || "");
+    const existing = mergeRunHistories(indexRuns, noteRuns);
+
+    const bySlot = (plan && plan.stats && plan.stats.bySlot) || (audit && audit.bySlot) || {};
+    const htmlForSnap = String(summaryHtml || targetNote.getNote() || "");
+    const entryInput = {
+      provider: resolvedCfg.provider || "",
+      model: resolvedCfg.model || "",
+      modelTier: resolvedCfg.tier || modelTier || "bulk",
+      paletteHash: computePaletteHash(tax),
+      objectiveSnapshots: (Array.isArray(activeProfiles) ? activeProfiles : []).map((p) => ({
+        id: p.id,
+        name: p.name,
+        version: p.version || "1.0",
+        color: p.color,
+      })),
+      pass1Verified: Array.isArray(plan?.highlights) ? plan.highlights.length : Number(audit?.verified || 0),
+      pass1Dropped: Array.isArray(plan?.skipped) ? plan.skipped.length : Number(audit?.skipped || 0),
+      bySlot,
+      readingTier: readingTier || "",
+      thesis: String(synthesis?.thesis || "").trim(),
+      lensHits: extractLensHitsFromSynthesis(synthesis),
+      auditHealth: audit ? audit.summaryBadge || audit.status || "" : "",
+      outputAssets,
+      pass2Only: Boolean(pass2Only),
+      restoredFromRunId: restoredFromRunId || undefined,
+      summarySnapshot:
+        htmlForSnap || synthesis?.thesis
+          ? {
+              thesis: String(synthesis?.thesis || "").trim(),
+              summaryBlock: htmlForSnap.slice(0, 14000),
+              projectConnectionsList: Array.isArray(synthesis?.projectConnectionsList)
+                ? synthesis.projectConnectionsList
+                : [],
+            }
+          : undefined,
+    };
+
+    const nextRuns = CommandCenterCore.appendRunLedgerEntry(existing, entryInput);
+    const latestEntry = nextRuns[nextRuns.length - 1];
+
+    // Upsert ledger comment cleanly into the Zotero #ai-summary note HTML
+    const updatedHtml = CommandCenterCore.upsertRunLedgerBlock(targetNote.getNote() || "", nextRuns);
+    targetNote.setNote(updatedHtml);
+    if (!targetNote.hasTag?.("#ai-summary")) targetNote.addTag("#ai-summary");
+    await targetNote.saveTx();
+
+    ledgerMap[key] = nextRuns;
+    saveRunLedgerIndex(ledgerMap);
+    return latestEntry;
+  }
+
+  async function estimatePass2SavingsForZoteroItem(itemOrId) {
+    const { pdfAtt } = await resolveParentAndSummaryNote(itemOrId);
+    if (!pdfAtt) return Object.assign({}, CommandCenterCore.estimatePass2TokenSavings(0, 0), { quoteCount: 0, hasPdf: false });
+    const plan = await buildPlanFromExistingAnnotations(pdfAtt, { preferAiTag: true });
+    let quotesChars = 0;
+    for (const h of plan.highlights || []) {
+      quotesChars += String(h.text || "").length + String(h.reason || "").length;
+    }
+    const estPass1Chars = Math.max(quotesChars * 7, (plan.pagesScanned || 0) * 3200, plan.highlights.length > 0 ? 36000 : 0);
+    const est = CommandCenterCore.estimatePass2TokenSavings(estPass1Chars, quotesChars);
+    return Object.assign({}, est, { quoteCount: plan.highlights.length, hasPdf: true });
+  }
+
+  async function runSurgicalPass2ResynthesisForItem(
+    itemOrId,
+    { tier = "bulk", regenerateVisuals = false, profileIds = null } = {}
+  ) {
+    const { parent, pdfAtt } = await resolveParentAndSummaryNote(itemOrId);
+    if (!pdfAtt) {
+      throw new Error("No source PDF attachment found for this item to read verified Pass-1 annotations.");
+    }
+    const cfg = getTierLlmConfig(tier);
+    ensureLlmReady(cfg);
+    const taxonomy = resolveTaxonomy();
+    const plan = await buildPlanFromExistingAnnotations(pdfAtt, { taxonomy, preferAiTag: true });
+    if (!plan || !plan.highlights || !plan.highlights.length) {
+      throw new Error("No existing verified Pass-1 PDF annotations found on this attachment.");
+    }
+    const applyRes = await apply(pdfAtt, plan, {
+      mode: "summary",
+      attachPdf: Boolean(regenerateVisuals),
+      attachSvg: false,
+      profileIds,
+      modelTier: cfg.tier || tier,
+      pass2Only: true,
+    });
+    const runs = await getRunHistoryForZoteroItem(parent || pdfAtt);
+    const tokenSavings = await estimatePass2SavingsForZoteroItem(parent || pdfAtt);
+    return {
+      entry: runs[runs.length - 1] || null,
+      runs,
+      applyResult: applyRes,
+      cfg,
+      tokenSavings,
+    };
+  }
+
+  async function restoreRunSnapshotForZoteroItem(itemOrId, runId) {
+    let { parent, summaryNote } = await resolveParentAndSummaryNote(itemOrId);
+    const runs = await getRunHistoryForZoteroItem(parent || summaryNote || itemOrId);
+    const target = runs.find((r) => r.runId === runId);
+    if (!target) throw new Error(`Historical run not found: ${runId}`);
+
+    const snapHtml = target.summarySnapshot && target.summarySnapshot.summaryBlock ? target.summarySnapshot.summaryBlock : "";
+    if (!summaryNote) {
+      if (!parent) throw new Error("No parent item or AI Taxonomy Summary note found for this item.");
+      summaryNote = new Zotero.Item("note");
+      summaryNote.libraryID = parent.libraryID;
+      summaryNote.parentID = parent.id;
+      const fallbackTitle = String(parent.getField?.("title") || parent.key || "Document").trim();
+      const restoredHtml =
+        snapHtml ||
+        `<div data-schema-version="9"><h1>📊 AI Taxonomy Summary — ${TriageCore.escapeHtml(fallbackTitle)}</h1><p>${TriageCore.escapeHtml(target.thesis || "Restored from Run Provenance Ledger.")}</p></div>`;
+      summaryNote.setNote(restoredHtml);
+      summaryNote.addTag("#ai-summary");
+      await summaryNote.saveTx();
+    } else if (snapHtml) {
+      summaryNote.setNote(snapHtml);
+      await summaryNote.saveTx();
+    }
+    const taxonomy = resolveTaxonomy();
+    const restoredEntry = await recordRunLedgerForZoteroNote(summaryNote, parent, {
+      plan: {
+        highlights: new Array(target.pass1Verified || 0),
+        skipped: new Array(target.pass1Dropped || 0),
+        stats: { bySlot: target.bySlot || {} },
+      },
+      synthesis: {
+        thesis: target.thesis || "",
+        projectConnectionsList: target.summarySnapshot?.projectConnectionsList || [],
+      },
+      taxonomy,
+      cfg: { provider: target.provider, model: target.model, tier: target.modelTier },
+      modelTier: target.modelTier || "bulk",
+      activeProfiles: target.objectiveSnapshots || [],
+      readingTier: target.readingTier || "",
+      audit: { summaryBadge: target.auditHealth || "", bySlot: target.bySlot || {}, verified: target.pass1Verified || 0 },
+      pass2Only: true,
+      summaryHtml: snapHtml || summaryNote.getNote() || "",
+      restoredFromRunId: target.runId,
+    });
+    const nextRuns = await getRunHistoryForZoteroItem(parent || summaryNote);
+    return { restoredEntry, runs: nextRuns, restoredFrom: target };
+  }
+
+  // ── v1.15.0 Authoring Studio 2.0 (Distill · Scaffold · Critique · Neoteric) ─
+
+  async function collectAuthoringSources(draft, { maxSources = 8 } = {}) {
+    const out = [];
+    const list = Array.isArray(draft?.sources) ? draft.sources.slice(0, maxSources) : [];
+    for (const src of list) {
+      if (!src) continue;
+      let text = String(src.excerpt || "").trim();
+      if (src.key) {
+        try {
+          const fresh = await extractZoteroItemContext(src.key, { maxChars: 5200 });
+          if (fresh && fresh.excerpt) text = fresh.excerpt;
+        } catch (_) {}
+      }
+      out.push({
+        title: src.title || src.key || "Reference Source",
+        citekey: src.citekey || "",
+        text: text.slice(0, 5200),
+      });
+    }
+    return out;
+  }
+
+  async function collectCorpusInsightsForAuthoring(draft) {
+    const allProfs = CommandCenterCore.normalizeCommandCenterObjectives(getResearchProfiles());
+    const siblingObjectives = allProfs.filter((p) => !p.archived && p.id !== draft?.id);
+    const corpusStats = { totalPapers: 0, totalPassages: 0, underSaturatedLenses: [] };
+    const slot7Gaps = [];
+    try {
+      const items = Array.isArray(lastCorpusSaturationItems) && lastCorpusSaturationItems.length
+        ? lastCorpusSaturationItems
+        : await scanLibraryCorpusForSaturation();
+      corpusStats.totalPapers = items.length;
+      corpusStats.totalPassages = items.reduce((a, p) => a + Number(p.verified || p.totalHighlights || 0), 0);
+      if (draft) {
+        const sat = CommandCenterCore.computeObjectiveSaturation(draft, items);
+        if (Array.isArray(sat?.uncoveredLenses)) corpusStats.underSaturatedLenses = sat.uncoveredLenses.slice(0, 8);
+      }
+      for (const p of items.slice(0, 20)) {
+        const gapsArr = Array.isArray(p.openGaps) ? p.openGaps : Array.isArray(p.gaps) ? p.gaps : [];
+        for (const g of gapsArr) {
+          const clean = String(g || "").trim();
+          if (clean && slot7Gaps.length < 10) slot7Gaps.push(`${p.title || "Paper"}: ${clean}`);
+        }
+      }
+    } catch (_) {}
+    return { siblingObjectives, corpusStats, slot7Gaps, constellationBridges: [] };
+  }
+
+  async function runAuthoringDistill(draft, { tier = "bulk", language = "English" } = {}) {
+    const cfg = getTierLlmConfig(tier);
+    ensureLlmReady(cfg);
+    const sources = await collectAuthoringSources(draft);
+    const prompt = CommandCenterCore.buildFullObjectiveDistillPrompt(sources, { existingObjective: draft, language });
+    const raw = await TriageCore.callLLM(cfg, prompt, httpZotero);
+    const parsed = CommandCenterCore.parseFullObjectiveDistillResponse(raw, {
+      fallbackName: draft?.name || "Distilled Research Objective",
+    });
+    return { result: parsed, cfg, estimatedTokens: prompt.estimatedTokens };
+  }
+
+  async function runAuthoringScaffold(draft, { tier = "bulk", pinnedSlots = {} } = {}) {
+    const cfg = getTierLlmConfig(tier);
+    ensureLlmReady(cfg);
+    const sources = await collectAuthoringSources(draft);
+    const prompt = CommandCenterCore.buildFillInBlankScaffoldPrompt(sources, { existingObjective: draft, pinnedSlots });
+    const raw = await TriageCore.callLLM(cfg, prompt, httpZotero);
+    const parsed = CommandCenterCore.parseFillInBlankScaffoldResponse(raw, { pinnedSlots });
+    return { result: parsed, cfg, estimatedTokens: prompt.estimatedTokens };
+  }
+
+  async function runAuthoringCritique(draft, { tier = "bulk" } = {}) {
+    const cfg = getTierLlmConfig(tier);
+    ensureLlmReady(cfg);
+    const sources = await collectAuthoringSources(draft);
+    const { siblingObjectives, corpusStats } = await collectCorpusInsightsForAuthoring(draft);
+    const prompt = CommandCenterCore.buildObjectiveCritiquePrompt(draft, sources, { siblingObjectives, corpusStats });
+    const raw = await TriageCore.callLLM(cfg, prompt, httpZotero);
+    const parsed = CommandCenterCore.parseObjectiveCritiqueResponse(raw);
+    return { result: parsed, cfg, estimatedTokens: prompt.estimatedTokens };
+  }
+
+  async function runAuthoringNeoteric(draft, { tier = "frontier" } = {}) {
+    const cfg = getTierLlmConfig(tier);
+    ensureLlmReady(cfg);
+    const sources = await collectAuthoringSources(draft);
+    const { slot7Gaps, constellationBridges } = await collectCorpusInsightsForAuthoring(draft);
+    const prompt = CommandCenterCore.buildNeotericAvenuesPrompt(draft, sources, { slot7Gaps, constellationBridges });
+    const raw = await TriageCore.callLLM(cfg, prompt, httpZotero);
+    const parsed = CommandCenterCore.parseNeotericAvenuesResponse(raw);
+    return { result: parsed, cfg, estimatedTokens: prompt.estimatedTokens };
+  }
+
+  async function saveForkedNeotericObjective(avenue, baseObjective) {
+    const forked = CommandCenterCore.forkNeotericAsObjective(avenue, baseObjective);
+    const normProfile = CommandCenterCore.normalizeCommandCenterObjective(forked, 0);
+    normProfile.lastSavedHash = CommandCenterCore.computeObjectiveContentHash(normProfile);
+    const list = CommandCenterCore.normalizeCommandCenterObjectives(getResearchProfiles());
+    list.unshift(normProfile);
+    setResearchProfiles(list);
+    let note = null;
+    try {
+      note = await saveResearchObjectiveAsZoteroNote(normProfile);
+    } catch (_) {}
+    return { profile: normProfile, note, forked };
   }
 
   // ── Target PDF Resolution ─────────────────────────────────────────────────
@@ -2925,6 +3391,7 @@
     slots,
     activeProfile = null,
     activeProfiles = null,
+    modelTier = "bulk",
     llmOverride = null,
     isCancelled = null,
     onRetry = null,
@@ -2945,7 +3412,7 @@
         activeProfile,
         activeProfiles,
       });
-      const cfg = getLlmConfig();
+      const cfg = getTierLlmConfig(modelTier);
       const raw = llmOverride
         ? await llmOverride(prompt)
         : await TriageCore.callLLM(cfg, prompt, httpZotero, { isCancelled, onRetry });
@@ -3054,6 +3521,8 @@
       synthesisOverride = null,
       llmOverride = null,
       writeReadingTierTags = null,
+      modelTier = "bulk",
+      pass2Only = false,
       onStatus = null,
       isCancelled = null,
       onRetry = null,
@@ -3131,7 +3600,7 @@
     const meta = extractItemMetadata(parent, att);
     const title = meta.title;
     const zPrefix = zoteroLibraryLinkPrefix(att.libraryID);
-    const cfg = getLlmConfig();
+    const cfg = getTierLlmConfig(modelTier);
 
     let activeProfiles = [];
     if (Array.isArray(profileIds)) {
@@ -3164,6 +3633,7 @@
           taxonomy,
           slots,
           activeProfiles,
+          modelTier,
           llmOverride,
           isCancelled,
           onRetry,
@@ -3464,7 +3934,25 @@
         noteUpdated = true;
       }
       targetNote.setNote(html);
+      if (!targetNote.hasTag?.("#ai-summary")) targetNote.addTag("#ai-summary");
       await targetNote.saveTx();
+      try {
+        await recordRunLedgerForZoteroNote(targetNote, parent, {
+          plan,
+          synthesis,
+          taxonomy,
+          cfg,
+          modelTier: cfg.tier || modelTier || "bulk",
+          activeProfiles,
+          readingTier,
+          audit: finalAudit,
+          pass2Only: Boolean(pass2Only || plan?.reusedExisting),
+          outputAssets: visualLinks.map((vl) => ({ kind: "visual", label: vl.label || "Visual", ref: vl.href || "" })),
+          summaryHtml: html,
+        });
+      } catch (ledgerErr) {
+        logError(ledgerErr);
+      }
     }
 
     let parentCitekey = "";
@@ -6015,10 +6503,23 @@
       distillProfileFrameworkBrief,
       showObjectivesGuide,
       listProviderModels,
+      listProviderModelsForTier,
+      getTierLlmConfig,
+      getFrontierTierInfo,
       getObsidianVaultName,
       findObsidianVisualBookLinkSync,
       buildObsidianVisualBookUri,
       testConnection,
+      testConnectionForTier,
+      getRunHistoryForZoteroItem,
+      estimatePass2SavingsForZoteroItem,
+      runSurgicalPass2ResynthesisForItem,
+      restoreRunSnapshotForZoteroItem,
+      runAuthoringDistill,
+      runAuthoringScaffold,
+      runAuthoringCritique,
+      runAuthoringNeoteric,
+      saveForkedNeotericObjective,
       isSourcePDFAttachment,
       getTargetPDF,
       resolveTargetPDFs,

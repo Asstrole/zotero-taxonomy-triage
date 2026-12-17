@@ -112,3 +112,12 @@ pref("extensions.taxonomy-triage.packs.json", "[]");
 pref("extensions.taxonomy-triage.snapshots.json", "[]");
 pref("extensions.taxonomy-triage.palettes.json", "[]");
 pref("extensions.taxonomy-triage.activeStudyPackId", "");
+
+// ── v1.15.0 Dual-Tier Frontier Reasoning Model & Run Provenance Ledger ──────
+pref("extensions.taxonomy-triage.frontier.enabled", false);
+pref("extensions.taxonomy-triage.frontier.provider", "gemini");
+pref("extensions.taxonomy-triage.frontier.model", "");
+pref("extensions.taxonomy-triage.frontier.apiKey", "");
+pref("extensions.taxonomy-triage.frontier.baseURL", "");
+pref("extensions.taxonomy-triage.frontier.defaultHighCognitionTier", "bulk");
+pref("extensions.taxonomy-triage.runLedger.json", "{}");

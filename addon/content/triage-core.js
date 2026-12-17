@@ -351,12 +351,13 @@
       const color = validHex(p.color, DEFAULT_OBJECTIVE_COLOR);
       const objective = String(p.objective || "").trim();
       const contextBrief = String(p.contextBrief || "").trim();
+      const boundaryCriteria = String(p.boundaryCriteria || "").trim();
       const sources = normalizeProfileSources(p.sources);
       const lensEntries = parseLensLines(
         Array.isArray(p.lensEntries) && p.lensEntries.length ? p.lensEntries : p.lenses
       );
       const lenses = lensEntries.map((l) => l.name);
-      out.push({
+      const normalizedObj = {
         id,
         name,
         enabled,
@@ -374,7 +375,9 @@
         sources,
         lensEntries,
         lenses,
-      });
+      };
+      if (boundaryCriteria) normalizedObj.boundaryCriteria = boundaryCriteria;
+      out.push(normalizedObj);
     }
     return out;
   }
@@ -2173,6 +2176,7 @@
       for (const prof of profiles) {
         sysLines.push("", `   === Research Objective [profileId="${prof.id}"]: ${prof.name} ===`);
         if (prof.objective) sysLines.push(`   Overarching Goal / Framework: ${prof.objective}`);
+        if (prof.boundaryCriteria) sysLines.push(`   Boundary / Scope Criteria: ${prof.boundaryCriteria}`);
         const sourceExcerpts = !prof.contextBrief && prof.sources.length
           ? prof.sources
               .map((s) => `[${s.title}] ${s.excerpt || ""}`.trim())
@@ -3101,6 +3105,7 @@
         color: norm.color,
         objective: norm.objective,
         contextBrief: norm.contextBrief,
+        boundaryCriteria: norm.boundaryCriteria || "",
         lensEntries: norm.lensEntries,
         lenses: norm.lenses,
         sources: norm.sources.map((s) => ({
@@ -3142,6 +3147,9 @@
     }
     if (norm.contextBrief) {
       lines.push("## Primed Framework Brief", "", norm.contextBrief, "");
+    }
+    if (norm.boundaryCriteria) {
+      lines.push("## Boundary & Scope Criteria", "", norm.boundaryCriteria, "");
     }
     if (norm.sources.length) {
       lines.push("## Context Sources", "");
@@ -3187,6 +3195,7 @@
         color: norm.color,
         objective: norm.objective,
         contextBrief: norm.contextBrief,
+        boundaryCriteria: norm.boundaryCriteria || "",
         lensEntries: norm.lensEntries,
         lenses: norm.lenses,
         sources: norm.sources.map((s) => ({
@@ -3213,6 +3222,7 @@
       parts.push(`<h2>Analytical Lenses</h2><ul>${lis.join("")}</ul>`);
     }
     if (norm.contextBrief) parts.push(`<h2>Primed Framework Brief</h2><p>${escapeHtml(norm.contextBrief)}</p>`);
+    if (norm.boundaryCriteria) parts.push(`<h2>Boundary &amp; Scope Criteria</h2><p>${escapeHtml(norm.boundaryCriteria)}</p>`);
     if (norm.sources.length) {
       const slis = norm.sources.map((s) => `<li><p>${escapeHtml(s.title || s.path || s.key)}</p></li>`);
       parts.push(`<h2>Context Sources</h2><ul>${slis.join("")}</ul>`);

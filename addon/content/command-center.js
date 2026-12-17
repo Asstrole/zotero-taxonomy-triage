@@ -33,6 +33,17 @@ window.TaxonomyTriageCommandCenter = (function () {
   let editingDraft = null;
   let editingIsNew = false;
   let showRubricPreview = false;
+  let studioMode = "distill"; // "distill" | "scaffold" | "critique" | "neoteric"
+  let studioTier = ""; // "" -> inherit defaultHighCognitionTier
+  let studioBusy = false;
+  let studioDistillPreview = null;
+  let studioScaffoldState = null;
+  let studioEditingBlankKey = "";
+  let studioCritiqueResult = null;
+  let studioAppliedCritiqueIds = new Set();
+  let studioNeotericResult = null;
+  let studioForkedNeotericIds = new Set();
+  let runHistoryTarget = null; // { itemID, title, runs, diffAId, diffBId, tier, regenVisuals, busy, tokenSavings }
   let showSavePackBar = false;
   let showSavePaletteBar = false;
   let shareTargetKey = "workspace";
@@ -215,6 +226,7 @@ window.TaxonomyTriageCommandCenter = (function () {
         version: "1.0",
         objective: "",
         contextBrief: "",
+        boundaryCriteria: "",
         lensEntries: [],
         sources: [],
         enabled: true,
@@ -223,6 +235,14 @@ window.TaxonomyTriageCommandCenter = (function () {
         enabledInConstellation: true,
       });
     }
+    studioDistillPreview = null;
+    studioScaffoldState = null;
+    studioEditingBlankKey = "";
+    studioCritiqueResult = null;
+    studioAppliedCritiqueIds = new Set();
+    studioNeotericResult = null;
+    studioForkedNeotericIds = new Set();
+    studioBusy = false;
     showRubricPreview = false;
     render();
   }
@@ -745,6 +765,15 @@ window.TaxonomyTriageCommandCenter = (function () {
     objFg.appendChild(objTa);
     body.appendChild(objFg);
 
+    // Boundary & Scope Criteria (Optional)
+    const boundFg = h("div", { cls: "tpt-cc-field-group" });
+    boundFg.appendChild(h("div", { cls: "tpt-cc-field-label" }, "Boundary & Scope Criteria (Optional)"));
+    const boundTa = h("textarea", { cls: "tpt-cc-textarea", rows: "2", placeholder: "Inclusion / exclusion criteria clarifying what evidence qualifies vs. stays out of scope…" }, draft.boundaryCriteria || "");
+    boundTa.value = draft.boundaryCriteria || "";
+    boundTa.addEventListener("input", () => { draft.boundaryCriteria = boundTa.value; });
+    boundFg.appendChild(boundTa);
+    body.appendChild(boundFg);
+
     // Lenses editor
     const lensFg = h("div", { cls: "tpt-cc-field-group" });
     const lensHead = h("div", { cls: "tpt-cc-field-head" });
@@ -840,6 +869,9 @@ window.TaxonomyTriageCommandCenter = (function () {
     srcFg.appendChild(srcBtns);
     body.appendChild(srcFg);
 
+    // Authoring Studio 2.0 AI Workbench (Distill · Scaffold · Critique · Neoteric + Dual-Tier Switcher)
+    renderAuthoringStudio2Workbench(body, draft);
+
     // Primed brief
     const brFg = h("div", { cls: "tpt-cc-field-group" });
     brFg.appendChild(h("div", { cls: "tpt-cc-field-label" }, "Primed Framework Brief"));
@@ -903,6 +935,474 @@ window.TaxonomyTriageCommandCenter = (function () {
     right.append(cancelBtn, saveBtn);
     foot.appendChild(right);
     pane.appendChild(foot);
+  }
+
+  function getEffectiveStudioTier() {
+    if (studioTier === "bulk" || studioTier === "frontier") return studioTier;
+    const info = api.getFrontierTierInfo ? api.getFrontierTierInfo() : { defaultHighCognitionTier: "bulk" };
+    return info.defaultHighCognitionTier || "bulk";
+  }
+
+  function estimateStudioModeTokens(draft, mode) {
+    const srcLen = (Array.isArray(draft?.sources) ? draft.sources : []).reduce(
+      (acc, s) => acc + Math.min(4800, String(s?.excerpt || s?.title || "").length),
+      0
+    );
+    const draftLen =
+      String(draft?.name || "").length +
+      String(draft?.objective || "").length +
+      String(draft?.contextBrief || "").length +
+      String(draft?.boundaryCriteria || "").length +
+      (Array.isArray(draft?.lensEntries) ? draft.lensEntries.length * 90 : 0);
+    const baseOverhead = mode === "critique" ? 650 : mode === "neoteric" ? 720 : 520;
+    return Math.max(150, Math.round((srcLen + draftLen) / 4) + baseOverhead);
+  }
+
+  function renderAuthoringStudio2Workbench(bodyHost, draft) {
+    const tierInfo = api.getFrontierTierInfo
+      ? api.getFrontierTierInfo()
+      : { bulk: { provider: "gemini", model: "default" }, frontier: { provider: "gemini", model: "" }, frontierConfigured: false, defaultHighCognitionTier: "bulk" };
+    const activeTier = getEffectiveStudioTier();
+    const estTokens = estimateStudioModeTokens(draft, studioMode);
+
+    const wb = h("div", { cls: "tpt-cc-studio2-box" });
+    const wbHead = h("div", { cls: "tpt-cc-field-head" });
+    const titleGroup = h("div", { cls: "tpt-cc-title-line" });
+    titleGroup.append(
+      h("span", { cls: "tpt-cc-item-name" }, "🧬 Authoring Studio 2.0"),
+      h("span", { cls: "tpt-cc-item-id" }, `~${estTokens.toLocaleString()} tok`)
+    );
+    wbHead.appendChild(titleGroup);
+
+    const tierPill = h("div", { cls: "tpt-cc-tier-pill" });
+    const stdBtn = h(
+      "button",
+      {
+        type: "button",
+        cls: `tpt-cc-tier-btn${activeTier === "bulk" ? " is-active is-bulk" : ""}`,
+        title: `Standard bulk model (${tierInfo.bulk.provider} · ${tierInfo.bulk.model})`,
+      },
+      "⚡ Standard"
+    );
+    stdBtn.addEventListener("click", () => { studioTier = "bulk"; render(); });
+
+    const frBtn = h(
+      "button",
+      {
+        type: "button",
+        cls: `tpt-cc-tier-btn${activeTier === "frontier" ? " is-active is-frontier" : ""}`,
+        title: tierInfo.frontierConfigured
+          ? `Frontier reasoning model (${tierInfo.frontier.provider} · ${tierInfo.frontier.model})`
+          : "Frontier tier unconfigured in Preferences — falls back gracefully to Standard model",
+      },
+      tierInfo.frontierConfigured ? "🧠 Frontier" : "🧠 Frontier*"
+    );
+    frBtn.addEventListener("click", () => { studioTier = "frontier"; render(); });
+    tierPill.append(stdBtn, frBtn);
+    wbHead.appendChild(tierPill);
+    wb.appendChild(wbHead);
+
+    const modeBar = h("div", { cls: "tpt-cc-mode-tabs" });
+    for (const [mId, mLbl] of [
+      ["distill", "🧪 Distill"],
+      ["scaffold", "🧩 Scaffold"],
+      ["critique", "🩺 Critique"],
+      ["neoteric", "⚡ Neoteric"],
+    ]) {
+      const mb = h(
+        "button",
+        { type: "button", cls: `tpt-cc-mode-tab${studioMode === mId ? " is-active" : ""}` },
+        mLbl
+      );
+      mb.addEventListener("click", () => { studioMode = mId; render(); });
+      modeBar.appendChild(mb);
+    }
+    wb.appendChild(modeBar);
+
+    const sBody = h("div", { cls: "tpt-cc-studio2-body" });
+    if (studioMode === "distill") renderStudio2DistillMode(sBody, draft, activeTier);
+    else if (studioMode === "scaffold") renderStudio2ScaffoldMode(sBody, draft, activeTier);
+    else if (studioMode === "critique") renderStudio2CritiqueMode(sBody, draft, activeTier);
+    else renderStudio2NeotericMode(sBody, draft, activeTier, tierInfo);
+    wb.appendChild(sBody);
+    bodyHost.appendChild(wb);
+  }
+
+  function renderStudio2DistillMode(sBody, draft, activeTier) {
+    const srcCount = (draft.sources || []).length;
+    sBody.appendChild(
+      h(
+        "div",
+        { cls: "tpt-cc-muted" },
+        `Distills ${srcCount} attached Zotero source${srcCount === 1 ? "" : "s"} (up to 8 library items/notes) into structured Title, Research Question, Lenses, Boundary Criteria & Framework Brief.`
+      )
+    );
+    const actRow = h("div", { cls: "tpt-cc-btn-row" });
+    const runBtn = h(
+      "button",
+      { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent", disabled: studioBusy },
+      studioBusy ? "Distilling Objective…" : "🧪 Distill Full Objective"
+    );
+    runBtn.addEventListener("click", async () => {
+      studioBusy = true;
+      render();
+      try {
+        const { result, cfg } = await api.runAuthoringDistill(draft, { tier: activeTier });
+        studioDistillPreview = result;
+        showStatus(`🧪 Distilled Objective preview (${cfg.tierLabel}: ${cfg.model}).`);
+      } catch (e) {
+        showStatus(`Distill failed: ${e.message}`, true);
+      } finally {
+        studioBusy = false;
+        render();
+      }
+    });
+    actRow.appendChild(runBtn);
+    sBody.appendChild(actRow);
+
+    const prev = studioDistillPreview;
+    if (prev) {
+      const card = h("div", { cls: "tpt-cc-studio2-card" });
+      card.appendChild(h("div", { cls: "tpt-cc-item-name" }, prev.title || "(Untitled)"));
+      if (prev.researchQuestion) card.appendChild(h("div", { cls: "tpt-cc-item-desc" }, `Inquiry: ${prev.researchQuestion}`));
+      if (prev.boundaryCriteria) card.appendChild(h("div", { cls: "tpt-cc-item-desc" }, `Boundary: ${prev.boundaryCriteria}`));
+      if (prev.lenses && prev.lenses.length) {
+        const lRow = h("div", { cls: "tpt-cc-btn-row" });
+        for (const l of prev.lenses) {
+          lRow.appendChild(h("span", { cls: "tpt-cc-badge" }, l.slotHint ? `${l.name} [S${l.slotHint}]` : l.name));
+        }
+        card.appendChild(lRow);
+      }
+      const applyFields = () => {
+        if (prev.title) draft.name = prev.title;
+        if (prev.researchQuestion) draft.objective = prev.researchQuestion;
+        if (prev.contextBrief) draft.contextBrief = prev.contextBrief;
+        if (prev.boundaryCriteria) draft.boundaryCriteria = prev.boundaryCriteria;
+        if (Array.isArray(prev.lenses) && prev.lenses.length) {
+          draft.lensEntries = prev.lenses.map((l) => ({ name: l.name, description: l.description || "" }));
+          draft.lenses = draft.lensEntries.map((l) => l.name);
+        }
+      };
+      const aRow = h("div", { cls: "tpt-cc-btn-row" });
+      const apDraft = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta" }, "✅ Apply to Draft");
+      apDraft.addEventListener("click", () => { applyFields(); showStatus("Applied distilled fields to draft."); });
+      const apSave = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent" }, "💾 Apply & Save");
+      apSave.addEventListener("click", () => { applyFields(); saveEditingObjective(); });
+      aRow.append(apDraft, apSave);
+      card.appendChild(aRow);
+      sBody.appendChild(card);
+    }
+  }
+
+  function renderStudio2ScaffoldMode(sBody, draft, activeTier) {
+    sBody.appendChild(
+      h(
+        "div",
+        { cls: "tpt-cc-muted" },
+        "Click any chip to cycle grounded options · Double-click a chip to enter custom phrasing · Click 📌 to lock phrases verbatim before re-rolling unlocked blanks."
+      )
+    );
+    const getPinnedMap = () => {
+      const map = {};
+      if (studioScaffoldState && studioScaffoldState.pinnedSlots) {
+        for (const [k, isLocked] of Object.entries(studioScaffoldState.pinnedSlots)) {
+          if (isLocked && studioScaffoldState.selected && studioScaffoldState.selected[k]) {
+            map[k] = studioScaffoldState.selected[k];
+          }
+        }
+      }
+      return map;
+    };
+
+    const actRow = h("div", { cls: "tpt-cc-btn-row" });
+    const genBtn = h(
+      "button",
+      { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent", disabled: studioBusy },
+      studioBusy
+        ? "Building Scaffold…"
+        : studioScaffoldState
+        ? "🎲 Re-roll Unlocked Blanks"
+        : "🧩 Build Fill-in-Blank Scaffold"
+    );
+    genBtn.addEventListener("click", async () => {
+      studioBusy = true;
+      render();
+      try {
+        const pinnedSlots = getPinnedMap();
+        const { result, cfg } = await api.runAuthoringScaffold(draft, { tier: activeTier, pinnedSlots });
+        studioScaffoldState = result;
+        studioEditingBlankKey = "";
+        const pinN = Object.keys(pinnedSlots).length;
+        showStatus(
+          pinN > 0
+            ? `🎲 Re-rolled unlocked blanks while preserving ${pinN} pinned slot${pinN === 1 ? "" : "s"} (${cfg.model}).`
+            : `🧩 Built grounded fill-in-the-blank scaffold (${cfg.model}).`
+        );
+      } catch (e) {
+        showStatus(`Scaffold failed: ${e.message}`, true);
+      } finally {
+        studioBusy = false;
+        render();
+      }
+    });
+    actRow.appendChild(genBtn);
+
+    const sc = studioScaffoldState;
+    if (sc) {
+      const lockBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta" }, "💾 Lock into Objective");
+      lockBtn.addEventListener("click", () => {
+        draft.objective = CommandCenterCore.assembleScaffoldObjectiveText(sc.templateSegments, sc.selected);
+        if (sc.selected && sc.selected.boundary && !draft.boundaryCriteria) {
+          draft.boundaryCriteria = `Scoped to: ${sc.selected.boundary}`;
+        }
+        if (Array.isArray(sc.suggestedLenses) && sc.suggestedLenses.length && !(draft.lensEntries || []).filter((l) => l.name).length) {
+          draft.lensEntries = sc.suggestedLenses.map((l) => ({ name: l.name, description: l.description || "" }));
+          draft.lenses = draft.lensEntries.map((l) => l.name);
+        }
+        showStatus("💾 Locked scaffold wording into Research Objective draft.");
+      });
+      actRow.appendChild(lockBtn);
+    }
+    sBody.appendChild(actRow);
+    if (!sc) return;
+
+    const slotToChipKey = { construct: "constructs", mechanism: "mechanisms", outcome: "outcomes", boundary: "boundaries" };
+    const sentBox = h("div", { cls: "tpt-cc-scaffold-sentence" });
+    for (const seg of sc.templateSegments || []) {
+      if (seg.type !== "blank") {
+        sentBox.appendChild(h("span", {}, seg.value || ""));
+        continue;
+      }
+      const sk = seg.slotKey || "construct";
+      const ck = slotToChipKey[sk] || "constructs";
+      const opts = Array.isArray(sc.chips?.[ck]) ? sc.chips[ck] : [];
+      const curVal = String(sc.selected?.[sk] || opts[0] || seg.label || sk);
+      const isPinned = Boolean(sc.pinnedSlots?.[sk]);
+      const chipWrap = h("span", { cls: `tpt-cc-blank-wrap${isPinned ? " is-pinned" : ""}` });
+
+      if (studioEditingBlankKey === sk) {
+        const inp = h("input", { type: "text", cls: "tpt-cc-blank-input", value: curVal });
+        const commit = () => {
+          const val = String(inp.value || "").trim();
+          if (val) {
+            sc.selected[sk] = val;
+            if (!opts.some((o) => o.toLowerCase() === val.toLowerCase())) {
+              if (!Array.isArray(sc.chips[ck])) sc.chips[ck] = [];
+              sc.chips[ck].unshift(val);
+            }
+            sc.pinnedSlots[sk] = true;
+          }
+          studioEditingBlankKey = "";
+          render();
+        };
+        inp.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") { ev.preventDefault(); commit(); }
+          else if (ev.key === "Escape") { studioEditingBlankKey = ""; render(); }
+        });
+        inp.addEventListener("blur", commit);
+        chipWrap.appendChild(inp);
+        setTimeout(() => { inp.focus(); inp.select(); }, 10);
+      } else {
+        const chipBtn = h(
+          "button",
+          {
+            type: "button",
+            cls: `tpt-cc-blank-chip${isPinned ? " is-pinned" : ""}`,
+            title: `Click to cycle (${opts.length} options) · Double-click to type custom wording`,
+          },
+          `[${seg.label || sk.toUpperCase()}: ${curVal} ↻]`
+        );
+        chipBtn.addEventListener("click", () => {
+          if (!opts.length) return;
+          const idx = opts.findIndex((o) => o.toLowerCase() === curVal.toLowerCase());
+          sc.selected[sk] = opts[(idx + 1) % opts.length];
+          render();
+        });
+        chipBtn.addEventListener("dblclick", (ev) => {
+          ev.preventDefault();
+          studioEditingBlankKey = sk;
+          render();
+        });
+        const pinBtn = h(
+          "button",
+          {
+            type: "button",
+            cls: `tpt-cc-pin-btn${isPinned ? " is-pinned" : ""}`,
+            title: isPinned ? "Pinned verbatim — click to unlock" : "Pin verbatim so Re-roll only regenerates unlocked blanks",
+          },
+          isPinned ? "📌" : "○"
+        );
+        pinBtn.addEventListener("click", () => {
+          sc.pinnedSlots[sk] = !isPinned;
+          render();
+        });
+        chipWrap.append(chipBtn, pinBtn);
+      }
+      sentBox.appendChild(chipWrap);
+    }
+    sBody.appendChild(sentBox);
+    sBody.appendChild(
+      h("div", { cls: "tpt-cc-studio2-preview" }, `Preview: ${CommandCenterCore.assembleScaffoldObjectiveText(sc.templateSegments, sc.selected)}`)
+    );
+  }
+
+  function renderStudio2CritiqueMode(sBody, draft, activeTier) {
+    sBody.appendChild(
+      h(
+        "div",
+        { cls: "tpt-cc-muted" },
+        "Audits your Objective against attached Zotero sources, sibling armed Objectives, and corpus saturation — 1-click + Apply patches auto-bump version (v1.0 → v1.1)."
+      )
+    );
+    const actRow = h("div", { cls: "tpt-cc-btn-row" });
+    const runBtn = h(
+      "button",
+      { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent", disabled: studioBusy },
+      studioBusy ? "Running Diagnostic Critique…" : "🩺 Run Diagnostic Critique"
+    );
+    runBtn.addEventListener("click", async () => {
+      studioBusy = true;
+      render();
+      try {
+        const { result, cfg } = await api.runAuthoringCritique(draft, { tier: activeTier });
+        studioCritiqueResult = result;
+        studioAppliedCritiqueIds = new Set();
+        showStatus(`🩺 Diagnostic Critique ready (${cfg.tierLabel}: ${cfg.model}).`);
+      } catch (e) {
+        showStatus(`Critique failed: ${e.message}`, true);
+      } finally {
+        studioBusy = false;
+        render();
+      }
+    });
+    actRow.appendChild(runBtn);
+    sBody.appendChild(actRow);
+
+    const crit = studioCritiqueResult;
+    if (!crit) return;
+    let total = 0;
+    for (const [key, label] of [
+      ["unaddressedConstructs", "🕳️ Unaddressed Source Constructs"],
+      ["ambiguities", "⚖️ Jingle-Jangle & Ambiguities"],
+      ["collisions", "🔀 Lens / Sibling Collisions"],
+      ["clarifications", "✨ Concrete Clarifications"],
+    ]) {
+      const items = Array.isArray(crit[key]) ? crit[key] : [];
+      if (!items.length) continue;
+      total += items.length;
+      const sec = h("div", { cls: "tpt-cc-crit-section" });
+      sec.appendChild(h("div", { cls: "tpt-cc-field-label" }, `${label} (${items.length})`));
+      for (const it of items) {
+        const card = h("div", { cls: "tpt-cc-studio2-card" });
+        const head = h("div", { cls: "tpt-cc-field-head" });
+        const tl = h("div", { cls: "tpt-cc-title-line" });
+        tl.append(
+          h("span", { cls: `tpt-cc-badge${it.severity === "high" ? " tpt-cc-badge-warn" : ""}` }, it.severity.toUpperCase()),
+          h("span", { cls: "tpt-cc-item-name" }, it.title)
+        );
+        const applied = studioAppliedCritiqueIds.has(it.id);
+        const apBtn = h(
+          "button",
+          { type: "button", cls: `tpt-cc-mini-btn${applied ? " tpt-cc-btn-ok" : " tpt-cc-btn-cta"}`, disabled: applied },
+          applied ? "✓ Applied" : it.patch?.label || "+ Apply to Objective"
+        );
+        apBtn.addEventListener("click", () => {
+          const patched = CommandCenterCore.applyObjectiveCritiquePatch(draft, it.patch);
+          Object.assign(draft, patched);
+          studioAppliedCritiqueIds.add(it.id);
+          showStatus(`Applied patch — Objective bumped to v${draft.version}.`);
+        });
+        head.append(tl, apBtn);
+        card.appendChild(head);
+        if (it.rationale) card.appendChild(h("div", { cls: "tpt-cc-item-desc" }, it.rationale));
+        if (it.sourceCitation) card.appendChild(h("div", { cls: "tpt-cc-muted" }, `Source: ${it.sourceCitation}`));
+        sec.appendChild(card);
+      }
+      sBody.appendChild(sec);
+    }
+    if (!total) sBody.appendChild(h("div", { cls: "tpt-cc-muted" }, "No issues flagged — Objective is cleanly grounded."));
+  }
+
+  function renderStudio2NeotericMode(sBody, draft, activeTier, tierInfo) {
+    if (activeTier !== "frontier") {
+      const rec = h("div", { cls: "tpt-cc-frontier-rec" });
+      rec.appendChild(
+        h(
+          "span",
+          {},
+          tierInfo.frontierConfigured
+            ? `💡 Recommended: switch to 🧠 Frontier (${tierInfo.frontier.model}) for deeper contrarian & novel synthesis.`
+            : "💡 Tip: configure an optional 🧠 Frontier model in Preferences for deepest Neoteric synthesis."
+        )
+      );
+      if (tierInfo.frontierConfigured) {
+        const sw = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-frontier" }, "Use 🧠 Frontier");
+        sw.addEventListener("click", () => { studioTier = "frontier"; render(); });
+        rec.appendChild(sw);
+      }
+      sBody.appendChild(rec);
+    }
+    const actRow = h("div", { cls: "tpt-cc-btn-row" });
+    const runBtn = h(
+      "button",
+      { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-frontier", disabled: studioBusy },
+      studioBusy ? "Synthesizing Neoteric Avenues…" : "⚡ Generate Neoteric Avenues"
+    );
+    runBtn.addEventListener("click", async () => {
+      studioBusy = true;
+      render();
+      try {
+        const { result, cfg } = await api.runAuthoringNeoteric(draft, { tier: activeTier });
+        studioNeotericResult = result;
+        studioForkedNeotericIds = new Set();
+        showStatus(`⚡ Generated ${(result.avenues || []).length} Neoteric avenue(s) (${cfg.tierLabel}: ${cfg.model}).`);
+      } catch (e) {
+        showStatus(`Neoteric Spark failed: ${e.message}`, true);
+      } finally {
+        studioBusy = false;
+        render();
+      }
+    });
+    actRow.appendChild(runBtn);
+    sBody.appendChild(actRow);
+
+    const neo = studioNeotericResult;
+    if (!neo || !Array.isArray(neo.avenues) || !neo.avenues.length) return;
+    for (const av of neo.avenues) {
+      const card = h("div", { cls: "tpt-cc-studio2-card" });
+      const head = h("div", { cls: "tpt-cc-field-head" });
+      head.appendChild(h("span", { cls: "tpt-cc-item-name" }, `⚡ ${av.title}`));
+      const forked = studioForkedNeotericIds.has(av.id);
+      const fkBtn = h(
+        "button",
+        { type: "button", cls: `tpt-cc-mini-btn${forked ? " tpt-cc-btn-ok" : " tpt-cc-btn-frontier"}`, disabled: forked },
+        forked ? "✓ Forked to Objectives" : "🧬 Fork as Experimental Objective"
+      );
+      fkBtn.addEventListener("click", async () => {
+        fkBtn.disabled = true;
+        try {
+          await api.saveForkedNeotericObjective(av, draft);
+          studioForkedNeotericIds.add(av.id);
+          showStatus(`🧬 Forked experimental objective “${av.title}” and saved Zotero note.`);
+        } catch (e) {
+          showStatus(`Fork failed: ${e.message}`, true);
+          fkBtn.disabled = false;
+        }
+      });
+      head.appendChild(fkBtn);
+      card.appendChild(head);
+      if (av.conventionalAssumption) card.appendChild(h("div", { cls: "tpt-cc-item-desc" }, `Conventional Assumption: ${av.conventionalAssumption}`));
+      if (av.neotericInversion) card.appendChild(h("div", { cls: "tpt-cc-item-desc" }, `Neoteric Inversion: ${av.neotericInversion}`));
+      if (av.groundingCitations && av.groundingCitations.length) {
+        const cRow = h("div", { cls: "tpt-cc-btn-row" });
+        for (const c of av.groundingCitations) cRow.appendChild(h("span", { cls: "tpt-cc-badge" }, c));
+        card.appendChild(cRow);
+      }
+      if (av.experimentalLenses && av.experimentalLenses.length) {
+        card.appendChild(h("div", { cls: "tpt-cc-muted" }, `Experimental Lenses: ${av.experimentalLenses.map((l) => l.name).join(" · ")}`));
+      }
+      sBody.appendChild(card);
+    }
   }
 
   // ── TAB 2: METHODOLOGY PACKS ───────────────────────────────────────────────
@@ -1854,8 +2354,231 @@ window.TaxonomyTriageCommandCenter = (function () {
       container.appendChild(bulk);
     }
 
+    if (runHistoryTarget) {
+      renderRunHistoryDrawer(container);
+    }
+
     renderAssetsTable(matrixHost, allAssets);
     container.appendChild(matrixHost);
+  }
+
+  async function openRunHistoryDrawer(itemID, title) {
+    const tierInfo = api.getFrontierTierInfo ? api.getFrontierTierInfo() : { defaultHighCognitionTier: "bulk" };
+    const runs = await api.getRunHistoryForZoteroItem(itemID);
+    const tokenSavings = await api.estimatePass2SavingsForZoteroItem(itemID);
+    runHistoryTarget = {
+      itemID,
+      title: title || `Item ${itemID}`,
+      runs,
+      diffAId: runs.length >= 2 ? runs[runs.length - 2].runId : runs[0] ? runs[0].runId : "",
+      diffBId: runs.length >= 1 ? runs[runs.length - 1].runId : "",
+      tier: tierInfo.defaultHighCognitionTier || "bulk",
+      regenVisuals: false,
+      busy: false,
+      tokenSavings,
+    };
+    render();
+  }
+
+  function renderRunHistoryDrawer(container) {
+    const st = runHistoryTarget;
+    if (!st) return;
+    const tierInfo = api.getFrontierTierInfo
+      ? api.getFrontierTierInfo()
+      : { bulk: { provider: "gemini", model: "default" }, frontier: { provider: "gemini", model: "" }, frontierConfigured: false };
+
+    const drawer = h("div", { cls: "tpt-cc-callout tpt-cc-run-drawer" });
+    const head = h("div", { cls: "tpt-cc-field-head" });
+    const hLeft = h("div");
+    hLeft.append(
+      h("div", { cls: "tpt-cc-item-name" }, `🕰️ Run History, Diff & Surgical Pass-2 Re-Synthesis — ${st.title}`),
+      h(
+        "div",
+        { cls: "tpt-cc-muted" },
+        st.tokenSavings && st.tokenSavings.quoteCount > 0
+          ? `Reuses ${st.tokenSavings.quoteCount} verified Pass-1 PDF annotations (zero PDF re-extraction · ${st.tokenSavings.label} · ~${st.tokenSavings.pass2Tokens} tok)`
+          : "Reuses existing verified Pass-1 PDF annotations (zero PDF re-extraction)"
+      )
+    );
+    const closeBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "✕ Close");
+    closeBtn.addEventListener("click", () => { runHistoryTarget = null; render(); });
+    head.append(hLeft, closeBtn);
+    drawer.appendChild(head);
+
+    // Dual-Tier & Surgical Pass-2 Re-Synth Controls
+    const ctlBar = h("div", { cls: "tpt-cc-field-head tpt-cc-run-ctl-bar" });
+    const tierPill = h("div", { cls: "tpt-cc-tier-pill" });
+    const stdBtn = h(
+      "button",
+      { type: "button", cls: `tpt-cc-tier-btn${st.tier === "bulk" ? " is-active is-bulk" : ""}` },
+      `⚡ Standard (${tierInfo.bulk.model})`
+    );
+    stdBtn.addEventListener("click", () => { st.tier = "bulk"; render(); });
+    const frBtn = h(
+      "button",
+      { type: "button", cls: `tpt-cc-tier-btn${st.tier === "frontier" ? " is-active is-frontier" : ""}` },
+      tierInfo.frontierConfigured ? `🧠 Frontier (${tierInfo.frontier.model})` : "🧠 Frontier (Fallback)"
+    );
+    frBtn.addEventListener("click", () => { st.tier = "frontier"; render(); });
+    tierPill.append(stdBtn, frBtn);
+
+    const rightActs = h("div", { cls: "tpt-cc-btn-row" });
+    const visLbl = h("label", { cls: "tpt-cc-inline-chk" });
+    const visCb = h("input", { type: "checkbox" });
+    visCb.checked = Boolean(st.regenVisuals);
+    visCb.addEventListener("change", () => { st.regenVisuals = visCb.checked; });
+    visLbl.append(visCb, h("span", {}, "Regenerate PDF Visual Book"));
+
+    const resynthBtn = h(
+      "button",
+      { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta", disabled: st.busy },
+      st.busy ? "Synthesizing Pass 2…" : "🔄 Surgical Pass-2 Re-Synthesize"
+    );
+    resynthBtn.addEventListener("click", async () => {
+      st.busy = true;
+      render();
+      try {
+        const res = await api.runSurgicalPass2ResynthesisForItem(st.itemID, {
+          tier: st.tier,
+          regenerateVisuals: st.regenVisuals,
+        });
+        st.runs = res.runs;
+        st.tokenSavings = res.tokenSavings;
+        if (st.runs.length >= 2) {
+          st.diffAId = st.runs[st.runs.length - 2].runId;
+          st.diffBId = st.runs[st.runs.length - 1].runId;
+        } else if (st.runs.length === 1) {
+          st.diffAId = st.runs[0].runId;
+          st.diffBId = st.runs[0].runId;
+        }
+        await refreshData({ rescanLibrary: true });
+        showStatus(`🔄 Surgical Pass-2 Re-Synthesis saved (${res.entry?.version || "vN"} · ${res.cfg.model}).`);
+      } catch (e) {
+        showStatus(`Surgical Re-Synthesis failed: ${e.message}`, true);
+      } finally {
+        st.busy = false;
+        render();
+      }
+    });
+    rightActs.append(visLbl, resynthBtn);
+    ctlBar.append(tierPill, rightActs);
+    drawer.appendChild(ctlBar);
+
+    if (!st.runs.length) {
+      drawer.appendChild(
+        h("div", { cls: "tpt-cc-empty" }, "No immutable tpt-run-v1 entries recorded yet for this item. Run Surgical Pass-2 Re-Synthesize above to create v1 from its existing PDF annotations.")
+      );
+      container.appendChild(drawer);
+      return;
+    }
+
+    const timeline = h("div", { cls: "tpt-cc-run-timeline" });
+    for (const run of [...st.runs].reverse()) {
+      const card = h("div", { cls: "tpt-cc-run-card" });
+      const row = h("div", { cls: "tpt-cc-field-head" });
+      const left = h("div", { cls: "tpt-cc-title-line" });
+      left.append(
+        h("span", { cls: "tpt-cc-badge tpt-cc-badge-accent" }, run.version),
+        h(
+          "span",
+          { cls: `tpt-cc-badge${run.modelTier === "frontier" ? " tpt-cc-badge-frontier" : ""}` },
+          run.modelTier === "frontier" ? `🧠 ${run.model || "Frontier"}` : `⚡ ${run.model || "Standard"}`
+        )
+      );
+      if (run.pass2Only) left.appendChild(h("span", { cls: "tpt-cc-badge" }, "Pass-2 Only"));
+      if (run.restoredFromRunId) left.appendChild(h("span", { cls: "tpt-cc-badge tpt-cc-badge-warn" }, "↩ Restored"));
+      if (run.readingTier) left.appendChild(h("span", { cls: "tpt-cc-badge" }, run.readingTier));
+      left.appendChild(h("span", { cls: "tpt-cc-muted" }, String(run.timestampISO || "").replace("T", " ").slice(0, 16)));
+
+      const acts = h("div", { cls: "tpt-cc-btn-row" });
+      const bA = h("button", { type: "button", cls: `tpt-cc-mini-btn${st.diffAId === run.runId ? " tpt-cc-btn-cta" : ""}` }, "Set A");
+      bA.addEventListener("click", () => { st.diffAId = run.runId; render(); });
+      const bB = h("button", { type: "button", cls: `tpt-cc-mini-btn${st.diffBId === run.runId ? " tpt-cc-btn-accent" : ""}` }, "Set B");
+      bB.addEventListener("click", () => { st.diffBId = run.runId; render(); });
+      const rBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", disabled: st.busy }, "↩ Restore Snapshot");
+      rBtn.addEventListener("click", async () => {
+        st.busy = true;
+        render();
+        try {
+          const res = await api.restoreRunSnapshotForZoteroItem(st.itemID, run.runId);
+          st.runs = res.runs;
+          st.diffAId = run.runId;
+          st.diffBId = res.restoredEntry.runId;
+          showStatus(`↩ Restored ${run.version} cleanly as immutable ${res.restoredEntry.version}.`);
+        } catch (e) {
+          showStatus(`Restore failed: ${e.message}`, true);
+        } finally {
+          st.busy = false;
+          render();
+        }
+      });
+      acts.append(bA, bB, rBtn);
+      row.append(left, acts);
+      card.appendChild(row);
+      const objs = (run.objectiveSnapshots || []).map((o) => `${o.name} v${o.version}`).join(", ") || "No objectives";
+      card.appendChild(h("div", { cls: "tpt-cc-item-desc" }, `${run.pass1Verified} verified · ${run.pass1Dropped} dropped · Objectives: ${objs}`));
+      if (run.thesis) card.appendChild(h("div", { cls: "tpt-cc-run-thesis" }, run.thesis));
+      timeline.appendChild(card);
+    }
+    drawer.appendChild(timeline);
+
+    const runA = st.runs.find((r) => r.runId === st.diffAId) || st.runs[0];
+    const runB = st.runs.find((r) => r.runId === st.diffBId) || st.runs[st.runs.length - 1];
+    if (runA && runB) {
+      const diff = CommandCenterCore.diffTriageRuns(runA, runB);
+      const tax = api.resolveTaxonomy();
+      const slotByNum = new Map((tax.slots || []).map((s) => [String(s.num), s]));
+      const diffBox = h("div", { cls: "tpt-cc-diff-panel" });
+      diffBox.appendChild(h("div", { cls: "tpt-cc-field-label" }, `Side-by-Side Diff (${diff.fromVersion} → ${diff.toVersion})`));
+
+      const kRow = h("div", { cls: "tpt-cc-btn-row" });
+      kRow.append(
+        h("span", { cls: "tpt-cc-badge" }, `Verified: ${diff.verifiedDelta > 0 ? `+${diff.verifiedDelta}` : diff.verifiedDelta}`),
+        h("span", { cls: "tpt-cc-badge" }, `Dropped: ${diff.droppedDelta > 0 ? `+${diff.droppedDelta}` : diff.droppedDelta}`),
+        h(
+          "span",
+          { cls: `tpt-cc-badge${diff.tierChanged.changed ? " tpt-cc-badge-accent" : ""}` },
+          diff.tierChanged.changed ? `Tier: ${diff.tierChanged.before || "—"} → ${diff.tierChanged.after || "—"}` : `Tier: ${diff.tierChanged.after || "Unchanged"}`
+        ),
+        h(
+          "span",
+          { cls: `tpt-cc-badge${diff.modelChanged.changed ? " tpt-cc-badge-frontier" : ""}` },
+          diff.modelChanged.changed ? `Model: ${diff.modelChanged.before} → ${diff.modelChanged.after}` : `Model: ${diff.modelChanged.after}`
+        )
+      );
+      diffBox.appendChild(kRow);
+
+      if (diff.slotDeltas.length) {
+        const sRow = h("div", { cls: "tpt-cc-slot-delta-row" });
+        for (const sd of diff.slotDeltas) {
+          const sl = slotByNum.get(sd.slot);
+          const chip = h("span", { cls: "tpt-cc-slot-delta-chip" });
+          chip.appendChild(makeDotEl(sl?.hex || "#888888"));
+          const dTxt = sd.delta > 0 ? ` (+${sd.delta})` : sd.delta < 0 ? ` (${sd.delta})` : "";
+          chip.appendChild(h("span", {}, `S${sd.slot}: ${sd.before}→${sd.after}${dTxt}`));
+          sRow.appendChild(chip);
+        }
+        diffBox.appendChild(sRow);
+      }
+
+      if (diff.addedLenses.length || diff.removedLenses.length) {
+        const lRow = h("div", { cls: "tpt-cc-btn-row" });
+        for (const al of diff.addedLenses) lRow.appendChild(h("span", { cls: "tpt-cc-badge tpt-cc-badge-ok" }, `+ Lens: ${al}`));
+        for (const rl of diff.removedLenses) lRow.appendChild(h("span", { cls: "tpt-cc-badge tpt-cc-badge-warn" }, `− Lens: ${rl}`));
+        diffBox.appendChild(lRow);
+      }
+
+      const tGrid = h("div", { cls: "tpt-cc-diff-grid" });
+      const cA = h("div", { cls: "tpt-cc-diff-col" });
+      cA.append(h("div", { cls: "tpt-cc-field-label" }, `Thesis (${diff.fromVersion})`), h("div", { cls: "tpt-cc-run-thesis" }, diff.thesisDiff.before || "(None recorded)"));
+      const cB = h("div", { cls: "tpt-cc-diff-col" });
+      cB.append(h("div", { cls: "tpt-cc-field-label" }, `Thesis (${diff.toVersion})`), h("div", { cls: "tpt-cc-run-thesis" }, diff.thesisDiff.after || "(None recorded)"));
+      tGrid.append(cA, cB);
+      diffBox.appendChild(tGrid);
+      drawer.appendChild(diffBox);
+    }
+
+    container.appendChild(drawer);
   }
 
   function renderAssetsTable(host, allAssets) {
@@ -1979,7 +2702,18 @@ window.TaxonomyTriageCommandCenter = (function () {
         });
         const selRun = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Select in Zotero");
         selRun.addEventListener("click", () => api.selectZoteroAsset(run.assets[0].parentItemID || run.assets[0].itemID));
-        aRow.append(bunRun, selRun);
+        const histTarget = run.assets.find((a) => a.parentItemID || a.itemKind === "note") || run.assets[0];
+        const histRun = h(
+          "button",
+          {
+            type: "button",
+            cls: "tpt-cc-mini-btn",
+            title: "Open Run History Timeline, Side-by-Side Diff & Surgical Pass-2 Re-Synthesize",
+          },
+          histTarget && histTarget.runCount > 0 ? `🕰️ ${histTarget.latestRunVersion || `v${histTarget.runCount}`}` : "🕰️ History"
+        );
+        histRun.addEventListener("click", () => openRunHistoryDrawer(histTarget.parentItemID || histTarget.itemID, run.scopeName));
+        aRow.append(bunRun, selRun, histRun);
         aTd.appendChild(aRow);
         tr.appendChild(aTd);
         tbody.appendChild(tr);
@@ -2025,6 +2759,15 @@ window.TaxonomyTriageCommandCenter = (function () {
     if (isSubrow) tl.appendChild(h("span", { cls: "tpt-cc-sub-indent" }, "↳"));
     tl.appendChild(h("span", { cls: "tpt-cc-item-name" }, asset.title || asset.fileName));
     tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, asset.itemKind === "note" ? "note" : asset.ext || "file"));
+    if (asset.runCount > 0) {
+      tl.appendChild(
+        h(
+          "span",
+          { cls: `tpt-cc-badge${asset.latestRunTier === "frontier" ? " tpt-cc-badge-frontier" : " tpt-cc-badge-accent"}` },
+          `🕰️ ${asset.latestRunVersion || `v${asset.runCount}`} (${asset.runCount})`
+        )
+      );
+    }
     if (asset.isSuperseded) {
       tl.appendChild(h("span", { cls: "tpt-cc-badge tpt-cc-badge-warn", title: "Superseded by a newer output" }, "● Superseded"));
     }
@@ -2056,7 +2799,17 @@ window.TaxonomyTriageCommandCenter = (function () {
     selBtn.addEventListener("click", () => api.selectZoteroAsset(asset.itemID));
     const openBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent" }, "Open");
     openBtn.addEventListener("click", () => api.openZoteroAsset(asset.itemID));
-    aRow.append(selBtn, openBtn);
+    const histBtn = h(
+      "button",
+      {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        title: "Run History, Side-by-Side Diff & 1-Click Surgical Pass-2 Re-Synthesize",
+      },
+      "🕰️"
+    );
+    histBtn.addEventListener("click", () => openRunHistoryDrawer(asset.parentItemID || asset.itemID, asset.parentTitle || asset.title));
+    aRow.append(selBtn, openBtn, histBtn);
 
     if (asset.hasLocalFile) {
       const revBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Reveal File");

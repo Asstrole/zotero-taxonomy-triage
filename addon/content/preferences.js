@@ -35,6 +35,8 @@ window.TaxonomyTriagePrefs = {
       bindBtn("tpt-preview-chime", this.previewFocusChime);
       bindBtn("tpt-test-conn", this.testConnection);
       bindBtn("tpt-fetch-models", this.fetchModels);
+      bindBtn("tpt-frontier-fetch-models", this.fetchFrontierModels);
+      bindBtn("tpt-frontier-test", this.testFrontierConnection);
       bindBtn("tpt-export-codebook-md", this.exportPaletteCodebookMD);
       bindBtn("tpt-export-codebook-qdc", this.exportPaletteCodebookQDC);
       bindBtn("tpt-export-palette", this.exportPalette);
@@ -54,6 +56,22 @@ window.TaxonomyTriagePrefs = {
           setTimeout(() => this.syncProviderBlocks(), 20);
         });
       }
+
+      const fProvMenu = document.getElementById("tpt-frontier-provider");
+      if (fProvMenu && !fProvMenu._tptBound) {
+        fProvMenu._tptBound = true;
+        fProvMenu.addEventListener("command", () => {
+          setTimeout(() => this.syncFrontierControls(), 20);
+        });
+      }
+      const fEnCb = document.getElementById("tpt-frontier-enabled");
+      if (fEnCb && !fEnCb._tptBound) {
+        fEnCb._tptBound = true;
+        fEnCb.addEventListener("command", () => {
+          setTimeout(() => this.syncFrontierControls(), 20);
+        });
+      }
+      this.syncFrontierControls();
 
       const srcMenu = document.getElementById("tpt-palette-source");
       if (srcMenu && !srcMenu._tptBound) {
@@ -362,6 +380,70 @@ window.TaxonomyTriagePrefs = {
       this.setStatus("tpt-conn-status", "Connection succeeded.");
     } catch (e) {
       this.setStatus("tpt-conn-status", `Connection failed: ${e.message || e}`);
+    }
+  },
+
+  syncFrontierControls() {
+    const enabled = Boolean(Zotero.Prefs.get(this.PREF + "frontier.enabled", true));
+    const fProv = String(Zotero.Prefs.get(this.PREF + "frontier.provider", true) || "gemini").toLowerCase();
+    const fModel = String(Zotero.Prefs.get(this.PREF + "frontier.model", true) || "").trim();
+    const det = document.getElementById("tpt-frontier-details");
+    const sum = document.getElementById("tpt-frontier-summary");
+    const urlRow = document.getElementById("tpt-frontier-baseurl-row");
+    if (det && enabled && !det.open) det.open = true;
+    if (sum) {
+      sum.textContent =
+        enabled && fModel
+          ? `🧠 Frontier Reasoning Model (Dual-Tier Escalation) — ${fProv} · ${fModel}`
+          : "🧠 Frontier Reasoning Model (Dual-Tier Escalation — Optional)";
+    }
+    if (urlRow) urlRow.hidden = fProv !== "openai";
+  },
+
+  async fetchFrontierModels() {
+    this.setStatus("tpt-frontier-status", "Fetching Frontier models from endpoint…");
+    try {
+      const api = Zotero.TaxonomyTriage?.api;
+      if (!api?.listProviderModelsForTier) return;
+      const list = await api.listProviderModelsForTier("frontier");
+      if (!list.length) {
+        this.setStatus("tpt-frontier-status", "No compatible models returned by Frontier endpoint.");
+        return;
+      }
+      const labels = list.map((m) => (m.label && m.label !== m.id ? `${m.id} — ${m.label}` : m.id));
+      const picked = { value: 0 };
+      const ok = Services.prompt.select(
+        window,
+        "Select Frontier Reasoning Model",
+        `Found ${list.length} available model(s). Choose one for Frontier escalation:`,
+        labels,
+        picked
+      );
+      if (!ok) return;
+      const chosen = list[picked.value];
+      if (!chosen) return;
+      Zotero.Prefs.set(this.PREF + "frontier.model", chosen.id, true);
+      Zotero.Prefs.set(this.PREF + "frontier.enabled", true, true);
+      const inp = document.getElementById("tpt-frontier-model");
+      if (inp) inp.value = chosen.id;
+      this.syncFrontierControls();
+      this.setStatus("tpt-frontier-status", `Selected Frontier model: ${chosen.id}.`);
+    } catch (e) {
+      this.setStatus("tpt-frontier-status", `Fetch Frontier models failed: ${e.message || e}`);
+    }
+  },
+
+  async testFrontierConnection() {
+    this.setStatus("tpt-frontier-status", "Testing Frontier endpoint…");
+    try {
+      const cfg = await Zotero.TaxonomyTriage?.api?.testConnectionForTier?.("frontier");
+      if (cfg && cfg.fallbackUsed) {
+        this.setStatus("tpt-frontier-status", `Fallback active (${cfg.fallbackReason}) — verified Standard ${cfg.model}.`);
+      } else {
+        this.setStatus("tpt-frontier-status", `🧠 Frontier connection succeeded (${cfg.provider} · ${cfg.model}).`);
+      }
+    } catch (e) {
+      this.setStatus("tpt-frontier-status", `Frontier test failed: ${e.message || e}`);
     }
   },
 
