@@ -22,7 +22,10 @@
   const COL_SEP_ID = "tpt-col-sep";
   const COL_ANALYZE_ID = "tpt-col-analyze";
   const COL_OFFLINE_ID = "tpt-col-offline";
+  const COL_CC_ID = "tpt-col-open-command-center";
+  const COL_NLM_ID = "tpt-col-compile-notebooklm";
   const COL_CLEAR_ALL_ID = "tpt-col-clear-all";
+  const RADAR_STYLE_ID = "tpt-radar-pane-style";
   const SVG_BOARD_TAG = "#ai-visual-board";
   const PDF_BOOK_TAG = "#ai-visual-board-pdf";
   const ADVISOR_BRIEF_TAG = "#ai-advisor-brief-html";
@@ -32,12 +35,14 @@
 
   let alive = false;
   let prefPaneID = null;
+  let radarSectionID = null;
   let readerMenuHandler = null;
   let readerAnnMenuHandler = null;
   let readerToolbarHandler = null;
   const itemMenuListeners = [];
   const winKeyListeners = [];
   const ccChangeListeners = new Set();
+  const radarRefreshHandles = new Set();
   let lastCorpusSaturationItems = [];
   let commandCenterWin = null;
 
@@ -491,6 +496,11 @@
     for (const fn of [...ccChangeListeners]) {
       try {
         fn(reason);
+      } catch (_) {}
+    }
+    for (const refreshFn of [...radarRefreshHandles]) {
+      try {
+        refreshFn();
       } catch (_) {}
     }
   }
@@ -1995,15 +2005,22 @@
     return { path: fp.file.path, parsed };
   }
 
-  function openCommandCenterWindow({ parentWin = null, tab = "objectives" } = {}) {
+  function openCommandCenterWindow({
+    parentWin = null,
+    tab = "objectives",
+    contextCollection = null,
+    filterQuery = "",
+    notebooklmScopeKey = "",
+  } = {}) {
+    const tabOpts = { contextCollection, filterQuery, notebooklmScopeKey };
     try {
       const existing =
         (commandCenterWin && !isDead(commandCenterWin) ? commandCenterWin : null) ||
         Services.wm.getMostRecentWindow("tpt-command-center-window");
       if (existing && !isDead(existing)) {
         existing.focus();
-        if (tab && existing.TaxonomyTriageCommandCenter?.selectTab) {
-          existing.TaxonomyTriageCommandCenter.selectTab(tab);
+        if (existing.TaxonomyTriageCommandCenter?.selectTab) {
+          existing.TaxonomyTriageCommandCenter.selectTab(tab || "objectives", tabOpts);
         }
         commandCenterWin = existing;
         return existing;
@@ -2019,6 +2036,9 @@
       Services,
       Components,
       initialTab: tab,
+      initialContextCollection: contextCollection || null,
+      initialFilterQuery: String(filterQuery || ""),
+      initialNotebookLMScopeKey: String(notebooklmScopeKey || ""),
     };
     const features = "chrome,dialog=no,centerscreen,resizable,width=1220,height=800";
     const dlg = win.openDialog(
@@ -6439,6 +6459,7 @@
     llmOverride = null,
     synthesisOverride = null,
     skipTriagedDefault = true,
+    preArmedProfileIds = null,
   } = {}) {
     const win = Zotero.getMainWindow();
     const cfg = getLlmConfig();
@@ -6449,6 +6470,7 @@
       subtitle,
       targets,
       taxonomy,
+      preArmedProfileIds: Array.isArray(preArmedProfileIds) ? preArmedProfileIds.slice() : null,
       getPaletteSyncStatus: () => getPaletteSyncStatus(),
       onSyncPaletteFromNoteTaker: () => syncPaletteFromNoteTaker(),
       modeHint,
@@ -7256,6 +7278,9 @@
   function addMainMenus(win) {
     if (isDead(win) || !win.document) return;
     const doc = win.document;
+    try {
+      win.MozXULElement?.insertFTLIfNeeded?.("taxonomy-triage.ftl");
+    } catch (_) {}
 
     // Tools menu
     const toolsPopup = doc.getElementById("menu_ToolsPopup");
@@ -7582,6 +7607,8 @@
           let cSep = doc.getElementById(COL_SEP_ID);
           let cAnalyze = doc.getElementById(COL_ANALYZE_ID);
           let cOffline = doc.getElementById(COL_OFFLINE_ID);
+          let cCC = doc.getElementById(COL_CC_ID);
+          let cNlm = doc.getElementById(COL_NLM_ID);
           let cClearAll = doc.getElementById(COL_CLEAR_ALL_ID);
 
           if (!cSep) {
@@ -7589,6 +7616,34 @@
             cSep.id = COL_SEP_ID;
             cSep.className = MENU_CLASS;
             colMenu.appendChild(cSep);
+          }
+          if (!cCC) {
+            cCC = doc.createXULElement("menuitem");
+            cCC.id = COL_CC_ID;
+            cCC.className = MENU_CLASS;
+            cCC.setAttribute("label", "▶ Open Collection in Command Center");
+            cCC.addEventListener("command", () => {
+              const col = getActiveSelectedCollection(win.ZoteroPane);
+              if (!col) return;
+              openCommandCenterWindow({
+                parentWin: win,
+                tab: "objectives",
+                contextCollection: { id: col.id, key: col.key, name: col.name, libraryID: col.libraryID },
+              });
+            });
+            colMenu.appendChild(cCC);
+          }
+          if (!cNlm) {
+            cNlm = doc.createXULElement("menuitem");
+            cNlm.id = COL_NLM_ID;
+            cNlm.className = MENU_CLASS;
+            cNlm.setAttribute("label", "📓 Compile Collection NotebookLM Packet");
+            cNlm.addEventListener("command", () => {
+              const col = getActiveSelectedCollection(win.ZoteroPane);
+              if (!col) return;
+              compileCollectionNotebookLMPacket(col, win).catch(logError);
+            });
+            colMenu.appendChild(cNlm);
           }
           if (!cAnalyze) {
             cAnalyze = doc.createXULElement("menuitem");
@@ -7664,6 +7719,8 @@
             cClearAll.setAttribute("label", `🗑️ Clear MY pass (${CommandCenterCore.formatCoderTag(getCoderId())}) only in Collection…`);
           }
           cSep.hidden = !hasCol;
+          cCC.hidden = !hasCol;
+          cNlm.hidden = !hasCol;
           cAnalyze.hidden = !hasCol;
           cOffline.hidden = !hasCol;
           cClearAll.hidden = !hasCol;
@@ -7702,6 +7759,657 @@
         delete krec.win._tptEpochKeyBound;
       } catch (_) {}
     }
+  }
+
+  // ── Pillar 5 (v1.18.0): Zotero 7 Item Pane Taxonomy Radar & Targeted Batch ─
+
+  function ensureRadarPaneStyle(doc) {
+    if (!doc || doc.getElementById(RADAR_STYLE_ID)) return;
+    const style = doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
+    style.id = RADAR_STYLE_ID;
+    style.textContent = [
+      ".tpt-zradar-root { display:flex; flex-direction:column; gap:7px; padding:6px 4px 8px; font-size:11.5px; color:inherit; }",
+      ".tpt-zradar-pills { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }",
+      ".tpt-zradar-badge { display:inline-flex; align-items:center; gap:3px; padding:1px 6px; border-radius:999px; font-size:10.5px; font-weight:600; border:1px solid rgba(148,163,184,0.34); background:rgba(148,163,184,0.12); }",
+      ".tpt-zradar-badge.is-rose { border-color:rgba(251,113,133,0.48); background:rgba(251,113,133,0.16); color:#e11d48; }",
+      ".tpt-zradar-badge.is-amber { border-color:rgba(251,191,36,0.48); background:rgba(251,191,36,0.16); color:#b45309; }",
+      ".tpt-zradar-badge.is-emerald { border-color:rgba(52,211,153,0.48); background:rgba(52,211,153,0.16); color:#047857; }",
+      ".tpt-zradar-badge.is-violet { border-color:rgba(167,139,250,0.48); background:rgba(167,139,250,0.16); color:#6d28d9; }",
+      ".tpt-zradar-badge.is-warn { border-color:rgba(245,158,11,0.55); background:rgba(245,158,11,0.16); color:#b45309; }",
+      ".tpt-zradar-ribbon { display:flex; width:100%; height:9px; border-radius:5px; overflow:hidden; border:1px solid rgba(148,163,184,0.3); }",
+      ".tpt-zradar-seg { min-width:3px; height:100%; }",
+      ".tpt-zradar-obj { display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:999px; font-size:10.5px; font-weight:600; border:1px solid rgba(148,163,184,0.34); background:transparent; color:inherit; cursor:pointer; }",
+      ".tpt-zradar-obj:hover { border-color:#38bdf8; }",
+      ".tpt-zradar-svg { display:flex; justify-content:center; align-items:center; }",
+      ".tpt-zradar-svg svg { max-width:100%; height:auto; display:block; }",
+      ".tpt-zradar-svg .tpt-ego-node { cursor:pointer; }",
+      ".tpt-zradar-micro { padding:6px 8px; border-radius:6px; border:1px solid rgba(148,163,184,0.28); border-left:3px solid #38bdf8; background:rgba(148,163,184,0.08); display:flex; flex-direction:column; gap:4px; }",
+      ".tpt-zradar-mhead { display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:11px; font-weight:700; }",
+      ".tpt-zradar-mquote { font-size:10.8px; line-height:1.38; opacity:0.92; }",
+      ".tpt-zradar-acts { display:flex; flex-wrap:wrap; gap:5px; margin-top:2px; }",
+      ".tpt-zradar-btn { padding:3px 7px; border-radius:6px; border:1px solid rgba(148,163,184,0.38); background:rgba(148,163,184,0.1); color:inherit; font-size:11px; font-weight:600; cursor:pointer; }",
+      ".tpt-zradar-btn:hover:not(:disabled) { border-color:#38bdf8; }",
+      ".tpt-zradar-btn:disabled { opacity:0.52; cursor:not-allowed; }",
+      ".tpt-zradar-muted { font-size:11px; opacity:0.78; line-height:1.4; }",
+      "@media (prefers-color-scheme: dark) { .tpt-zradar-badge.is-rose { color:#fb7185; } .tpt-zradar-badge.is-amber { color:#fbbf24; } .tpt-zradar-badge.is-emerald { color:#34d399; } .tpt-zradar-badge.is-violet { color:#a78bfa; } .tpt-zradar-badge.is-warn { color:#fbbf24; } }",
+    ].join("\n");
+    const head = doc.head || doc.documentElement;
+    if (head) head.appendChild(style);
+  }
+
+  function removeRadarPaneStyles() {
+    try {
+      for (const win of Zotero.getMainWindows()) {
+        if (isDead(win) || !win.document) continue;
+        const el = win.document.getElementById(RADAR_STYLE_ID);
+        if (el) el.remove();
+      }
+    } catch (_) {}
+  }
+
+  function resolveRadarParentItemSync(item) {
+    if (!item) return null;
+    try {
+      if (item.isAttachment?.() && item.parentID) {
+        const parent = Zotero.Items.get(item.parentID);
+        if (parent && !parent.deleted) return parent;
+      }
+    } catch (_) {}
+    return item;
+  }
+
+  async function resolveRadarPdfAttachment(item) {
+    if (!item) return null;
+    try {
+      if (item.isAttachment?.() && item.isPDFAttachment?.()) return item;
+      const attIDs = typeof item.getAttachments === "function" ? item.getAttachments() || [] : [];
+      for (const id of attIDs) {
+        const att = await Zotero.Items.getAsync(id);
+        if (att && !att.deleted && att.isPDFAttachment?.()) return att;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function buildItemRadarSnapshot(rawItem) {
+    const parent = resolveRadarParentItemSync(rawItem);
+    if (!parent || parent.deleted) return CommandCenterCore.computePaperRadarSnapshot(null);
+
+    const activeTax = resolveTaxonomy();
+    const hexToSlot = new Map();
+    for (const s of CommandCenterCore.normalizePaletteSlots(activeTax.slots)) {
+      hexToSlot.set(String(s.hex || "").toLowerCase(), String(s.num));
+    }
+
+    const title = String(parent.getField?.("title") || parent.key || "Untitled Item").trim();
+    const citekey = extractParentCitekey(parent);
+    const parentTags = (parent.getTags?.() || []).map((t) => String(t.tag || ""));
+    const slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
+    const highlights = [];
+    let runHistory = [];
+    let summaryNote = null;
+    let summaryPlain = "";
+    const noteTags = [];
+
+    try {
+      const noteIDs = typeof parent.getNotes === "function" ? parent.getNotes() || [] : [];
+      for (const nid of noteIDs) {
+        const n = await Zotero.Items.getAsync(nid);
+        if (!n || n.deleted) continue;
+        const nTags = (n.getTags?.() || []).map((t) => String(t.tag || ""));
+        const html = n.getNote?.() || "";
+        const isSummary = nTags.some((t) => /^#?ai-summary$/i.test(t)) || html.includes("TPT_RUN_LEDGER_V1");
+        if (!isSummary) continue;
+        summaryNote = n;
+        noteTags.push(...nTags);
+        summaryPlain = stripHtmlToPlain(html).slice(0, 6000);
+        const ledger = CommandCenterCore.parseRunLedgerBlock(html);
+        if (Array.isArray(ledger)) {
+          runHistory = ledger;
+        } else if (ledger && Array.isArray(ledger.runs)) {
+          runHistory = ledger.runs;
+        }
+        const bqRe = /<blockquote[^>]*border-left[^"']*?(#[0-9a-f]{6})[^>]*>([\s\S]*?)<\/blockquote>/gi;
+        let bm;
+        while ((bm = bqRe.exec(html)) !== null) {
+          const sn = hexToSlot.get(bm[1].toLowerCase());
+          if (sn) {
+            slotCounts[sn] += 1;
+            if (highlights.length < 35) {
+              const inner = stripHtmlToPlain(bm[2] || "").replace(/\s+/g, " ").trim();
+              const qm = /[“"]([^”"]{10,360})[”"]/.exec(inner);
+              const pgM = /\bpp?\.?\s*([0-9ivxlcdm\-–]+)\b/i.exec(inner);
+              highlights.push({
+                slot: sn,
+                pageLabel: pgM ? pgM[1] : "",
+                text: qm ? qm[1].trim() : inner.slice(0, 220),
+              });
+            }
+          }
+        }
+        break;
+      }
+    } catch (_) {}
+
+    // If summary note didn't yield slot counts, scan PDF annotations cleanly
+    const slotSumBeforeAnn = Object.values(slotCounts).reduce((a, b) => a + b, 0);
+    if (slotSumBeforeAnn === 0) {
+      try {
+        const pdfAtt = await resolveRadarPdfAttachment(rawItem);
+        if (pdfAtt && typeof pdfAtt.getAnnotations === "function") {
+          const anns = pdfAtt.getAnnotations() || [];
+          for (const ann of anns.slice(0, 120)) {
+            if (!ann || ann.deleted) continue;
+            const col = String(ann.annotationColor || "").toLowerCase();
+            const sn = hexToSlot.get(col);
+            if (!sn) continue;
+            slotCounts[sn] += 1;
+            if (highlights.length < 35 && ann.annotationText) {
+              highlights.push({
+                slot: sn,
+                pageLabel: String(ann.annotationPageLabel || ""),
+                text: String(ann.annotationText || "").trim(),
+              });
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    const allTags = [...new Set([...parentTags, ...noteTags])];
+    const readingTier = allTags.some((t) => /triage-tier-1/i.test(t))
+      ? "tier1"
+      : allTags.some((t) => /triage-tier-2/i.test(t))
+      ? "tier2"
+      : allTags.some((t) => /triage-tier-3/i.test(t))
+      ? "tier3"
+      : "";
+
+    let constellationEdges = [];
+    try {
+      const reg = Zotero.ResearcherSuiteRegistry;
+      if (reg && typeof reg.getEgoNeighbors === "function") {
+        const res = reg.getEgoNeighbors({
+          itemKey: parent.key,
+          zoteroItemKey: parent.key,
+          citekey,
+          title,
+        });
+        if (Array.isArray(res)) constellationEdges = res;
+      }
+    } catch (_) {}
+
+    const activeDoc = {
+      id: String(parent.id),
+      key: parent.key,
+      itemKey: parent.key,
+      zoteroItemKey: parent.key,
+      title,
+      citekey,
+      fileKind: "zotero",
+      readingTier,
+      slotCounts,
+      highlights,
+      tags: allTags,
+      text: summaryPlain,
+      runHistory,
+      isTriaged: Boolean(
+        summaryNote || readingTier || runHistory.length > 0 || Object.values(slotCounts).some((n) => n > 0)
+      ),
+    };
+
+    const snap = CommandCenterCore.computePaperRadarSnapshot(activeDoc, {
+      corpusItems: Array.isArray(lastCorpusSaturationItems) ? lastCorpusSaturationItems : [],
+      constellationEdges,
+      activeObjectives: getResearchProfiles(),
+      taxonomy: activeTax,
+      runHistory,
+      maxNeighbors: 5,
+    });
+    snap._summaryNoteID = summaryNote ? summaryNote.id : null;
+    snap._parentItemID = parent.id;
+    snap._libraryID = parent.libraryID;
+    return snap;
+  }
+
+  function renderZoteroRadarDom({ doc, body, item, snap, selectedIdx = 0 }) {
+    const NS = "http://www.w3.org/1999/xhtml";
+    const mk = (tag, cls = "", txt = null) => {
+      const n = doc.createElementNS(NS, tag);
+      if (cls) n.className = cls;
+      if (txt !== null && txt !== undefined) n.textContent = String(txt);
+      return n;
+    };
+    while (body.firstChild) body.removeChild(body.firstChild);
+
+    const root = mk("div", "tpt-zradar-root");
+    const parent = resolveRadarParentItemSync(item) || item;
+    const caps = inspectZoteroLibraryCapabilities(parent?.libraryID || getSelectedLibraryID());
+    const canWrite = Boolean(caps && caps.canWriteNotes);
+    const win = doc.defaultView || Zotero.getMainWindow();
+
+    if (!snap || !snap.isTriaged) {
+      const pills = mk("div", "tpt-zradar-pills");
+      pills.appendChild(mk("span", "tpt-zradar-badge", "Untriaged"));
+      if (caps && caps.isGroup && !canWrite) {
+        pills.appendChild(mk("span", "tpt-zradar-badge is-warn", "🔒 Read-Only Group"));
+      }
+      root.appendChild(pills);
+      root.appendChild(
+        mk(
+          "div",
+          "tpt-zradar-muted",
+          canWrite
+            ? "No Taxonomy Triage passes detected on this item yet."
+            : caps.readOnlyTooltip || "Read-only Group Library — triage writes disabled cleanly."
+        )
+      );
+      const acts = mk("div", "tpt-zradar-acts");
+      const btnTriage = mk("button", "tpt-zradar-btn", "▶ Triage");
+      btnTriage.type = "button";
+      btnTriage.disabled = !canWrite;
+      if (!canWrite && caps?.readOnlyTooltip) btnTriage.title = caps.readOnlyTooltip;
+      btnTriage.addEventListener("click", async () => {
+        const att = await resolveRadarPdfAttachment(item);
+        if (!att) {
+          Services.prompt.alert(win, "Taxonomy PDF Triage", "No PDF attachment found on this item.");
+          return;
+        }
+        openSinglePdfWorkspace(att).catch(logError);
+      });
+      acts.appendChild(btnTriage);
+
+      const btnCc = mk("button", "tpt-zradar-btn", "🎛️ Command Center");
+      btnCc.type = "button";
+      btnCc.addEventListener("click", () => openCommandCenterWindow({ parentWin: win, tab: "objectives" }));
+      acts.appendChild(btnCc);
+      root.appendChild(acts);
+      body.appendChild(root);
+      return;
+    }
+
+    // Header pills: PRISMA tier + Run count + Quotes + Group RO badge
+    const pills = mk("div", "tpt-zradar-pills");
+    if (snap.readingTier) {
+      const tc = snap.tierKey === "tier1" ? "is-rose" : snap.tierKey === "tier2" ? "is-amber" : "is-emerald";
+      pills.appendChild(mk("span", `tpt-zradar-badge ${tc}`, snap.readingTier));
+    }
+    const runTxt =
+      snap.runCount > 1
+        ? `${snap.latestRunVersion || `v${snap.runCount}`} · ${snap.runCount} runs`
+        : snap.latestRunBadge || "v1";
+    pills.appendChild(mk("span", "tpt-zradar-badge is-violet", runTxt));
+    pills.appendChild(mk("span", "tpt-zradar-badge", `${snap.verifiedCount} quotes`));
+    if (caps && caps.isGroup && !canWrite) {
+      pills.appendChild(mk("span", "tpt-zradar-badge is-warn", "🔒 Read-Only"));
+    }
+    root.appendChild(pills);
+
+    // 9-Color Highlight Bar
+    if (snap.slotTotal > 0) {
+      const rib = mk("div", "tpt-zradar-ribbon");
+      for (const sb of snap.slotBreakdown) {
+        if (!sb.count) continue;
+        const seg = mk("div", "tpt-zradar-seg");
+        seg.style.width = `${Math.max(3, sb.pct)}%`;
+        seg.style.backgroundColor = sb.hex;
+        seg.title = `Slot ${sb.num} · ${sb.name}: ${sb.count} (${sb.pct}%)`;
+        rib.appendChild(seg);
+      }
+      root.appendChild(rib);
+    }
+
+    // Objective Alignment Chips
+    if (snap.objectiveAlignments.length > 0) {
+      const objRow = mk("div", "tpt-zradar-pills");
+      for (const oa of snap.objectiveAlignments.slice(0, 4)) {
+        const chip = mk("button", "tpt-zradar-obj");
+        chip.type = "button";
+        const dot = mk("span", "", "●");
+        dot.style.color = oa.color || "#FFD400";
+        chip.appendChild(dot);
+        chip.appendChild(doc.createTextNode(`${oa.name} (${oa.scorePct}%)`));
+        chip.title = oa.matchedLenses.length
+          ? `Matched lenses: ${oa.matchedLenses.join(", ")}`
+          : `Objective alignment ${oa.scorePct}%`;
+        chip.addEventListener("click", () => {
+          openCommandCenterWindow({ parentWin: win, tab: "objectives", filterQuery: oa.name });
+        });
+        objRow.appendChild(chip);
+      }
+      root.appendChild(objRow);
+    }
+
+    // Interactive Mini Ego-Constellation SVG (DOMParser import — safe XHTML/SVG, zero unsafe markup)
+    const isDark = Boolean(
+      doc.documentElement?.getAttribute("data-color-scheme") === "dark" ||
+        win?.matchMedia?.("(prefers-color-scheme: dark)")?.matches
+    );
+    const svgWrap = mk("div", "tpt-zradar-svg");
+    const microHost = mk("div");
+
+    let curSel = Math.max(0, Math.min(Math.max(0, snap.egoNeighbors.length - 1), selectedIdx));
+    const paintEgo = () => {
+      while (svgWrap.firstChild) svgWrap.removeChild(svgWrap.firstChild);
+      while (microHost.firstChild) microHost.removeChild(microHost.firstChild);
+      const svgRes = CommandCenterCore.renderMiniEgoConstellationSVG(snap, {
+        width: 268,
+        height: 174,
+        selectedIndex: curSel,
+        theme: isDark ? "dark" : "light",
+      });
+      try {
+        const parsed = new DOMParser().parseFromString(svgRes.svg, "image/svg+xml");
+        const svgEl = parsed && parsed.documentElement;
+        if (svgEl && svgEl.nodeName && svgEl.nodeName.toLowerCase() === "svg") {
+          const imported = doc.importNode(svgEl, true);
+          imported.addEventListener("click", (ev) => {
+            const hit = ev.target && typeof ev.target.closest === "function"
+              ? ev.target.closest("[data-neighbor-index]")
+              : null;
+            if (!hit) return;
+            const idx = Number(hit.getAttribute("data-neighbor-index"));
+            if (Number.isFinite(idx) && idx >= 0 && idx < snap.egoNeighbors.length && idx !== curSel) {
+              curSel = idx;
+              paintEgo();
+            }
+          });
+          svgWrap.appendChild(imported);
+        }
+      } catch (_) {}
+
+      const nb = snap.egoNeighbors[curSel];
+      if (nb) {
+        const micro = mk("div", "tpt-zradar-micro");
+        micro.style.borderLeftColor = nb.color || "#38BDF8";
+        const mh = mk("div", "tpt-zradar-mhead");
+        mh.appendChild(mk("span", "", nb.edgeType || "Neighbor"));
+        const nk = mk("span", "", nb.label || nb.citekey || nb.title);
+        nk.style.color = nb.color || "#38BDF8";
+        mh.appendChild(nk);
+        micro.appendChild(mh);
+        if (nb.quoteActive) {
+          const qa = mk("div", "tpt-zradar-mquote");
+          const st = mk("strong", "", "Active: ");
+          qa.appendChild(st);
+          qa.appendChild(doc.createTextNode(nb.quoteActive));
+          micro.appendChild(qa);
+        }
+        if (nb.quoteNeighbor) {
+          const qb = mk("div", "tpt-zradar-mquote");
+          const st = mk("strong", "", "Neighbor: ");
+          qb.appendChild(st);
+          qb.appendChild(doc.createTextNode(nb.quoteNeighbor));
+          micro.appendChild(qb);
+        }
+        if (nb.itemKey) {
+          const nbActs = mk("div", "tpt-zradar-acts");
+          const jumpBtn = mk("button", "tpt-zradar-btn", "↗ Select Neighbor");
+          jumpBtn.type = "button";
+          jumpBtn.addEventListener("click", async () => {
+            try {
+              const target = await Zotero.Items.getByLibraryAndKeyAsync(parent.libraryID, nb.itemKey);
+              if (target && win?.ZoteroPane?.selectItem) {
+                await win.ZoteroPane.selectItem(target.id);
+              }
+            } catch (e) {
+              logError(e);
+            }
+          });
+          nbActs.appendChild(jumpBtn);
+          micro.appendChild(nbActs);
+        }
+        microHost.appendChild(micro);
+      }
+    };
+    paintEgo();
+    root.appendChild(svgWrap);
+    root.appendChild(microHost);
+
+    // 1-Click Suite Action Strip
+    const acts = mk("div", "tpt-zradar-acts");
+    const btnResynth = mk("button", "tpt-zradar-btn", "🔄 Re-Synth");
+    btnResynth.type = "button";
+    btnResynth.disabled = !canWrite;
+    if (!canWrite && caps?.readOnlyTooltip) btnResynth.title = caps.readOnlyTooltip;
+    btnResynth.addEventListener("click", async () => {
+      try {
+        const att = await resolveRadarPdfAttachment(item);
+        if (!att) {
+          Services.prompt.alert(win, "Surgical Pass-2 Re-Synthesis", "No PDF attachment found for this item.");
+          return;
+        }
+        await runSurgicalPass2ResynthesisForItem(att, { parentWin: win });
+      } catch (e) {
+        logError(e);
+      }
+    });
+    acts.appendChild(btnResynth);
+
+    const btnCon = mk("button", "tpt-zradar-btn", "🌌 Constellation");
+    btnCon.type = "button";
+    btnCon.addEventListener("click", () => {
+      const reg = Zotero.ResearcherSuiteRegistry;
+      const query = { itemKey: parent.key, citekey: snap.citekey, title: snap.title };
+      if (reg && typeof reg.focusPaper === "function" && reg.focusPaper(query, { parentWin: win })) {
+        return;
+      }
+      if (Zotero.TaxonomyConstellation?.api?.openConstellationWindow) {
+        Zotero.TaxonomyConstellation.api.openConstellationWindow({
+          scope: { kind: "items", items: [parent], label: snap.title },
+          parentWin: win,
+        });
+        return;
+      }
+      Services.prompt.alert(
+        win,
+        "Taxonomy Constellation",
+        "Install Zotero Taxonomy Constellation (v1.0+) to explore cross-corpus bridges & dialectical clashes."
+      );
+    });
+    acts.appendChild(btnCon);
+
+    const btnCc = mk("button", "tpt-zradar-btn", "🎛️ Command Center");
+    btnCc.type = "button";
+    btnCc.addEventListener("click", () => openCommandCenterWindow({ parentWin: win, tab: "objectives" }));
+    acts.appendChild(btnCc);
+
+    root.appendChild(acts);
+    body.appendChild(root);
+  }
+
+  function registerItemPaneRadarSection() {
+    if (radarSectionID || !Zotero.ItemPaneManager?.registerSection) return radarSectionID;
+    try {
+      for (const win of Zotero.getMainWindows()) {
+        if (!isDead(win)) {
+          try {
+            win.MozXULElement?.insertFTLIfNeeded?.("taxonomy-triage.ftl");
+          } catch (_) {}
+        }
+      }
+      const handleByBody = new WeakMap();
+      radarSectionID = Zotero.ItemPaneManager.registerSection({
+        paneID: "taxonomy-research-radar",
+        pluginID: addonID,
+        header: {
+          l10nID: "taxonomy-triage-radar-header",
+          icon: "chrome://taxonomy-triage/content/icons/radar.svg",
+        },
+        sidenav: {
+          l10nID: "taxonomy-triage-radar-sidenav",
+          icon: "chrome://taxonomy-triage/content/icons/radar.svg",
+        },
+        onInit: ({ doc, body, refresh }) => {
+          ensureRadarPaneStyle(doc);
+          if (typeof refresh === "function") {
+            radarRefreshHandles.add(refresh);
+            handleByBody.set(body, refresh);
+          }
+        },
+        onDestroy: ({ body }) => {
+          const ref = handleByBody.get(body);
+          if (ref) {
+            radarRefreshHandles.delete(ref);
+            handleByBody.delete(body);
+          }
+        },
+        onItemChange: ({ item, setEnabled, setSectionSummary }) => {
+          const eligible = Boolean(
+            item && !item.deleted && (item.isRegularItem?.() || (item.isAttachment?.() && item.isPDFAttachment?.()))
+          );
+          if (typeof setEnabled === "function") setEnabled(eligible);
+          if (eligible && typeof setSectionSummary === "function") {
+            const parent = resolveRadarParentItemSync(item) || item;
+            const tags = (parent.getTags?.() || []).map((t) => String(t.tag || ""));
+            const tier = tags.some((t) => /triage-tier-1/i.test(t))
+              ? "Tier 1"
+              : tags.some((t) => /triage-tier-2/i.test(t))
+              ? "Tier 2"
+              : tags.some((t) => /triage-tier-3/i.test(t))
+              ? "Tier 3"
+              : "";
+            setSectionSummary(tier);
+          }
+        },
+        onRender: ({ doc, body, item }) => {
+          ensureRadarPaneStyle(doc);
+          if (!item || item.deleted) return;
+          // Immediate lightweight placeholder before async hydration completes
+          while (body.firstChild) body.removeChild(body.firstChild);
+          const p = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+          p.className = "tpt-zradar-muted";
+          p.textContent = "Inspecting Taxonomy Radar…";
+          body.appendChild(p);
+        },
+        onAsyncRender: async ({ doc, body, item, setSectionSummary }) => {
+          if (!alive || !item || item.deleted) return;
+          ensureRadarPaneStyle(doc);
+          try {
+            const snap = await buildItemRadarSnapshot(item);
+            if (!alive) return;
+            if (typeof setSectionSummary === "function") {
+              setSectionSummary(
+                snap.isTriaged
+                  ? `${snap.latestRunVersion || "v1"} · ${snap.verifiedCount}q`
+                  : ""
+              );
+            }
+            renderZoteroRadarDom({ doc, body, item, snap, selectedIdx: 0 });
+          } catch (e) {
+            logError(e);
+          }
+        },
+      });
+    } catch (e) {
+      logError(e);
+    }
+    return radarSectionID;
+  }
+
+  function unregisterItemPaneRadarSection() {
+    radarRefreshHandles.clear();
+    if (radarSectionID && Zotero.ItemPaneManager?.unregisterSection) {
+      try {
+        Zotero.ItemPaneManager.unregisterSection(radarSectionID);
+      } catch (e) {
+        logError(e);
+      }
+      radarSectionID = null;
+    }
+    removeRadarPaneStyles();
+  }
+
+  async function compileCollectionNotebookLMPacket(col, parentWin = null) {
+    if (!col) return null;
+    const win = parentWin || Zotero.getMainWindow();
+    const libID = col.libraryID || getSelectedLibraryID();
+    await scanLibraryCorpusForSaturation(libID);
+    const scopeKey = `col:${col.id}`;
+    const resolved = resolveZoteroNotebookLMScopeSync(scopeKey, libID);
+    if (resolved && Array.isArray(resolved.items) && resolved.items.length > 0) {
+      const ledger = getActiveNotebookLMLedger();
+      const compiled = CommandCenterCore.compileNotebookLMStudioPacket(resolved.items, resolveTaxonomy(), {
+        scopeName: col.name || "Zotero Collection",
+        ledger,
+        mode: "full",
+        dateISO: new Date().toISOString().slice(0, 10),
+      });
+      await exportNotebookLMPacketViaPicker(compiled, win);
+    }
+    openCommandCenterWindow({
+      parentWin: win,
+      tab: "notebooklm",
+      notebooklmScopeKey: scopeKey,
+    });
+    return scopeKey;
+  }
+
+  async function launchTargetedBatchForObjective(prof = null, { collectionID = null, parentWin = null } = {}) {
+    const win = parentWin || Zotero.getMainWindow();
+    const libID = getSelectedLibraryID();
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    if (!caps.canWriteNotes) {
+      Services.prompt.alert(
+        win,
+        "Read-Only Zotero Group",
+        caps.readOnlyTooltip || "This Zotero library is read-only. Switch to an editable library or collection."
+      );
+      return null;
+    }
+
+    let col = null;
+    if (collectionID) {
+      try {
+        col = Zotero.Collections.get(collectionID) || null;
+      } catch (_) {}
+    }
+    if (!col && prof && prof.linkedCollection) {
+      const want = String(prof.linkedCollection).trim().toLowerCase();
+      try {
+        const allCols = Zotero.Collections.getByLibrary(libID, true) || [];
+        col =
+          allCols.find(
+            (c) => c && (String(c.key || "").toLowerCase() === want || String(c.name || "").toLowerCase() === want)
+          ) || null;
+      } catch (_) {}
+    }
+    if (!col) {
+      col = getActiveSelectedCollection(win?.ZoteroPane);
+    }
+
+    let targets = [];
+    let scopeLabel = caps.libraryName || "Zotero Library";
+    if (col) {
+      const res = await getCollectionPDFs(col);
+      targets = res.targets || [];
+      scopeLabel = res.collectionName || col.name || scopeLabel;
+    }
+    if (!targets.length) {
+      // Fall back to selected items in ZoteroPane
+      const sel = win?.ZoteroPane?.getSelectedItems?.() || [];
+      for (const it of sel) {
+        const att = await resolveRadarPdfAttachment(it);
+        if (att) targets.push(att);
+      }
+      if (targets.length) scopeLabel = `Selected (${targets.length})`;
+    }
+    if (!targets.length) {
+      Services.prompt.alert(
+        win,
+        "Targeted Batch Queue",
+        `Select a Zotero collection or items containing PDFs (or set a Linked Collection on “${prof ? prof.name : "this Objective"}”).`
+      );
+      return null;
+    }
+
+    const prefix = prof ? `🎯 ${prof.name}` : "🧠 Targeted Batch";
+    return openBatchDialog({
+      title: `${prefix} — ${scopeLabel} (${targets.length} PDF${targets.length === 1 ? "" : "s"})`,
+      targets,
+      modeHint: "highlights+summary",
+      preArmedProfileIds: prof && prof.id ? [prof.id] : null,
+    });
   }
 
   function registerReaderMenu() {
@@ -8045,6 +8753,10 @@
       runZoteroHandymanSweep,
       backfillZoteroSummaryLedgers,
       repairBrokenZoteroNoteUris,
+      getRadarSectionId: () => radarSectionID,
+      buildItemRadarSnapshot,
+      compileCollectionNotebookLMPacket,
+      launchTargetedBatchForObjective,
       _lastCorpusItems: lastCorpusSaturationItems,
     },
     hooks: {
@@ -8054,6 +8766,7 @@
         registerReaderMenu();
         await registerPrefPane();
         for (const win of Zotero.getMainWindows()) addMainMenus(win);
+        registerItemPaneRadarSection();
         log(`v${addonVersion} started`);
       },
       async onMainWindowLoad(win) {
@@ -8064,6 +8777,7 @@
       },
       async onShutdown() {
         alive = false;
+        unregisterItemPaneRadarSection();
         unregisterFromSuiteRegistry();
         try {
           if (commandCenterWin && !isDead(commandCenterWin)) commandCenterWin.close();

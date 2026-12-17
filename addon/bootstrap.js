@@ -13,6 +13,7 @@ async function startup({ id, version, rootURI }, reason) {
   const manifestURI = Services.io.newURI(rootURI + "manifest.json");
   chromeHandle = aomStartup.registerChrome(manifestURI, [
     ["content", "taxonomy-triage", rootURI + "content/"],
+    ["locale", "taxonomy-triage", "en-US", rootURI + "locale/en-US/"],
   ]);
 
   const coreCtx = { module: { exports: {} } };

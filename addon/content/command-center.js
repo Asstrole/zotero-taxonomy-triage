@@ -9,7 +9,8 @@ window.TaxonomyTriageCommandCenter = (function () {
   let api = null;
   let TriageCore = null;
   let CommandCenterCore = null;
-  let activeTab = "objectives"; // "objectives" | "packs" | "palettes" | "share" | "cockpit" | "assets"
+  let activeTab = "objectives"; // "objectives" | "packs" | "palettes" | "share" | "cockpit" | "assets" | "notebooklm"
+  let contextCollection = null;
   let searchQuery = "";
   let objFilter = "all"; // "all" | "batch" | "constellation" | "drifted" | "archived"
   let packFilter = "all"; // "all" | "saved" | "builtin" | "notes"
@@ -473,6 +474,32 @@ window.TaxonomyTriageCommandCenter = (function () {
   // ── TAB 1: RESEARCH OBJECTIVES ─────────────────────────────────────────────
 
   function renderObjectivesTab(container, profiles) {
+    if (contextCollection && contextCollection.name) {
+      const ctxBar = h("div", { cls: "tpt-cc-folder-banner" });
+      const info = h("div", { cls: "tpt-cc-folder-banner-info" });
+      info.appendChild(h("strong", {}, `📁 Target Collection: ${contextCollection.name}`));
+      info.appendChild(
+        h("span", { cls: "tpt-cc-muted" }, " — Click “▶ Queue Targeted Batch” on any Objective below or launch all armed Objectives on this collection.")
+      );
+      ctxBar.appendChild(info);
+      const btns = h("div", { cls: "tpt-cc-btn-row" });
+      const launchBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-queue-btn" }, "▶ Launch Batch on Collection");
+      launchBtn.addEventListener("click", () => {
+        if (typeof api.launchTargetedBatchForObjective === "function") {
+          api.launchTargetedBatchForObjective(null, { collectionID: contextCollection.id, parentWin: window });
+        }
+      });
+      btns.appendChild(launchBtn);
+      const clrBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: "Clear collection scope" }, "✕");
+      clrBtn.addEventListener("click", () => {
+        contextCollection = null;
+        render();
+      });
+      btns.appendChild(clrBtn);
+      ctxBar.appendChild(btns);
+      container.appendChild(ctxBar);
+    }
+
     const bar = h("div", { cls: "tpt-cc-filter-bar" });
     const search = h("input", {
       type: "search",
@@ -690,6 +717,25 @@ window.TaxonomyTriageCommandCenter = (function () {
       const actTd = h("td", { cls: "tpt-cc-actions-cell" });
       const actRow = h("div", { cls: "tpt-cc-btn-row" });
 
+      if (!prof.archived && typeof api.launchTargetedBatchForObjective === "function") {
+        const qBtn = h(
+          "button",
+          {
+            type: "button",
+            cls: "tpt-cc-mini-btn tpt-cc-queue-btn",
+            title: `Launch Zotero Batch Triage pre-armed strictly with “${prof.name}” targeting ${contextCollection?.name || prof.linkedCollection || "selected collection"}`,
+          },
+          "▶ Queue Targeted Batch"
+        );
+        qBtn.addEventListener("click", () => {
+          api.launchTargetedBatchForObjective(prof, {
+            collectionID: contextCollection ? contextCollection.id : null,
+            parentWin: window,
+          });
+        });
+        actRow.appendChild(qBtn);
+      }
+
       const bBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Broadcast →");
       bBtn.addEventListener("click", () => {
         const res = api.broadcastPaletteToSuite(api.resolveTaxonomy().slots);
@@ -791,6 +837,19 @@ window.TaxonomyTriageCommandCenter = (function () {
     tagFg.appendChild(tagRow);
     grid.appendChild(tagFg);
     body.appendChild(grid);
+
+    // Linked Zotero Collection (Optional — for ▶ Queue Targeted Batch)
+    const colFg = h("div", { cls: "tpt-cc-field-group" });
+    colFg.appendChild(h("div", { cls: "tpt-cc-field-label" }, "Linked Zotero Collection Name or Key (Optional)"));
+    const colIn = h("input", {
+      type: "text",
+      cls: "tpt-cc-input",
+      placeholder: "e.g., Urban Climate Governance",
+    });
+    colIn.value = draft.linkedCollection || "";
+    colIn.addEventListener("input", () => { draft.linkedCollection = colIn.value.trim(); });
+    colFg.appendChild(colIn);
+    body.appendChild(colFg);
 
     // Objective prose
     const objFg = h("div", { cls: "tpt-cc-field-group" });
@@ -4029,6 +4088,15 @@ window.TaxonomyTriageCommandCenter = (function () {
       if (io.initialTab && ["objectives", "packs", "palettes", "share", "cockpit", "assets", "notebooklm"].includes(io.initialTab)) {
         activeTab = io.initialTab;
       }
+      if (io.initialContextCollection && typeof io.initialContextCollection === "object") {
+        contextCollection = io.initialContextCollection;
+      }
+      if (typeof io.initialFilterQuery === "string" && io.initialFilterQuery) {
+        searchQuery = io.initialFilterQuery;
+      }
+      if (typeof io.initialNotebookLMScopeKey === "string" && io.initialNotebookLMScopeKey) {
+        nlmScopeKey = io.initialNotebookLMScopeKey;
+      }
       if (api && typeof api.onCommandCenterChange === "function") {
         unsubChange = api.onCommandCenterChange(() => refreshData({ rescanLibrary: false }));
       }
@@ -4038,7 +4106,18 @@ window.TaxonomyTriageCommandCenter = (function () {
       }
       refreshData({ rescanLibrary: true });
     },
-    selectTab(tabId) {
+    selectTab(tabId, opts = null) {
+      if (opts && typeof opts === "object") {
+        if (opts.contextCollection !== undefined) {
+          contextCollection = opts.contextCollection || null;
+        }
+        if (typeof opts.filterQuery === "string") {
+          searchQuery = opts.filterQuery;
+        }
+        if (typeof opts.notebooklmScopeKey === "string" && opts.notebooklmScopeKey) {
+          nlmScopeKey = opts.notebooklmScopeKey;
+        }
+      }
       if (["objectives", "packs", "palettes", "share", "cockpit", "assets", "notebooklm"].includes(tabId)) {
         activeTab = tabId;
         render();

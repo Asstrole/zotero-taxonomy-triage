@@ -2133,3 +2133,247 @@ describe("Pillar 7 (v1.17.0): Handyman's Workbench mottos, 6-category diagnostic
     assert.equal(cleanAudit.totalIssues, 0);
   });
 });
+
+describe("Pillar 5 (v1.18.0): Research Radar Snapshot, Mini Ego-Constellation SVG & Registry Delegation", () => {
+  it("computes deterministic Radar snapshots with Priority 1 Constellation edges, Objective chips, Run badges, and standalone fallback", () => {
+    const objectives = [
+      {
+        id: "obj_heat",
+        name: "Heat Equity",
+        color: "#38BDF8",
+        lenses: ["Canopy Equity", "Participatory Governance", "Sensor Bias"],
+        linkedFolder: "Literature/Climate",
+        linkedCollection: "Climate Governance",
+      },
+      {
+        id: "obj_disp",
+        name: "Anti-Displacement",
+        color: "#FB7185",
+        lenses: ["Green Gentrification", "Community Land Trusts"],
+      },
+    ];
+    const normObj = cc.normalizeCommandCenterObjectives(objectives);
+    assert.equal(normObj[0].linkedFolder, "Literature/Climate");
+    assert.equal(normObj[0].linkedCollection, "Climate Governance");
+
+    const activeDoc = {
+      id: "Notes/@chen2023equity.md",
+      path: "Notes/@chen2023equity.md",
+      citekey: "chen2023equity",
+      title: "Urban Heat Equity & Civic Trust <Coastal>",
+      readingTier: "Tier 1 Full Read",
+      verifiedCount: 14,
+      slotCounts: [5, 2, 0, 3, 1, 1, 2, 0, 0],
+      lenses: ["Canopy Equity", "Participatory Governance", "Green Gentrification"],
+      tags: ["climate", "equity", "coastal"],
+      highlights: [
+        { slot: "7", pageLabel: "226", text: "Longitudinal municipal canopy maintenance tracking remains unmeasured." },
+        { slot: "4", pageLabel: "219", text: "Canopy expansion correlates with 11% rent acceleration in unprotected neighborhoods." },
+      ],
+      runHistory: [
+        { runId: "r1", version: "v1", timestampISO: "2026-12-10T10:00:00Z", model: "gemini-2.5-flash", pass1Verified: 9 },
+        { runId: "r2", version: "v2", timestampISO: "2026-12-14T10:00:00Z", model: "gemini-2.5-flash", pass1Verified: 12 },
+        { runId: "r3", version: "v3", timestampISO: "2026-12-17T10:00:00Z", model: "claude-opus-4-6", pass1Verified: 14 },
+      ],
+    };
+
+    const liveSnap = cc.computePaperRadarSnapshot(activeDoc, {
+      activeObjectives: normObj,
+      constellationEdges: [
+        {
+          citekey: "okafor2024governance",
+          title: "Participatory Zoning",
+          path: "Notes/@okafor2024governance.md",
+          kind: "swanson-abc",
+          score: 0.91,
+          quoteActive: "Civic trust collapsed when tenant boards were bypassed.",
+          quoteNeighbor: "Binding co-governance tripled maintenance retention.",
+          pageActive: "214",
+          pageNeighbor: "119",
+        },
+        {
+          citekey: "vance2022heat",
+          title: "Green Canopy Drift",
+          path: "Notes/@vance2022heat.md",
+          kind: "contradicts",
+          score: 0.89,
+          quoteActive: "Canopy expansion correlates with 11% rent acceleration.",
+          quoteNeighbor: "No rent premium observed inside CLT districts.",
+          pageActive: "219",
+          pageNeighbor: "47",
+        },
+        {
+          citekey: "patel2024zoning",
+          title: "Municipal Capital Ledger",
+          path: "Notes/@patel2024zoning.md",
+          kind: "gap-resolved",
+          score: 0.84,
+          quoteActive: "Longitudinal budget tracking remains unmeasured.",
+          quoteNeighbor: "10-year municipal capital ledger dataset published.",
+          pageActive: "226",
+          pageNeighbor: "88",
+        },
+        {
+          // Self-edge must be filtered out automatically
+          citekey: "chen2023equity",
+          title: "Self",
+          kind: "swanson-abc",
+          score: 1.0,
+        },
+      ],
+    });
+
+    assert.equal(liveSnap.isTriaged, true);
+    assert.equal(liveSnap.tierKey, "tier1");
+    assert.equal(liveSnap.latestRunVersion, "v3");
+    assert.equal(liveSnap.runCount, 3);
+    assert.equal(liveSnap.latestRunBadge, "v3 · Dec 17");
+    assert.equal(liveSnap.verifiedCount, 14);
+    assert.deepEqual(liveSnap.slotCounts, [5, 2, 0, 3, 1, 1, 2, 0, 0]);
+    assert.equal(liveSnap.objectiveAlignments.length, 2);
+    assert.equal(liveSnap.objectiveAlignments[0].name, "Heat Equity");
+    assert.equal(liveSnap.objectiveAlignments[0].scorePct, 67);
+    assert.equal(liveSnap.neighborSource, "constellation");
+    assert.equal(liveSnap.egoNeighbors.length, 3, "Self edge excluded cleanly");
+    assert.equal(liveSnap.egoNeighbors[0].kind, "contradicts", "Dialectical Clash prioritized first");
+    assert.equal(liveSnap.egoNeighbors[0].dashed, true);
+    assert.equal(liveSnap.egoNeighbors[0].color, "#FB7185");
+    assert.ok(liveSnap.egoNeighbors[0].quoteActive.includes("(p. 219)"));
+    assert.ok(liveSnap.egoNeighbors[0].quoteNeighbor.includes("(p. 47)"));
+    assert.equal(liveSnap.egoNeighbors[1].label, "@okafor2024", "Long citekey compacts cleanly without trailing fragment");
+    assert.equal(liveSnap.egoNeighbors[2].kind, "gap-resolved");
+
+    // Priority 2: Graceful standalone fallback when Constellation has not been run yet
+    const fallbackSnap = cc.computePaperRadarSnapshot(activeDoc, {
+      activeObjectives: normObj,
+      constellationEdges: [],
+      corpusItems: [
+        activeDoc,
+        {
+          id: "Notes/@patel2024zoning.md",
+          path: "Notes/@patel2024zoning.md",
+          citekey: "patel2024zoning",
+          title: "Municipal Capital Ledger for Cooling Equity",
+          slotCounts: [4, 0, 0, 5, 1, 0, 0, 0, 0],
+          lenses: ["Canopy Equity", "Participatory Governance"],
+          tags: ["climate", "equity"],
+          highlights: [{ slot: "4", pageLabel: "88", text: "10-year capital maintenance ledger tracks canopy budgets across 18 cities." }],
+        },
+        {
+          id: "Notes/@kim2025method.md",
+          path: "Notes/@kim2025method.md",
+          citekey: "kim2025method",
+          title: "Mixed-Methods Urban Coastal Evaluation",
+          slotCounts: [1, 0, 0, 1, 0, 4, 0, 0, 0],
+          lenses: ["Canopy Equity"],
+          tags: ["coastal"],
+          highlights: [{ slot: "6", pageLabel: "14", text: "Staggered DiD paired with qualitative process tracing." }],
+        },
+      ],
+    });
+    assert.equal(fallbackSnap.neighborSource, "fallback");
+    assert.equal(fallbackSnap.egoNeighbors.length, 2);
+    assert.equal(fallbackSnap.egoNeighbors[0].citekey, "patel2024zoning");
+    assert.equal(fallbackSnap.egoNeighbors[0].kind, "gap-resolved");
+    assert.ok(fallbackSnap.egoNeighbors[0].quoteNeighbor.includes("p. 88"));
+
+    // Untriaged & null doc graceful handling
+    const untriaged = cc.computePaperRadarSnapshot({ path: "Inbox/RawNote.md", title: "Scratchpad" });
+    assert.equal(untriaged.isTriaged, false);
+    assert.equal(untriaged.neighborSource, "none");
+    const emptySnap = cc.computePaperRadarSnapshot(null);
+    assert.equal(emptySnap.isTriaged, false);
+    assert.deepEqual(emptySnap.slotCounts, [0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  });
+
+  it("renders valid Dark & Light Mini Ego-Constellation SVGs with data-neighbor-index, zero onclick, zero flowers, and strict XML escaping", () => {
+    const snap = cc.computePaperRadarSnapshot(
+      {
+        citekey: "chen2023equity",
+        title: "Heat & Trust <Coastal> \"Test\"",
+        readingTier: "Tier 1",
+        slotCounts: [5, 1, 0, 2, 0, 0, 1, 0, 0],
+      },
+      {
+        constellationEdges: [
+          { citekey: "vance2022heat", title: "Clash <A & B>", kind: "contradicts", score: 0.9, quoteActive: "A", quoteNeighbor: "B" },
+          { citekey: "okafor2024gov", title: "Bridge", kind: "swanson-abc", score: 0.85, quoteActive: "A", quoteNeighbor: "B" },
+          { citekey: "patel2024zone", title: "Gap", kind: "gap-resolved", score: 0.8, quoteActive: "A", quoteNeighbor: "B" },
+        ],
+      }
+    );
+
+    const dark = cc.renderMiniEgoConstellationSVG(snap, { width: 288, height: 186, selectedIndex: 0, theme: "dark" });
+    const light = cc.renderMiniEgoConstellationSVG(snap, { width: 288, height: 186, selectedIndex: 1, theme: "light" });
+
+    assert.equal(dark.width, 288);
+    assert.equal(dark.height, 186);
+    assert.equal(dark.neighborCount, 3);
+    assert.equal(dark.selectedIndex, 0);
+    assert.ok(dark.svg.includes('fill="#05070A"'), "OLED dark background");
+    assert.ok(dark.svg.includes('stroke="#FFFFFF"'), "Dark mode true-color white dot ring");
+    assert.ok(dark.svg.includes('stroke-dasharray="4 3"'), "Dialectical Clash dashed spoke");
+    assert.ok(dark.svg.includes('data-neighbor-index="0"'));
+    assert.ok(dark.svg.includes('data-neighbor-index="1"'));
+    assert.ok(dark.svg.includes('data-neighbor-index="2"'));
+    assert.ok(!/onclick\s*=/i.test(dark.svg), "Zero inline onclick attributes");
+    assert.ok(!/\u{1F338}/u.test(dark.svg), "Zero flower glyphs");
+    assert.ok(!/NaN|undefined/.test(dark.svg), "Zero NaN or undefined tokens");
+    assert.ok(!dark.svg.includes("<Coastal>"), "Raw angle brackets strictly escaped");
+
+    assert.ok(light.svg.includes('fill="#F8FAFC"'), "Light mode canvas");
+    assert.ok(light.svg.includes('stroke="#0F172A"'), "Light mode crisp dark dot outline");
+    assert.ok(!/onclick\s*=/i.test(light.svg));
+    assert.ok(!/\u{1F338}/u.test(light.svg));
+
+    // Empty state SVG renders cleanly
+    const emptySvg = cc.renderMiniEgoConstellationSVG(cc.computePaperRadarSnapshot({ citekey: "solo2025", readingTier: "Tier 2", slotCounts: [2, 0, 0, 0, 0, 0, 0, 0, 0] }));
+    assert.equal(emptySvg.neighborCount, 0);
+    assert.ok(emptySvg.svg.includes("Run Constellation or triage peers"));
+    assert.ok(!/NaN|undefined/.test(emptySvg.svg));
+  });
+
+  it("upgrades Suite Registry adapter v1.2 with getEgoNeighbors and focusPaper delegation", () => {
+    const host = {};
+    const reg = cc.createSuiteRegistryAdapter(host, "__testSuiteReg");
+    assert.equal(reg.version, "1.2");
+    assert.deepEqual(reg.getEgoNeighbors("chen2023"), []);
+    assert.equal(reg.focusPaper("chen2023"), false);
+
+    let focusedKey = "";
+    reg.registerPlugin({
+      id: "taxonomy-constellation",
+      name: "Taxonomy Constellation",
+      layer: 3,
+      version: "1.3.0",
+      getEgoNeighbors: (k) => (k === "chen2023" ? [{ citekey: "vance2022", kind: "contradicts" }] : []),
+      focusPaper: (k) => {
+        focusedKey = k;
+        return true;
+      },
+    });
+    const hits = reg.getEgoNeighbors("chen2023");
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].citekey, "vance2022");
+    assert.equal(reg.focusPaper("chen2023"), true);
+    assert.equal(focusedKey, "chen2023");
+
+    // Backwards-compatible upgrade of an older v1.0 registry instance
+    const legacyPlugins = new Map();
+    const legacyHost = {
+      __legacyReg: {
+        version: "1.0",
+        registerPlugin(d) { legacyPlugins.set(d.id, d); return d; },
+        listPlugins() { return [...legacyPlugins.values()]; },
+      },
+    };
+    const upgraded = cc.createSuiteRegistryAdapter(legacyHost, "__legacyReg");
+    upgraded.registerPlugin({
+      id: "constellation",
+      getEgoNeighbors: () => [{ citekey: "okafor2024", kind: "swanson-abc" }],
+      focusPaper: () => true,
+    });
+    assert.equal(upgraded.getEgoNeighbors("any").length, 1);
+    assert.equal(upgraded.focusPaper("any"), true);
+  });
+});

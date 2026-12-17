@@ -1562,3 +1562,27 @@ window#tpt-command-center-window,
 .tpt-cc-link-btn:hover {
   opacity: 0.85;
 }
+
+.tpt-cc-folder-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--cc-accent);
+  background: var(--cc-panel);
+}
+
+.tpt-cc-folder-banner-info {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.tpt-cc-queue-btn {
+  border-color: var(--cc-accent);
+  color: var(--cc-accent);
+  font-weight: 600;
+}

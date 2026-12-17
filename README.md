@@ -1,12 +1,12 @@
-<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Zotero 7+ (<code>v1.17.0</code>)</h1>
+<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Zotero 7+ (<code>v1.18.0</code>)</h1>
 
 Optional, **verbatim-grounded AI first-pass PDF & Zotero Note highlighter**, **colored visual summary note builder**, **5-pack Curated Discipline Methodology gallery**, and **standalone pure-vector Visual Board (`.svg`) & Shareable PDF Visual Book + 16:9 Seminar Slide Deck (`.pdf`) generator** for Zotero 7+ (zero Obsidian required). Reads your live custom color taxonomy from **[Taxonomy Note-Taker](https://github.com/Asstrole/zotero-taxonomy-notetaker)** (or uses a built-in 9-slot scholarly palette), verifies every proposed quote word-for-word against PDF.js text-layer coordinates, supports opt-in **Research Objectives / Project Lenses**, attaches standalone `.pdf` and/or `.svg` Visual Books directly to your Zotero items, includes an **in-app 60-Second Zero-Download Live Playground (`🧪`)**, builds **100% Offline Visual Boards from existing PDF annotations**, and optionally launches **1-click Obsidian Excalidraw Visual Books**.
 
 > **Asstrole Researcher Suite (4-Layer Local-First Architecture):**
 > - **Layer 0 · [ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge):** Unified Zotero 7 ⇄ Obsidian split-pane PDF & note bridge.
 > - **Layer 1 · [Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker) & [for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker):** Keyboard-first semantic note palette (`Alt+1..9`), customizable swatches & tools, note fonts (`F`), 60-Second Playground, and colored summary cards (`v1.11.0`).
-> - **Layer 2 · [Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, Researcher Suite Command Center V2 (8-Chart Pure-Vector Analytics Gallery, Tab 7 NotebookLM Studio, Team IRR `κ`, Handyman's Workbench) (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) with native Excalidraw + Shareable PDF Visual Books (`v1.17.0`).
-> - **Layer 3 · [Taxonomy Constellation for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-constellation) & [for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, and 5-Zone Panoramic Murals (`v1.1.0` / `v1.2.0`), directly connected via `Zotero.ResearcherSuiteRegistry` and `http://localhost:23119`.
+> - **Layer 2 · [Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, Researcher Suite Command Center V2 (Right-Sidebar `📡 Research Radar`, Status Bar Study Switcher, 8-Chart Pure-Vector Analytics Gallery, Tab 7 NotebookLM Studio, Team IRR `κ`, Handyman's Workbench) (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) with native Excalidraw + Shareable PDF Visual Books (`v1.18.0`).
+> - **Layer 3 · [Taxonomy Constellation for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-constellation) & [for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, live Radar `getEgoNeighbors`/`focusPaper` bridge, and 5-Zone Panoramic Murals (`v1.1.1` / `v1.3.0`), directly connected via `Zotero.ResearcherSuiteRegistry` and `http://localhost:23119`.
 
 ![Researcher Suite 4-Layer Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
 
@@ -24,6 +24,15 @@ Optional, **verbatim-grounded AI first-pass PDF & Zotero Note highlighter**, **c
 ![Verbatim-Grounded AI PDF Triage Pipeline](docs/workflow.svg)
 
 ---
+
+## What's New in `v1.18.0` (Native Zotero 7 Item Pane `📡 Taxonomy Radar`, Collection Context Menus & Direct Targeted Batch)
+
+- **📡 Native Zotero 7 Item Pane `Taxonomy Radar` Section (`Zotero.ItemPaneManager.registerSection`):**
+  - Collapsible right-hand Item Info section (`paneID: "taxonomy-research-radar"`, cleanly unregistered on shutdown) showing the selected paper's **9-color highlight bar**, PRISMA reading tier, immutable **Run History count**, clickable **Objective Alignment chips**, interactive **Mini Ego-Constellation SVG** (hydrated live by `zotero-taxonomy-constellation v1.1.1+` via `Zotero.ResearcherSuiteRegistry.getEgoNeighbors`, with standalone corpus-similarity fallback!), clickable **Dual-Quote micro-card** + **`↗ Select Neighbor`**, and 1-click launchers (`▶ Triage` / `🔄 Re-Synth`, `🌌 Constellation`, `🎛️ Command Center`).
+  - Automatically respects P13 **`inspectZoteroLibraryCapabilities`** inside Read-Only Zotero Group Libraries (zero write errors!).
+- **📁 Zotero Collection Context Menus & Direct Targeted Batch Launch:**
+  - Right-click any Zotero Collection → **`▶ Open Collection in Command Center`** or **`📓 Compile Collection NotebookLM Packet`**.
+  - Click **`▶ Queue Targeted Batch`** on any Objective row in Command Center Tab 1 (`🎯 Objectives`) to launch Zotero Batch Triage pre-armed strictly with that Objective and its linked collection!
 
 ## What's New in `v1.17.0` (8-Chart Pure-Vector Analytics Gallery, Tab 7 NotebookLM Studio & Handyman's Workbench)
 

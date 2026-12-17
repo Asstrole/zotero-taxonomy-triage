@@ -1797,9 +1797,14 @@ window.TaxonomyTriageBatch = (function () {
     }
 
     // Multi-Color Research Objectives (excluding archived)
-    selectedProfileIds = new Set(
-      profiles.filter((p) => p && !p.archived && p.enabledInBatch !== false && p.enabled !== false).map((p) => String(p.id || ""))
-    );
+    const preArmedIds = Array.isArray(io.preArmedProfileIds) && io.preArmedProfileIds.length
+      ? new Set(io.preArmedProfileIds.map((x) => String(x || "")).filter(Boolean))
+      : null;
+    selectedProfileIds = preArmedIds
+      ? new Set(profiles.filter((p) => p && !p.archived && preArmedIds.has(String(p.id || ""))).map((p) => String(p.id || "")))
+      : new Set(
+          profiles.filter((p) => p && !p.archived && p.enabledInBatch !== false && p.enabled !== false).map((p) => String(p.id || ""))
+        );
     if (
       !selectedProfileIds.size &&
       io.activeResearchProfileId &&

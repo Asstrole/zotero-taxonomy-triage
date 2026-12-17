@@ -279,6 +279,8 @@
     const objective = String(raw.objective || "").trim();
     const contextBrief = String(raw.contextBrief || "").trim();
     const boundaryCriteria = String(raw.boundaryCriteria || "").trim();
+    const linkedFolder = String(raw.linkedFolder || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
+    const linkedCollection = String(raw.linkedCollection || "").trim();
     const sources = normalizeSources(raw.sources);
     const lensEntries = parseLensEntries(
       Array.isArray(raw.lensEntries) && raw.lensEntries.length ? raw.lensEntries : raw.lenses
@@ -304,6 +306,8 @@
       lenses,
     };
     if (boundaryCriteria) out.boundaryCriteria = boundaryCriteria;
+    if (linkedFolder) out.linkedFolder = linkedFolder;
+    if (linkedCollection) out.linkedCollection = linkedCollection;
     return out;
   }
 
@@ -3716,6 +3720,33 @@
           return [...out.values()];
         };
       }
+      if (typeof existing.getEgoNeighbors !== "function") {
+        existing.getEgoNeighbors = function (keyOrPath, opts = {}) {
+          const list = typeof existing.listPlugins === "function" ? existing.listPlugins() : [];
+          for (const p of list) {
+            if (p && typeof p.getEgoNeighbors === "function") {
+              try {
+                const res = p.getEgoNeighbors(keyOrPath, opts);
+                if (Array.isArray(res) && res.length) return res;
+              } catch (_) {}
+            }
+          }
+          return [];
+        };
+      }
+      if (typeof existing.focusPaper !== "function") {
+        existing.focusPaper = function (keyOrPath, opts = {}) {
+          const list = typeof existing.listPlugins === "function" ? existing.listPlugins() : [];
+          for (const p of list) {
+            if (p && typeof p.focusPaper === "function") {
+              try {
+                return p.focusPaper(keyOrPath, opts);
+              } catch (_) {}
+            }
+          }
+          return false;
+        };
+      }
       return existing;
     }
 
@@ -3732,7 +3763,7 @@
     };
 
     const registry = {
-      version: "1.1",
+      version: "1.2",
       registerPlugin(descriptor) {
         if (!descriptor || typeof descriptor !== "object" || !descriptor.id) {
           throw new Error("Suite plugin descriptor requires a non-empty id");
@@ -3747,6 +3778,8 @@
           getPalette: typeof descriptor.getPalette === "function" ? descriptor.getPalette : null,
           applyPalette: typeof descriptor.applyPalette === "function" ? descriptor.applyPalette : null,
           getActions: typeof descriptor.getActions === "function" ? descriptor.getActions : null,
+          getEgoNeighbors: typeof descriptor.getEgoNeighbors === "function" ? descriptor.getEgoNeighbors : null,
+          focusPaper: typeof descriptor.focusPaper === "function" ? descriptor.focusPaper : null,
           assetFolders: Array.isArray(descriptor.assetFolders) ? descriptor.assetFolders.slice() : [],
           getAssetFolders: typeof descriptor.getAssetFolders === "function" ? descriptor.getAssetFolders : null,
           registeredAt: nowIsoString(),
@@ -3814,6 +3847,29 @@
         if (typeof listener !== "function") return () => {};
         listeners.add(listener);
         return () => listeners.delete(listener);
+      },
+
+      getEgoNeighbors(keyOrPath, opts = {}) {
+        for (const p of registry.listPlugins()) {
+          if (p && typeof p.getEgoNeighbors === "function") {
+            try {
+              const res = p.getEgoNeighbors(keyOrPath, opts);
+              if (Array.isArray(res) && res.length) return res;
+            } catch (_) {}
+          }
+        }
+        return [];
+      },
+
+      focusPaper(keyOrPath, opts = {}) {
+        for (const p of registry.listPlugins()) {
+          if (p && typeof p.focusPaper === "function") {
+            try {
+              return p.focusPaper(keyOrPath, opts);
+            } catch (_) {}
+          }
+        }
+        return false;
       },
 
       async broadcastPalette(slots, opts = {}) {
@@ -9742,6 +9798,904 @@
     };
   }
 
+  // ── Pillar 5: Live Research Radar Snapshot & Mini Ego-Constellation SVG ──
+
+  const RADAR_EDGE_STYLES = {
+    "swanson-abc": { edgeType: "Swanson Bridge", kind: "swanson-abc", color: "#38BDF8", dashed: false, priority: 5 },
+    contradicts: { edgeType: "Dialectical Clash", kind: "contradicts", color: "#FB7185", dashed: true, priority: 6 },
+    friction: { edgeType: "Dialectical Clash", kind: "friction", color: "#FB7185", dashed: true, priority: 5 },
+    "gap-resolved": { edgeType: "Gap → Finding", kind: "gap-resolved", color: "#34D399", dashed: false, priority: 4 },
+    "gap-partial": { edgeType: "Gap → Finding", kind: "gap-partial", color: "#34D399", dashed: false, priority: 4 },
+    "method-twin": { edgeType: "Method Twin", kind: "method-twin", color: "#A78BFA", dashed: false, priority: 3 },
+    converges: { edgeType: "Method Twin", kind: "converges", color: "#A78BFA", dashed: false, priority: 3 },
+    "shared-lens": { edgeType: "Shared Lens", kind: "shared-lens", color: "#38BDF8", dashed: false, priority: 2 },
+    "taxonomy-twin": { edgeType: "Taxonomy Twin", kind: "taxonomy-twin", color: "#A78BFA", dashed: false, priority: 1 },
+    "direct-citation": { edgeType: "Citation Link", kind: "direct-citation", color: "#FBBF24", dashed: false, priority: 2 },
+  };
+
+  function normalizeRadarEdgeKind(rawKind, rawEdgeType = "") {
+    const k = String(rawKind || "").trim().toLowerCase();
+    const t = String(rawEdgeType || "").trim().toLowerCase();
+    const probe = k || t;
+    if (RADAR_EDGE_STYLES[probe]) return RADAR_EDGE_STYLES[probe];
+    if (/clash|contradict|friction|conflict/i.test(probe)) return RADAR_EDGE_STYLES.contradicts;
+    if (/swanson|bridge|a-b-c/i.test(probe)) return RADAR_EDGE_STYLES["swanson-abc"];
+    if (/gap/i.test(probe)) return RADAR_EDGE_STYLES["gap-resolved"];
+    if (/method|converg/i.test(probe)) return RADAR_EDGE_STYLES["method-twin"];
+    if (/cite|citation/i.test(probe)) return RADAR_EDGE_STYLES["direct-citation"];
+    if (/taxonomy|slot/i.test(probe)) return RADAR_EDGE_STYLES["taxonomy-twin"];
+    return RADAR_EDGE_STYLES["shared-lens"];
+  }
+
+  function normalizeRadarSlotCounts(rawSlotCounts, highlights = null) {
+    const counts = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    if (Array.isArray(rawSlotCounts)) {
+      for (let i = 0; i < 9; i++) {
+        counts[i] = Math.max(0, Math.round(safeNum(rawSlotCounts[i], 0)));
+      }
+    } else if (rawSlotCounts && typeof rawSlotCounts === "object") {
+      for (let i = 0; i < 9; i++) {
+        const key = String(i + 1);
+        const val = rawSlotCounts[key] !== undefined ? rawSlotCounts[key] : rawSlotCounts[i + 1];
+        counts[i] = Math.max(0, Math.round(safeNum(val, 0)));
+      }
+    }
+    const sum = counts.reduce((a, b) => a + b, 0);
+    if (sum === 0 && Array.isArray(highlights) && highlights.length) {
+      for (const h of highlights) {
+        const sn = Number(h && (h.slot || h.slotNum || h.categorySlot));
+        if (Number.isFinite(sn) && sn >= 1 && sn <= 9) {
+          counts[sn - 1] += 1;
+        }
+      }
+    }
+    return counts;
+  }
+
+  function normalizeRadarTier(rawTier) {
+    const s = String(rawTier || "").trim();
+    if (!s) return { tierKey: "", readingTier: "" };
+    if (/tier[\s_-]*1|full[\s_-]*read|🔥/i.test(s)) {
+      return { tierKey: "tier1", readingTier: "🔥 Tier 1 · Full Read" };
+    }
+    if (/tier[\s_-]*2|target/i.test(s)) {
+      return { tierKey: "tier2", readingTier: "⚡ Tier 2 · Targeted" };
+    }
+    if (/tier[\s_-]*3|archive|background|skip|💤/i.test(s)) {
+      return { tierKey: "tier3", readingTier: "💤 Tier 3 · Archive" };
+    }
+    return { tierKey: "custom", readingTier: s };
+  }
+
+  function formatCompactRadarDate(isoStr) {
+    const s = String(isoStr || "").trim();
+    if (!s) return "";
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+    if (!m) return s.slice(0, 12);
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const mo = Math.max(1, Math.min(12, Number(m[2]) || 1));
+    const dy = Number(m[3]) || 1;
+    return `${months[mo - 1]} ${dy}`;
+  }
+
+  function normalizeRadarIdentityTokens(doc) {
+    const out = new Set();
+    if (!doc || typeof doc !== "object") return out;
+    const add = (val) => {
+      const s = String(val || "").trim().toLowerCase();
+      if (!s) return;
+      out.add(s);
+      const noAt = s.replace(/^@+/, "");
+      if (noAt) out.add(noAt);
+      const base = noAt.replace(/\.md$/i, "").replace(/\.pdf$/i, "");
+      if (base) out.add(base);
+    };
+    add(doc.id);
+    add(doc.sourceId);
+    add(doc.key);
+    add(doc.itemKey);
+    add(doc.zoteroItemKey);
+    add(doc.citekey);
+    add(doc.path);
+    add(doc.notePath);
+    if (doc.path && String(doc.path).includes("/")) {
+      add(String(doc.path).slice(String(doc.path).lastIndexOf("/") + 1));
+    }
+    if (doc.title) {
+      const normTitle = String(doc.title).toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      if (normTitle.length >= 6) out.add(`title:${normTitle}`);
+    }
+    return out;
+  }
+
+  function tokenizeRadarText(text) {
+    const tokens = new Set();
+    const raw = String(text || "").toLowerCase().match(/[a-z][a-z0-9_-]{3,}/g) || [];
+    for (const w of raw) {
+      if (!STOP_WORDS.has(w)) tokens.add(w);
+    }
+    return tokens;
+  }
+
+  function extractDocQuoteStrings(doc) {
+    const out = [];
+    if (!doc || typeof doc !== "object") return out;
+    if (Array.isArray(doc.highlights)) {
+      for (const h of doc.highlights) {
+        if (!h) continue;
+        const txt = typeof h === "string" ? h : String(h.text || h.quote || h.verbatimQuote || "").trim();
+        if (!txt) continue;
+        const pg = typeof h === "object" && h.pageLabel ? String(h.pageLabel).trim() : "";
+        const slot = typeof h === "object" ? String(h.slot || h.slotNum || "") : "";
+        out.push({ text: txt, page: pg, slot });
+      }
+    }
+    if (Array.isArray(doc.quotes)) {
+      for (const q of doc.quotes) {
+        if (!q) continue;
+        const txt = typeof q === "string" ? q : String(q.text || q.quote || q.verbatimQuote || "").trim();
+        if (!txt) continue;
+        const pg = typeof q === "object" && (q.page || q.pageLabel) ? String(q.page || q.pageLabel).trim() : "";
+        const slot = typeof q === "object" ? String(q.slot || q.slotNum || "") : "";
+        out.push({ text: txt, page: pg, slot });
+      }
+    }
+    return out;
+  }
+
+  function formatRadarQuoteSnippet(quote, pageLabel = "", maxLen = 165) {
+    const clean = String(quote || "").replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    const clipped = clipSvgLabel(clean, maxLen);
+    const pg = String(pageLabel || "").trim();
+    if (!pg) return clipped;
+    if (/\bp{1,2}\.?\s*[0-9ivxlcdm]+/i.test(clipped)) return clipped;
+    return `${clipped} (p. ${pg})`;
+  }
+
+  function formatCompactRadarLabel(citekey, title, path = "") {
+    const ck = String(citekey || "").replace(/^@+/, "").trim();
+    if (ck) {
+      if (ck.length <= 15) return `@${ck}`;
+      const ayM = /^([A-Za-z][A-Za-z0-9_-]{1,10}(?:19|20)\d{2}(?:[a-z](?![a-z]))?)/.exec(ck);
+      if (ayM) return `@${ayM[1]}`;
+      return `@${clipSvgLabel(ck, 15)}`;
+    }
+    const rawTitle = String(title || "").trim();
+    if (rawTitle) {
+      const cleaned = rawTitle.replace(/\s*[-—–]\s*AI Taxonomy Summary$/i, "").trim();
+      return clipSvgLabel(cleaned || rawTitle, 16);
+    }
+    const p = String(path || "").trim();
+    if (p) {
+      const base = p.split("/").pop().replace(/\.md$/i, "").replace(/\.pdf$/i, "");
+      return clipSvgLabel(base, 16);
+    }
+    return "Paper";
+  }
+
+  function cosineSlotVector(a, b) {
+    let dot = 0;
+    let magA = 0;
+    let magB = 0;
+    for (let i = 0; i < 9; i++) {
+      const va = safeNum(a[i], 0);
+      const vb = safeNum(b[i], 0);
+      dot += va * vb;
+      magA += va * va;
+      magB += vb * vb;
+    }
+    if (magA <= 0 || magB <= 0) return 0;
+    return dot / (Math.sqrt(magA) * Math.sqrt(magB));
+  }
+
+  function computePaperRadarSnapshot(
+    activeDoc,
+    {
+      corpusItems = [],
+      constellationEdges = [],
+      activeObjectives = [],
+      taxonomy = null,
+      runHistory = null,
+      maxNeighbors = 5,
+    } = {}
+  ) {
+    const slotsArr = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy || DEFAULT_SLOTS);
+    const limit = Math.max(1, Math.min(5, Math.round(safeNum(maxNeighbors, 5))));
+
+    if (!activeDoc || typeof activeDoc !== "object") {
+      return {
+        isTriaged: false,
+        id: "",
+        key: "",
+        itemKey: "",
+        path: "",
+        title: "",
+        citekey: "",
+        displayLabel: "No Active Paper",
+        fileKind: "",
+        readingTier: "",
+        tierKey: "",
+        latestRunVersion: "",
+        latestRunDate: "",
+        latestRunModel: "",
+        latestRunBadge: "",
+        runCount: 0,
+        verifiedCount: 0,
+        slotCounts: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+        slotTotal: 0,
+        slotBreakdown: slotsArr.map((s) => ({
+          num: String(s.num),
+          name: s.name,
+          hex: s.hex,
+          label: s.label,
+          count: 0,
+          pct: 0,
+        })),
+        dominantSlot: null,
+        objectiveAlignments: [],
+        egoNeighbors: [],
+        neighborSource: "none",
+        constellationEdgeCount: 0,
+        zoteroUri: "",
+        zoteroItemKey: "",
+        zoteroGroupID: null,
+        visualBookPath: "",
+        sourcePdfPath: "",
+      };
+    }
+
+    const runsRaw = Array.isArray(runHistory)
+      ? runHistory
+      : Array.isArray(activeDoc.runHistory)
+      ? activeDoc.runHistory
+      : [];
+    const runs = runsRaw.filter((r) => r && typeof r === "object");
+    const latestRun = runs.length ? runs[runs.length - 1] : null;
+
+    const slotCounts = normalizeRadarSlotCounts(
+      activeDoc.slotCounts || (latestRun && latestRun.bySlot) || null,
+      activeDoc.highlights || activeDoc.quotes || null
+    );
+    const slotTotal = slotCounts.reduce((a, b) => a + b, 0);
+
+    const tierInfo = normalizeRadarTier(activeDoc.readingTier || (latestRun && latestRun.readingTier) || "");
+    const rawVer = String(
+      activeDoc.latestRunVersion ||
+        (latestRun && latestRun.version) ||
+        (runs.length ? `v${runs.length}` : "")
+    ).trim();
+    const latestRunVersion = rawVer ? (/^v/i.test(rawVer) ? rawVer : `v${rawVer}`) : "";
+    const latestRunDate = String(
+      activeDoc.latestRunDate || (latestRun && latestRun.timestampISO) || ""
+    ).trim();
+    const latestRunModel = String(
+      activeDoc.latestRunModel || (latestRun && latestRun.model) || ""
+    ).trim();
+    const compactDate = formatCompactRadarDate(latestRunDate);
+    const latestRunBadge =
+      latestRunVersion && compactDate
+        ? `${latestRunVersion} · ${compactDate}`
+        : latestRunVersion || (compactDate ? `v1 · ${compactDate}` : "");
+
+    const explicitVerified = safeNum(activeDoc.verifiedCount, NaN);
+    const runVerified = latestRun ? safeNum(latestRun.pass1Verified, NaN) : NaN;
+    const verifiedCount = Number.isFinite(explicitVerified) && explicitVerified > 0
+      ? Math.round(explicitVerified)
+      : Number.isFinite(runVerified) && runVerified > 0
+      ? Math.round(runVerified)
+      : slotTotal;
+
+    const runCount = Math.max(
+      runs.length,
+      Math.round(safeNum(activeDoc.runCount, 0)),
+      latestRunVersion ? 1 : 0
+    );
+
+    const isTriaged = Boolean(
+      activeDoc.isTriaged === true ||
+        tierInfo.readingTier ||
+        verifiedCount > 0 ||
+        slotTotal > 0 ||
+        runCount > 0
+    );
+
+    const slotBreakdown = slotsArr.map((s, idx) => {
+      const count = slotCounts[idx] || 0;
+      const pct = slotTotal > 0 ? Math.round((count / slotTotal) * 1000) / 10 : 0;
+      return {
+        num: String(s.num),
+        name: s.name,
+        hex: s.hex,
+        label: s.label,
+        count,
+        pct,
+      };
+    });
+    let dominantSlot = null;
+    for (const sb of slotBreakdown) {
+      if (sb.count > 0 && (!dominantSlot || sb.count > dominantSlot.count)) {
+        dominantSlot = sb;
+      }
+    }
+
+    // Objective Alignments
+    const normObjectives = normalizeCommandCenterObjectives(activeObjectives).filter((o) => !o.archived);
+    const docExplicitLenses = new Set(
+      [
+        ...(Array.isArray(activeDoc.lenses) ? activeDoc.lenses : []),
+        ...(Array.isArray(activeDoc.matchedLenses) ? activeDoc.matchedLenses : []),
+        ...(Array.isArray(activeDoc.lensHits) ? activeDoc.lensHits : []),
+        ...(latestRun && Array.isArray(latestRun.lensHits) ? latestRun.lensHits : []),
+      ]
+        .map((x) => String(x || "").trim().toLowerCase())
+        .filter(Boolean)
+    );
+    const docQuotes = extractDocQuoteStrings(activeDoc);
+    const docCorpusBlob = [
+      String(activeDoc.title || ""),
+      String(activeDoc.text || ""),
+      String(activeDoc.summary || ""),
+      ...(Array.isArray(activeDoc.tags) ? activeDoc.tags.map((t) => String(t || "")) : []),
+      ...docQuotes.map((q) => q.text),
+      ...[...docExplicitLenses],
+    ]
+      .join(" ")
+      .toLowerCase();
+    const docTokens = tokenizeRadarText(docCorpusBlob);
+
+    const objectiveAlignments = [];
+    for (const obj of normObjectives) {
+      const lenses = Array.isArray(obj.lensEntries) ? obj.lensEntries : [];
+      const matchedLenses = [];
+      let lensScoreSum = 0;
+
+      for (const lens of lenses) {
+        const lName = String(lens.name || "").trim();
+        if (!lName) continue;
+        const lLow = lName.toLowerCase();
+        const exactHit =
+          docExplicitLenses.has(lLow) ||
+          [...docExplicitLenses].some((dl) => dl.includes(lLow) || lLow.includes(dl)) ||
+          docCorpusBlob.includes(lLow);
+        if (exactHit) {
+          matchedLenses.push(lName);
+          lensScoreSum += 1;
+          continue;
+        }
+        const kw = tokenizeRadarText(`${lName} ${lens.description || ""}`);
+        if (kw.size > 0) {
+          let hits = 0;
+          for (const tok of kw) {
+            if (docTokens.has(tok)) hits += 1;
+          }
+          const ratio = hits / Math.min(kw.size, 5);
+          if (hits >= 2 || ratio >= 0.45) {
+            matchedLenses.push(lName);
+            lensScoreSum += Math.min(1, 0.55 + ratio * 0.45);
+          }
+        }
+      }
+
+      let scorePct = 0;
+      if (lenses.length > 0) {
+        scorePct = Math.round(Math.min(100, (lensScoreSum / lenses.length) * 100));
+      } else {
+        const objKw = tokenizeRadarText(`${obj.name} ${obj.objective || ""} ${obj.studyTag || ""}`);
+        if (objKw.size > 0) {
+          let hits = 0;
+          for (const tok of objKw) {
+            if (docTokens.has(tok)) hits += 1;
+          }
+          if (hits >= 2) {
+            scorePct = Math.round(Math.min(100, (hits / Math.min(objKw.size, 6)) * 100));
+          }
+        }
+      }
+
+      const tagMatch =
+        obj.studyTag &&
+        Array.isArray(activeDoc.tags) &&
+        activeDoc.tags.some((t) => String(t || "").toLowerCase().includes(obj.studyTag.toLowerCase()));
+      if (tagMatch && scorePct < 55) scorePct = 55;
+
+      if (scorePct > 0 || matchedLenses.length > 0) {
+        objectiveAlignments.push({
+          id: obj.id,
+          name: obj.name,
+          color: obj.color || DEFAULT_OBJECTIVE_COLOR,
+          scorePct: Math.max(15, Math.min(100, scorePct)),
+          matchedLenses,
+          totalLenses: lenses.length,
+        });
+      }
+    }
+    objectiveAlignments.sort(
+      (a, b) =>
+        b.scorePct - a.scorePct ||
+        b.matchedLenses.length - a.matchedLenses.length ||
+        a.name.localeCompare(b.name)
+    );
+
+    // Ego-Constellation Neighbors
+    const selfTokens = normalizeRadarIdentityTokens(activeDoc);
+    const matchesSelf = (candObj) => {
+      if (!candObj) return false;
+      if (typeof candObj === "string") {
+        const low = candObj.trim().toLowerCase().replace(/^@+/, "");
+        return Boolean(low && (selfTokens.has(low) || selfTokens.has(`@${low}`)));
+      }
+      const cToks = normalizeRadarIdentityTokens(candObj);
+      for (const t of cToks) {
+        if (selfTokens.has(t)) return true;
+      }
+      return false;
+    };
+
+    const neighborByKey = new Map();
+    const putNeighbor = (nb) => {
+      if (!nb) return;
+      const dedupeKey = String(
+        nb.itemKey ||
+          nb.path ||
+          (nb.citekey ? nb.citekey.toLowerCase().replace(/^@+/, "") : "") ||
+          nb.id ||
+          nb.title ||
+          nb.label
+      )
+        .trim()
+        .toLowerCase();
+      if (!dedupeKey) return;
+      const prev = neighborByKey.get(dedupeKey);
+      if (
+        !prev ||
+        (nb.source === "constellation" && prev.source !== "constellation") ||
+        (nb.source === prev.source && (nb._priority > prev._priority || (nb._priority === prev._priority && nb.score > prev.score)))
+      ) {
+        neighborByKey.set(dedupeKey, nb);
+      }
+    };
+
+    // Priority 1: Live Constellation edges (pre-oriented OR raw discoveryEdges)
+    const rawEdges = Array.isArray(constellationEdges) ? constellationEdges : [];
+    for (const e of rawEdges) {
+      if (!e || typeof e !== "object") continue;
+      const style = normalizeRadarEdgeKind(e.kind || e.edgeKind, e.edgeType || e.title);
+
+      const isOriented =
+        e.neighborKey !== undefined ||
+        e.neighborCitekey !== undefined ||
+        e.quoteNeighbor !== undefined ||
+        (e.sourceA === undefined && e.sourceB === undefined && (e.citekey || e.title || e.path || e.itemKey || e.key));
+
+      if (isOriented) {
+        const cand = {
+          id: String(e.id || e.neighborId || e.itemKey || e.path || e.citekey || "").trim(),
+          key: String(e.key || e.neighborKey || e.itemKey || e.citekey || "").trim(),
+          itemKey: String(e.itemKey || e.zoteroItemKey || "").trim(),
+          path: String(e.path || e.notePath || "").trim(),
+          citekey: String(e.citekey || e.neighborCitekey || "").replace(/^@+/, "").trim(),
+          title: String(e.title || e.neighborTitle || "").trim(),
+        };
+        if (matchesSelf(cand)) continue;
+        const label = formatCompactRadarLabel(cand.citekey, cand.title, cand.path);
+        const pageA = String(e.pageActive || e.pageA || "").trim();
+        const pageB = String(e.pageNeighbor || e.pageB || "").trim();
+        const qA = formatRadarQuoteSnippet(e.quoteActive || e.quoteA || e.summary || "", pageA);
+        const qB = formatRadarQuoteSnippet(e.quoteNeighbor || e.quoteB || e.summary || "", pageB);
+        putNeighbor({
+          id: cand.id || label,
+          key: cand.key || cand.citekey || cand.path,
+          itemKey: cand.itemKey,
+          path: cand.path,
+          citekey: cand.citekey,
+          title: cand.title || label,
+          label,
+          edgeType: String(e.edgeType || style.edgeType),
+          kind: style.kind,
+          color: validHex(e.color, style.color),
+          dashed: e.dashed !== undefined ? Boolean(e.dashed) : style.dashed,
+          score: Math.round(safeNum(e.score, 0.85) * 1000) / 1000,
+          source: "constellation",
+          quoteActive: qA || String(e.summary || style.edgeType),
+          quoteNeighbor: qB || String(e.summary || style.edgeType),
+          pageActive: pageA,
+          pageNeighbor: pageB,
+          summary: String(e.summary || "").trim(),
+          pivot: String(e.pivot || e.pivotB || "").trim(),
+          sharedLenses: Array.isArray(e.sharedLenses) ? e.sharedLenses.slice() : [],
+          _priority: style.priority,
+        });
+        continue;
+      }
+
+      const sideA = {
+        id: e.sourceA,
+        sourceId: e.sourceA,
+        citekey: e.sourceACitekey || e.citekeyA,
+        title: e.sourceATitle || e.titleA,
+        path: e.sourceAPath || e.pathA,
+        itemKey: e.sourceAItemKey || e.itemKeyA,
+      };
+      const sideB = {
+        id: e.sourceB,
+        sourceId: e.sourceB,
+        citekey: e.sourceBCitekey || e.citekeyB,
+        title: e.sourceBTitle || e.titleB,
+        path: e.sourceBPath || e.pathB,
+        itemKey: e.sourceBItemKey || e.itemKeyB,
+      };
+      const aIsSelf = matchesSelf(sideA);
+      const bIsSelf = matchesSelf(sideB);
+      if (!aIsSelf && !bIsSelf) continue;
+      if (aIsSelf && bIsSelf) continue;
+      const other = aIsSelf ? sideB : sideA;
+      const pageA = String(aIsSelf ? e.pageA || e.pageActive || "" : e.pageB || e.pageActive || "").trim();
+      const pageB = String(aIsSelf ? e.pageB || e.pageNeighbor || "" : e.pageA || e.pageNeighbor || "").trim();
+      const rawQA = aIsSelf ? e.quoteA || e.quoteActive || "" : e.quoteB || e.quoteActive || "";
+      const rawQB = aIsSelf ? e.quoteB || e.quoteNeighbor || "" : e.quoteA || e.quoteNeighbor || "";
+      const ck = String(other.citekey || "").replace(/^@+/, "").trim();
+      const label = formatCompactRadarLabel(ck, other.title, other.path);
+      putNeighbor({
+        id: String(other.id || other.itemKey || other.path || ck || label).trim(),
+        key: String(other.itemKey || ck || other.path || other.id || "").trim(),
+        itemKey: String(other.itemKey || "").trim(),
+        path: String(other.path || "").trim(),
+        citekey: ck,
+        title: String(other.title || label).trim(),
+        label,
+        edgeType: style.edgeType,
+        kind: style.kind,
+        color: style.color,
+        dashed: style.dashed,
+        score: Math.round(safeNum(e.score, 0.8) * 1000) / 1000,
+        source: "constellation",
+        quoteActive: formatRadarQuoteSnippet(rawQA, pageA) || String(e.summary || style.edgeType),
+        quoteNeighbor: formatRadarQuoteSnippet(rawQB, pageB) || String(e.summary || style.edgeType),
+        pageActive: pageA,
+        pageNeighbor: pageB,
+        summary: String(e.summary || "").trim(),
+        pivot: String(e.pivotB || e.pivot || "").trim(),
+        sharedLenses: [],
+        _priority: style.priority,
+      });
+    }
+
+    const constellationCount = neighborByKey.size;
+
+    // Priority 2: Graceful Standalone Fallback across corpusItems
+    if (neighborByKey.size < limit && Array.isArray(corpusItems) && corpusItems.length) {
+      const activeTags = new Set(
+        (Array.isArray(activeDoc.tags) ? activeDoc.tags : [])
+          .map((t) => String(t || "").replace(/^#/, "").trim().toLowerCase())
+          .filter((t) => t && !/^triage-tier|^ai-summary|^coder-/.test(t))
+      );
+      const activeLensSet = new Set(
+        [
+          ...docExplicitLenses,
+          ...objectiveAlignments.flatMap((oa) => oa.matchedLenses.map((l) => l.toLowerCase())),
+        ].filter(Boolean)
+      );
+
+      const fallbackCandidates = [];
+      for (const item of corpusItems) {
+        if (!item || typeof item !== "object") continue;
+        if (matchesSelf(item)) continue;
+        const itemSlots = normalizeRadarSlotCounts(item.slotCounts, item.highlights || item.quotes);
+        const itemQuotes = extractDocQuoteStrings(item);
+        const itemLenses = new Set(
+          [
+            ...(Array.isArray(item.lenses) ? item.lenses : []),
+            ...(Array.isArray(item.matchedLenses) ? item.matchedLenses : []),
+            ...(Array.isArray(item.lensHits) ? item.lensHits : []),
+          ]
+            .map((x) => String(x || "").trim().toLowerCase())
+            .filter(Boolean)
+        );
+        const itemTags = new Set(
+          (Array.isArray(item.tags) ? item.tags : [])
+            .map((t) => String(t || "").replace(/^#/, "").trim().toLowerCase())
+            .filter((t) => t && !/^triage-tier|^ai-summary|^coder-/.test(t))
+        );
+        const itemTokens = tokenizeRadarText(
+          `${item.title || ""} ${item.text || ""} ${itemQuotes.map((q) => q.text).join(" ")} ${[...itemLenses, ...itemTags].join(" ")}`
+        );
+
+        const sharedLenses = [...activeLensSet].filter((l) => itemLenses.has(l));
+        const sharedTags = [...activeTags].filter((t) => itemTags.has(t));
+        let sharedTokCount = 0;
+        const sharedToks = [];
+        for (const tok of docTokens) {
+          if (itemTokens.has(tok)) {
+            sharedTokCount += 1;
+            if (sharedToks.length < 4) sharedToks.push(tok);
+          }
+        }
+        const unionTok = Math.max(1, docTokens.size + itemTokens.size - sharedTokCount);
+        const tokJaccard = sharedTokCount / unionTok;
+        const lensSim =
+          activeLensSet.size && itemLenses.size
+            ? sharedLenses.length / Math.max(1, Math.min(activeLensSet.size, itemLenses.size))
+            : 0;
+        const tagSim =
+          activeTags.size && itemTags.size
+            ? sharedTags.length / Math.max(1, Math.min(activeTags.size, itemTags.size))
+            : 0;
+        const slotCos = cosineSlotVector(slotCounts, itemSlots);
+
+        const combined = lensSim * 0.42 + slotCos * 0.28 + Math.max(tagSim, tokJaccard) * 0.30;
+        if (combined < 0.08 && sharedLenses.length === 0 && sharedTags.length === 0 && sharedTokCount < 2) {
+          continue;
+        }
+
+        const hasGapFinding =
+          ((slotCounts[6] > 0 && (itemSlots[3] > 0 || itemSlots[0] > 0)) ||
+            (itemSlots[6] > 0 && (slotCounts[3] > 0 || slotCounts[0] > 0))) &&
+          (sharedLenses.length > 0 || sharedTokCount >= 2);
+        const hasMethodTwin =
+          slotCounts[5] > 0 && itemSlots[5] > 0 && (slotCounts[5] >= 2 || itemSlots[5] >= 2) && (sharedLenses.length > 0 || slotCos >= 0.45);
+        const style = hasGapFinding
+          ? RADAR_EDGE_STYLES["gap-resolved"]
+          : hasMethodTwin
+          ? RADAR_EDGE_STYLES["method-twin"]
+          : sharedLenses.length > 0 || sharedTags.length > 0
+          ? RADAR_EDGE_STYLES["shared-lens"]
+          : RADAR_EDGE_STYLES["taxonomy-twin"];
+
+        const pickQuote = (qList, preferredSlots, fallbackText) => {
+          for (const ps of preferredSlots) {
+            const found = qList.find((q) => String(q.slot) === String(ps));
+            if (found) return formatRadarQuoteSnippet(found.text, found.page);
+          }
+          if (qList.length) return formatRadarQuoteSnippet(qList[0].text, qList[0].page);
+          return fallbackText;
+        };
+
+        const overlapSummary = sharedLenses.length
+          ? `Shared lens: ${sharedLenses.slice(0, 2).join(", ")}`
+          : sharedTags.length
+          ? `Shared tags: ${sharedTags.slice(0, 3).map((t) => `#${t}`).join(", ")}`
+          : sharedToks.length
+          ? `Shared terms: ${sharedToks.join(", ")}`
+          : `Taxonomy coding cosine ${(slotCos * 100).toFixed(0)}%`;
+
+        const ck = String(item.citekey || "").replace(/^@+/, "").trim();
+        const label = formatCompactRadarLabel(ck, item.title, item.path);
+        fallbackCandidates.push({
+          id: String(item.id || item.itemKey || item.path || ck || label).trim(),
+          key: String(item.itemKey || item.key || ck || item.path || "").trim(),
+          itemKey: String(item.itemKey || item.zoteroItemKey || "").trim(),
+          path: String(item.path || "").trim(),
+          citekey: ck,
+          title: String(item.title || label).trim(),
+          label,
+          edgeType: style.edgeType,
+          kind: style.kind,
+          color: style.color,
+          dashed: style.dashed,
+          score: Math.round(combined * 1000) / 1000,
+          source: "fallback",
+          quoteActive: pickQuote(docQuotes, hasGapFinding ? ["7", "4", "1"] : hasMethodTwin ? ["6", "3"] : ["4", "1"], overlapSummary),
+          quoteNeighbor: pickQuote(itemQuotes, hasGapFinding ? ["4", "1", "7"] : hasMethodTwin ? ["6", "3"] : ["4", "1"], overlapSummary),
+          pageActive: "",
+          pageNeighbor: "",
+          summary: overlapSummary,
+          pivot: sharedLenses[0] || sharedTags[0] || sharedToks[0] || "",
+          sharedLenses,
+          _priority: style.priority,
+        });
+      }
+
+      fallbackCandidates.sort((a, b) => b.score - a.score || b._priority - a._priority || a.label.localeCompare(b.label));
+      for (const fc of fallbackCandidates) {
+        if (neighborByKey.size >= limit) break;
+        putNeighbor(fc);
+      }
+    }
+
+    const egoNeighbors = [...neighborByKey.values()]
+      .sort((a, b) => {
+        const srcA = a.source === "constellation" ? 1 : 0;
+        const srcB = b.source === "constellation" ? 1 : 0;
+        if (srcB !== srcA) return srcB - srcA;
+        if (b._priority !== a._priority) return b._priority - a._priority;
+        if (b.score !== a.score) return b.score - a.score;
+        return a.label.localeCompare(b.label);
+      })
+      .slice(0, limit)
+      .map(({ _priority, ...clean }) => clean);
+
+    const hasConst = egoNeighbors.some((n) => n.source === "constellation");
+    const hasFall = egoNeighbors.some((n) => n.source === "fallback");
+    const neighborSource =
+      hasConst && hasFall ? "hybrid" : hasConst ? "constellation" : hasFall ? "fallback" : "none";
+
+    const cleanCitekey = String(activeDoc.citekey || "").replace(/^@+/, "").trim();
+    const title = String(activeDoc.title || cleanCitekey || activeDoc.path || "Untitled Paper").trim();
+
+    return {
+      isTriaged,
+      id: String(activeDoc.id || activeDoc.itemKey || activeDoc.path || cleanCitekey || "").trim(),
+      key: String(activeDoc.key || activeDoc.itemKey || cleanCitekey || activeDoc.path || "").trim(),
+      itemKey: String(activeDoc.itemKey || activeDoc.zoteroItemKey || "").trim(),
+      path: String(activeDoc.path || "").trim(),
+      title,
+      citekey: cleanCitekey,
+      displayLabel: formatCompactRadarLabel(cleanCitekey, title, activeDoc.path),
+      fileKind: String(activeDoc.fileKind || "").trim(),
+      readingTier: tierInfo.readingTier,
+      tierKey: tierInfo.tierKey,
+      latestRunVersion,
+      latestRunDate,
+      latestRunModel,
+      latestRunBadge,
+      runCount,
+      verifiedCount,
+      slotCounts,
+      slotTotal,
+      slotBreakdown,
+      dominantSlot,
+      objectiveAlignments,
+      egoNeighbors,
+      neighborSource,
+      constellationEdgeCount: constellationCount,
+      zoteroUri: String(activeDoc.zoteroUri || "").trim(),
+      zoteroItemKey: String(activeDoc.zoteroItemKey || activeDoc.itemKey || "").trim(),
+      zoteroGroupID: activeDoc.zoteroGroupID != null ? activeDoc.zoteroGroupID : null,
+      visualBookPath: String(activeDoc.visualBookPath || "").trim(),
+      sourcePdfPath: String(activeDoc.sourcePdfPath || "").trim(),
+    };
+  }
+
+  function renderMiniEgoConstellationSVG(
+    snapshot,
+    { width = 288, height = 186, selectedIndex = 0, theme = "dark" } = {}
+  ) {
+    const W = Math.max(220, Math.round(safeNum(width, 288)));
+    const H = Math.max(148, Math.round(safeNum(height, 186)));
+    const isLight = String(theme || "dark").toLowerCase() === "light";
+    const pal = isLight
+      ? {
+          bg: "#F8FAFC",
+          border: "#CBD5E1",
+          ringGuide: "#E2E8F0",
+          text: "#0F172A",
+          muted: "#475569",
+          pillBg: "#FFFFFF",
+          pillStroke: "#CBD5E1",
+          centerAccent: "#0284C7",
+          dotStroke: "#0F172A",
+        }
+      : {
+          bg: "#05070A",
+          border: "#1E2636",
+          ringGuide: "#151D2B",
+          text: "#E6EDF7",
+          muted: "#8FA1BA",
+          pillBg: "#0B0F17",
+          pillStroke: "#1E2636",
+          centerAccent: "#38BDF8",
+          dotStroke: "#FFFFFF",
+        };
+
+    const snap = snapshot && typeof snapshot === "object" ? snapshot : computePaperRadarSnapshot(null);
+    const neighbors = Array.isArray(snap.egoNeighbors) ? snap.egoNeighbors.slice(0, 5) : [];
+    const n = neighbors.length;
+    const selIdx = n > 0 ? Math.max(0, Math.min(n - 1, Math.round(safeNum(selectedIndex, 0)))) : -1;
+
+    const cx = Math.round(W / 2);
+    const cy = n === 5 ? Math.round(H * 0.515) : Math.round(H * 0.495);
+    const rawCenterColor = (snap.dominantSlot && validHex(snap.dominantSlot.hex, pal.centerAccent)) || pal.centerAccent;
+    const centerColor = isLight && isNearWhiteHex(rawCenterColor) ? pal.centerAccent : rawCenterColor;
+    const centerLabel = clipSvgLabel(snap.displayLabel || "Active Paper", 16);
+    const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    const sans = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+
+    const rx = Math.min(Math.round(W * 0.32), Math.max(58, cx - 50));
+    const ry = Math.min(Math.round(H * 0.30), Math.max(40, cy - 30));
+    const clampX = (x) => Math.max(48, Math.min(W - 48, Math.round(x)));
+    const clampY = (y) => Math.max(24, Math.min(H - 30, Math.round(y)));
+
+    let positions = [];
+    if (n === 1) {
+      positions = [{ x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.32)) }];
+    } else if (n === 2) {
+      positions = [
+        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.35)) },
+        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.35)) },
+      ];
+    } else if (n === 3) {
+      positions = [
+        { x: clampX(cx), y: clampY(cy - Math.round(ry * 1.08)) },
+        { x: clampX(cx - rx), y: clampY(cy + Math.round(ry * 0.78)) },
+        { x: clampX(cx + rx), y: clampY(cy + Math.round(ry * 0.78)) },
+      ];
+    } else if (n === 4) {
+      positions = [
+        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.86)) },
+        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.86)) },
+        { x: clampX(cx - Math.round(rx * 0.94)), y: clampY(cy + Math.round(ry * 0.84)) },
+        { x: clampX(cx + Math.round(rx * 0.94)), y: clampY(cy + Math.round(ry * 0.84)) },
+      ];
+    } else if (n >= 5) {
+      positions = [
+        { x: clampX(cx), y: clampY(cy - Math.round(ry * 1.15)) },
+        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.56)) },
+        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.56)) },
+        { x: clampX(cx - Math.round(rx * 0.88)), y: clampY(cy + Math.round(ry * 0.86)) },
+        { x: clampX(cx + Math.round(rx * 0.88)), y: clampY(cy + Math.round(ry * 0.86)) },
+      ];
+    }
+
+    const parts = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeXmlAttr(`Mini Ego-Constellation for ${centerLabel}`)}">`,
+      `  <title>${escapeHtml(`Mini Ego-Constellation — ${centerLabel}`)}</title>`,
+      `  <rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" rx="10" fill="${pal.bg}" stroke="${pal.border}" stroke-width="1"/>`,
+      `  <circle cx="${cx}" cy="${cy}" r="${Math.round(Math.min(W, H) * 0.24)}" fill="none" stroke="${pal.ringGuide}" stroke-width="1" stroke-dasharray="2 3"/>`,
+      `  <circle cx="${cx}" cy="${cy}" r="${Math.round(Math.min(W, H) * 0.43)}" fill="none" stroke="${pal.ringGuide}" stroke-width="1" stroke-dasharray="2 4"/>`,
+    ];
+
+    for (let i = 0; i < n; i++) {
+      const nb = neighbors[i];
+      const pos = positions[i];
+      const isSel = i === selIdx;
+      const col = validHex(nb.color, "#38BDF8");
+      const dashAttr = nb.dashed ? ` stroke-dasharray="4 3"` : "";
+      parts.push(
+        `  <line x1="${cx}" y1="${cy}" x2="${pos.x}" y2="${pos.y}" stroke="${col}" stroke-width="${isSel ? "2.4" : "1.4"}"${dashAttr} stroke-opacity="${isSel ? "0.96" : "0.62"}" data-edge-index="${i}" data-edge-kind="${escapeXmlAttr(nb.kind || "shared-lens")}"/>`
+      );
+    }
+
+    const centerPillW = Math.min(W - 24, Math.max(66, Math.round(centerLabel.length * 6.0 + 16)));
+    const centerPillY = Math.min(H - 19, cy + 17);
+    parts.push(
+      `  <g class="tpt-ego-center" data-center-node="true">`,
+      `    <circle cx="${cx}" cy="${cy}" r="18" fill="${centerColor}" fill-opacity="0.18" stroke="${centerColor}" stroke-width="1.8"/>`,
+      `    <circle cx="${cx}" cy="${cy}" r="6.5" fill="${centerColor}" stroke="${pal.dotStroke}" stroke-width="1.6"/>`,
+      `    <rect x="${Math.round(cx - centerPillW / 2)}" y="${centerPillY}" width="${centerPillW}" height="15" rx="4" fill="${pal.pillBg}" fill-opacity="0.92" stroke="${pal.pillStroke}" stroke-width="0.8"/>`,
+      `    <text x="${cx}" y="${centerPillY + 10.8}" text-anchor="middle" fill="${pal.text}" font-size="9.5" font-weight="700" font-family="${mono}">${escapeHtml(centerLabel)}</text>`,
+      `  </g>`
+    );
+
+    for (let i = 0; i < n; i++) {
+      const nb = neighbors[i];
+      const pos = positions[i];
+      const isSel = i === selIdx;
+      const col = validHex(nb.color, "#38BDF8");
+      const lbl = clipSvgLabel(nb.label || nb.citekey || nb.title || `Neighbor ${i + 1}`, 16);
+      const pillW = Math.min(104, Math.max(46, Math.round(lbl.length * 5.6 + 12)));
+      const pillX = Math.max(4, Math.min(W - pillW - 4, Math.round(pos.x - pillW / 2)));
+      const pillY = Math.min(H - 18, pos.y + (isSel ? 13 : 11));
+      const aria = `${lbl} — ${nb.edgeType || "Neighbor"}`;
+
+      parts.push(
+        `  <g class="tpt-ego-node${isSel ? " is-selected" : ""}" data-neighbor-index="${i}" data-edge-kind="${escapeXmlAttr(nb.kind || "shared-lens")}" role="button" tabindex="0" aria-label="${escapeXmlAttr(aria)}">`,
+        `    <circle cx="${pos.x}" cy="${pos.y}" r="17" fill="transparent" data-neighbor-index="${i}"/>`,
+        `    <circle cx="${pos.x}" cy="${pos.y}" r="${isSel ? "12" : "9.5"}" fill="${col}" fill-opacity="${isSel ? "0.32" : "0.18"}" stroke="${col}" stroke-width="${isSel ? "2.1" : "1.3"}" data-neighbor-index="${i}"/>`,
+        `    <circle cx="${pos.x}" cy="${pos.y}" r="4.5" fill="${col}" stroke="${pal.dotStroke}" stroke-width="1.3" data-neighbor-index="${i}"/>`,
+        `    <rect x="${pillX}" y="${pillY}" width="${pillW}" height="14" rx="4" fill="${pal.pillBg}" fill-opacity="0.92" stroke="${isSel ? col : pal.pillStroke}" stroke-width="${isSel ? "1.1" : "0.7"}" data-neighbor-index="${i}"/>`,
+        `    <text x="${Math.round(pillX + pillW / 2)}" y="${pillY + 10.2}" text-anchor="middle" fill="${pal.text}" font-size="8.9" font-weight="${isSel ? "700" : "500"}" font-family="${mono}" data-neighbor-index="${i}">${escapeHtml(lbl)}</text>`,
+        `  </g>`
+      );
+    }
+
+    if (n === 0) {
+      parts.push(
+        `  <text x="${cx}" y="${H - 14}" text-anchor="middle" fill="${pal.muted}" font-size="9.5" font-family="${sans}">${escapeHtml("Run Constellation or triage peers to link neighbors")}</text>`
+      );
+    }
+
+    parts.push(`</svg>`);
+    return {
+      svg: parts.join("\n"),
+      width: W,
+      height: H,
+      neighborCount: n,
+      selectedIndex: selIdx,
+      theme: isLight ? "light" : "dark",
+    };
+  }
+
   return {
     STUDY_PACK_SCHEMA,
     PALETTE_SCHEMA,
@@ -9881,5 +10835,10 @@
     parseRefiQdaCodingsXML,
     parseIrrCodingInput,
     extractCodingsFromMarkdownNote,
+    RADAR_EDGE_STYLES,
+    normalizeRadarEdgeKind,
+    normalizeRadarSlotCounts,
+    computePaperRadarSnapshot,
+    renderMiniEgoConstellationSVG,
   };
 });

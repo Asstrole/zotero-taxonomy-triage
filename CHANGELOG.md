@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.18.0 · 2026-12-17
+
+- **📡 Pillar 5 — Zotero 7 Native Item Pane `Taxonomy Radar` Section, Collection Context Menus & Direct Targeted Batch Launch (`command-center-core.js` — `cmp -s` Byte-Identical with Obsidian `1.18.0`, `taxonomy-triage.js`, `command-center.{js,css}`, `batch.js`, `bootstrap.js`, `locale/en-US/taxonomy-triage.ftl`):**
+  - **Native Zotero 7 Item Pane `📡 Taxonomy Radar` (`Zotero.ItemPaneManager.registerSection`):**
+    - Registers a collapsible right-hand Item Info section (`paneID: "taxonomy-research-radar"`, localized via Fluent `taxonomy-triage.ftl` + adaptive `icons/radar.svg`) that cleanly unregisters via `Zotero.ItemPaneManager.unregisterSection(sectionID)` and strips injected styles on plugin shutdown (`JS=0`, `deprecations=0`).
+    - Displays the selected paper's 9-color highlight bar, PRISMA reading tier pill, immutable Run History count & latest version badge, clickable Objective Alignment chips, interactive Dark/Light **Mini Ego-Constellation SVG** (consuming live bridges & dialectical clashes from `Zotero.ResearcherSuiteRegistry.getEgoNeighbors` when `zotero-taxonomy-constellation v1.1.1+` is active, else graceful corpus-similarity fallback!), Dual-Quote micro-card with **`↗ Select Neighbor`**, and 1-click launchers (`▶ Triage` / `🔄 Re-Synth`, `🌌 Constellation`, `🎛️ Command Center`).
+    - Strictly respects P13 `inspectZoteroLibraryCapabilities` in Read-Only Zotero Group Libraries (displays `🔒 Read-Only` badge and disables mutating actions cleanly while keeping Constellation & Command Center launchers active).
+  - **Zotero Collection Context Menus & Direct Targeted Batch Instantiation:**
+    - Added **`▶ Open Collection in Command Center`** and **`📓 Compile Collection NotebookLM Packet`** to `zotero-collectionmenu` (cleanly removed on window unload & shutdown).
+    - Added **`▶ Queue Targeted Batch`** on every active Objective row inside Command Center Tab 1 (`🎯 Objectives`), plus optional `Linked Zotero Collection Name or Key` in the Objective Studio, launching Zotero's Batch Triage Queue pre-armed strictly with that Objective (`io.preArmedProfileIds`)!
+
 ## v1.17.0 · 2026-12-17
 
 - **📊 Pillar 4 — Modular 8-Chart Pure-Vector SVG Analytics Gallery, Vector PDF 1.4 Poster & OLED Progress Brief (`command-center-core.js` — `cmp -s` Byte-Identical with Obsidian `1.17.0`, `command-center.{js,css}`, `taxonomy-triage.js`):**
