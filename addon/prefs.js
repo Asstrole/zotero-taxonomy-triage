@@ -106,3 +106,9 @@ pref("extensions.taxonomy-triage.milestone.totalTriaged", 0);
 pref("extensions.taxonomy-triage.milestone.shown", "[]");
 pref("extensions.taxonomy-triage.milestone.enabled", true);
 pref("extensions.taxonomy-triage.batch.focusChime", false);
+
+// ── v1.13.0 Researcher Suite Command Center ─────────────────────────────────
+pref("extensions.taxonomy-triage.packs.json", "[]");
+pref("extensions.taxonomy-triage.snapshots.json", "[]");
+pref("extensions.taxonomy-triage.palettes.json", "[]");
+pref("extensions.taxonomy-triage.activeStudyPackId", "");

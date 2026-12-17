@@ -1,12 +1,12 @@
-<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Zotero 7+ (<code>v1.12.0</code>)</h1>
+<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy PDF Triage icon"> Taxonomy PDF Triage for Zotero 7+ (<code>v1.13.0</code>)</h1>
 
 Optional, **verbatim-grounded AI first-pass PDF & Zotero Note highlighter**, **colored visual summary note builder**, **5-pack Curated Discipline Methodology gallery**, and **standalone pure-vector Visual Board (`.svg`) & Shareable PDF Visual Book + 16:9 Seminar Slide Deck (`.pdf`) generator** for Zotero 7+ (zero Obsidian required). Reads your live custom color taxonomy from **[Taxonomy Note-Taker](https://github.com/Asstrole/zotero-taxonomy-notetaker)** (or uses a built-in 9-slot scholarly palette), verifies every proposed quote word-for-word against PDF.js text-layer coordinates, supports opt-in **Research Objectives / Project Lenses**, attaches standalone `.pdf` and/or `.svg` Visual Books directly to your Zotero items, includes an **in-app 60-Second Zero-Download Live Playground (`🧪`)**, builds **100% Offline Visual Boards from existing PDF annotations**, and optionally launches **1-click Obsidian Excalidraw Visual Books**.
 
 > **Asstrole Researcher Suite (4-Layer Local-First Architecture):**
 > - **Layer 0 · [ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge):** Unified Zotero 7 ⇄ Obsidian split-pane PDF & note bridge.
 > - **Layer 1 · [Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker) & [for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker):** Keyboard-first semantic note palette (`Alt+1..9`), customizable swatches & tools, note fonts (`F`), 60-Second Playground, and colored summary cards (`v1.10.0`).
-> - **Layer 2 · [Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book & REFI-QDA `.qdpx` engine (`triage-core.js` + `visual-book-core.js`) with native Excalidraw + Shareable PDF Visual Books (`v1.12.0`).
-> - **Layer 3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, and 5-Zone Panoramic Murals (`v1.1.0`), directly harvesting Zotero 7 collections via `http://localhost:23119`.
+> - **Layer 2 · [Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx` & Researcher Suite Command Center engine (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) with native Excalidraw + Shareable PDF Visual Books (`v1.13.0`).
+> - **Layer 3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, and 5-Zone Panoramic Murals (`v1.2.0`), directly harvesting Zotero 7 collections via `http://localhost:23119`.
 
 ![Researcher Suite 4-Layer Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
 
@@ -25,7 +25,18 @@ Optional, **verbatim-grounded AI first-pass PDF & Zotero Note highlighter**, **c
 
 ---
 
-## What's New in `v1.12.0` (Bidirectional REFI-QDA `.qdpx` / `.qdc` & Qualitative Coded-Excerpt `.csv` Bridge)
+## What's New in `v1.13.0` (Researcher Suite Command Center, Study Switcher & Colleague Share Kit)
+
+- **🎛️ Stay-Open Researcher Suite Command Center (`Tools → 🎛️ Researcher Suite Command Center…`):**
+  - Powered by byte-identical pure-JS **`command-center-core.js`** (`cmp -s` MATCH with Obsidian `1.13.0`), accessible from Tools menu, Preferences, Batch Triage Workspace, and Preview Dialog.
+  - **🎯 Research Objectives Matrix & Inline Authoring Studio:** Toggle activation for **Batch Queue**, **Preview**, and **Constellation**, save reloadable `#research-objective` Zotero notes with live drift dots, track deterministic corpus **Evidence Saturation** across `#ai-summary` & `#triage-tier-1..3` items, and author/version/fork objectives with Zotero Framework Sources + **`✨ Synthesize Framework Primer`** + **`👁️ Preview LLM Rubric`**.
+  - **📦 Methodology Packs & Lossless Study Switcher:** Save Study Packs (`tpt-study-pack-v1`), switch studies from the Command Center or the **`📦 Study Pack…`** dropdown in `batch.xhtml`, and undo any switch via **10 rolling Auto-Snapshots** (`↩ Restore`).
+  - **🎨 Taxonomy Palettes & Suite Registry (`Zotero.ResearcherSuiteRegistry`):** Compare named palettes against Zotero Taxonomy Note-Taker, PDF Triage, and future Zotero Constellation plugins with 1-click **`Broadcast →`**.
+  - **📤 Colleague Share Kit (`.zip`), Co-Author Diff & Methods Boilerplate:** Package privacy-scrubbed 5-file **Colleague Share Kits** (`.zip`, `.md`, `.qdc`, offline OLED `#05070a`/Light/Print `.html` handout) via native `nsIFilePicker` + `IOUtils.write`, cherry-pick merge colleague diffs (auto-snapshotting prior state), and copy or save **Methods Transparency Boilerplate** as a `#methods-protocol` Zotero Note.
+
+---
+
+## Highlights From `v1.12.0` (Bidirectional REFI-QDA `.qdpx` / `.qdc` & Qualitative Coded-Excerpt `.csv` Bridge)
 
 - **🔬 Bidirectional REFI-QDA 1.0 Project Export (`.qdpx`) & Codebook Export (`.qdc`):**
   - Export triaged Zotero PDFs and Notes directly into standards-compliant **REFI-QDA 1.0 (`.qdpx`)** archives (`xmlns="urn:QDA-XML:project:1.0"`) for institutional CAQDAS tools (**NVivo, ATLAS.ti, MAXQDA, and Taguette**) — packaged via a zero-dependency **pure-JS CRC-32 ZIP writer/reader** right inside byte-identical `triage-core.js`!

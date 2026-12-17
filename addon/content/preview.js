@@ -186,9 +186,18 @@ window.TaxonomyTriagePreview = {
     if (selLayout && vbOpts.layout) setMenuValue(selLayout, vbOpts.layout);
     if (selTheme && vbOpts.theme) setMenuValue(selTheme, vbOpts.theme);
 
+    const ccBtn = document.getElementById("tpt-btn-command-center");
+    if (ccBtn) {
+      if (typeof io.onOpenCommandCenter === "function") {
+        ccBtn.addEventListener("click", () => io.onOpenCommandCenter(window, "objectives"));
+      } else {
+        ccBtn.hidden = true;
+      }
+    }
+
     let profiles = (Array.isArray(io.researchProfiles) ? io.researchProfiles : []).filter((p) => p && !p.archived);
     const selectedProfileIds = new Set(
-      profiles.filter((p) => p && p.enabled !== false).map((p) => String(p.id || ""))
+      profiles.filter((p) => p && p.enabledInPreview !== false && p.enabled !== false).map((p) => String(p.id || ""))
     );
     if (!selectedProfileIds.size && io.activeResearchProfileId && profiles.some((p) => p.id === io.activeResearchProfileId)) {
       selectedProfileIds.add(String(io.activeResearchProfileId));

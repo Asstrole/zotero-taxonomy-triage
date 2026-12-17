@@ -1589,6 +1589,37 @@ window.TaxonomyTriageBatch = (function () {
     };
 
     const btnSparkle = el("tpt-batch-sparkle");
+    const btnCC = el("tpt-batch-command-center");
+    if (btnCC && typeof io.onOpenCommandCenter === "function") {
+      btnCC.addEventListener("click", () => io.onOpenCommandCenter(window, "objectives"));
+    }
+
+    const selStudyPack = el("tpt-batch-study-pack");
+    let availableStudyPacks = [];
+    const populateStudyPackMenu = () => {
+      if (!selStudyPack || typeof io.getUnifiedStudyPacks !== "function") return;
+      let popup = selStudyPack.menupopup || selStudyPack.querySelector("menupopup");
+      if (!popup) {
+        popup = document.createXULElement("menupopup");
+        selStudyPack.appendChild(popup);
+      }
+      while (popup.firstChild) popup.removeChild(popup.firstChild);
+      const blank = document.createXULElement("menuitem");
+      blank.setAttribute("value", "");
+      blank.setAttribute("label", "📦 Study Pack…");
+      popup.appendChild(blank);
+
+      availableStudyPacks = io.getUnifiedStudyPacks() || [];
+      const curId = typeof io.getActiveStudyPackId === "function" ? String(io.getActiveStudyPackId() || "") : "";
+      for (const p of availableStudyPacks) {
+        const mi = document.createXULElement("menuitem");
+        mi.setAttribute("value", p.id);
+        mi.setAttribute("label", `${p.icon || "📦"} ${p.name}${p.builtIn ? " (Preset)" : ""}`);
+        popup.appendChild(mi);
+      }
+      setMenuValue(selStudyPack, curId && availableStudyPacks.some((p) => p.id === curId) ? curId : "");
+    };
+    populateStudyPackMenu();
     if (btnSparkle) {
       btnSparkle.addEventListener("click", () => {
         const now = Date.now();
@@ -1767,7 +1798,7 @@ window.TaxonomyTriageBatch = (function () {
 
     // Multi-Color Research Objectives (excluding archived)
     selectedProfileIds = new Set(
-      profiles.filter((p) => p && !p.archived && p.enabled !== false).map((p) => String(p.id || ""))
+      profiles.filter((p) => p && !p.archived && p.enabledInBatch !== false && p.enabled !== false).map((p) => String(p.id || ""))
     );
     if (
       !selectedProfileIds.size &&
@@ -1777,6 +1808,56 @@ window.TaxonomyTriageBatch = (function () {
       selectedProfileIds.add(String(io.activeResearchProfileId));
     }
     renderObjectivesList(profiles);
+
+    const syncFromCommandCenter = () => {
+      if (running || typeof io.onGetFreshWorkspace !== "function") return;
+      const fresh = io.onGetFreshWorkspace();
+      if (!fresh) return;
+      if (fresh.taxonomy) {
+        io.taxonomy = fresh.taxonomy;
+        selectedSlots = new Set((fresh.taxonomy.slots || []).filter((s) => s.enabled !== false).map((s) => String(s.num)));
+        renderSlotsPillsFromTax(fresh.taxonomy);
+        refreshSyncBadge();
+        renderNoteStyleSample();
+      }
+      if (Array.isArray(fresh.profiles)) {
+        io.researchProfiles = fresh.profiles;
+        selectedProfileIds = new Set(
+          fresh.profiles.filter((p) => p && !p.archived && p.enabledInBatch !== false && p.enabled !== false).map((p) => String(p.id || ""))
+        );
+        renderObjectivesList(fresh.profiles);
+      }
+      populateStudyPackMenu();
+    };
+
+    if (selStudyPack && typeof io.onInstallStudyPack === "function") {
+      selStudyPack.addEventListener("command", () => {
+        if (running) return;
+        const pickedId = getMenuValue(selStudyPack, "");
+        if (!pickedId) return;
+        const pack = availableStudyPacks.find((p) => p.id === pickedId);
+        if (!pack) return;
+        io.onInstallStudyPack(pack);
+        if (pack.batchDefaults) {
+          if (selLayout && pack.batchDefaults.layout) setMenuValue(selLayout, pack.batchDefaults.layout);
+          if (selTheme && pack.batchDefaults.theme) setMenuValue(selTheme, pack.batchDefaults.theme);
+          const chkHtml = el("tpt-batch-html-brief");
+          const chkQa = el("tpt-batch-defense-qa");
+          const chkQda = el("tpt-batch-refi-qda");
+          if (chkHtml && pack.batchDefaults.outputs) chkHtml.checked = Boolean(pack.batchDefaults.outputs.advisorBriefHtml);
+          if (chkQa && pack.batchDefaults.outputs) chkQa.checked = Boolean(pack.batchDefaults.outputs.defenseQADeck);
+          if (chkQda && pack.batchDefaults.outputs) chkQda.checked = Boolean(pack.batchDefaults.outputs.refiQdaBridge);
+        }
+        syncFromCommandCenter();
+        const stLine = el("tpt-batch-status-line");
+        if (stLine) stLine.textContent = `📦 Armed Study Pack “${pack.name}” (previous workspace snapshotted).`;
+      });
+    }
+
+    let unsubCommandCenter = null;
+    if (typeof io.onSubscribeCommandCenter === "function") {
+      unsubCommandCenter = io.onSubscribeCommandCenter(() => syncFromCommandCenter());
+    }
 
     const btnGuide = el("tpt-batch-obj-guide");
     if (btnGuide && typeof io.onShowGuide === "function") {
@@ -2425,6 +2506,10 @@ window.TaxonomyTriageBatch = (function () {
     window.addEventListener("unload", () => {
       cancelled = true;
       paused = false;
+      if (typeof unsubCommandCenter === "function") {
+        unsubCommandCenter();
+        unsubCommandCenter = null;
+      }
       if (timerId) window.clearInterval(timerId);
     });
 

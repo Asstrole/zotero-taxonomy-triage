@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.13.0 · 2026-12-17
+
+- **🎛️ Researcher Suite Command Center (`addon/content/command-center.{xhtml,js,css}` — Stay-Open Control Matrix):**
+  - Synced byte-identical pure-JS **`command-center-core.js`** and **`triage-core.js`** (`cmp -s` MATCH with Obsidian Triage `1.13.0`), exposing `ResearcherCommandCenterCore` and registering with extensible **`Zotero.ResearcherSuiteRegistry`**.
+  - **5-Tab Control Matrix (Native Zotero Dark/Light Adaptive):**
+    1. **🎯 Research Objectives:** Interactive `Batch Queue`, `Preview`, `Constellation`, and `Zotero Note` (`#research-objective`) pill cells, deterministic live corpus **Evidence Saturation** scanning `#ai-summary` & `#triage-tier-1..3` items, and a full **Inline Slide-Over Objective Authoring Studio** with Zotero Framework Source picker, `✨ Synthesize Framework Primer`, `👁️ Preview LLM Rubric`, `Version +0.1`, and `🧬 Fork`.
+    2. **📦 Methodology Packs & Study Switcher:** Manage saved `tpt-study-pack-v1` packs alongside the 5 Built-In Discipline Presets and `#methodology-pack` Zotero notes with 9-dot ribbons, lossless **10-slot Auto-Snapshots & `↩ Restore`** rollback tray, and a live **`📦 Study Pack…`** switcher wired directly into `batch.xhtml`.
+    3. **🎨 Taxonomy Palettes & Drift:** Save named palettes and inspect/broadcast across `Zotero Taxonomy Note-Taker`, `PDF Triage`, future `Zotero Taxonomy Constellation`, and registered suite plugins in 1 click.
+    4. **📤 Colleague Share, Diff & Methods:** Export privacy-scrubbed **Colleague Share Kits** (pure-JS `.zip`, `.md`, `.qdc`, offline OLED `#05070a` / Light / Print `.html` handout) via native `nsIFilePicker` + `IOUtils.write`, inspect side-by-side **Co-Author Diffs** from `.zip`/`.qdpx`/`.qdc`/`.md`/`.json` with cherry-picked merge (auto-snapshot protected), and copy or save **Methods Transparency Boilerplate** as a `#methods-protocol` Zotero Note.
+    5. **🛰️ Suite Cockpit & Registry:** Live health matrix of Zotero suite plugins + Obsidian Bridge via `Zotero.ResearcherSuiteRegistry`, plus 1-click launchers and Atelier/Focus Chime controls.
+  - **Launchers & Persisted Prefs:** Added `Tools → 🎛️ Researcher Suite Command Center…`, Preferences header button, `batch.xhtml` Study Pack dropdown + launcher + live change sync, `preview.xhtml` launcher, and `packs.json` / `snapshots.json` / `palettes.json` / `activeStudyPackId` in `addon/prefs.js`.
+
 ## v1.12.0 · 2026-12-16
 
 - **🔬 Bidirectional REFI-QDA 1.0 (`.qdpx` / `.qdc`) & Qualitative Coded-Excerpt (`.csv`) Bridge (`triage-core.js` — `cmp -s` Byte-Identical with Obsidian `1.12.0`):**

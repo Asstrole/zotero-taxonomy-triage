@@ -341,6 +341,13 @@
       const name = String(p.name || "").trim() || `Project ${out.length + 1}`;
       const archived = Boolean(p.archived);
       const enabled = archived ? false : p.enabled !== false;
+      const enabledInBatch = archived ? false : (p.enabledInBatch !== undefined ? Boolean(p.enabledInBatch) : enabled);
+      const enabledInPreview = archived ? false : (p.enabledInPreview !== undefined ? Boolean(p.enabledInPreview) : enabled);
+      const enabledInConstellation = archived ? false : (p.enabledInConstellation !== undefined ? Boolean(p.enabledInConstellation) : enabled);
+      const studyTag = String(p.studyTag || "").trim();
+      const version = String(p.version || "1.0").trim() || "1.0";
+      const updatedAt = String(p.updatedAt || "").trim();
+      const lastSavedHash = String(p.lastSavedHash || "").trim();
       const color = validHex(p.color, DEFAULT_OBJECTIVE_COLOR);
       const objective = String(p.objective || "").trim();
       const contextBrief = String(p.contextBrief || "").trim();
@@ -349,7 +356,25 @@
         Array.isArray(p.lensEntries) && p.lensEntries.length ? p.lensEntries : p.lenses
       );
       const lenses = lensEntries.map((l) => l.name);
-      out.push({ id, name, enabled, archived, color, objective, contextBrief, sources, lensEntries, lenses });
+      out.push({
+        id,
+        name,
+        enabled,
+        enabledInBatch,
+        enabledInPreview,
+        enabledInConstellation,
+        archived,
+        studyTag,
+        version,
+        updatedAt,
+        lastSavedHash,
+        color,
+        objective,
+        contextBrief,
+        sources,
+        lensEntries,
+        lenses,
+      });
     }
     return out;
   }
@@ -3066,7 +3091,13 @@
         id: norm.id,
         name: norm.name,
         enabled: norm.enabled,
+        enabledInBatch: norm.enabledInBatch,
+        enabledInPreview: norm.enabledInPreview,
+        enabledInConstellation: norm.enabledInConstellation,
         archived: norm.archived,
+        studyTag: norm.studyTag || "",
+        version: norm.version || "1.0",
+        updatedAt: norm.updatedAt || dateStr,
         color: norm.color,
         objective: norm.objective,
         contextBrief: norm.contextBrief,
@@ -3146,7 +3177,13 @@
         id: norm.id,
         name: norm.name,
         enabled: norm.enabled,
+        enabledInBatch: norm.enabledInBatch,
+        enabledInPreview: norm.enabledInPreview,
+        enabledInConstellation: norm.enabledInConstellation,
         archived: norm.archived,
+        studyTag: norm.studyTag || "",
+        version: norm.version || "1.0",
+        updatedAt: norm.updatedAt || dateStr,
         color: norm.color,
         objective: norm.objective,
         contextBrief: norm.contextBrief,
@@ -3216,7 +3253,13 @@
         id: p.id,
         name: p.name,
         enabled: p.enabled,
+        enabledInBatch: p.enabledInBatch,
+        enabledInPreview: p.enabledInPreview,
+        enabledInConstellation: p.enabledInConstellation,
         archived: p.archived,
+        studyTag: p.studyTag || "",
+        version: p.version || "1.0",
+        updatedAt: p.updatedAt || dateStr,
         color: p.color,
         objective: p.objective,
         contextBrief: p.contextBrief,

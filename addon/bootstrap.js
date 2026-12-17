@@ -21,12 +21,17 @@ async function startup({ id, version, rootURI }, reason) {
   const vbCtx = { module: { exports: {} } };
   Services.scriptloader.loadSubScript(`${rootURI}content/visual-book-core.js`, vbCtx);
 
+  const ccCtx = { module: { exports: {} } };
+  Services.scriptloader.loadSubScript(`${rootURI}content/command-center-core.js`, ccCtx);
+
   const ctx = {
     rootURI,
     addonID: id,
     addonVersion: version,
     TriageCore: coreCtx.module.exports,
     VisualBookCore: vbCtx.module.exports,
+    CommandCenterCore: ccCtx.module.exports,
+    ResearcherCommandCenterCore: ccCtx.module.exports,
   };
   Services.scriptloader.loadSubScript(`${rootURI}content/taxonomy-triage.js`, ctx);
   await Zotero.TaxonomyTriage?.hooks?.onStartup();

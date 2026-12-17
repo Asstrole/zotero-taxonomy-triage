@@ -22,6 +22,9 @@ window.TaxonomyTriagePrefs = {
         }
       };
 
+      bindBtn("tpt-suite-command-center", () => {
+        Zotero.TaxonomyTriage?.api?.openCommandCenterWindow?.({ parentWin: window, tab: "objectives" });
+      });
       bindBtn("tpt-suite-sparkle", this.onSparkleTap);
       bindBtn("tpt-suite-sync-palette", this.syncSuitePalette);
       bindBtn("tpt-suite-presets", this.browseDisciplinePresets);

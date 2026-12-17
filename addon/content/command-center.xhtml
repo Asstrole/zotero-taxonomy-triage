@@ -1,0 +1,12 @@
+<window id="tpt-command-center-window"
+        windowtype="tpt-command-center-window"
+        title="🎛️ Researcher Suite Command Center — Taxonomy PDF Triage"
+        onload="window.TaxonomyTriageCommandCenter &amp;&amp; window.TaxonomyTriageCommandCenter.init()"
+        onunload="window.TaxonomyTriageCommandCenter &amp;&amp; window.TaxonomyTriageCommandCenter.cleanup()"
+        xmlns="http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul"
+        xmlns:html="http://www.w3.org/1999/xhtml">
+  <html:link rel="stylesheet" href="chrome://global/skin/global.css"/>
+  <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/command-center.css"/>
+  <html:div id="tpt-cc-root" class="tpt-cc-root"></html:div>
+  <html:script src="chrome://taxonomy-triage/content/command-center.js"></html:script>
+</window>

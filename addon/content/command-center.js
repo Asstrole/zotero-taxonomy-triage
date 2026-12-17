@@ -1,0 +1,1509 @@
+/* Taxonomy PDF Triage for Zotero 7+ — Researcher Suite Command Center Window */
+/* global window, document */
+"use strict";
+
+window.TaxonomyTriageCommandCenter = (function () {
+  const NS = "http://www.w3.org/1999/xhtml";
+
+  let io = null;
+  let api = null;
+  let TriageCore = null;
+  let CommandCenterCore = null;
+  let activeTab = "objectives"; // "objectives" | "packs" | "palettes" | "share" | "cockpit"
+  let searchQuery = "";
+  let objFilter = "all"; // "all" | "batch" | "constellation" | "drifted" | "archived"
+  let packFilter = "all"; // "all" | "saved" | "builtin" | "notes"
+  let editingObjectiveId = null;
+  let editingDraft = null;
+  let editingIsNew = false;
+  let showRubricPreview = false;
+  let showSavePackBar = false;
+  let showSavePaletteBar = false;
+  let shareTargetKey = "workspace";
+  let shareFormat = "zip";
+  let shareIncludeQdc = true;
+  let shareIncludeHtml = true;
+  let shareIncludeJson = true;
+  let diffResult = null;
+  let diffSelectedKeys = new Set();
+  let corpusSaturation = [];
+  let corpusStats = { paperCount: 0, passageCount: 0, tier1Count: 0 };
+  let zoteroNotePacks = [];
+  let statusBanner = null;
+  let unsubChange = null;
+  let unsubRegistry = null;
+
+  function h(tag, attrs = {}, text = "") {
+    const node = document.createElementNS(NS, tag);
+    if (attrs && typeof attrs === "object") {
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === undefined || v === null || v === false) continue;
+        if (k === "cls" || k === "class") node.className = String(v);
+        else if (k === "style" && typeof v === "object") {
+          for (const [sk, sv] of Object.entries(v)) node.style[sk] = sv;
+        } else node.setAttribute(k, String(v));
+      }
+    }
+    if (text !== "" && text !== undefined && text !== null) {
+      node.textContent = String(text);
+    }
+    return node;
+  }
+
+  function showStatus(msg, isWarn = false) {
+    statusBanner = { msg: String(msg || ""), isWarn: Boolean(isWarn) };
+    render();
+  }
+
+  function makeDotEl(hex) {
+    const clean = CommandCenterCore.validHex(hex, "#888888");
+    const cls = CommandCenterCore.isNearWhiteHex(clean) ? "tpt-cc-dot is-white-dot" : "tpt-cc-dot";
+    const span = h("span", { cls }, "●");
+    span.style.color = clean;
+    return span;
+  }
+
+  function makeDotRibbon(slots) {
+    const rib = h("span", { cls: "tpt-cc-dot-ribbon" });
+    for (const s of CommandCenterCore.normalizePaletteSlots(slots)) {
+      const dot = makeDotEl(s.hex);
+      dot.setAttribute("title", `Slot ${s.num}: ${s.name}${s.label ? " — " + s.label : ""} (${s.hex})`);
+      rib.appendChild(dot);
+    }
+    return rib;
+  }
+
+  function copyToClipboard(text) {
+    try {
+      const ch = io.Components.classes["@mozilla.org/widget/clipboardhelper;1"].getService(
+        io.Components.interfaces.nsIClipboardHelper
+      );
+      ch.copyString(String(text || ""));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function getUnifiedPacks() {
+    const builtin =
+      typeof TriageCore.getBuiltinDisciplinePacks === "function"
+        ? TriageCore.getBuiltinDisciplinePacks()
+        : TriageCore.BUILTIN_DISCIPLINE_PACKS || [];
+    return CommandCenterCore.listUnifiedPacks({
+      savedPacks: api.getSavedPacks(),
+      vaultPacks: zoteroNotePacks,
+      builtinPacks: builtin,
+    });
+  }
+
+  async function refreshData({ rescanLibrary = false } = {}) {
+    if (rescanLibrary) {
+      try {
+        const sat = await api.scanLibraryCorpusForSaturation();
+        corpusSaturation = sat.saturation || [];
+        corpusStats = sat.corpusStats || { paperCount: 0, passageCount: 0, tier1Count: 0 };
+      } catch (_) {
+        corpusSaturation = [];
+      }
+      try {
+        const notes = await api.listSavedMethodologyNotes();
+        const packs = [];
+        for (const n of notes || []) {
+          if (n.tag !== "#methodology-pack") continue;
+          try {
+            const parsed = CommandCenterCore.parseColleagueImportPayload(n.html, { triageCore: TriageCore });
+            if (parsed && (parsed.palette || (parsed.objectives && parsed.objectives.length))) {
+              packs.push(
+                CommandCenterCore.normalizeStudyPack(
+                  {
+                    id: `znote_${n.key}`,
+                    name: parsed.title || n.label,
+                    palette: parsed.palette || api.resolveTaxonomy().slots,
+                    objectives: parsed.objectives || [],
+                    batchDefaults: parsed.batchDefaults || {},
+                    sourcePath: n.key,
+                  },
+                  { builtIn: false, origin: "notes" }
+                )
+              );
+            }
+          } catch (_) {}
+        }
+        zoteroNotePacks = packs;
+      } catch (_) {
+        zoteroNotePacks = [];
+      }
+    } else if (Array.isArray(api._lastCorpusItems)) {
+      corpusSaturation = CommandCenterCore.computeObjectiveSaturation(
+        api.getResearchProfiles(),
+        api._lastCorpusItems
+      );
+    }
+    render();
+  }
+
+  function openObjectiveStudio(profile) {
+    if (profile) {
+      editingIsNew = false;
+      editingObjectiveId = profile.id;
+      editingDraft = JSON.parse(JSON.stringify(profile));
+    } else {
+      editingIsNew = true;
+      const newId = `prof_${Date.now().toString(36)}`;
+      editingObjectiveId = newId;
+      const curList = api.getResearchProfiles();
+      editingDraft = CommandCenterCore.normalizeCommandCenterObjective({
+        id: newId,
+        name: "",
+        color:
+          CommandCenterCore.OBJECTIVE_COLOR_SWATCHES[
+            curList.length % CommandCenterCore.OBJECTIVE_COLOR_SWATCHES.length
+          ],
+        studyTag: "",
+        version: "1.0",
+        objective: "",
+        contextBrief: "",
+        lensEntries: [],
+        sources: [],
+        enabled: true,
+        enabledInBatch: true,
+        enabledInPreview: true,
+        enabledInConstellation: true,
+      });
+    }
+    showRubricPreview = false;
+    render();
+  }
+
+  function saveEditingObjective() {
+    if (!editingDraft) return;
+    if (!String(editingDraft.name || "").trim()) {
+      showStatus("Give your Research Objective a title first.", true);
+      return;
+    }
+    const cleanEntries = (Array.isArray(editingDraft.lensEntries) ? editingDraft.lensEntries : [])
+      .filter((l) => l && String(l.name || "").trim())
+      .map((l) => ({ name: String(l.name).trim(), description: String(l.description || "").trim() }));
+    const nextObj = CommandCenterCore.normalizeCommandCenterObjective(
+      Object.assign({}, editingDraft, {
+        lensEntries: cleanEntries,
+        lenses: cleanEntries.map((l) => l.name),
+        updatedAt: new Date().toISOString(),
+      })
+    );
+    const list = CommandCenterCore.normalizeCommandCenterObjectives(api.getResearchProfiles());
+    const idx = list.findIndex((p) => p.id === nextObj.id);
+    if (idx >= 0) list[idx] = nextObj;
+    else list.unshift(nextObj);
+    api.setResearchProfiles(list);
+    editingDraft = null;
+    editingObjectiveId = null;
+    showStatus(`Saved Research Objective “${nextObj.name}”.`);
+  }
+
+  function loadDiffFromParsed(parsedIncoming) {
+    const curState = api.getCommandCenterWorkspaceState();
+    const diff = CommandCenterCore.diffMethodologyImport(curState, parsedIncoming);
+    diffResult = diff;
+    diffSelectedKeys = new Set();
+    for (const s of diff.slots) {
+      if (s.status !== "unchanged") diffSelectedKeys.add(s.key);
+    }
+    for (const o of diff.objectives) {
+      if (o.status !== "unchanged") diffSelectedKeys.add(o.key);
+    }
+  }
+
+  function resolveSharePack(profiles, packs) {
+    const activeTax = api.resolveTaxonomy();
+    if (shareTargetKey.startsWith("pack:")) {
+      const id = shareTargetKey.slice(5);
+      const found = packs.find((p) => p.id === id);
+      if (found) return found;
+    }
+    if (shareTargetKey.startsWith("obj:")) {
+      const id = shareTargetKey.slice(4);
+      const found = profiles.find((p) => p.id === id);
+      if (found) {
+        return CommandCenterCore.createStudyPackFromWorkspace({
+          id: `share_${found.id}`,
+          name: found.name,
+          description: found.objective,
+          version: found.version || "1.0",
+          palette: activeTax.slots,
+          objectives: [found],
+          batchDefaults: api.getCurrentBatchDefaults(),
+        });
+      }
+    }
+    return CommandCenterCore.createStudyPackFromWorkspace({
+      id: "active-workspace",
+      name: "Active Zotero Researcher Workspace",
+      description: "Current 9-slot semantic taxonomy and active Research Objectives",
+      version: "1.0",
+      palette: activeTax.slots,
+      objectives: profiles.filter((p) => !p.archived),
+      batchDefaults: api.getCurrentBatchDefaults(),
+    });
+  }
+
+  function render() {
+    const root = document.getElementById("tpt-cc-root");
+    if (!root || !api || !CommandCenterCore) return;
+    while (root.firstChild) root.removeChild(root.firstChild);
+
+    const profiles = CommandCenterCore.normalizeCommandCenterObjectives(api.getResearchProfiles());
+    const activeProfiles = profiles.filter((p) => !p.archived);
+    const armedCount = activeProfiles.filter((p) => p.enabledInBatch !== false).length;
+    const packs = getUnifiedPacks();
+    const savedPalettes = api.getSavedPalettes();
+    const snapshots = api.getWorkspaceSnapshots();
+    const activeTax = api.resolveTaxonomy();
+    const peers = api.getSuitePalettePeers();
+    const driftInfo = CommandCenterCore.computeSuitePaletteDrift(activeTax.slots, peers);
+    const driftedObjs = activeProfiles.filter((p) => CommandCenterCore.isObjectiveDrifted(p)).length;
+    const totalDrift = driftInfo.driftedCount + driftedObjs;
+
+    // ── Header ───────────────────────────────────────────────────────────────
+    const header = h("div", { cls: "tpt-cc-header" });
+    const titleBlock = h("div", { cls: "tpt-cc-title-block" });
+    titleBlock.appendChild(h("h2", {}, "Researcher Suite Command Center"));
+    titleBlock.appendChild(
+      h(
+        "span",
+        { cls: totalDrift > 0 ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok" },
+        `${activeProfiles.length} objective${activeProfiles.length === 1 ? "" : "s"} · ${armedCount} armed · ${packs.length} packs · ${totalDrift} drift`
+      )
+    );
+    header.appendChild(titleBlock);
+
+    const acts = h("div", { cls: "tpt-cc-btn-row" });
+    const newObjBtn = h("button", { type: "button", cls: "tpt-cc-btn" }, "+ New Objective");
+    newObjBtn.addEventListener("click", () => {
+      activeTab = "objectives";
+      openObjectiveStudio(null);
+    });
+    acts.appendChild(newObjBtn);
+
+    const savePackBtn = h("button", { type: "button", cls: "tpt-cc-btn" }, "📸 Save Current as Pack");
+    savePackBtn.addEventListener("click", () => {
+      activeTab = "packs";
+      showSavePackBar = true;
+      render();
+    });
+    acts.appendChild(savePackBtn);
+
+    if (snapshots.length > 0) {
+      const restBtn = h(
+        "button",
+        { type: "button", cls: "tpt-cc-btn", title: `Restore: ${snapshots[0].label}` },
+        `↩ Restore Snapshot (${snapshots.length})`
+      );
+      restBtn.addEventListener("click", () => {
+        const res = api.restoreWorkspaceSnapshotById(snapshots[0].id);
+        if (res) showStatus(`↩ Restored workspace snapshot: ${res.restoredSnapshot.label}`);
+      });
+      acts.appendChild(restBtn);
+    }
+
+    const shareBtn = h("button", { type: "button", cls: "tpt-cc-btn tpt-cc-btn-cta" }, "📤 Share Kit…");
+    shareBtn.addEventListener("click", () => {
+      activeTab = "share";
+      render();
+    });
+    acts.appendChild(shareBtn);
+    header.appendChild(acts);
+    root.appendChild(header);
+
+    if (statusBanner && statusBanner.msg) {
+      const sb = h(
+        "div",
+        { cls: statusBanner.isWarn ? "tpt-cc-status-banner is-warn" : "tpt-cc-status-banner" },
+        statusBanner.msg
+      );
+      root.appendChild(sb);
+    }
+
+    // ── Segmented Tabs ───────────────────────────────────────────────────────
+    const tabsBar = h("div", { cls: "tpt-cc-tabs" });
+    const tabs = [
+      { id: "objectives", label: `🎯 Research Objectives (${activeProfiles.length})` },
+      { id: "packs", label: `📦 Methodology Packs (${packs.length})` },
+      { id: "palettes", label: `🎨 Taxonomy Palettes (${savedPalettes.length + 1})` },
+      { id: "share", label: "📤 Colleague Share, Diff & Methods" },
+      { id: "cockpit", label: "🛰️ Suite Cockpit & Registry" },
+    ];
+    for (const tab of tabs) {
+      const b = h(
+        "button",
+        { type: "button", cls: `tpt-cc-tab-btn${activeTab === tab.id ? " is-active" : ""}` },
+        tab.label
+      );
+      b.addEventListener("click", () => {
+        activeTab = tab.id;
+        render();
+      });
+      tabsBar.appendChild(b);
+    }
+    root.appendChild(tabsBar);
+
+    const isMatrix = activeTab === "objectives" || activeTab === "packs";
+    const body = h("div", { cls: isMatrix ? "tpt-cc-body tpt-cc-body-matrix" : "tpt-cc-body tpt-cc-body-scroll" });
+    root.appendChild(body);
+
+    if (activeTab === "objectives") renderObjectivesTab(body, profiles);
+    else if (activeTab === "packs") renderPacksTab(body, packs, snapshots);
+    else if (activeTab === "palettes") renderPalettesTab(body, savedPalettes, peers);
+    else if (activeTab === "share") renderShareTab(body, profiles, packs);
+    else renderCockpitTab(body, driftInfo);
+  }
+
+  // ── TAB 1: RESEARCH OBJECTIVES ─────────────────────────────────────────────
+
+  function renderObjectivesTab(container, profiles) {
+    const bar = h("div", { cls: "tpt-cc-filter-bar" });
+    const search = h("input", {
+      type: "search",
+      cls: "tpt-cc-search-input",
+      placeholder: "Filter objectives, tags, or lenses…",
+      value: searchQuery,
+    });
+    const split = h("div", { cls: editingDraft ? "tpt-cc-split" : "tpt-cc-split" });
+    const matrixPane = h("div", { cls: "tpt-cc-matrix-pane" });
+
+    search.addEventListener("input", () => {
+      searchQuery = search.value;
+      renderObjectivesTable(matrixPane, profiles);
+    });
+    bar.appendChild(search);
+
+    const pills = h("div", { cls: "tpt-cc-pill-group" });
+    for (const [id, label] of [
+      ["all", "All active"],
+      ["batch", "Armed in Batch"],
+      ["constellation", "Track A Constellation"],
+      ["drifted", "Unsaved / Drifted"],
+      ["archived", `Archived (${profiles.filter((p) => p.archived).length})`],
+    ]) {
+      const pBtn = h(
+        "button",
+        { type: "button", cls: `tpt-cc-pill${objFilter === id ? " is-active" : ""}` },
+        label
+      );
+      pBtn.addEventListener("click", () => {
+        objFilter = id;
+        render();
+      });
+      pills.appendChild(pBtn);
+    }
+    bar.appendChild(pills);
+
+    const rescanBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: "Re-scan #ai-summary & #triage-tier-1..3 library items for live saturation metrics" }, "↻ Refresh Saturation");
+    rescanBtn.addEventListener("click", () => refreshData({ rescanLibrary: true }));
+    bar.appendChild(rescanBtn);
+    container.appendChild(bar);
+
+    renderObjectivesTable(matrixPane, profiles);
+    split.appendChild(matrixPane);
+
+    if (editingDraft) {
+      const studioPane = h("div", { cls: "tpt-cc-studio-pane" });
+      renderObjectiveStudio(studioPane);
+      split.appendChild(studioPane);
+    }
+    container.appendChild(split);
+  }
+
+  function renderObjectivesTable(host, profiles) {
+    while (host.firstChild) host.removeChild(host.firstChild);
+    const q = searchQuery.trim().toLowerCase();
+    const satMap = new Map((corpusSaturation || []).map((s) => [String(s.objectiveId), s]));
+
+    const filtered = profiles.filter((p) => {
+      if (objFilter === "archived") {
+        if (!p.archived) return false;
+      } else {
+        if (p.archived) return false;
+        if (objFilter === "batch" && !p.enabledInBatch) return false;
+        if (objFilter === "constellation" && !p.enabledInConstellation) return false;
+        if (objFilter === "drifted" && !CommandCenterCore.isObjectiveDrifted(p)) return false;
+      }
+      if (q) {
+        const hay = `${p.name} ${p.studyTag} ${p.objective} ${(p.lenses || []).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (!filtered.length) {
+      host.appendChild(
+        h(
+          "div",
+          { cls: "tpt-cc-empty" },
+          profiles.length === 0
+            ? "No Research Objectives configured yet. Click “+ New Objective” above or install a Discipline Preset in Methodology Packs."
+            : "No Research Objectives match the active filter."
+        )
+      );
+      return;
+    }
+
+    const wrap = h("div", { cls: "tpt-cc-table-wrap" });
+    const table = h("table", { cls: "tpt-cc-table" });
+    const thead = h("thead");
+    const hr = h("tr");
+    for (const label of ["Research Objective", "Batch Queue", "Preview", "Constellation", "Zotero Note", "Saturation", "Row actions"]) {
+      hr.appendChild(h("th", {}, label));
+    }
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    const tbody = h("tbody");
+    for (const prof of filtered) {
+      const tr = h("tr", { cls: editingObjectiveId === prof.id ? "is-selected-row" : "" });
+      const drifted = CommandCenterCore.isObjectiveDrifted(prof);
+      const hasSaved = Boolean(prof.lastSavedHash);
+
+      const metaTd = h("td", { cls: "tpt-cc-meta-cell" });
+      const tl = h("div", { cls: "tpt-cc-title-line" });
+      tl.appendChild(makeDotEl(prof.color));
+      tl.appendChild(h("span", { cls: "tpt-cc-item-name" }, prof.name));
+      if (prof.studyTag) tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, prof.studyTag));
+      tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, `v${prof.version || "1.0"}`));
+      if (drifted && !prof.archived) {
+        tl.appendChild(h("span", { cls: "tpt-cc-dot-drift", title: "Modified since last Zotero Note save" }));
+      }
+      metaTd.appendChild(tl);
+      metaTd.appendChild(
+        h(
+          "div",
+          { cls: "tpt-cc-item-desc" },
+          prof.objective || `${prof.lensEntries.length} analytical lens${prof.lensEntries.length === 1 ? "" : "es"}`
+        )
+      );
+      tr.appendChild(metaTd);
+
+      const toggleField = (field) => {
+        const list = CommandCenterCore.normalizeCommandCenterObjectives(api.getResearchProfiles());
+        const item = list.find((x) => x.id === prof.id);
+        if (!item || item.archived) return;
+        item[field] = !item[field];
+        item.enabled = Boolean(item.enabledInBatch || item.enabledInPreview || item.enabledInConstellation);
+        item.updatedAt = new Date().toISOString();
+        api.setResearchProfiles(list);
+        render();
+      };
+
+      const mkPillTd = (on, onTxt, offTxt, tip, field) => {
+        const td = h("td", { cls: "tpt-cc-status-cell" });
+        const btn = h(
+          "button",
+          { type: "button", cls: `tpt-cc-cell-pill ${on ? "is-ok" : "is-disabled"}`, title: tip },
+          on ? onTxt : offTxt
+        );
+        btn.addEventListener("click", () => toggleField(field));
+        td.appendChild(btn);
+        return td;
+      };
+
+      tr.appendChild(mkPillTd(prof.enabledInBatch, "✓ Armed", "○ Off", "Toggle Batch Queue default", "enabledInBatch"));
+      tr.appendChild(mkPillTd(prof.enabledInPreview, "✓ Default", "○ Off", "Toggle Preview default", "enabledInPreview"));
+      tr.appendChild(mkPillTd(prof.enabledInConstellation, "✓ Track A", "○ Epoché", "Toggle Constellation Track A arming", "enabledInConstellation"));
+
+      // Zotero Note pill
+      const noteTd = h("td", { cls: "tpt-cc-status-cell" });
+      const noteBtn = h(
+        "button",
+        {
+          type: "button",
+          cls: `tpt-cc-cell-pill ${!hasSaved ? "is-missing" : drifted ? "is-outdated" : "is-ok"}`,
+          title: "Save this Research Objective as a reloadable Zotero Note (#research-objective)",
+        },
+        !hasSaved ? "+ Save Note" : drifted ? "● Modified" : "✓ Saved"
+      );
+      noteBtn.addEventListener("click", async () => {
+        try {
+          await api.saveResearchObjectiveAsZoteroNote(prof);
+          const list = CommandCenterCore.normalizeCommandCenterObjectives(api.getResearchProfiles());
+          const item = list.find((x) => x.id === prof.id);
+          if (item) {
+            item.lastSavedHash = CommandCenterCore.computeObjectiveContentHash(item);
+            api.setResearchProfiles(list);
+          }
+          showStatus(`Saved “${prof.name}” as Zotero Note (#research-objective).`);
+        } catch (e) {
+          showStatus(`Save Zotero Note failed: ${e.message}`, true);
+        }
+      });
+      noteTd.appendChild(noteBtn);
+      tr.appendChild(noteTd);
+
+      // Saturation pill
+      const satTd = h("td", { cls: "tpt-cc-status-cell" });
+      const sat = satMap.get(prof.id) || {
+        paperCount: 0,
+        passageCount: 0,
+        coveredLenses: 0,
+        totalLenses: prof.lensEntries.length,
+        uncoveredLenses: prof.lensEntries.map((l) => l.name),
+        saturationPct: 0,
+        tier1Count: 0,
+        status: "unstarted",
+      };
+      const satCls =
+        sat.status === "saturated"
+          ? "is-ok"
+          : sat.status === "growing"
+          ? "is-info"
+          : sat.status === "gap"
+          ? "is-outdated"
+          : "is-disabled";
+      const satLbl =
+        sat.paperCount === 0
+          ? `0 papers · 0/${sat.totalLenses}L`
+          : `${sat.paperCount}p · ${sat.passageCount}q · ${sat.coveredLenses}/${sat.totalLenses}L`;
+      satTd.appendChild(
+        h(
+          "span",
+          {
+            cls: `tpt-cc-sat-pill ${satCls}`,
+            title: `Status: ${sat.status} (${sat.saturationPct}%) · ${sat.tier1Count} Tier 1` + (sat.uncoveredLenses.length ? `\nUncovered: ${sat.uncoveredLenses.join(", ")}` : ""),
+          },
+          satLbl
+        )
+      );
+      tr.appendChild(satTd);
+
+      // Row actions
+      const actTd = h("td", { cls: "tpt-cc-actions-cell" });
+      const actRow = h("div", { cls: "tpt-cc-btn-row" });
+
+      const bBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Broadcast →");
+      bBtn.addEventListener("click", () => {
+        const res = api.broadcastPaletteToSuite(api.resolveTaxonomy().slots);
+        showStatus(`Broadcast active taxonomy & objectives to ${res.synced} suite plugin(s).`);
+      });
+      actRow.appendChild(bBtn);
+
+      const editBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Edit");
+      editBtn.addEventListener("click", () => openObjectiveStudio(prof));
+      actRow.appendChild(editBtn);
+
+      const shBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Share 📤");
+      shBtn.addEventListener("click", () => {
+        shareTargetKey = `obj:${prof.id}`;
+        activeTab = "share";
+        render();
+      });
+      actRow.appendChild(shBtn);
+      actTd.appendChild(actRow);
+      tr.appendChild(actTd);
+
+      tbody.appendChild(tr);
+    }
+
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    host.appendChild(wrap);
+  }
+
+  function renderObjectiveStudio(pane) {
+    const draft = editingDraft;
+    if (!draft) return;
+
+    const head = h("div", { cls: "tpt-cc-studio-head" });
+    const tl = h("div", { cls: "tpt-cc-title-line" });
+    tl.appendChild(makeDotEl(draft.color));
+    tl.appendChild(h("h3", {}, editingIsNew ? "New Research Objective" : `Edit: ${draft.name || "Objective"}`));
+    head.appendChild(tl);
+    const closeBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "✕");
+    closeBtn.addEventListener("click", () => {
+      editingDraft = null;
+      editingObjectiveId = null;
+      render();
+    });
+    head.appendChild(closeBtn);
+    pane.appendChild(head);
+
+    const body = h("div", { cls: "tpt-cc-studio-body" });
+
+    // Swatches
+    const swFg = h("div", { cls: "tpt-cc-field-group" });
+    swFg.appendChild(h("div", { cls: "tpt-cc-field-label" }, "Accent Color"));
+    const swRow = h("div", { cls: "tpt-cc-swatch-row" });
+    for (const hex of CommandCenterCore.OBJECTIVE_COLOR_SWATCHES) {
+      const b = h("button", {
+        type: "button",
+        cls: `tpt-cc-swatch-btn${CommandCenterCore.validHex(draft.color) === hex ? " is-active" : ""}`,
+        style: { backgroundColor: hex },
+        title: hex,
+      });
+      b.addEventListener("click", () => {
+        draft.color = hex;
+        render();
+      });
+      swRow.appendChild(b);
+    }
+    const cIn = h("input", { type: "color", cls: "tpt-cc-color-input", value: CommandCenterCore.validHex(draft.color, "#FFD400") });
+    cIn.addEventListener("change", () => {
+      draft.color = CommandCenterCore.validHex(cIn.value, "#FFD400");
+      render();
+    });
+    swRow.appendChild(cIn);
+    swFg.appendChild(swRow);
+    body.appendChild(swFg);
+
+    // Title + Study Tag + Version
+    const grid = h("div", { cls: "tpt-cc-studio-grid" });
+    const tFg = h("div", { cls: "tpt-cc-field-group" });
+    tFg.appendChild(h("div", { cls: "tpt-cc-field-label" }, "Objective Title"));
+    const tIn = h("input", { type: "text", cls: "tpt-cc-input", value: draft.name || "", placeholder: "Framework or Project Title" });
+    tIn.addEventListener("input", () => { draft.name = tIn.value; });
+    tFg.appendChild(tIn);
+    grid.appendChild(tFg);
+
+    const tagFg = h("div", { cls: "tpt-cc-field-group" });
+    tagFg.appendChild(h("div", { cls: "tpt-cc-field-label" }, "Study Tag & Version"));
+    const tagRow = h("div", { cls: "tpt-cc-btn-row" });
+    const tagIn = h("input", { type: "text", cls: "tpt-cc-input tpt-cc-tag-input", value: draft.studyTag || "", placeholder: "Chapter 2" });
+    tagIn.addEventListener("input", () => { draft.studyTag = tagIn.value; });
+    tagRow.appendChild(tagIn);
+    const vBadge = h("span", { cls: "tpt-cc-item-id" }, `v${draft.version || "1.0"}`);
+    tagRow.appendChild(vBadge);
+    const bumpBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "+0.1");
+    bumpBtn.addEventListener("click", () => {
+      draft.version = CommandCenterCore.bumpSemverMinor(draft.version || "1.0");
+      vBadge.textContent = `v${draft.version}`;
+    });
+    tagRow.appendChild(bumpBtn);
+    tagFg.appendChild(tagRow);
+    grid.appendChild(tagFg);
+    body.appendChild(grid);
+
+    // Objective prose
+    const objFg = h("div", { cls: "tpt-cc-field-group" });
+    objFg.appendChild(h("div", { cls: "tpt-cc-field-label" }, "Research Objective / Guiding Framework"));
+    const objTa = h("textarea", { cls: "tpt-cc-textarea", rows: "3" }, draft.objective || "");
+    objTa.value = draft.objective || "";
+    objTa.addEventListener("input", () => { draft.objective = objTa.value; });
+    objFg.appendChild(objTa);
+    body.appendChild(objFg);
+
+    // Lenses editor
+    const lensFg = h("div", { cls: "tpt-cc-field-group" });
+    const lensHead = h("div", { cls: "tpt-cc-field-head" });
+    const entries = Array.isArray(draft.lensEntries) ? draft.lensEntries : (draft.lensEntries = []);
+    lensHead.appendChild(h("div", { cls: "tpt-cc-field-label" }, `Structured Analytical Lenses (${entries.length})`));
+    const addLensBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "+ Add Lens");
+    addLensBtn.addEventListener("click", () => {
+      entries.push({ name: "", description: "" });
+      render();
+    });
+    lensHead.appendChild(addLensBtn);
+    lensFg.appendChild(lensHead);
+
+    const lensEd = h("div", { cls: "tpt-cc-lens-editor" });
+    entries.forEach((lens, idx) => {
+      const row = h("div", { cls: "tpt-cc-lens-row" });
+      const nIn = h("input", { type: "text", cls: "tpt-cc-input tpt-cc-lens-name", value: lens.name || "", placeholder: "Lens" });
+      nIn.addEventListener("input", () => { lens.name = nIn.value; });
+      const dIn = h("input", { type: "text", cls: "tpt-cc-input tpt-cc-lens-desc", value: lens.description || "", placeholder: "Operational definition" });
+      dIn.addEventListener("input", () => { lens.description = dIn.value; });
+      const up = h("button", { type: "button", cls: "tpt-cc-mini-btn", disabled: idx === 0 }, "↑");
+      up.addEventListener("click", () => {
+        if (idx > 0) { const t = entries[idx - 1]; entries[idx - 1] = entries[idx]; entries[idx] = t; render(); }
+      });
+      const dn = h("button", { type: "button", cls: "tpt-cc-mini-btn", disabled: idx === entries.length - 1 }, "↓");
+      dn.addEventListener("click", () => {
+        if (idx < entries.length - 1) { const t = entries[idx + 1]; entries[idx + 1] = entries[idx]; entries[idx] = t; render(); }
+      });
+      const rm = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-danger" }, "×");
+      rm.addEventListener("click", () => { entries.splice(idx, 1); render(); });
+      row.append(nIn, dIn, up, dn, rm);
+      lensEd.appendChild(row);
+    });
+    lensFg.appendChild(lensEd);
+    body.appendChild(lensFg);
+
+    // Zotero Framework Sources + LLM Primer
+    const srcFg = h("div", { cls: "tpt-cc-field-group" });
+    srcFg.appendChild(h("div", { cls: "tpt-cc-field-label" }, `Framework Sources (${(draft.sources || []).length})`));
+    const chips = h("div", { cls: "tpt-cc-source-chips" });
+    (draft.sources || []).forEach((s, idx) => {
+      const chip = h("span", { cls: "tpt-cc-source-chip" });
+      chip.appendChild(h("span", {}, s.title || s.key));
+      const x = h("button", { type: "button", cls: "tpt-cc-chip-x" }, "×");
+      x.addEventListener("click", () => { draft.sources.splice(idx, 1); render(); });
+      chip.appendChild(x);
+      chips.appendChild(chip);
+    });
+    srcFg.appendChild(chips);
+
+    const srcBtns = h("div", { cls: "tpt-cc-btn-row" });
+    const pickSrcBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "+ Zotero Source(s)…");
+    pickSrcBtn.addEventListener("click", () => {
+      api.openContextSourcePicker({
+        parentWin: window,
+        objectiveName: draft.name || "Research Objective",
+        existingKeys: (draft.sources || []).map((s) => s.key).filter(Boolean),
+        onAttachKeys: async (keys) => {
+          let added = 0;
+          if (!Array.isArray(draft.sources)) draft.sources = [];
+          for (const k of keys || []) {
+            const ctx = await api.extractZoteroItemContext(k);
+            if (!ctx) continue;
+            const ex = draft.sources.find((s) => s.key === ctx.key);
+            if (ex) Object.assign(ex, ctx);
+            else { draft.sources.push(ctx); added++; }
+          }
+          render();
+          return { added, updated: 0, attachedKeys: (draft.sources || []).map((s) => s.key) };
+        },
+      });
+    });
+    srcBtns.appendChild(pickSrcBtn);
+
+    const synthBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent" }, "✨ Synthesize Framework Primer");
+    synthBtn.addEventListener("click", async () => {
+      synthBtn.disabled = true;
+      synthBtn.textContent = "Synthesizing…";
+      try {
+        const res = await api.distillProfileFrameworkBrief(draft);
+        if (res.contextBrief) draft.contextBrief = res.contextBrief;
+        if (res.suggestedLenses && res.suggestedLenses.length && !(draft.lensEntries || []).filter((l) => l.name).length) {
+          draft.lensEntries = res.suggestedLenses;
+        }
+        showStatus("✨ Synthesized Primed Framework Brief.");
+      } catch (e) {
+        showStatus(`Framework primer failed: ${e.message}`, true);
+        synthBtn.disabled = false;
+        synthBtn.textContent = "✨ Synthesize Framework Primer";
+      }
+    });
+    srcBtns.appendChild(synthBtn);
+    srcFg.appendChild(srcBtns);
+    body.appendChild(srcFg);
+
+    // Primed brief
+    const brFg = h("div", { cls: "tpt-cc-field-group" });
+    brFg.appendChild(h("div", { cls: "tpt-cc-field-label" }, "Primed Framework Brief"));
+    const brTa = h("textarea", { cls: "tpt-cc-textarea", rows: "4" }, draft.contextBrief || "");
+    brTa.value = draft.contextBrief || "";
+    brTa.addEventListener("input", () => { draft.contextBrief = brTa.value; });
+    brFg.appendChild(brTa);
+    body.appendChild(brFg);
+
+    // Preview LLM Rubric
+    const rubFg = h("div", { cls: "tpt-cc-field-group" });
+    const rubBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, showRubricPreview ? "👁️ Hide LLM Rubric" : "👁️ Preview LLM Rubric");
+    rubBtn.addEventListener("click", () => {
+      showRubricPreview = !showRubricPreview;
+      render();
+    });
+    rubFg.appendChild(rubBtn);
+    if (showRubricPreview) {
+      rubFg.appendChild(h("pre", { cls: "tpt-cc-rubric-pre" }, CommandCenterCore.buildObjectiveRubricPreview(draft)));
+    }
+    body.appendChild(rubFg);
+    pane.appendChild(body);
+
+    // Footer
+    const foot = h("div", { cls: "tpt-cc-studio-footer" });
+    const left = h("div", { cls: "tpt-cc-btn-row" });
+    if (!editingIsNew) {
+      const forkBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "🧬 Fork");
+      forkBtn.addEventListener("click", () => {
+        const forked = CommandCenterCore.forkObjective(draft);
+        const list = CommandCenterCore.normalizeCommandCenterObjectives(api.getResearchProfiles());
+        list.unshift(forked);
+        api.setResearchProfiles(list);
+        openObjectiveStudio(forked);
+        showStatus(`🧬 Forked “${forked.name}”.`);
+      });
+      left.appendChild(forkBtn);
+
+      const archBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, draft.archived ? "♻️ Restore" : "📦 Archive");
+      archBtn.addEventListener("click", () => {
+        draft.archived = !draft.archived;
+        draft.enabled = !draft.archived;
+        draft.enabledInBatch = !draft.archived;
+        draft.enabledInPreview = !draft.archived;
+        draft.enabledInConstellation = !draft.archived;
+        saveEditingObjective();
+      });
+      left.appendChild(archBtn);
+    }
+    foot.appendChild(left);
+
+    const right = h("div", { cls: "tpt-cc-btn-row" });
+    const cancelBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Cancel");
+    cancelBtn.addEventListener("click", () => {
+      editingDraft = null;
+      editingObjectiveId = null;
+      render();
+    });
+    const saveBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta" }, "Save Objective");
+    saveBtn.addEventListener("click", () => saveEditingObjective());
+    right.append(cancelBtn, saveBtn);
+    foot.appendChild(right);
+    pane.appendChild(foot);
+  }
+
+  // ── TAB 2: METHODOLOGY PACKS ───────────────────────────────────────────────
+
+  function renderPacksTab(container, packs, snapshots) {
+    if (showSavePackBar) {
+      const card = h("div", { cls: "tpt-cc-callout" });
+      const row = h("div", { cls: "tpt-cc-save-bar" });
+      const nIn = h("input", { type: "text", cls: "tpt-cc-input", placeholder: "Study Pack name (e.g., Dissertation Ch. 2)" });
+      const dIn = h("input", { type: "text", cls: "tpt-cc-input tpt-cc-flex-grow", placeholder: "Short description…" });
+      const vIn = h("input", { type: "text", cls: "tpt-cc-input tpt-cc-ver-input", value: "1.0" });
+      const ok = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta" }, "💾 Save Pack");
+      ok.addEventListener("click", () => {
+        const name = String(nIn.value || "").trim();
+        if (!name) { showStatus("Enter a Study Pack name.", true); return; }
+        api.saveCurrentAsStudyPack({ name, description: dIn.value, version: vIn.value || "1.0" });
+        showSavePackBar = false;
+        showStatus(`📸 Saved Study Pack “${name}”.`);
+      });
+      const cancel = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Cancel");
+      cancel.addEventListener("click", () => { showSavePackBar = false; render(); });
+      row.append(nIn, dIn, vIn, ok, cancel);
+      card.appendChild(row);
+      container.appendChild(card);
+    }
+
+    const bar = h("div", { cls: "tpt-cc-filter-bar" });
+    const search = h("input", { type: "search", cls: "tpt-cc-search-input", placeholder: "Filter study & discipline packs…", value: searchQuery });
+    const tableHost = h("div", { cls: "tpt-cc-matrix-pane" });
+    search.addEventListener("input", () => {
+      searchQuery = search.value;
+      renderPacksTable(tableHost, packs);
+    });
+    bar.appendChild(search);
+
+    const pills = h("div", { cls: "tpt-cc-pill-group" });
+    for (const [id, lbl] of [
+      ["all", "All packs"],
+      ["saved", "My Saved"],
+      ["builtin", "Built-In Presets (5)"],
+      ["notes", `Zotero Notes (${packs.filter((p) => p.origin === "notes").length})`],
+    ]) {
+      const b = h("button", { type: "button", cls: `tpt-cc-pill${packFilter === id ? " is-active" : ""}` }, lbl);
+      b.addEventListener("click", () => { packFilter = id; render(); });
+      pills.appendChild(b);
+    }
+    bar.appendChild(pills);
+    container.appendChild(bar);
+
+    renderPacksTable(tableHost, packs);
+    container.appendChild(tableHost);
+
+    // Auto-Snapshots Rollback Tray
+    const tray = h("details", { cls: "tpt-cc-snapshots-tray" });
+    tray.appendChild(h("summary", {}, `↩ Auto-Snapshots Rollback Tray (${snapshots.length}/${CommandCenterCore.MAX_SNAPSHOTS})`));
+    const list = h("div", { cls: "tpt-cc-snapshots-list" });
+    if (!snapshots.length) {
+      list.appendChild(h("div", { cls: "tpt-cc-muted" }, "No snapshots yet. Installing any pack or co-author merge automatically snapshots your workspace."));
+    } else {
+      for (const snap of snapshots) {
+        const r = h("div", { cls: "tpt-cc-snapshot-row" });
+        const info = h("div");
+        info.appendChild(h("span", { cls: "tpt-cc-item-name" }, snap.label));
+        info.appendChild(h("span", { cls: "tpt-cc-muted" }, ` · ${(snap.objectives || []).filter((o) => !o.archived).length} obj`));
+        const btn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "↩ Restore");
+        btn.addEventListener("click", () => {
+          api.restoreWorkspaceSnapshotById(snap.id);
+          showStatus(`↩ Restored snapshot: ${snap.label}`);
+        });
+        r.append(info, btn);
+        list.appendChild(r);
+      }
+    }
+    tray.appendChild(list);
+    container.appendChild(tray);
+  }
+
+  function renderPacksTable(host, packs) {
+    while (host.firstChild) host.removeChild(host.firstChild);
+    const q = searchQuery.trim().toLowerCase();
+    const filtered = packs.filter((p) => {
+      if (packFilter !== "all" && p.origin !== packFilter) return false;
+      if (q && !`${p.name} ${p.description} ${p.discipline}`.toLowerCase().includes(q)) return false;
+      return true;
+    });
+    if (!filtered.length) {
+      host.appendChild(h("div", { cls: "tpt-cc-empty" }, "No methodology packs match filter."));
+      return;
+    }
+
+    const activeTax = api.resolveTaxonomy();
+    const activeObjIds = new Set(api.getResearchProfiles().filter((o) => !o.archived).map((o) => o.id));
+    const activePackId = api.getActiveStudyPackId();
+
+    const wrap = h("div", { cls: "tpt-cc-table-wrap" });
+    const table = h("table", { cls: "tpt-cc-table" });
+    const hr = h("tr");
+    for (const label of ["Methodology / Study Pack", "Palette (9)", "Objectives", "Batch Defaults", "Row actions"]) {
+      hr.appendChild(h("th", {}, label));
+    }
+    const thead = h("thead");
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    const tbody = h("tbody");
+    for (const pack of filtered) {
+      const tr = h("tr");
+      const palDrift = CommandCenterCore.computeSuitePaletteDrift(activeTax.slots, [
+        { id: pack.id, name: pack.name, installed: true, slots: pack.palette },
+      ]);
+      const palMatches = palDrift.driftedCount === 0;
+      const objsMatch = pack.objectives.length > 0 && pack.objectives.every((o) => activeObjIds.has(o.id));
+
+      const mTd = h("td", { cls: "tpt-cc-meta-cell" });
+      const tl = h("div", { cls: "tpt-cc-title-line" });
+      tl.appendChild(h("span", { cls: "tpt-cc-item-name" }, `${pack.icon || "📦"} ${pack.name}`));
+      tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, `v${pack.version}`));
+      tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, pack.origin === "builtin" ? "Built-In" : pack.origin === "notes" ? "Zotero Note" : "Saved"));
+      if (activePackId && activePackId === pack.id) {
+        tl.appendChild(h("span", { cls: "tpt-cc-badge tpt-cc-badge-ok" }, "★ Active"));
+      }
+      mTd.appendChild(tl);
+      const sub = h("div", { cls: "tpt-cc-pack-sub" });
+      sub.appendChild(makeDotRibbon(pack.palette));
+      sub.appendChild(h("span", { cls: "tpt-cc-muted" }, `${pack.objectives.length} obj`));
+      mTd.appendChild(sub);
+      if (pack.description) mTd.appendChild(h("div", { cls: "tpt-cc-item-desc" }, pack.description));
+      tr.appendChild(mTd);
+
+      const mkInstTd = (isOn, onTxt, offTxt, scope) => {
+        const td = h("td", { cls: "tpt-cc-status-cell" });
+        const btn = h("button", { type: "button", cls: `tpt-cc-cell-pill ${isOn ? "is-ok" : "is-missing"}` }, isOn ? onTxt : offTxt);
+        btn.addEventListener("click", () => {
+          api.installStudyPack(pack, scope);
+          showStatus(`Installed ${scope} from “${pack.name}” (previous workspace snapshotted).`);
+        });
+        td.appendChild(btn);
+        return td;
+      };
+
+      tr.appendChild(mkInstTd(palMatches, "✓ Active", "+ Install", "palette"));
+      tr.appendChild(mkInstTd(objsMatch, `✓ Active (${pack.objectives.length})`, `+ Install (${pack.objectives.length})`, "objectives"));
+      tr.appendChild(mkInstTd(false, "✓ Applied", "+ Apply", "batchDefaults"));
+
+      const aTd = h("td", { cls: "tpt-cc-actions-cell" });
+      const row = h("div", { cls: "tpt-cc-btn-row" });
+      const fullBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent" }, "Install Full Pack");
+      fullBtn.addEventListener("click", () => {
+        api.installStudyPack(pack, "full");
+        showStatus(`📦 Installed full Study Pack “${pack.name}” (auto-snapshotted previous workspace).`);
+      });
+      const diffBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Diff");
+      diffBtn.addEventListener("click", () => {
+        loadDiffFromParsed(pack);
+        activeTab = "share";
+        render();
+      });
+      const shBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Share 📤");
+      shBtn.addEventListener("click", () => {
+        shareTargetKey = `pack:${pack.id}`;
+        activeTab = "share";
+        render();
+      });
+      row.append(fullBtn, diffBtn, shBtn);
+      if (pack.origin === "saved") {
+        const del = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-danger" }, "×");
+        del.addEventListener("click", () => {
+          api.setSavedPacks(CommandCenterCore.removeSavedPack(api.getSavedPacks(), pack.id));
+          showStatus(`Removed saved pack “${pack.name}”.`);
+        });
+        row.appendChild(del);
+      }
+      aTd.appendChild(row);
+      tr.appendChild(aTd);
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    host.appendChild(wrap);
+  }
+
+  // ── TAB 3: TAXONOMY PALETTES ───────────────────────────────────────────────
+
+  function renderPalettesTab(container, savedPalettes, peers) {
+    const topBar = h("div", { cls: "tpt-cc-filter-bar" });
+    const btns = h("div", { cls: "tpt-cc-btn-row" });
+    const saveBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "+ Save Active Palette");
+    saveBtn.addEventListener("click", () => { showSavePaletteBar = !showSavePaletteBar; render(); });
+    const bAllBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta" }, "Broadcast Active Palette → Suite");
+    bAllBtn.addEventListener("click", () => {
+      const res = api.broadcastPaletteToSuite(api.resolveTaxonomy().slots);
+      showStatus(`🎨 Broadcast 9-slot palette across ${res.synced} suite plugin(s).`);
+    });
+    const expQdc = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Export .qdc…");
+    expQdc.addEventListener("click", async () => {
+      const p = await api.exportRefiQdaCodebookViaPicker(window);
+      if (p) showStatus(`Exported REFI-QDA codebook: ${p}`);
+    });
+    const copyJson = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Copy .json");
+    copyJson.addEventListener("click", () => {
+      const json = JSON.stringify(api.exportPaletteJSON(), null, 2);
+      if (copyToClipboard(json)) showStatus("Copied taxonomy palette JSON to clipboard.");
+    });
+    btns.append(saveBtn, bAllBtn, expQdc, copyJson);
+    topBar.appendChild(btns);
+    container.appendChild(topBar);
+
+    if (showSavePaletteBar) {
+      const card = h("div", { cls: "tpt-cc-callout" });
+      const row = h("div", { cls: "tpt-cc-save-bar" });
+      const nIn = h("input", { type: "text", cls: "tpt-cc-input", placeholder: "Named palette title…" });
+      const ok = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta" }, "Save Palette");
+      ok.addEventListener("click", () => {
+        const name = String(nIn.value || "").trim();
+        if (!name) return;
+        const next = CommandCenterCore.upsertSavedPalette(api.getSavedPalettes(), {
+          name,
+          slots: api.resolveTaxonomy().slots,
+        });
+        api.setSavedPalettes(next);
+        showSavePaletteBar = false;
+        showStatus(`🎨 Saved named palette “${name}”.`);
+      });
+      row.append(nIn, ok);
+      card.appendChild(row);
+      container.appendChild(card);
+    }
+
+    const activeTax = api.resolveTaxonomy();
+    const rows = [
+      { id: "__active__", name: "Active Workspace Palette", slots: activeTax.slots, isActive: true },
+      ...savedPalettes.map((p) => Object.assign({}, p, { isActive: false })),
+    ];
+
+    const wrap = h("div", { cls: "tpt-cc-table-wrap" });
+    const table = h("table", { cls: "tpt-cc-table" });
+    const hr = h("tr");
+    hr.appendChild(h("th", {}, "Palette (9-Color Ribbon)"));
+    for (const p of peers) hr.appendChild(h("th", {}, p.name));
+    hr.appendChild(h("th", {}, "Row actions"));
+    const thead = h("thead");
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    const tbody = h("tbody");
+    for (const row of rows) {
+      const tr = h("tr");
+      const rDrift = CommandCenterCore.computeSuitePaletteDrift(row.slots, peers);
+      const mTd = h("td", { cls: "tpt-cc-meta-cell" });
+      const tl = h("div", { cls: "tpt-cc-title-line" });
+      tl.appendChild(h("span", { cls: "tpt-cc-item-name" }, row.name));
+      if (row.isActive) tl.appendChild(h("span", { cls: "tpt-cc-badge tpt-cc-badge-ok" }, "Active"));
+      if (rDrift.driftedCount > 0) tl.appendChild(h("span", { cls: "tpt-cc-dot-drift" }));
+      mTd.appendChild(tl);
+      const sub = h("div", { cls: "tpt-cc-pack-sub" });
+      sub.appendChild(makeDotRibbon(row.slots));
+      mTd.appendChild(sub);
+      tr.appendChild(mTd);
+
+      for (const peerRes of rDrift.peers) {
+        const td = h("td", { cls: "tpt-cc-status-cell" });
+        if (peerRes.status === "missing") {
+          td.appendChild(h("span", { cls: "tpt-cc-cell-pill is-excluded" }, "○ Not installed"));
+        } else if (peerRes.status === "synced") {
+          td.appendChild(h("span", { cls: "tpt-cc-cell-pill is-ok" }, "✓ Synced"));
+        } else {
+          const btn = h(
+            "button",
+            { type: "button", cls: "tpt-cc-cell-pill is-outdated", title: `Differs on slot(s): ${peerRes.driftedSlots.join(", ")}` },
+            `↻ Drift (${peerRes.driftedSlots.length})`
+          );
+          btn.addEventListener("click", () => {
+            api.broadcastPaletteToSuite(row.slots, { targetPluginId: peerRes.id });
+            showStatus(`Synced palette to ${peerRes.name}.`);
+          });
+          td.appendChild(btn);
+        }
+        tr.appendChild(td);
+      }
+
+      const aTd = h("td", { cls: "tpt-cc-actions-cell" });
+      const aRow = h("div", { cls: "tpt-cc-btn-row" });
+      const bBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Broadcast →");
+      bBtn.addEventListener("click", () => {
+        const res = api.broadcastPaletteToSuite(row.slots);
+        showStatus(`🎨 Broadcast “${row.name}” across ${res.synced} suite plugin(s).`);
+      });
+      aRow.appendChild(bBtn);
+      if (!row.isActive) {
+        const del = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-danger" }, "×");
+        del.addEventListener("click", () => {
+          api.setSavedPalettes(CommandCenterCore.removeSavedPalette(api.getSavedPalettes(), row.id));
+          render();
+        });
+        aRow.appendChild(del);
+      }
+      aTd.appendChild(aRow);
+      tr.appendChild(aTd);
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    container.appendChild(wrap);
+
+    // 9-Slot Codebook Reference
+    const det = h("details", { cls: "tpt-cc-snapshots-tray tpt-cc-mt-12", open: "true" });
+    det.appendChild(h("summary", {}, "Active 9-Slot Codebook Reference"));
+    const grid = h("div", { cls: "tpt-cc-slot-grid" });
+    for (const s of CommandCenterCore.normalizePaletteSlots(activeTax.slots)) {
+      const c = h("div", { cls: "tpt-cc-slot-card" });
+      const tl = h("div", { cls: "tpt-cc-title-line" });
+      tl.append(makeDotEl(s.hex), h("span", { cls: "tpt-cc-item-id" }, `Slot ${s.num}`), h("span", { cls: "tpt-cc-item-name" }, s.name), h("span", { cls: "tpt-cc-item-id" }, s.hex));
+      c.appendChild(tl);
+      c.appendChild(h("div", { cls: "tpt-cc-item-desc" }, s.label || "—"));
+      grid.appendChild(c);
+    }
+    det.appendChild(grid);
+    container.appendChild(det);
+  }
+
+  // ── TAB 4: COLLEAGUE SHARE, DIFF & METHODS ─────────────────────────────────
+
+  function renderShareTab(container, profiles, packs) {
+    const sharePack = resolveSharePack(profiles, packs);
+    const privacy = CommandCenterCore.scrubForColleagueShare(sharePack);
+
+    // Card 1: Colleague Share Kit Builder
+    const c1 = h("div", { cls: "tpt-cc-card" });
+    c1.appendChild(h("h3", { cls: "tpt-cc-card-title" }, "1. Colleague Share Kit Builder"));
+    const fRow = h("div", { cls: "tpt-cc-form-row" });
+    fRow.appendChild(h("span", { cls: "tpt-cc-muted" }, "Source:"));
+    const srcSel = h("select", { cls: "tpt-cc-select" });
+    const addOpt = (sel, val, txt, isSel) => {
+      const o = h("option", { value: val }, txt);
+      if (isSel) o.selected = true;
+      sel.appendChild(o);
+    };
+    addOpt(srcSel, "workspace", "Active Workspace (All Active Objectives)", shareTargetKey === "workspace");
+    for (const p of packs) addOpt(srcSel, `pack:${p.id}`, `Pack: ${p.name}`, shareTargetKey === `pack:${p.id}`);
+    for (const o of profiles.filter((x) => !x.archived)) addOpt(srcSel, `obj:${o.id}`, `Objective: ${o.name}`, shareTargetKey === `obj:${o.id}`);
+    srcSel.addEventListener("change", () => { shareTargetKey = srcSel.value; render(); });
+    fRow.appendChild(srcSel);
+
+    fRow.appendChild(h("span", { cls: "tpt-cc-muted" }, "Format:"));
+    const fmtSel = h("select", { cls: "tpt-cc-select" });
+    for (const [val, lbl] of [
+      ["zip", "Full Colleague .zip Kit (5 files)"],
+      ["md", "Universal .md Pack"],
+      ["qdc", "REFI-QDA Codebook (.qdc)"],
+      ["html", "Offline OLED .html Handout"],
+    ]) {
+      addOpt(fmtSel, val, lbl, shareFormat === val);
+    }
+    fmtSel.addEventListener("change", () => { shareFormat = fmtSel.value; render(); });
+    fRow.appendChild(fmtSel);
+    c1.appendChild(fRow);
+
+    if (shareFormat === "zip") {
+      const cRow = h("div", { cls: "tpt-cc-check-row" });
+      const mkChk = (lbl, checked, onChange) => {
+        const l = h("label", { cls: "tpt-cc-inline-toggle" });
+        const cb = h("input", { type: "checkbox" });
+        cb.checked = checked;
+        cb.addEventListener("change", () => onChange(cb.checked));
+        l.append(cb, h("span", {}, lbl));
+        cRow.appendChild(l);
+      };
+      mkChk("Include Codebook_CAQDAS.qdc", shareIncludeQdc, (v) => { shareIncludeQdc = v; });
+      mkChk("Include OLED Methodology_Handout.html", shareIncludeHtml, (v) => { shareIncludeHtml = v; });
+      mkChk("Include Palette_Only.json", shareIncludeJson, (v) => { shareIncludeJson = v; });
+      c1.appendChild(cRow);
+    }
+
+    const privBox = h("div", { cls: "tpt-cc-callout tpt-cc-callout-ok tpt-cc-mb-8" });
+    privBox.append(
+      h("strong", {}, "🛡️ Privacy Pre-Flight: "),
+      h(
+        "span",
+        {},
+        privacy.strippedCount > 0
+          ? `Clean — stripped ${privacy.strippedCount} local path/secret reference(s) prior to export.`
+          : "Clean — 0 local paths or secrets detected."
+      )
+    );
+    c1.appendChild(privBox);
+
+    const bRow = h("div", { cls: "tpt-cc-btn-row" });
+    const expBtn = h("button", { type: "button", cls: "tpt-cc-btn tpt-cc-btn-cta" }, "📦 Export Share Kit…");
+    expBtn.addEventListener("click", async () => {
+      try {
+        const savedPath = await api.exportColleagueShareKitViaPicker(window, sharePack, {
+          format: shareFormat,
+          includeQdc: shareIncludeQdc,
+          includeHtml: shareIncludeHtml,
+          includeJson: shareIncludeJson,
+        });
+        if (savedPath) showStatus(`📤 Saved Colleague Share Kit: ${savedPath}`);
+      } catch (e) {
+        showStatus(`Share export failed: ${e.message}`, true);
+      }
+    });
+    const copyMd = h("button", { type: "button", cls: "tpt-cc-btn" }, "📋 Copy Markdown Pack");
+    copyMd.addEventListener("click", () => {
+      const md = CommandCenterCore.formatStudyPackMD(privacy.scrubbed, { triageCore: TriageCore });
+      if (copyToClipboard(md)) showStatus("Copied privacy-scrubbed Methodology Pack Markdown.");
+    });
+    bRow.append(expBtn, copyMd);
+    c1.appendChild(bRow);
+    container.appendChild(c1);
+
+    // Card 2: Co-Author Diff & Cherry-Pick Merge
+    const c2 = h("div", { cls: "tpt-cc-card" });
+    c2.appendChild(h("h3", { cls: "tpt-cc-card-title" }, "2. Co-Author Diff & Cherry-Pick Merge"));
+    const loadBtns = h("div", { cls: "tpt-cc-btn-row tpt-cc-mb-8" });
+    const loadDiskBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "💻 Load .zip / .qdpx / .qdc / .md / .json…");
+    loadDiskBtn.addEventListener("click", async () => {
+      try {
+        const res = await api.loadColleagueDiffFileViaPicker(window);
+        if (!res) return;
+        loadDiffFromParsed(res.parsed);
+        render();
+      } catch (e) {
+        showStatus(`Could not load colleague file: ${e.message}`, true);
+      }
+    });
+    loadBtns.appendChild(loadDiskBtn);
+    c2.appendChild(loadBtns);
+
+    if (diffResult) {
+      const d = diffResult;
+      const sum = h("div", { cls: "tpt-cc-callout" });
+      sum.append(
+        h("strong", {}, `Comparing: ${d.incomingTitle} — `),
+        h("span", {}, `${d.summary.slotChanges} slot change(s) · ${d.summary.newObjectives} new & ${d.summary.modifiedObjectives} modified objective(s)`)
+      );
+      c2.appendChild(sum);
+
+      const dWrap = h("div", { cls: "tpt-cc-table-wrap tpt-cc-diff-wrap" });
+      const dTab = h("table", { cls: "tpt-cc-table" });
+      const dhr = h("tr");
+      for (const lbl of ["Merge", "Item", "Status", "Current → Incoming"]) dhr.appendChild(h("th", {}, lbl));
+      const dth = h("thead");
+      dth.appendChild(dhr);
+      dTab.appendChild(dth);
+
+      const dtb = h("tbody");
+      for (const s of d.slots) {
+        const tr = h("tr");
+        const cb = h("input", { type: "checkbox" });
+        cb.checked = diffSelectedKeys.has(s.key);
+        cb.addEventListener("change", () => { if (cb.checked) diffSelectedKeys.add(s.key); else diffSelectedKeys.delete(s.key); });
+        const td1 = h("td"); td1.appendChild(cb);
+        const td2 = h("td");
+        const tl = h("div", { cls: "tpt-cc-title-line" });
+        tl.append(makeDotEl(s.incoming.hex), h("span", {}, `Slot ${s.num}: ${s.incoming.name}`));
+        td2.appendChild(tl);
+        const td3 = h("td");
+        td3.appendChild(h("span", { cls: `tpt-cc-cell-pill ${s.status === "unchanged" ? "is-disabled" : "is-outdated"}` }, s.status));
+        const td4 = h("td", { cls: "tpt-cc-muted" }, s.status === "unchanged" ? "Identical" : `${s.current ? `${s.current.hex} ${s.current.name}` : "—"} → ${s.incoming.hex} ${s.incoming.name}`);
+        tr.append(td1, td2, td3, td4);
+        dtb.appendChild(tr);
+      }
+      for (const o of d.objectives) {
+        const tr = h("tr");
+        const cb = h("input", { type: "checkbox" });
+        cb.checked = diffSelectedKeys.has(o.key);
+        cb.addEventListener("change", () => { if (cb.checked) diffSelectedKeys.add(o.key); else diffSelectedKeys.delete(o.key); });
+        const td1 = h("td"); td1.appendChild(cb);
+        const td2 = h("td");
+        const tl = h("div", { cls: "tpt-cc-title-line" });
+        tl.append(makeDotEl(o.incoming.color), h("span", {}, `Objective: ${o.name}`));
+        td2.appendChild(tl);
+        const td3 = h("td");
+        td3.appendChild(h("span", { cls: `tpt-cc-cell-pill ${o.status === "unchanged" ? "is-disabled" : o.status === "new" ? "is-missing" : "is-outdated"}` }, o.status));
+        const notes = [];
+        if (o.addedLenses.length) notes.push(`+${o.addedLenses.length} lens(es)`);
+        if (o.modifiedLenses.length) notes.push(`~${o.modifiedLenses.length} lens(es)`);
+        if (o.removedLenses.length) notes.push(`-${o.removedLenses.length} lens(es)`);
+        const td4 = h("td", { cls: "tpt-cc-muted" }, notes.length ? notes.join(" · ") : o.status === "unchanged" ? "Identical" : o.changedFields.join(", "));
+        tr.append(td1, td2, td3, td4);
+        dtb.appendChild(tr);
+      }
+      dTab.appendChild(dtb);
+      dWrap.appendChild(dTab);
+      c2.appendChild(dWrap);
+
+      const mBar = h("div", { cls: "tpt-cc-btn-row tpt-cc-mt-10" });
+      const mBtn = h("button", { type: "button", cls: "tpt-cc-btn tpt-cc-btn-cta" }, `🔀 Merge Selected (${diffSelectedKeys.size}) (Auto-Snapshot)`);
+      mBtn.addEventListener("click", () => {
+        if (!diffSelectedKeys.size) { showStatus("Select at least one item to merge.", true); return; }
+        const curState = api.getCommandCenterWorkspaceState();
+        const merged = CommandCenterCore.applyCherryPickedMerge(curState, d, diffSelectedKeys, {
+          snapshots: api.getWorkspaceSnapshots(),
+        });
+        api.setWorkspaceSnapshots(merged.snapshots);
+        api.applyCommandCenterWorkspaceState(merged.state, {
+          syncSuite: merged.appliedSlots.length > 0,
+          reason: "cherry-pick-merge",
+        });
+        diffResult = null;
+        diffSelectedKeys.clear();
+        showStatus(`🔀 Merged ${merged.appliedSlots.length} slot(s) & ${merged.appliedObjectives.length} objective(s) (previous state snapshotted).`);
+      });
+      const clr = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Clear Diff");
+      clr.addEventListener("click", () => { diffResult = null; diffSelectedKeys.clear(); render(); });
+      mBar.append(mBtn, clr);
+      c2.appendChild(mBar);
+    }
+    container.appendChild(c2);
+
+    // Card 3: Methods Transparency Boilerplate
+    const c3 = h("div", { cls: "tpt-cc-card" });
+    c3.appendChild(h("h3", { cls: "tpt-cc-card-title" }, "3. Methods-Section Transparency Boilerplate"));
+    const methodsMd = CommandCenterCore.buildMethodsTransparencyMD(sharePack, {
+      saturation: corpusSaturation,
+      corpusStats,
+    });
+    const mBtns = h("div", { cls: "tpt-cc-btn-row tpt-cc-mb-8" });
+    const cpMeth = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta" }, "📋 Copy Methods Boilerplate");
+    cpMeth.addEventListener("click", () => {
+      if (copyToClipboard(methodsMd)) showStatus("📋 Copied publication-ready Methods Transparency Boilerplate.");
+    });
+    const saveNote = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "💾 Save as Zotero Note");
+    saveNote.addEventListener("click", async () => {
+      try {
+        await api.saveMethodsTransparencyAsZoteroNote(methodsMd, sharePack.name);
+        showStatus("💾 Saved Methods Transparency Boilerplate as a Zotero Note (#methods-protocol).");
+      } catch (e) {
+        showStatus(`Save Methods Note failed: ${e.message}`, true);
+      }
+    });
+    mBtns.append(cpMeth, saveNote);
+    c3.appendChild(mBtns);
+    c3.appendChild(h("pre", { cls: "tpt-cc-rubric-pre" }, methodsMd));
+    container.appendChild(c3);
+  }
+
+  // ── TAB 5: SUITE COCKPIT & REGISTRY ────────────────────────────────────────
+
+  function renderCockpitTab(container, driftInfo) {
+    const detected = api.getDetectedSuitePlugins();
+    const driftById = new Map((driftInfo.peers || []).map((p) => [p.id, p]));
+
+    const wrap = h("div", { cls: "tpt-cc-table-wrap" });
+    const table = h("table", { cls: "tpt-cc-table" });
+    const hr = h("tr");
+    for (const lbl of ["Zotero Researcher Suite Plugin", "Status & Version", "Palette Sync", "Quick Actions"]) {
+      hr.appendChild(h("th", {}, lbl));
+    }
+    const thead = h("thead");
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    const tbody = h("tbody");
+    for (const p of detected) {
+      const tr = h("tr");
+      const mTd = h("td", { cls: "tpt-cc-meta-cell" });
+      const tl = h("div", { cls: "tpt-cc-title-line" });
+      tl.appendChild(h("span", { cls: "tpt-cc-item-name" }, p.name));
+      tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, `Layer ${p.layer}`));
+      if (p.registered) tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, "registry"));
+      mTd.appendChild(tl);
+      if (p.description) mTd.appendChild(h("div", { cls: "tpt-cc-item-desc" }, p.description));
+      tr.appendChild(mTd);
+
+      const stTd = h("td", { cls: "tpt-cc-status-cell" });
+      stTd.appendChild(
+        h("span", { cls: `tpt-cc-cell-pill ${p.installed ? "is-ok" : "is-disabled"}` }, p.installed ? `✓ v${p.version || "active"}` : "○ Optional")
+      );
+      tr.appendChild(stTd);
+
+      const palTd = h("td", { cls: "tpt-cc-status-cell" });
+      const dRes = driftById.get(p.id);
+      if (!dRes || dRes.status === "missing") {
+        palTd.appendChild(h("span", { cls: "tpt-cc-muted" }, "—"));
+      } else if (dRes.status === "synced") {
+        palTd.appendChild(h("span", { cls: "tpt-cc-cell-pill is-ok" }, "✓ Synced"));
+      } else {
+        const pushBtn = h("button", { type: "button", cls: "tpt-cc-cell-pill is-outdated" }, `↻ Drift (${dRes.driftedSlots.length})`);
+        pushBtn.addEventListener("click", () => {
+          api.broadcastPaletteToSuite(api.resolveTaxonomy().slots, { targetPluginId: p.id });
+          showStatus(`Synced palette to ${p.name}.`);
+        });
+        palTd.appendChild(pushBtn);
+      }
+      tr.appendChild(palTd);
+
+      const aTd = h("td", { cls: "tpt-cc-actions-cell" });
+      const aRow = h("div", { cls: "tpt-cc-btn-row" });
+      for (const act of p.actions || []) {
+        const btn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, act.label);
+        btn.addEventListener("click", () => act.run(window));
+        aRow.appendChild(btn);
+      }
+      aTd.appendChild(aRow);
+      tr.appendChild(aTd);
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    wrap.appendChild(table);
+    container.appendChild(wrap);
+
+    // Suite-Wide Studio Controls
+    const craft = h("div", { cls: "tpt-cc-card tpt-cc-mt-12" });
+    craft.appendChild(h("h3", { cls: "tpt-cc-card-title" }, "Suite-Wide Studio Controls & Launchpad"));
+    const cRow = h("div", { cls: "tpt-cc-btn-row" });
+
+    const unlocked = api.isAtelierUnlocked();
+    const atBtn = h("button", { type: "button", cls: "tpt-cc-btn" }, unlocked ? "✨ Atelier Themes: Unlocked" : "✨ Unlock Atelier Themes");
+    atBtn.addEventListener("click", () => {
+      api.unlockAtelierThemes({ win: window, silent: false });
+      render();
+    });
+    const chOn = api.getFocusChimeEnabled();
+    const chBtn = h("button", { type: "button", cls: "tpt-cc-btn" }, chOn ? "🔔 Studio Focus Chime: ON" : "🔕 Studio Focus Chime: Muted");
+    chBtn.addEventListener("click", () => {
+      api.setFocusChimeEnabled(!chOn, { win: window, preview: !chOn });
+      render();
+    });
+    const playBtn = h("button", { type: "button", cls: "tpt-cc-btn" }, "🧪 60-Second Playground");
+    playBtn.addEventListener("click", () => api.launchLivePlayground(window));
+    const prefBtn = h("button", { type: "button", cls: "tpt-cc-btn" }, "⚙️ Preferences");
+    prefBtn.addEventListener("click", () => api.openPreferencesPane?.());
+
+    cRow.append(atBtn, chBtn, playBtn, prefBtn);
+    craft.appendChild(cRow);
+    container.appendChild(craft);
+  }
+
+  return {
+    init() {
+      io = window.arguments && window.arguments[0] ? window.arguments[0] : {};
+      api = io.api || (io.Zotero && io.Zotero.TaxonomyTriage && io.Zotero.TaxonomyTriage.api) || null;
+      TriageCore = io.TriageCore || (api && api.TriageCore) || null;
+      CommandCenterCore = io.CommandCenterCore || (api && api.CommandCenterCore) || null;
+      if (io.initialTab && ["objectives", "packs", "palettes", "share", "cockpit"].includes(io.initialTab)) {
+        activeTab = io.initialTab;
+      }
+      if (api && typeof api.onCommandCenterChange === "function") {
+        unsubChange = api.onCommandCenterChange(() => refreshData({ rescanLibrary: false }));
+      }
+      const reg = io.Zotero && io.Zotero.ResearcherSuiteRegistry;
+      if (reg && typeof reg.subscribe === "function") {
+        unsubRegistry = reg.subscribe(() => render());
+      }
+      refreshData({ rescanLibrary: true });
+    },
+    selectTab(tabId) {
+      if (["objectives", "packs", "palettes", "share", "cockpit"].includes(tabId)) {
+        activeTab = tabId;
+        render();
+      }
+    },
+    cleanup() {
+      if (typeof unsubChange === "function") { unsubChange(); unsubChange = null; }
+      if (typeof unsubRegistry === "function") { unsubRegistry(); unsubRegistry = null; }
+    },
+  };
+})();

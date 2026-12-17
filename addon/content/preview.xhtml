@@ -6,7 +6,10 @@
   <html:link rel="stylesheet" href="chrome://global/skin/global.css"/>
   <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/preview.css"/>
   <html:div id="tpt-preview-root">
-    <html:h2 id="tpt-preview-title">Taxonomy PDF Triage — Preview</html:h2>
+    <html:div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+      <html:h2 id="tpt-preview-title" style="margin:0;">Taxonomy PDF Triage — Preview</html:h2>
+      <html:button id="tpt-btn-command-center" type="button" class="tpt-mini-btn" title="Open the stay-open Researcher Suite Command Center">🎛️ Command Center</html:button>
+    </html:div>
     <html:div id="tpt-stats-row">
       <html:span class="tpt-pill">Pages scanned: <html:strong id="tpt-stat-pages">0</html:strong></html:span>
       <html:span class="tpt-pill">Verified: <html:strong id="tpt-stat-verified">0</html:strong></html:span>
