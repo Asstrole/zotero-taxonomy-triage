@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.14.0 · 2026-12-17
+
+- **🗂️ Researcher Suite Command Center — Tab 6: `Assets & Stats` (`command-center-core.js` — `cmp -s` Byte-Identical with Obsidian `1.14.0`, `command-center.{js,css}`, `taxonomy-triage.js`):**
+  - **Synced Pure-JS Asset & Analytics Core (`command-center-core.js`):**
+    - Added 9-category `ASSET_CATEGORIES` & `classifyResearchAsset`, collapsible **Study Run Bundle** grouping (`groupAssetsByStudyRun`), subtype-aware `detectSupersededAssets`, instant `filterAndSortResearchAssets`, mixed binary+text pure-JS CRC-32 `buildAssetDeliveryBundle` (with privacy-scrubbed `00_DELIVERY_MANIFEST.md`), zero-LLM `computeCorpusTriageStats`, 4-chart pure-vector `renderTriageAnalyticsSVG` (OLED `#05070a` Dark & Light, zero `🌸`), standalone `renderTriageAnalyticsHTML`, and `registerAssetFolder` / `listAssetFolders` on `Zotero.ResearcherSuiteRegistry`.
+  - **Native Zotero 7 Asset Scanner & Engagement UI:**
+    - Added Tab 6 (`🗂️ Assets & Stats (N)`), single-row 6-tab navigation, live header KPI asset/superseded count, and collapsible **`📊 Corpus Triage Statistics & Visuals`** deck with safe `DOMParser` SVG rendering and 1-click **`📈 Export Analytics (.svg)`** / **`🌐 Progress Report (.html)`** via `nsIFilePicker`.
+    - Added `scanZoteroResearchAssets` scanning `📊 Triage Reports`, `🌌 Constellation Reports`, and generated output tags (`#ai-visual-board-pdf`, `#ai-visual-board`, `#ai-advisor-brief-html`, `#ai-defense-qa-md`, `#ai-defense-qa-tsv`, `#ai-summary`, `#triage-report`, `#constellation-report`, `🎨 Visual Book`), plus upgraded `scanLibraryCorpusForSaturation` (per-slot counts, Tier 1/2/3, dates, audit health).
+    - Added direct **`Select in Zotero`** (`ZoteroPane.selectItem`), **`Open`** (`Zotero.Reader.open` / `Zotero.launchFile` / note editor), **`Reveal File`** (`file.reveal()`), multi-select **`📦 Bundle & Share (.zip)`** (`IOUtils.read` + `getNote()` via `nsIFilePicker`), and confirmed **`🗑️ Move Selected to Trash`** (`item.deleted = true; saveTx()` with strict generated-output safety guard preserving source PDFs and manual annotations).
+    - Fixed standalone `format === "qdc"` argument forwarding in `exportColleagueShareKitViaPicker`.
+
 ## v1.13.1 · 2026-12-17
 
 - **Post-Audit Shared Core Hardening (`command-center-core.js` — `cmp -s` Byte-Identical with Obsidian `1.13.1`):**

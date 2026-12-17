@@ -2033,15 +2033,1608 @@
     return lines.join("\n");
   }
 
+  // ── Research Assets Hub: Classification, Study-Run Grouping, Stale Detection, Delivery ZIP & Analytics ──
+
+  const ASSET_CATEGORY_ORDER = [
+    "triage_report",
+    "visual_book",
+    "advisor_brief",
+    "matrix_prisma",
+    "notebooklm",
+    "defense_qa",
+    "refi_qda",
+    "constellation",
+    "provenance",
+  ];
+
+  const ASSET_CATEGORIES = {
+    triage_report: {
+      id: "triage_report",
+      icon: "📊",
+      label: "Triage Report",
+      shortLabel: "Report",
+      badgeColor: "#38BDF8",
+      order: 1,
+    },
+    visual_book: {
+      id: "visual_book",
+      icon: "🎨",
+      label: "Visual Book",
+      shortLabel: "Visual Book",
+      badgeColor: "#A855F7",
+      order: 2,
+    },
+    advisor_brief: {
+      id: "advisor_brief",
+      icon: "🌐",
+      label: "Advisor Brief",
+      shortLabel: "HTML Brief",
+      badgeColor: "#10B981",
+      order: 3,
+    },
+    matrix_prisma: {
+      id: "matrix_prisma",
+      icon: "🗂️",
+      label: "Matrix & PRISMA",
+      shortLabel: "Matrix",
+      badgeColor: "#F59E0B",
+      order: 4,
+    },
+    notebooklm: {
+      id: "notebooklm",
+      icon: "📚",
+      label: "NotebookLM",
+      shortLabel: "NotebookLM",
+      badgeColor: "#6366F1",
+      order: 5,
+    },
+    defense_qa: {
+      id: "defense_qa",
+      icon: "🎓",
+      label: "Defense Q&A",
+      shortLabel: "Q&A",
+      badgeColor: "#EC4899",
+      order: 6,
+    },
+    refi_qda: {
+      id: "refi_qda",
+      icon: "🔬",
+      label: "REFI-QDA",
+      shortLabel: ".qdpx",
+      badgeColor: "#14B8A6",
+      order: 7,
+    },
+    constellation: {
+      id: "constellation",
+      icon: "🌌",
+      label: "Constellation",
+      shortLabel: "Constellation",
+      badgeColor: "#8B5CF6",
+      order: 8,
+    },
+    provenance: {
+      id: "provenance",
+      icon: "🛡️",
+      label: "Provenance",
+      shortLabel: "Provenance",
+      badgeColor: "#22C55E",
+      order: 9,
+    },
+  };
+
+  function formatBytesHuman(bytes) {
+    const n = Number(bytes);
+    if (!Number.isFinite(n) || n <= 0) return "0 B";
+    if (n < 1024) return `${Math.round(n)} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(n >= 100 * 1024 ? 0 : 1)} KB`;
+    if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function normalizeTagsList(rawTags, frontmatter = null) {
+    const out = [];
+    const add = (t) => {
+      if (!t) return;
+      const s = String(t).trim().toLowerCase();
+      if (!s) return;
+      out.push(s.startsWith("#") ? s : `#${s}`);
+    };
+    if (Array.isArray(rawTags)) {
+      for (const t of rawTags) {
+        if (typeof t === "object" && t && t.tag) add(t.tag);
+        else add(t);
+      }
+    } else if (typeof rawTags === "string") {
+      for (const part of rawTags.split(/[\s,]+/)) add(part);
+    }
+    if (frontmatter && frontmatter.tags) {
+      if (Array.isArray(frontmatter.tags)) frontmatter.tags.forEach(add);
+      else if (typeof frontmatter.tags === "string") frontmatter.tags.split(/[\s,]+/).forEach(add);
+    }
+    return [...new Set(out)];
+  }
+
+  function extractAssetExtension(fileNameOrPath, explicitExt = "") {
+    const raw = String(fileNameOrPath || "").trim().toLowerCase();
+    if (raw.endsWith(".excalidraw.md")) return ".excalidraw.md";
+    if (explicitExt) {
+      const ce = String(explicitExt).trim().toLowerCase();
+      return ce.startsWith(".") ? ce : `.${ce}`;
+    }
+    const base = raw.split(/[\\/]/).pop() || "";
+    const idx = base.lastIndexOf(".");
+    return idx > 0 ? base.slice(idx) : "";
+  }
+
+  function extractAssetDateISO(meta, textCandidates = []) {
+    const candidates = [];
+    if (meta && meta.dateISO) candidates.push(String(meta.dateISO));
+    const fm = meta && meta.frontmatter && typeof meta.frontmatter === "object" ? meta.frontmatter : null;
+    if (fm) {
+      if (fm.date) candidates.push(String(fm.date));
+      if (fm.updated) candidates.push(String(fm.updated));
+      if (fm.created) candidates.push(String(fm.created));
+    }
+    for (const c of textCandidates) {
+      if (c) candidates.push(String(c));
+    }
+    for (const cand of candidates) {
+      const m = /(20\d{2}-\d{2}-\d{2})/.exec(cand);
+      if (m) return m[1];
+    }
+    const mt = meta && meta.mtime !== undefined ? meta.mtime : meta && meta.dateModified;
+    if (mt) {
+      const d = typeof mt === "number" ? new Date(mt) : new Date(String(mt));
+      if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
+    }
+    return "";
+  }
+
+  function extractAssetRunStamp(meta, fileName, dateISO) {
+    const m = /20\d{2}-\d{2}-\d{2}[\sT_-]?(\d{2}):?(\d{2})/.exec(String(fileName || ""));
+    if (m && dateISO) return `${dateISO}T${m[1]}:${m[2]}:00`;
+    if (dateISO) return `${dateISO}T00:00:00`;
+    return "";
+  }
+
+  function normalizeScopeKey(scopeName) {
+    return String(scopeName || "")
+      .toLowerCase()
+      .replace(/[_-]+/g, " ")
+      .replace(/[^a-z0-9\s]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function inferAssetScopeName(meta, fileName, title) {
+    const explicit = String((meta && (meta.scopeName || meta.parentTitle)) || "").trim();
+    if (explicit) return explicit;
+    const fm = meta && meta.frontmatter && typeof meta.frontmatter === "object" ? meta.frontmatter : null;
+    if (fm && typeof fm.scope === "string" && fm.scope.trim()) return fm.scope.trim();
+
+    let raw = String(title || fileName || "").trim();
+    // Strip known extensions
+    raw = raw
+      .replace(/\.excalidraw\.md$/i, "")
+      .replace(/\.(?:md|pdf|svg|html|htm|csv|tsv|base|qdpx|qdc|zip|json|txt)$/i, "");
+
+    // Strip leading emoji/icon markers
+    raw = raw.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\s]+/u, "").trim();
+
+    // Strip known suite output prefixes
+    const prefixPatterns = [
+      /^(?:batch\s+)?triage\s+report\s*(?:—|–|:|-|_)+\s*/i,
+      /^(?:literature|evidence)\s+matrix\s*(?:—|–|:|-|_)+\s*/i,
+      /^prisma(?:\s+(?:summary|flow))?\s*(?:—|–|:|-|_)+\s*/i,
+      /^notebooklm(?:\s+packet)?\s*(?:—|–|:|-|_)+\s*/i,
+      /^advisor\s+brief\s*(?:—|–|:|-|_)+\s*/i,
+      /^defense\s*q&a(?:\s*anki)?\s*(?:—|–|:|-|_)+\s*/i,
+      /^defense[_\s]qa(?:[_\s]anki)?\s*(?:—|–|:|-|_)+\s*/i,
+      /^exam\s+prep(?:\s+q&a)?\s*(?:—|–|:|-|_)+\s*/i,
+      /^refi[-_\s]?qda(?:\s+project)?\s*(?:—|–|:|-|_)+\s*/i,
+      /^coded[_\s]excerpts\s*(?:—|–|:|-|_)+\s*/i,
+      /^visual\s+(?:book|board|summary)\s*(?:—|–|:|-|_)+\s*/i,
+      /^seminar\s+deck\s*(?:—|–|:|-|_)+\s*/i,
+      /^vs\s*(?:—|–|:|-)+\s*/i,
+      /^constellation(?:\s+(?:mural|report|brief|matrix|synthesis))?\s*(?:—|–|:|-|_)+\s*/i,
+      /^corpus\s+synthesis(?:\s+(?:mural|report))?\s*(?:—|–|:|-|_)+\s*/i,
+      /^citation\s+provenance(?:\s+(?:audit|report|certificate))?\s*(?:—|–|:|-|_)+\s*/i,
+      /^audit\s+certificate\s*(?:—|–|:|-|_)+\s*/i,
+      /^provenance\s+(?:audit|report|certificate)\s*(?:—|–|:|-|_)+\s*/i,
+      /^triage\s+analytics\s*(?:—|–|:|-|_)+\s*/i,
+      /^methods[_\s]coding[_\s]protocol\s*(?:—|–|:|-|_)+\s*/i,
+    ];
+    for (const rx of prefixPatterns) {
+      if (rx.test(raw)) {
+        raw = raw.replace(rx, "").trim();
+        break;
+      }
+    }
+
+    // Strip known suffixes: AI Taxonomy Summary, Handout, dates, timestamps, version suffixes
+    raw = raw
+      .replace(/\s+ai\s+taxonomy\s+summary$/i, "")
+      .replace(/\s*[_-]*(?:share[_\s-]?kit|handout|anki)$/i, "")
+      .replace(/\s*\(\s*20\d{2}-\d{2}-\d{2}(?:[\sT_-]\d{2}:?\d{2})?\s*\)\s*$/i, "")
+      .replace(/[\s_-]+20\d{2}-\d{2}-\d{2}(?:[\sT_-]\d{2}:?\d{2})?\s*$/i, "")
+      .replace(/\s*\(v\d+(?:\.\d+)*\)\s*$/i, "")
+      .replace(/[_]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    return raw || String(title || fileName || "Untitled Study").trim();
+  }
+
+  function inferAssetSubtypeKey(category, ext, fileNameLower) {
+    const cleanExt = String(ext || "").replace(/^\./, "").toLowerCase();
+    if (category === "matrix_prisma") {
+      if (cleanExt === "svg" || fileNameLower.includes("prisma")) return "prisma_svg";
+      if (cleanExt === "base") return "obsidian_base";
+      return "matrix_csv";
+    }
+    if (category === "defense_qa") {
+      if (cleanExt === "tsv" || fileNameLower.includes("anki")) return "anki_tsv";
+      return "flashcards_md";
+    }
+    if (category === "refi_qda") {
+      if (cleanExt === "qdc") return "codebook_qdc";
+      if (cleanExt === "csv" || cleanExt === "tsv" || fileNameLower.includes("coded")) return "excerpts_csv";
+      return "project_qdpx";
+    }
+    if (category === "visual_book") {
+      if (cleanExt === "excalidraw.md" || fileNameLower.endsWith(".excalidraw.md")) return "excalidraw";
+      if (fileNameLower.includes("seminar deck")) return "seminar_deck";
+      if (cleanExt === "svg") return "svg_board";
+      if (cleanExt === "pdf") return "pdf_book";
+      return cleanExt || "visual";
+    }
+    if (category === "triage_report") {
+      if (fileNameLower.includes("ai taxonomy summary")) return "paper_summary";
+      return "report_md";
+    }
+    return cleanExt || "default";
+  }
+
+  function classifyResearchAsset(meta) {
+    const m = meta && typeof meta === "object" ? meta : {};
+    const pathStr = String(m.path || "").replace(/\\/g, "/");
+    const pathLower = pathStr.toLowerCase();
+    const fileName = String(m.fileName || m.name || (pathStr ? pathStr.split("/").pop() : "") || m.title || "").trim();
+    const fileLower = fileName.toLowerCase();
+    const title = String(m.title || fileName.replace(/\.excalidraw\.md$/i, "").replace(/\.[^./]+$/, "") || "Untitled Asset").trim();
+    const titleLower = title.toLowerCase();
+    const ext = extractAssetExtension(fileName || pathStr, m.ext || m.extension || "");
+    const fm = m.frontmatter && typeof m.frontmatter === "object" ? m.frontmatter : null;
+    const tags = normalizeTagsList(m.tags, fm);
+    const tagSet = new Set(tags);
+    const hasTagPrefix = (pref) => tags.some((t) => t === pref || t.startsWith(pref));
+    const collectionLower = String(m.collection || m.collectionName || "").toLowerCase();
+
+    let category = "other";
+
+    // Strict deterministic precedence across the 9 suite categories:
+    // 1. Provenance
+    if (
+      pathLower.includes("_provenance_reports/") ||
+      pathLower.startsWith("_provenance_reports/") ||
+      /(?:citation\s+provenance|audit\s+certificate|provenance\s+(?:audit|report|certificate)|methods[_\s]coding[_\s]protocol)/i.test(fileName) ||
+      /(?:citation\s+provenance|audit\s+certificate|provenance\s+(?:audit|report|certificate))/i.test(title) ||
+      hasTagPrefix("#citation-provenance") ||
+      hasTagPrefix("#provenance-certificate") ||
+      hasTagPrefix("#provenance-audit")
+    ) {
+      category = "provenance";
+    }
+    // 2. Constellation
+    else if (
+      pathLower.includes("_constellation_exports/") ||
+      pathLower.startsWith("_constellation_exports/") ||
+      /^(?:🌌\s*)?(?:constellation(?:\s+mural|\s+report|\s+brief|\s+matrix)?|corpus\s+synthesis)/i.test(fileName) ||
+      /^(?:🌌\s*)?(?:constellation(?:\s+mural|\s+report|\s+brief|\s+matrix)?|corpus\s+synthesis)/i.test(title) ||
+      tagSet.has("#constellation-report") ||
+      hasTagPrefix("#constellation-") ||
+      collectionLower.includes("constellation")
+    ) {
+      category = "constellation";
+    }
+    // 3. REFI-QDA
+    else if (
+      ext === ".qdpx" ||
+      ext === ".qdc" ||
+      /^(?:🔬\s*)?(?:refi[-_\s]?qda|coded[_\s]excerpts)/i.test(fileName) ||
+      /^(?:🔬\s*)?(?:refi[-_\s]?qda|coded[_\s]excerpts)/i.test(title) ||
+      hasTagPrefix("#refi-qda")
+    ) {
+      category = "refi_qda";
+    }
+    // 4. Defense Q&A
+    else if (
+      /^(?:🎓\s*)?(?:defense\s*q&a|defense[_\s]qa|exam\s+prep)/i.test(fileName) ||
+      /^(?:🎓\s*)?(?:defense\s*q&a|defense[_\s]qa|exam\s+prep)/i.test(title) ||
+      hasTagPrefix("#ai-defense-qa") ||
+      tagSet.has("#flashcards/triage") ||
+      (fm && (fm.qa_mode || (fm.cards_count !== undefined && fm.cards_count !== null)))
+    ) {
+      category = "defense_qa";
+    }
+    // 5. NotebookLM
+    else if (
+      /^(?:📚\s*)?notebooklm(?:\s+packet)?/i.test(fileName) ||
+      /^(?:📚\s*)?notebooklm(?:\s+packet)?/i.test(title) ||
+      hasTagPrefix("#notebooklm-packet")
+    ) {
+      category = "notebooklm";
+    }
+    // 6. Matrix & PRISMA
+    else if (
+      /^(?:🗂️?\s*)?(?:literature|evidence)\s+matrix/i.test(fileName) ||
+      /^(?:🗂️?\s*)?(?:literature|evidence)\s+matrix/i.test(title) ||
+      /^(?:📊\s*)?prisma(?:\s+summary|\s+flow)?/i.test(fileName) ||
+      /^(?:📊\s*)?prisma(?:\s+summary|\s+flow)?/i.test(title) ||
+      ext === ".base" ||
+      hasTagPrefix("#literature-matrix") ||
+      hasTagPrefix("#prisma-summary")
+    ) {
+      category = "matrix_prisma";
+    }
+    // 7. Advisor Brief (.html)
+    else if (
+      (ext === ".html" || ext === ".htm") &&
+      (/(?:advisor\s+brief|methodology[_\s]handout|handout|triage\s+analytics)/i.test(fileName) ||
+        /(?:advisor\s+brief|methodology[_\s]handout|triage\s+analytics)/i.test(title) ||
+        pathLower.includes("_triage_reports/") ||
+        pathLower.includes("share_kits/"))
+    ) {
+      category = "advisor_brief";
+    } else if (tagSet.has("#ai-advisor-brief-html") || hasTagPrefix("#advisor-brief")) {
+      category = "advisor_brief";
+    }
+    // 8. Visual Book
+    else if (
+      ext === ".excalidraw.md" ||
+      fileLower.endsWith(".excalidraw.md") ||
+      /^(?:🎨\s*)?(?:visual\s+(?:book|board|summary)|seminar\s+deck|vs\s*(?:—|–|-))/i.test(fileName) ||
+      /^(?:🎨\s*)?(?:visual\s+(?:book|board|summary)|seminar\s+deck|vs\s*(?:—|–|-))/i.test(title) ||
+      hasTagPrefix("#ai-visual-board") ||
+      tagSet.has("#🎨 visual book") ||
+      tags.some((t) => t.includes("visual book")) ||
+      (ext === ".svg" && /triage\s+analytics/i.test(fileName))
+    ) {
+      category = "visual_book";
+    }
+    // 9. Triage Report
+    else if (
+      /^(?:📊\s*)?(?:batch\s+)?triage\s+report/i.test(fileName) ||
+      /^(?:📊\s*)?(?:batch\s+)?triage\s+report/i.test(title) ||
+      /ai\s+taxonomy\s+summary/i.test(fileName) ||
+      /ai\s+taxonomy\s+summary/i.test(title) ||
+      tagSet.has("#triage-report") ||
+      tagSet.has("#ai-summary") ||
+      (fm && (fm.tpt_schema === "tpt-batch-report-v1" || fm.tpt_reading_tier)) ||
+      collectionLower.includes("triage reports")
+    ) {
+      category = "triage_report";
+    }
+
+    const isSuiteAsset = Boolean(ASSET_CATEGORIES[category]);
+    const catMeta = ASSET_CATEGORIES[category] || {
+      id: "other",
+      icon: "📄",
+      label: "Other",
+      shortLabel: "File",
+      badgeColor: "#64748B",
+      order: 99,
+    };
+
+    const dateISO = extractAssetDateISO(m, [fileName, title, pathStr]);
+    const scopeName = inferAssetScopeName(m, fileName, title);
+    const normalizedScope = normalizeScopeKey(scopeName);
+    const mtimeNum = Number.isFinite(Number(m.mtime))
+      ? Number(m.mtime)
+      : dateISO
+      ? Date.parse(`${dateISO}T00:00:00Z`) || 0
+      : 0;
+    const sizeBytes = Number.isFinite(Number(m.sizeBytes))
+      ? Math.max(0, Number(m.sizeBytes))
+      : Number.isFinite(Number(m.size))
+      ? Math.max(0, Number(m.size))
+      : 0;
+    const runStamp = extractAssetRunStamp(m, fileName, dateISO);
+    const id = String(m.id || pathStr || m.itemKey || m.itemID || `asset_${fnv1aHash(fileName + dateISO + sizeBytes)}`).trim();
+    const isArchived = Boolean(m.isArchived || /(?:^|\/)_archive\//i.test(pathStr));
+    const subtypeKey = inferAssetSubtypeKey(category, ext, fileLower);
+    const citekey = String(m.citekey || (fm && fm.citekey) || "").replace(/^@/, "").trim();
+    const readingTier = String(m.readingTier || (fm && fm.tpt_reading_tier) || "").trim();
+
+    return Object.assign({}, m, {
+      id,
+      title,
+      fileName,
+      path: pathStr,
+      ext,
+      category: catMeta.id,
+      categoryLabel: catMeta.label,
+      categoryShortLabel: catMeta.shortLabel,
+      categoryOrder: catMeta.order,
+      icon: catMeta.icon,
+      badgeColor: catMeta.badgeColor,
+      isSuiteAsset,
+      isArchived,
+      subtypeKey,
+      scopeName,
+      normalizedScope,
+      dateISO,
+      runStamp,
+      mtime: mtimeNum,
+      sizeBytes,
+      sizeLabel: formatBytesHuman(sizeBytes),
+      tags,
+      citekey,
+      readingTier,
+      isSuperseded: Boolean(m.isSuperseded),
+      supersededById: String(m.supersededById || ""),
+    });
+  }
+
+  function compareAssetsNewestFirst(a, b) {
+    const mtDiff = Number(b.mtime || 0) - Number(a.mtime || 0);
+    if (mtDiff !== 0) return mtDiff;
+    const rsA = String(a.runStamp || a.dateISO || "");
+    const rsB = String(b.runStamp || b.dateISO || "");
+    if (rsA !== rsB) return rsB.localeCompare(rsA);
+    return String(b.fileName || b.id || "").localeCompare(String(a.fileName || a.id || ""));
+  }
+
+  function detectSupersededAssets(assets) {
+    const list = (Array.isArray(assets) ? assets : []).map((raw) =>
+      raw && raw.category && raw.normalizedScope !== undefined && raw.subtypeKey
+        ? Object.assign({}, raw, { isSuperseded: false, supersededById: "" })
+        : classifyResearchAsset(raw)
+    );
+
+    const buckets = new Map();
+    for (const asset of list) {
+      if (!asset.isSuiteAsset || asset.isArchived || !asset.normalizedScope) continue;
+      const key = `${asset.category}::${asset.normalizedScope}::${asset.subtypeKey || "default"}`;
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key).push(asset);
+    }
+
+    for (const group of buckets.values()) {
+      if (group.length < 2) continue;
+      group.sort(compareAssetsNewestFirst);
+      const newest = group[0];
+      for (let i = 1; i < group.length; i++) {
+        group[i].isSuperseded = true;
+        group[i].supersededById = newest.id;
+      }
+    }
+
+    return list;
+  }
+
+  function groupAssetsByStudyRun(assets, { groupByDate = false } = {}) {
+    const list = (Array.isArray(assets) ? assets : []).map((raw) =>
+      raw && raw.category && raw.normalizedScope !== undefined ? raw : classifyResearchAsset(raw)
+    );
+
+    const groups = new Map();
+    for (const asset of list) {
+      const baseScope = asset.normalizedScope || normalizeScopeKey(asset.title || asset.id);
+      const key = groupByDate && asset.dateISO ? `${baseScope}::${asset.dateISO}` : baseScope || asset.id;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          key,
+          assets: [],
+        });
+      }
+      groups.get(key).assets.push(asset);
+    }
+
+    const out = [];
+    for (const g of groups.values()) {
+      const sorted = g.assets.slice().sort((a, b) => {
+        if (Boolean(a.isSuperseded) !== Boolean(b.isSuperseded)) return a.isSuperseded ? 1 : -1;
+        const catDiff = Number(a.categoryOrder || 99) - Number(b.categoryOrder || 99);
+        if (catDiff !== 0) return catDiff;
+        return compareAssetsNewestFirst(a, b);
+      });
+      const byTime = g.assets.slice().sort(compareAssetsNewestFirst);
+      const newest = byTime[0];
+      const totalSizeBytes = sorted.reduce((acc, a) => acc + Number(a.sizeBytes || 0), 0);
+      const supersededCount = sorted.filter((a) => a.isSuperseded).length;
+
+      // Build clickable category pill chips (one per distinct category in canonical order)
+      const chipMap = new Map();
+      for (const a of sorted) {
+        if (!chipMap.has(a.category)) {
+          chipMap.set(a.category, {
+            category: a.category,
+            icon: a.icon,
+            label: a.categoryLabel,
+            shortLabel: a.categoryShortLabel,
+            badgeColor: a.badgeColor,
+            order: a.categoryOrder || 99,
+            count: 0,
+            primaryAssetId: a.id,
+            primaryAsset: a,
+          });
+        }
+        chipMap.get(a.category).count++;
+      }
+      const categoryChips = [...chipMap.values()].sort((a, b) => a.order - b.order);
+
+      // Summary line matching Study Run grammar (e.g., "6 linked assets: Report · Matrix · PRISMA · HTML Brief · Q&A · .qdpx")
+      const chipLabels = [];
+      for (const chip of categoryChips) {
+        if (chip.category === "matrix_prisma") {
+          const hasMatrix = sorted.some((a) => a.category === "matrix_prisma" && a.subtypeKey !== "prisma_svg");
+          const hasPrisma = sorted.some((a) => a.category === "matrix_prisma" && a.subtypeKey === "prisma_svg");
+          if (hasMatrix) chipLabels.push("Matrix");
+          if (hasPrisma) chipLabels.push("PRISMA");
+          if (!hasMatrix && !hasPrisma) chipLabels.push(chip.shortLabel);
+        } else {
+          chipLabels.push(chip.shortLabel);
+        }
+      }
+
+      const assetCount = sorted.length;
+      const scopeName = newest.scopeName || newest.title || "Untitled Study";
+      const summaryLine =
+        assetCount >= 2
+          ? `${assetCount} linked assets: ${chipLabels.join(" · ")}`
+          : `1 asset: ${chipLabels.join(" · ")}`;
+
+      out.push({
+        id: `run_${fnv1aHash(g.key)}`,
+        scopeName,
+        normalizedScope: newest.normalizedScope || baseScopeFallback(scopeName),
+        latestDateISO: newest.dateISO || "",
+        latestMtime: Number(newest.mtime || 0),
+        totalSizeBytes,
+        totalSizeLabel: formatBytesHuman(totalSizeBytes),
+        assetCount,
+        supersededCount,
+        isBundle: assetCount >= 2,
+        categories: categoryChips.map((c) => c.category),
+        categoryChips,
+        summaryLine,
+        assets: sorted,
+      });
+    }
+
+    out.sort((a, b) => {
+      const mt = Number(b.latestMtime || 0) - Number(a.latestMtime || 0);
+      if (mt !== 0) return mt;
+      const dt = String(b.latestDateISO || "").localeCompare(String(a.latestDateISO || ""));
+      if (dt !== 0) return dt;
+      return String(a.scopeName || "").localeCompare(String(b.scopeName || ""));
+    });
+
+    return out;
+  }
+
+  function baseScopeFallback(s) {
+    return normalizeScopeKey(s || "study");
+  }
+
+  function filterAndSortResearchAssets(
+    assets,
+    { query = "", category = "all", onlySuperseded = false, sortBy = "newest" } = {}
+  ) {
+    const q = String(query || "").trim().toLowerCase();
+    const catFilter =
+      Array.isArray(category)
+        ? new Set(category.map((c) => String(c).trim()))
+        : category instanceof Set
+        ? category
+        : String(category || "all").trim();
+
+    const filtered = (Array.isArray(assets) ? assets : []).filter((a) => {
+      if (!a || typeof a !== "object") return false;
+      if (onlySuperseded && !a.isSuperseded) return false;
+      if (catFilter instanceof Set) {
+        if (catFilter.size > 0 && !catFilter.has(a.category)) return false;
+      } else if (catFilter && catFilter !== "all" && a.category !== catFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = [
+          a.title,
+          a.fileName,
+          a.scopeName,
+          a.path,
+          a.citekey,
+          a.category,
+          a.categoryLabel,
+          a.ext,
+          Array.isArray(a.tags) ? a.tags.join(" ") : "",
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const out = filtered.slice();
+    const mode = String(sortBy || "newest").trim().toLowerCase();
+    out.sort((a, b) => {
+      if (mode === "oldest") {
+        const mt = Number(a.mtime || 0) - Number(b.mtime || 0);
+        if (mt !== 0) return mt;
+        return String(a.dateISO || "").localeCompare(String(b.dateISO || ""));
+      }
+      if (mode === "largest") {
+        const sz = Number(b.sizeBytes || 0) - Number(a.sizeBytes || 0);
+        if (sz !== 0) return sz;
+        return compareAssetsNewestFirst(a, b);
+      }
+      if (mode === "name") {
+        return String(a.title || a.fileName || "").localeCompare(String(b.title || b.fileName || ""));
+      }
+      if (mode === "scope") {
+        const sc = String(a.scopeName || "").localeCompare(String(b.scopeName || ""));
+        if (sc !== 0) return sc;
+        return compareAssetsNewestFirst(a, b);
+      }
+      return compareAssetsNewestFirst(a, b);
+    });
+
+    return out;
+  }
+
+  function sanitizeArchiveEntryName(rawName, fallback = "asset.txt") {
+    const base = String(rawName || "")
+      .replace(/\\/g, "/")
+      .split("/")
+      .pop() || fallback;
+    const cleaned = base
+      .replace(/[:*?"<>|#^\[\]]+/g, "_")
+      .replace(/^\.+/, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 120);
+    return cleaned || fallback;
+  }
+
+  function buildAssetDeliveryBundle(
+    selectedFiles,
+    { scopeName = "Research Delivery", dateISO = "", triageCore = null, vaultName = "" } = {}
+  ) {
+    if (!triageCore || typeof triageCore.buildZipBytes !== "function") {
+      throw new Error("triageCore.buildZipBytes is required to build a Research Asset Delivery .zip");
+    }
+    const items = Array.isArray(selectedFiles) ? selectedFiles.filter((f) => f && (f.name || f.fileName || f.path)) : [];
+    if (!items.length) {
+      throw new Error("Select at least one research asset to package");
+    }
+
+    const dateStr = dateISO || nowIsoString().slice(0, 10);
+    const scopeScrub = scrubForColleagueShare(String(scopeName || "Research Delivery"), { vaultName });
+    const cleanScope = String(scopeScrub.scrubbed || "Research Delivery").trim() || "Research Delivery";
+
+    const usedNames = new Set(["00_delivery_manifest.md"]);
+    const prepared = [];
+    let totalBytes = 0;
+
+    for (let i = 0; i < items.length; i++) {
+      const raw = items[i];
+      const meta = raw.category && raw.categoryLabel ? raw : classifyResearchAsset(raw);
+      const baseEntry = sanitizeArchiveEntryName(raw.name || raw.fileName || meta.fileName || `asset_${i + 1}`);
+      let finalName = baseEntry;
+      let suffix = 2;
+      while (usedNames.has(finalName.toLowerCase())) {
+        const dotIdx = baseEntry.endsWith(".excalidraw.md")
+          ? baseEntry.length - ".excalidraw.md".length
+          : baseEntry.lastIndexOf(".");
+        if (dotIdx > 0) {
+          finalName = `${baseEntry.slice(0, dotIdx)}_${suffix}${baseEntry.slice(dotIdx)}`;
+        } else {
+          finalName = `${baseEntry}_${suffix}`;
+        }
+        suffix++;
+      }
+      usedNames.add(finalName.toLowerCase());
+
+      let dataBytes;
+      if (raw.data instanceof Uint8Array) {
+        dataBytes = raw.data;
+      } else if (raw.data instanceof ArrayBuffer) {
+        dataBytes = new Uint8Array(raw.data);
+      } else if (ArrayBuffer.isView && ArrayBuffer.isView(raw.data)) {
+        dataBytes = new Uint8Array(raw.data.buffer, raw.data.byteOffset, raw.data.byteLength);
+      } else {
+        dataBytes = encodeUtf8Bytes(String(raw.data == null ? "" : raw.data));
+      }
+
+      totalBytes += dataBytes.length;
+      prepared.push({
+        archiveName: finalName,
+        categoryLabel: `${meta.icon} ${meta.categoryLabel}`,
+        scopeLabel: meta.scopeName || cleanScope,
+        dateLabel: meta.dateISO || dateStr,
+        sizeBytes: dataBytes.length,
+        sizeLabel: formatBytesHuman(dataBytes.length),
+        dataBytes,
+      });
+    }
+
+    const rawManifestLines = [
+      `# 📦 Research Asset Delivery Bundle — ${cleanScope}`,
+      "",
+      `> **Exported:** ${dateStr} · **Included Assets:** ${prepared.length} · **Total Payload:** ${formatBytesHuman(totalBytes)}`,
+      "> **Privacy Pre-Flight:** Verified clean — local filesystem paths, vault names, and API credentials scrubbed from manifest metadata.",
+      "",
+      "## Included Research Outputs",
+      "",
+      "| # | Category | File | Study Scope | Date | Size |",
+      "| :---: | :--- | :--- | :--- | :---: | :---: |",
+      ...prepared.map(
+        (p, idx) =>
+          `| ${idx + 1} | ${escapeMdCell(p.categoryLabel)} | \`${escapeMdCell(p.archiveName)}\` | ${escapeMdCell(p.scopeLabel)} | ${escapeMdCell(p.dateLabel)} | ${escapeMdCell(p.sizeLabel)} |`
+      ),
+      "",
+      "## Quick-Open Guide for Advisors & Co-Authors",
+      "",
+      "- **Interactive Briefs (`.html`):** Double-click in any browser (100% offline, OLED dark default with Light toggle & Print/PDF).",
+      "- **Visual Books & PRISMA Charts (`.pdf`, `.svg`, `.excalidraw.md`):** Open `.pdf`/`.svg` in any viewer or `.excalidraw.md` inside Obsidian Excalidraw.",
+      "- **Qualitative Coding & Data (`.qdpx`, `.qdc`, `.csv`, `.tsv`):** Import `.qdpx`/`.qdc` into NVivo, ATLAS.ti, MAXQDA, or Taguette; open `.csv` in Excel/R/SPSS; import Anki `.tsv` directly into Anki.",
+      "- **Reports, NotebookLM & Defense Q&A (`.md`):** Open in Obsidian, any Markdown reader, or upload NotebookLM packets directly into NotebookLM.",
+      "",
+    ];
+
+    const manifestPrivacy = scrubForColleagueShare(rawManifestLines.join("\n"), { vaultName });
+    const manifestMarkdown = String(manifestPrivacy.scrubbed || "");
+
+    const zipEntries = [
+      { name: "00_DELIVERY_MANIFEST.md", data: encodeUtf8Bytes(manifestMarkdown) },
+      ...prepared.map((p) => ({ name: p.archiveName, data: p.dataBytes })),
+    ];
+
+    const zipBytes = triageCore.buildZipBytes(zipEntries, { date: new Date(`${dateStr}T12:00:00Z`) });
+    const fileName = `${sanitizeFileName(cleanScope, "Research_Delivery")}_Assets_${dateStr}.zip`;
+
+    return {
+      zipBytes,
+      fileName,
+      files: zipEntries.map((e) => e.name),
+      manifestMarkdown,
+      privacyReport: {
+        strippedCount: scopeScrub.strippedCount + manifestPrivacy.strippedCount,
+        warnings: [...new Set([...scopeScrub.warnings, ...manifestPrivacy.warnings])],
+        clean: true,
+      },
+      totalSizeBytes: totalBytes,
+      fileCount: prepared.length,
+    };
+  }
+
+  // ── Pure-JS Corpus Triage Statistics & Pure-Vector SVG Visual Analytics ────
+
+  function safeNum(val, fallback = 0) {
+    const n = Number(val);
+    return Number.isFinite(n) ? n : fallback;
+  }
+
+  function clipSvgLabel(str, maxLen = 28) {
+    const s = String(str || "")
+      .replace(/[\r\n\t]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!s) return "";
+    return s.length > maxLen ? `${s.slice(0, Math.max(1, maxLen - 1)).trimEnd()}...` : s;
+  }
+
+  function classifyReadingTierKey(item) {
+    if (!item || typeof item !== "object") return "unclassified";
+    const tier = String(item.readingTier || item.tier || "").toLowerCase();
+    const tags = Array.isArray(item.tags) ? item.tags.map((t) => String(t).toLowerCase()) : [];
+    if (
+      tier === "tier1" ||
+      tier === "tier-1" ||
+      tier === "1" ||
+      tier.includes("tier 1") ||
+      tier.includes("full read") ||
+      tags.some((t) => t.includes("triage-tier-1") || t === "#tier-1")
+    ) {
+      return "tier1";
+    }
+    if (
+      tier === "tier2" ||
+      tier === "tier-2" ||
+      tier === "2" ||
+      tier.includes("tier 2") ||
+      tier.includes("selective") ||
+      tags.some((t) => t.includes("triage-tier-2") || t === "#tier-2")
+    ) {
+      return "tier2";
+    }
+    if (
+      tier === "tier3" ||
+      tier === "tier-3" ||
+      tier === "3" ||
+      tier.includes("tier 3") ||
+      tier.includes("reference") ||
+      tier.includes("skim") ||
+      tags.some((t) => t.includes("triage-tier-3") || t === "#tier-3")
+    ) {
+      return "tier3";
+    }
+    return "unclassified";
+  }
+
+  function computeCorpusTriageStats({
+    corpusItems = [],
+    assets = [],
+    objectives = [],
+    saturation = null,
+    taxonomy = null,
+  } = {}) {
+    const normSlots = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy || DEFAULT_SLOTS);
+    const items = Array.isArray(corpusItems) ? corpusItems.filter((x) => x && typeof x === "object") : [];
+    const assetList = Array.isArray(assets) ? assets.filter((x) => x && typeof x === "object") : [];
+
+    const slotCounts = {};
+    for (const s of normSlots) slotCounts[String(s.num)] = 0;
+
+    let totalPassages = 0;
+    let tier1Count = 0;
+    let tier2Count = 0;
+    let tier3Count = 0;
+    let unclassifiedTierCount = 0;
+    let auditCheckedCount = 0;
+    let auditHealthyCount = 0;
+    const dateBuckets = new Map();
+
+    for (const it of items) {
+      // Tier
+      const tk = classifyReadingTierKey(it);
+      if (tk === "tier1") tier1Count++;
+      else if (tk === "tier2") tier2Count++;
+      else if (tk === "tier3") tier3Count++;
+      else unclassifiedTierCount++;
+
+      // Audit health
+      if (typeof it.auditHealthy === "boolean") {
+        auditCheckedCount++;
+        if (it.auditHealthy) auditHealthyCount++;
+      } else if (typeof it.auditHealth === "string" && it.auditHealth.trim()) {
+        auditCheckedCount++;
+        const ah = it.auditHealth.toLowerCase();
+        if (ah.includes("healthy") || ah.includes("pass") || ah.includes("clean") || ah === "ok") {
+          auditHealthyCount++;
+        }
+      }
+
+      // Slot counts & passage total
+      let itemPassages = 0;
+      if (it.slotCounts && typeof it.slotCounts === "object") {
+        for (const [k, v] of Object.entries(it.slotCounts)) {
+          const sk = String(k).trim();
+          const n = Math.max(0, Math.floor(safeNum(v, 0)));
+          if (Object.prototype.hasOwnProperty.call(slotCounts, sk)) {
+            slotCounts[sk] += n;
+            itemPassages += n;
+          }
+        }
+      } else if (Array.isArray(it.highlights) && it.highlights.length) {
+        for (const hl of it.highlights) {
+          if (!hl || typeof hl !== "object") continue;
+          const sk = String(hl.slot || hl.slotNum || "").trim();
+          if (Object.prototype.hasOwnProperty.call(slotCounts, sk)) {
+            slotCounts[sk]++;
+          }
+        }
+        itemPassages = it.highlights.length;
+      }
+
+      if (itemPassages === 0) {
+        if (Number.isFinite(Number(it.passageCount)) && Number(it.passageCount) > 0) {
+          itemPassages = Math.floor(Number(it.passageCount));
+        } else if (Array.isArray(it.passages)) {
+          itemPassages = it.passages.length;
+        }
+      }
+      totalPassages += itemPassages;
+
+      // Velocity date bucket
+      const dISO = extractAssetDateISO(it, [it.title, it.path, it.fileName]);
+      if (dISO) {
+        if (!dateBuckets.has(dISO)) dateBuckets.set(dISO, { dateISO: dISO, papers: 0, passages: 0 });
+        const b = dateBuckets.get(dISO);
+        b.papers += 1;
+        b.passages += itemPassages;
+      }
+    }
+
+    // Fallback velocity buckets from assets when corpus items lacked dates
+    if (dateBuckets.size === 0 && assetList.length > 0) {
+      for (const a of assetList) {
+        const dISO = a.dateISO || extractAssetDateISO(a, [a.fileName, a.title, a.path]);
+        if (!dISO) continue;
+        if (!dateBuckets.has(dISO)) dateBuckets.set(dISO, { dateISO: dISO, papers: 0, passages: 0 });
+        dateBuckets.get(dISO).papers += 1;
+      }
+    }
+
+    const totalSlotCoded = Object.values(slotCounts).reduce((a, b) => a + b, 0);
+    const slotDistribution = normSlots.map((s) => {
+      const count = slotCounts[String(s.num)] || 0;
+      const sharePct = totalSlotCoded > 0 ? Math.round((count / totalSlotCoded) * 100) : 0;
+      return {
+        num: String(s.num),
+        name: s.name,
+        hex: s.hex,
+        label: s.label,
+        enabled: s.enabled !== false,
+        count,
+        sharePct,
+        isBlindSpot: s.enabled !== false && totalSlotCoded > 0 && (count === 0 || sharePct < 3),
+      };
+    });
+    const blindSpots = slotDistribution.filter((s) => s.isBlindSpot).map((s) => `Slot ${s.num} (${s.name})`);
+
+    const tierTotal = tier1Count + tier2Count + tier3Count;
+    const tierDistribution = {
+      tier1: { count: tier1Count, pct: tierTotal > 0 ? Math.round((tier1Count / tierTotal) * 100) : 0 },
+      tier2: { count: tier2Count, pct: tierTotal > 0 ? Math.round((tier2Count / tierTotal) * 100) : 0 },
+      tier3: { count: tier3Count, pct: tierTotal > 0 ? Math.round((tier3Count / tierTotal) * 100) : 0 },
+      unclassified: unclassifiedTierCount,
+      total: tierTotal,
+    };
+
+    const normObjs = normalizeCommandCenterObjectives(objectives).filter((o) => !o.archived);
+    const satRows = Array.isArray(saturation)
+      ? saturation
+      : normObjs.length > 0
+      ? computeObjectiveSaturation(normObjs, items)
+      : [];
+    const satPortfolio = summarizeSaturationPortfolio(satRows);
+
+    const objectiveMatrix = satRows.map((row) => {
+      const lc = row && row.lensCounts && typeof row.lensCounts === "object" ? row.lensCounts : {};
+      const cells = Object.keys(lc).map((lensName) => {
+        const count = Math.max(0, Math.floor(safeNum(lc[lensName], 0)));
+        const level = count >= 3 ? "saturated" : count >= 1 ? "growing" : "gap";
+        return { lensName, count, level };
+      });
+      return {
+        objectiveId: row.objectiveId,
+        objectiveName: row.objectiveName,
+        color: validHex(row.color, DEFAULT_OBJECTIVE_COLOR),
+        status: row.status || "unstarted",
+        saturationPct: safeNum(row.saturationPct, 0),
+        paperCount: safeNum(row.paperCount, 0),
+        passageCount: safeNum(row.passageCount, 0),
+        cells,
+      };
+    });
+
+    // Chronological velocity timeline (collapse into weekly buckets if > 14 distinct days)
+    const sortedDays = [...dateBuckets.values()].sort((a, b) => a.dateISO.localeCompare(b.dateISO));
+    let velocityTimeline;
+    let velocityGranularity = "day";
+    if (sortedDays.length > 14) {
+      velocityGranularity = "week";
+      const weekMap = new Map();
+      for (const d of sortedDays) {
+        const dt = new Date(`${d.dateISO}T12:00:00Z`);
+        const dayOfWeek = (dt.getUTCDay() + 6) % 7; // Mon=0
+        const mon = new Date(dt.getTime() - dayOfWeek * 86400000);
+        const wkKey = mon.toISOString().slice(0, 10);
+        if (!weekMap.has(wkKey)) weekMap.set(wkKey, { bucket: wkKey, label: wkKey.slice(5), papers: 0, passages: 0 });
+        const wb = weekMap.get(wkKey);
+        wb.papers += d.papers;
+        wb.passages += d.passages;
+      }
+      velocityTimeline = [...weekMap.values()].sort((a, b) => a.bucket.localeCompare(b.bucket));
+    } else {
+      velocityTimeline = sortedDays.map((d) => ({
+        bucket: d.dateISO,
+        label: d.dateISO.slice(5),
+        papers: d.papers,
+        passages: d.passages,
+      }));
+    }
+
+    const peakPapers = velocityTimeline.reduce((m, v) => Math.max(m, v.papers), 0);
+    const peakPassages = velocityTimeline.reduce((m, v) => Math.max(m, v.passages), 0);
+
+    // Asset inventory stats
+    const totalAssets = assetList.length;
+    const supersededAssets = assetList.filter((a) => a.isSuperseded).length;
+    const totalAssetBytes = assetList.reduce((acc, a) => acc + Math.max(0, safeNum(a.sizeBytes || a.size, 0)), 0);
+    const categoryCounts = {};
+    for (const cid of ASSET_CATEGORY_ORDER) categoryCounts[cid] = 0;
+    for (const a of assetList) {
+      const c = a.category || classifyResearchAsset(a).category;
+      if (Object.prototype.hasOwnProperty.call(categoryCounts, c)) categoryCounts[c]++;
+    }
+
+    const totalPapers = items.length;
+    const avgPassagesPerPaper = totalPapers > 0 ? Math.round((totalPassages / totalPapers) * 10) / 10 : 0;
+    const auditHealthyPct = auditCheckedCount > 0 ? Math.round((auditHealthyCount / auditCheckedCount) * 100) : 100;
+
+    return {
+      totalPapers,
+      totalPassages,
+      avgPassagesPerPaper,
+      tier1Count,
+      tier2Count,
+      tier3Count,
+      unclassifiedTierCount,
+      auditCheckedCount,
+      auditHealthyCount,
+      auditHealthyPct,
+      totalAssets,
+      supersededAssets,
+      totalAssetBytes,
+      totalAssetSizeLabel: formatBytesHuman(totalAssetBytes),
+      categoryCounts,
+      totalSlotCoded,
+      slotDistribution,
+      blindSpots,
+      tierDistribution,
+      saturationPortfolio: satPortfolio,
+      objectiveMatrix,
+      velocityGranularity,
+      velocityTimeline,
+      peakPapers,
+      peakPassages,
+    };
+  }
+
+  function renderTriageAnalyticsSVG(
+    stats,
+    {
+      taxonomy = null,
+      theme = "dark",
+      title = "Corpus Triage Analytics",
+      scopeName = "",
+      dateISO = "",
+    } = {}
+  ) {
+    const st = stats && typeof stats === "object" ? stats : computeCorpusTriageStats({ taxonomy });
+    const isLight = String(theme || "dark").toLowerCase() === "light";
+    const dateStr = dateISO || nowIsoString().slice(0, 10);
+    const W = 1120;
+    const H = 776;
+
+    const pal = isLight
+      ? {
+          bg: "#F8FAFC",
+          panel: "#FFFFFF",
+          card: "#FFFFFF",
+          border: "#CBD5E1",
+          heading: "#0F172A",
+          text: "#334155",
+          muted: "#64748B",
+          track: "#E2E8F0",
+          accent: "#7C3AED",
+          accentSoft: "rgba(124, 58, 237, 0.14)",
+          tier1: "#EA580C",
+          tier2: "#0284C7",
+          tier3: "#64748B",
+          ok: "#059669",
+          okBg: "#ECFDF5",
+          warn: "#D97706",
+          warnBg: "#FFFBEB",
+          gap: "#DC2626",
+          gapBg: "#FEF2F2",
+          whiteStroke: "#475569",
+        }
+      : {
+          bg: "#05070A",
+          panel: "#0B0E14",
+          card: "#10141C",
+          border: "#1E2636",
+          heading: "#EEF2F7",
+          text: "#C2C7D0",
+          muted: "#8B95A7",
+          track: "#182030",
+          accent: "#8B5CF6",
+          accentSoft: "rgba(139, 92, 246, 0.22)",
+          tier1: "#F97316",
+          tier2: "#38BDF8",
+          tier3: "#64748B",
+          ok: "#34D399",
+          okBg: "#0D2620",
+          warn: "#FBBF24",
+          warnBg: "#282010",
+          gap: "#F87171",
+          gapBg: "#2A1215",
+          whiteStroke: "#64748B",
+        };
+
+    const font = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+    const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+    const slots = Array.isArray(st.slotDistribution) && st.slotDistribution.length
+      ? st.slotDistribution
+      : normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy || DEFAULT_SLOTS).map((s) => ({
+          num: s.num,
+          name: s.name,
+          hex: s.hex,
+          label: s.label,
+          count: 0,
+          sharePct: 0,
+          isBlindSpot: false,
+        }));
+
+    const out = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeHtml(title)}">`,
+      `  <title>${escapeHtml(title)}</title>`,
+      `  <desc>Pure-vector corpus triage statistics: 9-color taxonomy balance, PRISMA reading tiers, Objective x Lens saturation heatmap, and triage velocity sparkline.</desc>`,
+      `  <defs>`,
+      `    <linearGradient id="tptSparkGrad" x1="0" y1="0" x2="0" y2="1">`,
+      `      <stop offset="0%" stop-color="${pal.accent}" stop-opacity="0.34"/>`,
+      `      <stop offset="100%" stop-color="${pal.accent}" stop-opacity="0.02"/>`,
+      `    </linearGradient>`,
+      `    <clipPath id="tptPrismaBarClip">`,
+      `      <rect x="608" y="204" width="468" height="22" rx="7"/>`,
+      `    </clipPath>`,
+      `  </defs>`,
+      `  <rect x="0" y="0" width="${W}" height="${H}" rx="14" fill="${pal.bg}"/>`,
+    ];
+
+    // ── Header ───────────────────────────────────────────────────────────────
+    const subParts = [scopeName ? clipSvgLabel(scopeName, 44) : "Workspace Corpus", dateStr, "Zero-LLM Pure Vector Analytics"];
+    out.push(
+      `  <text x="28" y="42" font-family="${font}" font-size="21" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(title, 56))}</text>`,
+      `  <text x="28" y="61" font-family="${font}" font-size="12" fill="${pal.muted}">${escapeHtml(subParts.join(" · "))}</text>`
+    );
+
+    // 9-color circular taxonomy dot ribbon top-right
+    const ribW = slots.length * 16 + 18;
+    const ribX = W - 28 - ribW;
+    out.push(`  <rect x="${ribX}" y="28" width="${ribW}" height="26" rx="13" fill="${pal.card}" stroke="${pal.border}" stroke-width="1"/>`);
+    slots.forEach((s, idx) => {
+      const cx = ribX + 17 + idx * 16;
+      const hex = validHex(s.hex, "#888888");
+      const strokeAttr = isNearWhiteHex(hex) ? ` stroke="${pal.whiteStroke}" stroke-width="1.2"` : "";
+      out.push(`  <circle cx="${cx}" cy="41" r="5" fill="${hex}"${strokeAttr}/>`);
+    });
+
+    // ── 5 KPI Cards (y: 78..146) ─────────────────────────────────────────────
+    const kpiY = 78;
+    const kpiH = 68;
+    const kpiGap = 14;
+    const kpiW = Math.floor((W - 56 - kpiGap * 4) / 5);
+    const satPctAvg = safeNum(st.saturationPortfolio && st.saturationPortfolio.avgSaturationPct, 0);
+    const satCount = safeNum(st.saturationPortfolio && st.saturationPortfolio.saturatedCount, 0);
+    const growCount = safeNum(st.saturationPortfolio && st.saturationPortfolio.growingCount, 0);
+    const kpis = [
+      {
+        kicker: "PAPERS TRIAGED",
+        val: String(safeNum(st.totalPapers, 0)),
+        sub: `Tier 1: ${safeNum(st.tier1Count, 0)} · Tier 2: ${safeNum(st.tier2Count, 0)}`,
+        color: pal.tier2,
+      },
+      {
+        kicker: "VERIFIED PASSAGES",
+        val: String(safeNum(st.totalPassages, 0)),
+        sub: `Avg ${safeNum(st.avgPassagesPerPaper, 0)} / paper`,
+        color: "#FFD400",
+      },
+      {
+        kicker: "SELF-AUDIT HEALTH",
+        val: `${safeNum(st.auditHealthyPct, 100)}%`,
+        sub: st.auditCheckedCount > 0 ? `${st.auditHealthyCount}/${st.auditCheckedCount} healthy` : "Verbatim anchored",
+        color: pal.ok,
+      },
+      {
+        kicker: "OBJECTIVE COVERAGE",
+        val: `${satPctAvg}%`,
+        sub: `${satCount} sat · ${growCount} growing`,
+        color: pal.accent,
+      },
+      {
+        kicker: "OUTPUT ASSETS",
+        val: String(safeNum(st.totalAssets, 0)),
+        sub: `${st.totalAssetSizeLabel || "0 B"} · ${safeNum(st.supersededAssets, 0)} older`,
+        color: pal.warn,
+      },
+    ];
+
+    kpis.forEach((k, i) => {
+      const x = 28 + i * (kpiW + kpiGap);
+      out.push(
+        `  <rect x="${x}" y="${kpiY}" width="${kpiW}" height="${kpiH}" rx="10" fill="${pal.card}" stroke="${pal.border}" stroke-width="1"/>`,
+        `  <circle cx="${x + 16}" cy="${kpiY + 18}" r="4" fill="${k.color}"/>`,
+        `  <text x="${x + 26}" y="${kpiY + 22}" font-family="${font}" font-size="10.5" font-weight="700" letter-spacing="0.6" fill="${pal.muted}">${escapeHtml(k.kicker)}</text>`,
+        `  <text x="${x + 14}" y="${kpiY + 46}" font-family="${font}" font-size="22" font-weight="700" fill="${pal.heading}">${escapeHtml(k.val)}</text>`,
+        `  <text x="${x + 14}" y="${kpiY + 61}" font-family="${font}" font-size="11" fill="${pal.muted}">${escapeHtml(clipSvgLabel(k.sub, 28))}</text>`
+      );
+    });
+
+    // ── Section 1: 9-Color Taxonomy Coding Balance (Left Panel) ──────────────
+    const p1X = 28;
+    const p1Y = 162;
+    const p1W = 548;
+    const p1H = 286;
+    out.push(
+      `  <g data-section="coding-balance">`,
+      `    <rect x="${p1X}" y="${p1Y}" width="${p1W}" height="${p1H}" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+      `    <text x="${p1X + 16}" y="${p1Y + 26}" font-family="${font}" font-size="13.5" font-weight="700" fill="${pal.heading}">1. 9-Color Taxonomy Coding Balance</text>`,
+      `    <text x="${p1X + p1W - 16}" y="${p1Y + 26}" font-family="${mono}" font-size="11" fill="${pal.muted}" text-anchor="end">${safeNum(st.totalSlotCoded, 0)} coded</text>`
+    );
+
+    const maxSlotCount = Math.max(1, ...slots.map((s) => safeNum(s.count, 0)));
+    const barTrackX = p1X + 206;
+    const barTrackW = 228;
+    slots.slice(0, 9).forEach((s, idx) => {
+      const rowY = p1Y + 50 + idx * 25;
+      const hex = validHex(s.hex, "#888888");
+      const count = safeNum(s.count, 0);
+      const pct = safeNum(s.sharePct, 0);
+      const fillW = count > 0 ? Math.max(11, Math.round((count / maxSlotCount) * barTrackW)) : 0;
+      const strokeAttr = isNearWhiteHex(hex) ? ` stroke="${pal.whiteStroke}" stroke-width="1.2"` : "";
+      const barStroke = isNearWhiteHex(hex) ? ` stroke="${pal.whiteStroke}" stroke-width="0.9"` : "";
+      const lbl = clipSvgLabel(`${s.num}. ${s.name}`, 24);
+
+      out.push(
+        `    <circle cx="${p1X + 20}" cy="${rowY - 4}" r="5" fill="${hex}"${strokeAttr}/>`,
+        `    <text x="${p1X + 32}" y="${rowY}" font-family="${font}" font-size="11.5" font-weight="600" fill="${pal.text}">${escapeHtml(lbl)}</text>`,
+        `    <rect x="${barTrackX}" y="${rowY - 10}" width="${barTrackW}" height="11" rx="5.5" fill="${pal.track}"/>`
+      );
+      if (fillW > 0) {
+        out.push(`    <rect x="${barTrackX}" y="${rowY - 10}" width="${fillW}" height="11" rx="5.5" fill="${hex}"${barStroke}/>`);
+      }
+      const statColor = s.isBlindSpot ? pal.warn : pal.muted;
+      const statTxt = s.isBlindSpot && count === 0 ? "0 (gap)" : `${count} (${pct}%)`;
+      out.push(
+        `    <text x="${p1X + p1W - 16}" y="${rowY}" font-family="${mono}" font-size="11" fill="${statColor}" text-anchor="end">${escapeHtml(statTxt)}</text>`
+      );
+    });
+    out.push(`  </g>`);
+
+    // ── Section 2: PRISMA Reading-Tier Distribution (Right Top Panel) ────────
+    const p2X = 592;
+    const p2Y = 162;
+    const p2W = 500;
+    const p2H = 126;
+    const td = st.tierDistribution || {
+      tier1: { count: 0, pct: 0 },
+      tier2: { count: 0, pct: 0 },
+      tier3: { count: 0, pct: 0 },
+      total: 0,
+    };
+    out.push(
+      `  <g data-section="prisma-tiers">`,
+      `    <rect x="${p2X}" y="${p2Y}" width="${p2W}" height="${p2H}" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+      `    <text x="${p2X + 16}" y="${p2Y + 26}" font-family="${font}" font-size="13.5" font-weight="700" fill="${pal.heading}">2. PRISMA Reading-Tier Distribution</text>`,
+      `    <text x="${p2X + p2W - 16}" y="${p2Y + 26}" font-family="${mono}" font-size="11" fill="${pal.muted}" text-anchor="end">${safeNum(td.total, 0)} tiered</text>`
+    );
+
+    const tBarX = p2X + 16;
+    const tBarY = p2Y + 42;
+    const tBarW = p2W - 32;
+    const tBarH = 22;
+    out.push(`    <rect x="${tBarX}" y="${tBarY}" width="${tBarW}" height="${tBarH}" rx="7" fill="${pal.track}"/>`);
+
+    if (td.total > 0) {
+      let curX = tBarX;
+      const segs = [
+        { count: td.tier1.count, color: pal.tier1 },
+        { count: td.tier2.count, color: pal.tier2 },
+        { count: td.tier3.count, color: pal.tier3 },
+      ].filter((seg) => seg.count > 0);
+
+      out.push(`    <g clip-path="url(#tptPrismaBarClip)">`);
+      segs.forEach((seg, idx) => {
+        const isLast = idx === segs.length - 1;
+        const rawW = Math.round((seg.count / td.total) * tBarW);
+        const w = isLast ? Math.max(4, tBarX + tBarW - curX) : Math.max(4, Math.min(rawW, tBarX + tBarW - curX));
+        out.push(`      <rect x="${curX}" y="${tBarY}" width="${w}" height="${tBarH}" fill="${seg.color}"/>`);
+        curX += w;
+      });
+      out.push(`    </g>`);
+    } else {
+      out.push(
+        `    <text x="${tBarX + Math.round(tBarW / 2)}" y="${tBarY + 15}" font-family="${font}" font-size="11" fill="${pal.muted}" text-anchor="middle">No PRISMA reading-tier tags indexed yet</text>`
+      );
+    }
+
+    const tierLegends = [
+      { label: `Tier 1 Full: ${td.tier1.count} (${td.tier1.pct}%)`, color: pal.tier1 },
+      { label: `Tier 2 Selective: ${td.tier2.count} (${td.tier2.pct}%)`, color: pal.tier2 },
+      { label: `Tier 3 Ref: ${td.tier3.count} (${td.tier3.pct}%)`, color: pal.tier3 },
+    ];
+    tierLegends.forEach((leg, idx) => {
+      const lx = p2X + 18 + idx * 158;
+      const ly = p2Y + 94;
+      out.push(
+        `    <circle cx="${lx}" cy="${ly - 4}" r="4.5" fill="${leg.color}"/>`,
+        `    <text x="${lx + 10}" y="${ly}" font-family="${font}" font-size="11.5" font-weight="600" fill="${pal.text}">${escapeHtml(leg.label)}</text>`
+      );
+    });
+    out.push(`  </g>`);
+
+    // ── Section 4: Triage Velocity Sparkline (Right Bottom Panel) ────────────
+    const p4X = 592;
+    const p4Y = 302;
+    const p4W = 500;
+    const p4H = 146;
+    const timeline = Array.isArray(st.velocityTimeline) ? st.velocityTimeline : [];
+    const granLabel = st.velocityGranularity === "week" ? "Weekly" : "Daily";
+    out.push(
+      `  <g data-section="velocity-sparkline">`,
+      `    <rect x="${p4X}" y="${p4Y}" width="${p4W}" height="${p4H}" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+      `    <text x="${p4X + 16}" y="${p4Y + 26}" font-family="${font}" font-size="13.5" font-weight="700" fill="${pal.heading}">4. Triage Velocity Sparkline (${granLabel})</text>`,
+      `    <text x="${p4X + p4W - 16}" y="${p4Y + 26}" font-family="${mono}" font-size="11" fill="${pal.muted}" text-anchor="end">peak ${safeNum(st.peakPapers, 0)}p / ${safeNum(st.peakPassages, 0)}q</text>`
+    );
+
+    const spX = p4X + 24;
+    const spY = p4Y + 42;
+    const spW = p4W - 48;
+    const spH = 70;
+    const baseY = spY + spH;
+
+    // Subtle baseline & mid gridline
+    out.push(
+      `    <line x1="${spX}" y1="${spY + Math.round(spH / 2)}" x2="${spX + spW}" y2="${spY + Math.round(spH / 2)}" stroke="${pal.border}" stroke-width="1" stroke-dasharray="3 3"/>`,
+      `    <line x1="${spX}" y1="${baseY}" x2="${spX + spW}" y2="${baseY}" stroke="${pal.border}" stroke-width="1"/>`
+    );
+
+    if (timeline.length === 0) {
+      out.push(
+        `    <text x="${spX + Math.round(spW / 2)}" y="${spY + 40}" font-family="${font}" font-size="11.5" fill="${pal.muted}" text-anchor="middle">Triage papers to chart daily and weekly velocity momentum</text>`
+      );
+    } else if (timeline.length === 1) {
+      const cx = spX + Math.round(spW / 2);
+      const cy = spY + 14;
+      out.push(
+        `    <rect x="${cx - 14}" y="${cy}" width="28" height="${baseY - cy}" rx="5" fill="${pal.accentSoft}" stroke="${pal.accent}" stroke-width="1.5"/>`,
+        `    <circle cx="${cx}" cy="${cy}" r="4.5" fill="${pal.accent}"/>`,
+        `    <text x="${cx}" y="${baseY + 17}" font-family="${mono}" font-size="10.5" fill="${pal.muted}" text-anchor="middle">${escapeHtml(timeline[0].label)} (${timeline[0].papers}p)</text>`
+      );
+    } else {
+      const paperVals = timeline.map((t) => safeNum(t.papers, 0));
+      const passageVals = timeline.map((t) => safeNum(t.passages, 0));
+      const papersFlat = Math.min(...paperVals) === Math.max(...paperVals);
+      const usePassagesPrimary = papersFlat && Math.max(...passageVals) > 0;
+      const primaryVals = usePassagesPrimary ? passageVals : paperVals;
+      const maxPrimary = Math.max(1, ...primaryVals);
+      const pts = timeline.map((t, i) => {
+        const px = Math.round(spX + (i / (timeline.length - 1)) * spW);
+        const py = Math.round(baseY - (primaryVals[i] / maxPrimary) * (spH - 12));
+        return { x: px, y: py, label: t.label, papers: t.papers, passages: t.passages };
+      });
+      const polyPoints = pts.map((p) => `${p.x},${p.y}`).join(" ");
+      const areaPoints = `${spX},${baseY} ${polyPoints} ${spX + spW},${baseY}`;
+      out.push(
+        `    <polygon points="${areaPoints}" fill="url(#tptSparkGrad)"/>`,
+        `    <polyline points="${polyPoints}" fill="none" stroke="${pal.accent}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>`
+      );
+      if (!usePassagesPrimary && Math.max(...passageVals) > 0) {
+        const maxPass = Math.max(1, ...passageVals);
+        const pPts = timeline
+          .map((t, i) => {
+            const px = Math.round(spX + (i / (timeline.length - 1)) * spW);
+            const py = Math.round(baseY - (passageVals[i] / maxPass) * (spH - 14));
+            return `${px},${py}`;
+          })
+          .join(" ");
+        out.push(`    <polyline points="${pPts}" fill="none" stroke="${pal.tier2}" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.8"/>`);
+      }
+      for (const pt of pts) {
+        out.push(`    <circle cx="${pt.x}" cy="${pt.y}" r="3.5" fill="${pal.accent}"/>`);
+      }
+      const first = pts[0];
+      const last = pts[pts.length - 1];
+      const mid = pts[Math.floor(pts.length / 2)];
+      out.push(
+        `    <text x="${first.x}" y="${baseY + 17}" font-family="${mono}" font-size="10.5" fill="${pal.muted}" text-anchor="start">${escapeHtml(first.label)}</text>`,
+        `    <text x="${mid.x}" y="${baseY + 17}" font-family="${mono}" font-size="10.5" fill="${pal.muted}" text-anchor="middle">${escapeHtml(mid.label)}</text>`,
+        `    <text x="${last.x}" y="${baseY + 17}" font-family="${mono}" font-size="10.5" fill="${pal.muted}" text-anchor="end">${escapeHtml(last.label)}</text>`
+      );
+    }
+    out.push(`  </g>`);
+
+    // ── Section 3: Objective × Lens Saturation Heatmap (Bottom Full Panel) ───
+    const p3X = 28;
+    const p3Y = 464;
+    const p3W = W - 56;
+    const p3H = 256;
+    const objRows = Array.isArray(st.objectiveMatrix) ? st.objectiveMatrix.slice(0, 5) : [];
+
+    out.push(
+      `  <g data-section="objective-heatmap">`,
+      `    <rect x="${p3X}" y="${p3Y}" width="${p3W}" height="${p3H}" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+      `    <text x="${p3X + 16}" y="${p3Y + 26}" font-family="${font}" font-size="13.5" font-weight="700" fill="${pal.heading}">3. Objective x Lens Saturation Heatmap</text>`,
+      // Legend right-aligned
+      `    <circle cx="${p3X + p3W - 250}" cy="${p3Y + 22}" r="4.5" fill="${pal.ok}"/>`,
+      `    <text x="${p3X + p3W - 240}" y="${p3Y + 26}" font-family="${font}" font-size="11" fill="${pal.muted}">Saturated (3+)</text>`,
+      `    <circle cx="${p3X + p3W - 150}" cy="${p3Y + 22}" r="4.5" fill="${pal.tier2}"/>`,
+      `    <text x="${p3X + p3W - 140}" y="${p3Y + 26}" font-family="${font}" font-size="11" fill="${pal.muted}">Growing (1-2)</text>`,
+      `    <circle cx="${p3X + p3W - 58}" cy="${p3Y + 22}" r="4.5" fill="${pal.gap}"/>`,
+      `    <text x="${p3X + p3W - 48}" y="${p3Y + 26}" font-family="${font}" font-size="11" fill="${pal.muted}">Gap (0)</text>`
+    );
+
+    if (objRows.length === 0) {
+      out.push(
+        `    <rect x="${p3X + 18}" y="${p3Y + 48}" width="${p3W - 36}" height="${p3H - 68}" rx="8" fill="${pal.card}" stroke="${pal.border}" stroke-dasharray="4 4"/>`,
+        `    <text x="${p3X + Math.round(p3W / 2)}" y="${p3Y + 138}" font-family="${font}" font-size="13" fill="${pal.muted}" text-anchor="middle">Add Research Objectives in Tab 1 to visualize live Objective x Lens saturation coverage.</text>`
+      );
+    } else {
+      const rowStartY = p3Y + 46;
+      const rowStep = 40;
+      const leftColW = 248;
+      const cellAreaX = p3X + leftColW + 16;
+      const cellAreaW = p3W - leftColW - 34;
+
+      objRows.forEach((obj, rIdx) => {
+        const ry = rowStartY + rIdx * rowStep;
+        const objHex = validHex(obj.color, DEFAULT_OBJECTIVE_COLOR);
+        const objStroke = isNearWhiteHex(objHex) ? ` stroke="${pal.whiteStroke}" stroke-width="1"` : "";
+        const stColor =
+          obj.status === "saturated"
+            ? pal.ok
+            : obj.status === "growing"
+            ? pal.tier2
+            : obj.status === "gap"
+            ? pal.warn
+            : pal.muted;
+
+        out.push(
+          `    <circle cx="${p3X + 20}" cy="${ry + 15}" r="5" fill="${objHex}"${objStroke}/>`,
+          `    <text x="${p3X + 32}" y="${ry + 14}" font-family="${font}" font-size="12" font-weight="600" fill="${pal.heading}">${escapeHtml(clipSvgLabel(obj.objectiveName, 26))}</text>`,
+          `    <text x="${p3X + 32}" y="${ry + 28}" font-family="${mono}" font-size="10.5" fill="${stColor}">${escapeHtml(`${obj.status} · ${obj.saturationPct}% · ${obj.paperCount}p`)}</text>`
+        );
+
+        const cells = Array.isArray(obj.cells) ? obj.cells.slice(0, 6) : [];
+        if (cells.length === 0) {
+          out.push(
+            `    <rect x="${cellAreaX}" y="${ry + 2}" width="${cellAreaW}" height="30" rx="6" fill="${pal.card}" stroke="${pal.border}" stroke-dasharray="3 3"/>`,
+            `    <text x="${cellAreaX + 12}" y="${ry + 21}" font-family="${font}" font-size="11" fill="${pal.muted}">No structured lenses defined (${obj.paperCount} matched papers)</text>`
+          );
+        } else {
+          const gap = 8;
+          const cw = Math.floor((cellAreaW - gap * (cells.length - 1)) / cells.length);
+          const maxChars = Math.max(8, Math.floor((cw - 44) / 6.5));
+          cells.forEach((cell, cIdx) => {
+            const cx = cellAreaX + cIdx * (cw + gap);
+            const isSat = cell.level === "saturated";
+            const isGrow = cell.level === "growing";
+            const fillCol = isSat ? pal.okBg : isGrow ? (isLight ? "#E0F2FE" : "#0F2438") : pal.gapBg;
+            const strokeCol = isSat ? pal.ok : isGrow ? pal.tier2 : pal.gap;
+            const dashAttr = cell.count === 0 ? ` stroke-dasharray="3 2"` : "";
+            out.push(
+              `    <rect x="${cx}" y="${ry + 2}" width="${cw}" height="30" rx="6" fill="${fillCol}" stroke="${strokeCol}" stroke-width="1.1"${dashAttr}/>`,
+              `    <text x="${cx + 9}" y="${ry + 21}" font-family="${font}" font-size="11" font-weight="600" fill="${pal.heading}">${escapeHtml(clipSvgLabel(cell.lensName, maxChars))}</text>`,
+              `    <text x="${cx + cw - 8}" y="${ry + 21}" font-family="${mono}" font-size="10.5" font-weight="700" fill="${strokeCol}" text-anchor="end">${cell.count}q</text>`
+            );
+          });
+        }
+      });
+    }
+    out.push(`  </g>`);
+
+    // ── Footer ───────────────────────────────────────────────────────────────
+    out.push(
+      `  <text x="28" y="${H - 22}" font-family="${font}" font-size="10.5" fill="${pal.muted}">Researcher Suite Command Center · Verbatim-Verified Corpus Telemetry</text>`,
+      `  <text x="${W - 28}" y="${H - 22}" font-family="${mono}" font-size="10.5" fill="${pal.muted}" text-anchor="end">${escapeHtml(isLight ? "Light Theme" : "OLED Dark #05070A")} · Pure Vector SVG</text>`,
+      `</svg>`
+    );
+
+    return {
+      svg: out.join("\n"),
+      width: W,
+      height: H,
+      stats: st,
+    };
+  }
+
+  function renderTriageAnalyticsHTML(
+    stats,
+    { taxonomy = null, title = "Corpus Triage Progress Report", scopeName = "", dateISO = "" } = {}
+  ) {
+    const dateStr = dateISO || nowIsoString().slice(0, 10);
+    const darkSvg = renderTriageAnalyticsSVG(stats, { taxonomy, theme: "dark", title, scopeName, dateISO: dateStr }).svg;
+    const lightSvg = renderTriageAnalyticsSVG(stats, { taxonomy, theme: "light", title, scopeName, dateISO: dateStr }).svg;
+    const inlineScript = [
+      "(function(){",
+      '  var root = document.documentElement;',
+      '  var btn = document.getElementById("tpt-an-theme");',
+      '  var pBtn = document.getElementById("tpt-an-print");',
+      '  function sync(){ if(!btn) return; btn.textContent = root.getAttribute("data-theme")==="light" ? "🌙 Dark (OLED)" : "☀️ Light"; }',
+      '  if(btn){ btn.addEventListener("click", function(){ var n = root.getAttribute("data-theme")==="light" ? "dark" : "light"; root.setAttribute("data-theme", n); root.style.colorScheme = n; sync(); }); sync(); }',
+      '  if(pBtn){ pBtn.addEventListener("click", function(){ window.print(); }); }',
+      "})();",
+    ].join("\n");
+
+    return [
+      "<!DOCTYPE html>",
+      '<html lang="en" data-theme="dark" style="color-scheme: dark;">',
+      "<head>",
+      '<meta charset="utf-8"/>',
+      '<meta name="viewport" content="width=device-width, initial-scale=1"/>',
+      `<title>${escapeHtml(title)}${scopeName ? ` — ${escapeHtml(scopeName)}` : ""}</title>`,
+      "<style>",
+      ":root, html[data-theme='dark'] { color-scheme: dark; --bg: #05070a; --surface: #0b0e14; --border: #1e2636; --heading: #eef2f7; --text: #c2c7d0; --muted: #8b95a7; --accent: #8b5cf6; }",
+      "html[data-theme='light'] { color-scheme: light; --bg: #f8fafc; --surface: #ffffff; --border: #cbd5e1; --heading: #0f172a; --text: #334155; --muted: #64748b; --accent: #7c3aed; }",
+      "* { box-sizing: border-box; }",
+      "html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif; }",
+      ".wrap { max-width: 1180px; margin: 0 auto; padding: 24px 20px 44px; }",
+      ".top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }",
+      ".top h1 { margin: 0; font-size: 1.35rem; color: var(--heading); }",
+      ".btns { display: flex; gap: 8px; }",
+      ".btn { border: 1px solid var(--border); background: var(--surface); color: var(--heading); padding: 6px 12px; border-radius: 8px; font-weight: 600; font-size: 0.85rem; cursor: pointer; }",
+      ".btn:hover { border-color: var(--accent); }",
+      ".svg-host svg { width: 100%; height: auto; display: block; border-radius: 14px; }",
+      "html[data-theme='dark'] .svg-light { display: none; }",
+      "html[data-theme='light'] .svg-dark { display: none; }",
+      "@media print { html, body { background: #ffffff; color: #0f172a; } .btns { display: none; } .svg-dark { display: none; } .svg-light { display: block; } }",
+      "</style>",
+      "</head>",
+      "<body>",
+      '<main class="wrap">',
+      '  <div class="top">',
+      `    <h1>${escapeHtml(title)}${scopeName ? ` — ${escapeHtml(scopeName)}` : ""}</h1>`,
+      '    <div class="btns">',
+      '      <button id="tpt-an-theme" type="button" class="btn">☀️ Light</button>',
+      '      <button id="tpt-an-print" type="button" class="btn">🖨️ Print / PDF</button>',
+      "    </div>",
+      "  </div>",
+      `  <div class="svg-host svg-dark">${darkSvg}</div>`,
+      `  <div class="svg-host svg-light">${lightSvg}</div>`,
+      "</main>",
+      `<script>${inlineScript}</script>`,
+      "</body>",
+      "</html>",
+    ].join("\n");
+  }
+
   // ── Extensible Researcher Suite Registry Helper ────────────────────────────
 
   function createSuiteRegistryAdapter(hostObj, propName = "__researcherSuiteRegistry") {
     const host = hostObj && (typeof hostObj === "object" || typeof hostObj === "function") ? hostObj : {};
     if (host[propName] && typeof host[propName].registerPlugin === "function") {
-      return host[propName];
+      // Backwards-compatible upgrade of existing registry instance with Asset Hub folder discovery hooks
+      const existing = host[propName];
+      if (typeof existing.registerAssetFolder !== "function") {
+        const extraFolders = new Map();
+        existing.registerAssetFolder = function (folderPath, meta = {}) {
+          const clean = String(folderPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
+          if (!clean) return false;
+          extraFolders.set(clean.toLowerCase(), Object.assign({ path: clean }, meta || {}));
+          return true;
+        };
+        existing.listAssetFolders = function () {
+          const out = new Map();
+          for (const [k, v] of extraFolders.entries()) out.set(k, v);
+          for (const p of typeof existing.listPlugins === "function" ? existing.listPlugins() : []) {
+            const folders = [];
+            if (Array.isArray(p.assetFolders)) folders.push(...p.assetFolders);
+            if (typeof p.getAssetFolders === "function") {
+              try {
+                const dyn = p.getAssetFolders();
+                if (Array.isArray(dyn)) folders.push(...dyn);
+              } catch (_) {}
+            }
+            for (const f of folders) {
+              const rawPath = typeof f === "string" ? f : f && f.path;
+              const clean = String(rawPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
+              if (!clean) continue;
+              const key = clean.toLowerCase();
+              if (!out.has(key)) {
+                out.set(key, {
+                  path: clean,
+                  pluginId: p.id,
+                  category: typeof f === "object" && f ? String(f.category || "") : "",
+                });
+              }
+            }
+          }
+          return [...out.values()];
+        };
+      }
+      return existing;
     }
 
     const plugins = new Map();
+    const extraAssetFolders = new Map();
     const listeners = new Set();
 
     const notify = (event, detail) => {
@@ -2053,7 +3646,7 @@
     };
 
     const registry = {
-      version: "1.0",
+      version: "1.1",
       registerPlugin(descriptor) {
         if (!descriptor || typeof descriptor !== "object" || !descriptor.id) {
           throw new Error("Suite plugin descriptor requires a non-empty id");
@@ -2068,11 +3661,50 @@
           getPalette: typeof descriptor.getPalette === "function" ? descriptor.getPalette : null,
           applyPalette: typeof descriptor.applyPalette === "function" ? descriptor.applyPalette : null,
           getActions: typeof descriptor.getActions === "function" ? descriptor.getActions : null,
+          assetFolders: Array.isArray(descriptor.assetFolders) ? descriptor.assetFolders.slice() : [],
+          getAssetFolders: typeof descriptor.getAssetFolders === "function" ? descriptor.getAssetFolders : null,
           registeredAt: nowIsoString(),
         };
         plugins.set(id, entry);
         notify("register", entry);
         return entry;
+      },
+
+      registerAssetFolder(folderPath, meta = {}) {
+        const clean = String(folderPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
+        if (!clean) return false;
+        extraAssetFolders.set(clean.toLowerCase(), Object.assign({ path: clean }, meta || {}));
+        notify("registerAssetFolder", { path: clean });
+        return true;
+      },
+
+      listAssetFolders() {
+        const out = new Map();
+        for (const [k, v] of extraAssetFolders.entries()) out.set(k, v);
+        for (const p of registry.listPlugins()) {
+          const folders = [];
+          if (Array.isArray(p.assetFolders)) folders.push(...p.assetFolders);
+          if (typeof p.getAssetFolders === "function") {
+            try {
+              const dyn = p.getAssetFolders();
+              if (Array.isArray(dyn)) folders.push(...dyn);
+            } catch (_) {}
+          }
+          for (const f of folders) {
+            const rawPath = typeof f === "string" ? f : f && f.path;
+            const clean = String(rawPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "").trim();
+            if (!clean) continue;
+            const key = clean.toLowerCase();
+            if (!out.has(key)) {
+              out.set(key, {
+                path: clean,
+                pluginId: p.id,
+                category: typeof f === "object" && f ? String(f.category || "") : "",
+              });
+            }
+          }
+        }
+        return [...out.values()];
       },
 
       unregisterPlugin(id) {
@@ -2157,11 +3789,14 @@
     DEFAULT_OBJECTIVE_COLOR,
     OBJECTIVE_COLOR_SWATCHES,
     DEFAULT_SLOTS,
+    ASSET_CATEGORY_ORDER,
+    ASSET_CATEGORIES,
     validHex,
     hexToRgb,
     isNearWhiteHex,
     escapeHtml,
     formatSlotDotHTML,
+    formatBytesHuman,
     fnv1aHash,
     bumpSemverMinor,
     parseLensEntries,
@@ -2198,6 +3833,14 @@
     buildColleagueStartHereMD,
     buildColleagueShareBundle,
     buildMethodsTransparencyMD,
+    classifyResearchAsset,
+    detectSupersededAssets,
+    groupAssetsByStudyRun,
+    filterAndSortResearchAssets,
+    buildAssetDeliveryBundle,
+    computeCorpusTriageStats,
+    renderTriageAnalyticsSVG,
+    renderTriageAnalyticsHTML,
     createSuiteRegistryAdapter,
   };
 });

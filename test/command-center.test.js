@@ -595,4 +595,297 @@ describe("command-center-core", () => {
     assert.ok(qdcXml.includes('name="Objective: Governance Lens Group"'), "Research Objective wrapper code must be exported in Codebook_CAQDAS.qdc");
     assert.ok(qdcXml.includes('name="Accountability Rules"') && qdcXml.includes('name="Budget Continuity"'), "Analytical lenses must be exported as child <Code> elements in Codebook_CAQDAS.qdc");
   });
+
+  it("v1.14.0 classifies all 9 suite asset categories, groups sibling outputs by study run, and detects superseded duplicates accurately", () => {
+    const samples = [
+      { path: "_Triage_Reports/Batch Triage Report — Urban Climate Governance (2026-12-17 0915).md", sizeBytes: 18400, mtime: Date.parse("2026-12-17T09:15:00Z") },
+      { path: "Visual Summaries/VS — Urban Climate Governance.excalidraw.md", sizeBytes: 64200, mtime: Date.parse("2026-12-17T09:16:00Z") },
+      { path: "_Triage_Reports/Advisor Brief — Urban Climate Governance (2026-12-17).html", sizeBytes: 128000, mtime: Date.parse("2026-12-17T09:17:00Z") },
+      { path: "_Triage_Reports/Literature Matrix — Urban Climate Governance (2026-12-17).csv", sizeBytes: 9500, mtime: Date.parse("2026-12-17T09:17:00Z") },
+      { path: "_Triage_Reports/PRISMA Summary — Urban Climate Governance (2026-12-17).svg", sizeBytes: 14200, mtime: Date.parse("2026-12-17T09:17:00Z") },
+      { path: "_Triage_Reports/NotebookLM Packet — Urban Climate Governance (2026-12-17).md", sizeBytes: 42100, mtime: Date.parse("2026-12-17T09:18:00Z") },
+      { path: "_Triage_Reports/Defense Q&A — Urban Climate Governance (2026-12-17).md", sizeBytes: 22400, mtime: Date.parse("2026-12-17T09:18:00Z") },
+      { path: "_Triage_Reports/Defense Q&A Anki — Urban Climate Governance (2026-12-17).tsv", sizeBytes: 15800, mtime: Date.parse("2026-12-17T09:18:00Z") },
+      { path: "_Triage_Reports/REFI-QDA — Urban Climate Governance (2026-12-17).qdpx", sizeBytes: 245000, mtime: Date.parse("2026-12-17T09:19:00Z") },
+      { path: "_Triage_Reports/Coded Excerpts — Urban Climate Governance (2026-12-17).csv", sizeBytes: 31000, mtime: Date.parse("2026-12-17T09:19:00Z") },
+      { path: "_Constellation_Exports/Constellation Mural — Urban Climate Governance (2026-12-17).svg", sizeBytes: 91000, mtime: Date.parse("2026-12-17T09:20:00Z") },
+      { path: "_Provenance_Reports/Citation Provenance — Urban Climate Governance (2026-12-17).md", sizeBytes: 12000, mtime: Date.parse("2026-12-17T09:21:00Z") },
+      // Earlier duplicate runs of Triage Report — Ethics (2 older should be superseded, 1 newest kept)
+      { path: "_Triage_Reports/Triage Report — Ethics (2026-12-10 0800).md", sizeBytes: 8000, mtime: Date.parse("2026-12-10T08:00:00Z") },
+      { path: "_Triage_Reports/Triage Report — Ethics (2026-12-14 1430).md", sizeBytes: 11000, mtime: Date.parse("2026-12-14T14:30:00Z") },
+      { path: "_Triage_Reports/Triage Report — Ethics (2026-12-16 1800).md", sizeBytes: 14000, mtime: Date.parse("2026-12-16T18:00:00Z") },
+      // Standalone older visual book PDF
+      { path: "Visual Summaries/Visual Book — Single Paper 2025.pdf", sizeBytes: 512000, mtime: Date.parse("2026-12-01T10:00:00Z") },
+    ];
+
+    const classified = samples.map((s) => cc.classifyResearchAsset(s));
+    const seenCats = new Set(classified.map((c) => c.category));
+    for (const expected of cc.ASSET_CATEGORY_ORDER) {
+      assert.ok(seenCats.has(expected), `Expected category "${expected}" to be classified`);
+    }
+    const nonSuite = cc.classifyResearchAsset({ path: "Notes/Grocery List.md", sizeBytes: 120 });
+    assert.equal(nonSuite.isSuiteAsset, false);
+
+    // Superseded detection: keeps newest Ethics report & flags 2 older ones, WITHOUT falsely superseding sibling formats (.md vs .tsv, .qdpx vs .csv, Matrix vs PRISMA)
+    const enriched = cc.detectSupersededAssets(classified);
+    const superseded = enriched.filter((a) => a.isSuperseded);
+    assert.equal(superseded.length, 2, "Only the 2 older Ethics Triage Reports should be flagged superseded");
+    const newestEthics = enriched.find((a) => a.path.includes("2026-12-16 1800"));
+    assert.equal(newestEthics.isSuperseded, false);
+    assert.ok(superseded.every((s) => s.supersededById === newestEthics.id));
+
+    // Study run grouping: Urban Climate Governance (12 linked) first, Ethics (3 linked) second, Single Paper (standalone) third
+    const runs = cc.groupAssetsByStudyRun(enriched);
+    assert.equal(runs.length, 3);
+    assert.equal(runs[0].scopeName, "Urban Climate Governance");
+    assert.equal(runs[0].isBundle, true);
+    assert.equal(runs[0].assetCount, 12);
+    assert.equal(runs[0].categoryChips.length, 9);
+    assert.ok(runs[0].summaryLine.includes("Matrix") && runs[0].summaryLine.includes("PRISMA") && runs[0].summaryLine.includes(".qdpx"));
+    assert.equal(runs[1].scopeName, "Ethics");
+    assert.equal(runs[1].supersededCount, 2);
+    assert.equal(runs[2].isBundle, false);
+
+    // Filter & sort combinations
+    const onlySup = cc.filterAndSortResearchAssets(enriched, { onlySuperseded: true, sortBy: "oldest" });
+    assert.equal(onlySup.length, 2);
+    assert.equal(onlySup[0].dateISO, "2026-12-10");
+
+    const qdaOnly = cc.filterAndSortResearchAssets(enriched, { category: "refi_qda", sortBy: "largest" });
+    assert.equal(qdaOnly.length, 2);
+    assert.equal(qdaOnly[0].ext, ".qdpx");
+
+    const byQuery = cc.filterAndSortResearchAssets(enriched, { query: "mural", sortBy: "name" });
+    assert.equal(byQuery.length, 1);
+    assert.equal(byQuery[0].category, "constellation");
+
+    const byScope = cc.filterAndSortResearchAssets(enriched, { sortBy: "scope" });
+    assert.equal(byScope[0].scopeName, "Ethics");
+  });
+
+  it("v1.14.0 packages mixed binary + text assets in buildAssetDeliveryBundle with CRC-32 integrity and zero local path leaks", () => {
+    const fakeUnix = ["", "home", "researcher", "Vault", "_Triage_Reports", "Brief.html"].join("/");
+    const fakeWin = ["C:", "Users", "Researcher", "Obsidian", "Study.qdpx"].join("\\");
+    const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3, 0xcf, 0xd3]);
+    const qdpxDummy = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00, 0x00, 0x00]);
+
+    const selected = [
+      {
+        name: "Advisor Brief — Governance (2026-12-17).html",
+        path: fakeUnix,
+        scopeName: `Governance (${fakeUnix})`,
+        dateISO: "2026-12-17",
+        data: "<!DOCTYPE html><html><body><h1>Advisor Brief</h1></body></html>",
+      },
+      {
+        name: "Visual Book — Governance.pdf",
+        path: "Visual Summaries/Visual Book — Governance.pdf",
+        scopeName: "Governance",
+        dateISO: "2026-12-17",
+        data: pdfBytes,
+      },
+      {
+        name: "REFI-QDA — Governance (2026-12-17).qdpx",
+        path: fakeWin,
+        scopeName: "Governance",
+        dateISO: "2026-12-17",
+        data: qdpxDummy,
+      },
+      {
+        // Intentional duplicate basename to test clean deduplication
+        name: "Triage Report — Governance (2026-12-17).md",
+        data: "# Triage Report\nVerified quotes.",
+      },
+      {
+        name: "Triage Report — Governance (2026-12-17).md",
+        data: "# Triage Report Copy",
+      },
+    ];
+
+    const bundle = cc.buildAssetDeliveryBundle(selected, {
+      scopeName: `Urban Governance ${fakeUnix} PrivateVault`,
+      dateISO: "2026-12-17",
+      triageCore,
+      vaultName: "PrivateVault",
+    });
+
+    assert.ok(bundle.zipBytes instanceof Uint8Array && bundle.zipBytes.length > 200);
+    assert.equal(bundle.files[0], "00_DELIVERY_MANIFEST.md");
+    assert.equal(bundle.files.length, 6, "manifest + 5 deduplicated files");
+    assert.ok(bundle.files.includes("Triage Report — Governance (2026-12-17)_2.md"));
+
+    // Verify zero absolute local paths or vault name in 00_DELIVERY_MANIFEST.md
+    assert.ok(!bundle.manifestMarkdown.includes(fakeUnix), "Unix path must be scrubbed from manifest");
+    assert.ok(!bundle.manifestMarkdown.includes(fakeWin), "Windows path must be scrubbed from manifest");
+    assert.ok(!bundle.manifestMarkdown.includes("PrivateVault"), "Vault name must be scrubbed from manifest");
+
+    // Verify exact binary + text round-trip via pure-JS readZipEntries & system unzip -t
+    const zip = triageCore.readZipEntries(bundle.zipBytes);
+    assert.equal(zip.entries.length, 6);
+    const pdfOut = zip.entries.find((e) => e.name === "Visual Book — Governance.pdf").data;
+    assert.deepEqual(Array.from(pdfOut), Array.from(pdfBytes), "Binary PDF bytes preserved identically");
+    const qdpxOut = zip.entries.find((e) => e.name === "REFI-QDA — Governance (2026-12-17).qdpx").data;
+    assert.deepEqual(Array.from(qdpxOut), Array.from(qdpxDummy), "Binary QDPX bytes preserved identically");
+    const manifestOut = zip.getText("00_DELIVERY_MANIFEST.md");
+    assert.ok(manifestOut.includes("Research Asset Delivery Bundle"));
+
+    const tmpZip = path.join(os.tmpdir(), `cc-delivery-${Date.now()}.zip`);
+    try {
+      fs.writeFileSync(tmpZip, bundle.zipBytes);
+      execFileSync("unzip", ["-t", tmpZip], { stdio: "pipe" });
+    } finally {
+      if (fs.existsSync(tmpZip)) fs.unlinkSync(tmpZip);
+    }
+  });
+
+  it("v1.14.0 computes corpus triage stats and renders valid XML pure-vector SVG & OLED HTML analytics with all 4 charts, zero flowers, and zero NaN", () => {
+    const objectives = [
+      {
+        id: "obj_gov",
+        name: "Urban Governance",
+        color: "#38BDF8",
+        lenses: [
+          "Municipal Accountability: Oversight hearings and public audits",
+          "Funding Continuity: Multi-year capital allocations",
+          "Community Co-Design: Resident participatory workshops",
+        ],
+      },
+      {
+        id: "obj_res",
+        name: "Adaptive Resilience",
+        color: "#5FB236",
+        lenses: [
+          "Flood Mitigation: Permeable infrastructure and retention basins",
+          "Heat Equity: Canopy distribution across neighborhoods",
+        ],
+      },
+    ];
+
+    const corpusItems = [
+      {
+        id: "p1",
+        title: "Alvarez (2024)",
+        dateISO: "2026-12-01",
+        readingTier: "tier1",
+        auditHealth: "Healthy",
+        slotCounts: { "1": 3, "2": 2, "3": 1, "4": 6, "5": 4, "6": 3, "7": 0, "8": 1, "9": 1 },
+        passages: [
+          "Municipal accountability audits reduced project delays by 28%.",
+          "Community co-design workshops reshaped green corridor routing.",
+          "Flood mitigation basins absorbed peak runoff during storms.",
+        ],
+      },
+      {
+        id: "p2",
+        title: "Bhattacharya (2025)",
+        dateISO: "2026-12-06",
+        readingTier: "tier1",
+        auditHealth: "Healthy",
+        slotCounts: { "1": 2, "2": 1, "3": 0, "4": 5, "5": 3, "6": 2, "7": 0, "8": 0, "9": 0 },
+        passages: [
+          "Municipal accountability hearings established clear maintenance metrics.",
+          "Funding continuity across five-year budgets protected transit upgrades.",
+        ],
+      },
+      {
+        id: "p3",
+        title: "Chen & Okafor (2026)",
+        dateISO: "2026-12-12",
+        readingTier: "tier2",
+        auditHealth: "Healthy",
+        slotCounts: { "1": 1, "2": 1, "3": 0, "4": 3, "5": 2, "6": 2, "7": 0, "8": 1, "9": 0 },
+        passages: [
+          "Municipal accountability paired with community co-design boosted adoption.",
+          "Flood mitigation infrastructure cut insurance claims.",
+        ],
+      },
+      {
+        id: "p4",
+        title: "Delgado (2026)",
+        dateISO: "2026-12-17",
+        readingTier: "tier3",
+        auditHealth: "Needs review",
+        slotCounts: { "1": 1, "2": 0, "3": 0, "4": 2, "5": 1, "6": 1, "7": 0, "8": 1, "9": 0 },
+        passages: ["Community co-design remains under-tested in small municipalities."],
+      },
+    ];
+
+    const assets = [
+      cc.classifyResearchAsset({ path: "_Triage_Reports/Triage Report — Governance (2026-12-17).md", sizeBytes: 18000 }),
+      cc.classifyResearchAsset({ path: "_Triage_Reports/Advisor Brief — Governance (2026-12-17).html", sizeBytes: 120000 }),
+    ];
+
+    const stats = cc.computeCorpusTriageStats({
+      corpusItems,
+      assets,
+      objectives,
+      taxonomy: { slots: cc.DEFAULT_SLOTS },
+    });
+
+    assert.equal(stats.totalPapers, 4);
+    assert.equal(stats.tier1Count, 2);
+    assert.equal(stats.tier2Count, 1);
+    assert.equal(stats.tier3Count, 1);
+    assert.equal(stats.auditHealthyPct, 75);
+    assert.equal(stats.totalAssets, 2);
+    assert.ok(stats.blindSpots.some((b) => b.includes("Slot 7")), "Zero-coded Slot 7 should be surfaced as a blind spot");
+    assert.equal(stats.velocityTimeline.length, 4);
+
+    for (const theme of ["dark", "light"]) {
+      const svgRes = cc.renderTriageAnalyticsSVG(stats, {
+        taxonomy: { slots: cc.DEFAULT_SLOTS },
+        theme,
+        scopeName: "Urban Climate Governance",
+        dateISO: "2026-12-17",
+      });
+      const svg = svgRes.svg;
+      assert.ok(svg.startsWith("<svg ") && svg.endsWith("</svg>"));
+      assert.ok(svg.includes('data-section="coding-balance"'));
+      assert.ok(svg.includes('data-section="prisma-tiers"'));
+      assert.ok(svg.includes('data-section="objective-heatmap"'));
+      assert.ok(svg.includes('data-section="velocity-sparkline"'));
+      assert.ok(!svg.includes(FLOWER_CHAR), "Zero retired flower symbols in analytics SVG");
+      assert.ok(!/\b(?:NaN|Infinity|undefined)\b/.test(svg), `No NaN/Infinity/undefined coordinates in ${theme} SVG`);
+      if (theme === "dark") assert.ok(svg.includes("#05070A"), "Dark SVG uses OLED #05070A canvas");
+
+      // Validate strict XML well-formedness via Python ElementTree
+      execFileSync(
+        "python3",
+        ["-c", "import sys, xml.etree.ElementTree as ET; root = ET.fromstring(sys.stdin.read()); assert root.tag.endswith('svg')"],
+        { input: svg, stdio: ["pipe", "pipe", "pipe"] }
+      );
+    }
+
+    // Empty corpus edge case must also render cleanly with zero NaN
+    const emptyStats = cc.computeCorpusTriageStats({});
+    const emptySvg = cc.renderTriageAnalyticsSVG(emptyStats, { theme: "dark" }).svg;
+    assert.ok(!/\b(?:NaN|Infinity|undefined)\b/.test(emptySvg));
+
+    // Standalone OLED HTML Progress Report
+    const html = cc.renderTriageAnalyticsHTML(stats, {
+      taxonomy: { slots: cc.DEFAULT_SLOTS },
+      scopeName: "Urban Climate Governance",
+      dateISO: "2026-12-17",
+    });
+    assert.ok(html.includes('data-theme="dark"') && html.includes("--bg: #05070a;"));
+    assert.ok(!/<(?:script|link)[^>]+https?:\/\//i.test(html), "Zero external CDNs");
+    assert.ok(!html.includes(FLOWER_CHAR));
+    const sm = /<script>([\s\S]*?)<\/script>/i.exec(html);
+    assert.ok(sm && sm[1].trim().length > 30);
+    assert.doesNotThrow(() => new Function(sm[1]));
+
+    // Registry Asset Folder extension hook
+    const host = {};
+    const reg = cc.createSuiteRegistryAdapter(host, "__researcherSuiteRegistry");
+    reg.registerPlugin({
+      id: "taxonomy-constellation",
+      name: "Constellation",
+      layer: 3,
+      assetFolders: ["_Constellation_Exports"],
+    });
+    reg.registerAssetFolder("_Provenance_Reports", { pluginId: "citation-provenance", category: "provenance" });
+    const folders = reg.listAssetFolders().map((f) => f.path);
+    assert.ok(folders.includes("_Constellation_Exports"));
+    assert.ok(folders.includes("_Provenance_Reports"));
+  });
 });

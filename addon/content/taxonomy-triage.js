@@ -512,6 +512,10 @@
         getHealth: () => getSuiteHealthStatus(),
         getPalette: () => resolveTaxonomy(),
         applyPalette: (slots) => applyPaletteLocally(slots),
+        getAssetFolders: () => [
+          String(getPref("batch.reportCollection", "📊 Triage Reports") || "📊 Triage Reports"),
+          "🌌 Constellation Reports",
+        ],
         getActions: () => [
           {
             label: "⚙️ Preferences",
@@ -872,6 +876,13 @@
     const items = [];
     let totalPassages = 0;
     let tier1Count = 0;
+    let tier2Count = 0;
+    let tier3Count = 0;
+    const activeTax = resolveTaxonomy();
+    const hexToSlot = new Map();
+    for (const s of CommandCenterCore.normalizePaletteSlots(activeTax.slots)) {
+      hexToSlot.set(String(s.hex || "").toLowerCase(), String(s.num));
+    }
 
     try {
       const s = new Zotero.Search();
@@ -882,30 +893,66 @@
       for (const id of (ids || []).slice(0, 200)) {
         try {
           const note = await Zotero.Items.getAsync(id);
-          if (!note) continue;
+          if (!note || note.deleted) continue;
           const html = note.getNote() || "";
           const plain = stripHtmlToPlain(html);
           let parentTags = [];
           let title = plain.split("\n")[0].slice(0, 100) || note.key;
           if (note.parentItemID) {
             const parent = await Zotero.Items.getAsync(note.parentItemID);
-            if (parent) {
+            if (parent && !parent.deleted) {
               title = parent.getField?.("title") || title;
               parentTags = (parent.getTags?.() || []).map((t) => String(t.tag || ""));
             }
           }
-          const isT1 = parentTags.some((t) => /triage-tier-1/i.test(t));
+          const noteTags = (note.getTags?.() || []).map((t) => String(t.tag || ""));
+          const allTags = [...new Set([...parentTags, ...noteTags])];
+          const isT1 = allTags.some((t) => /triage-tier-1/i.test(t));
+          const isT2 = !isT1 && allTags.some((t) => /triage-tier-2/i.test(t));
+          const isT3 = !isT1 && !isT2 && allTags.some((t) => /triage-tier-3/i.test(t));
           if (isT1) tier1Count++;
+          else if (isT2) tier2Count++;
+          else if (isT3) tier3Count++;
+
+          const slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
+          const dsRe = /data-tnt-slot=["']([1-9])["']/gi;
+          let dm;
+          while ((dm = dsRe.exec(html)) !== null) {
+            slotCounts[dm[1]] += 1;
+          }
+          const bqRe = /<blockquote[^>]*border-left[^"']*?(#[0-9a-f]{6})/gi;
+          let bm;
+          while ((bm = bqRe.exec(html)) !== null) {
+            const sn = hexToSlot.get(bm[1].toLowerCase());
+            if (sn) slotCounts[sn] += 1;
+          }
+
           const quotes = [];
           const qRe = /[“"]([^”"\n]{20,300})[”"]/g;
           let m;
           while ((m = qRe.exec(plain)) !== null && quotes.length < 30) quotes.push(m[1]);
-          totalPassages += quotes.length;
+          const slotSum = Object.values(slotCounts).reduce((a, b) => a + b, 0);
+          const effPassages = Math.max(quotes.length, slotSum);
+          totalPassages += effPassages;
+
+          const modStr = String(note.dateModified || note.dateAdded || "");
+          const dateM = /(20\d{2}-\d{2}-\d{2})/.exec(modStr);
+          const dateISO = dateM ? dateM[1] : "";
+          const mtime = modStr ? Date.parse(modStr.replace(" ", "T") + (modStr.includes("T") ? "" : "Z")) || 0 : 0;
+          let auditHealth = "";
+          const audM = /self-audit[:\s]+(healthy|passed|clean|warn|warning|needs review)/i.exec(plain);
+          if (audM) auditHealth = audM[1];
+
           items.push({
             id: note.parentItemID ? String(note.parentItemID) : note.key,
             title,
-            tags: parentTags,
-            readingTier: isT1 ? "tier1" : "",
+            tags: allTags,
+            readingTier: isT1 ? "tier1" : isT2 ? "tier2" : isT3 ? "tier3" : "",
+            dateISO,
+            mtime,
+            slotCounts,
+            auditHealth,
+            passageCount: effPassages,
             text: plain.slice(0, 6000),
             passages: quotes,
           });
@@ -921,8 +968,336 @@
     return {
       items,
       saturation,
-      corpusStats: { paperCount: items.length, passageCount: totalPassages, tier1Count },
+      corpusStats: {
+        paperCount: items.length,
+        passageCount: totalPassages,
+        tier1Count,
+        tier2Count,
+        tier3Count,
+      },
     };
+  }
+
+  const ZOTERO_GENERATED_ASSET_TAGS = [
+    "#ai-visual-board-pdf",
+    "#ai-visual-board",
+    "#ai-advisor-brief-html",
+    "#ai-defense-qa-md",
+    "#ai-defense-qa-tsv",
+    "#ai-summary",
+    "#triage-report",
+    "#constellation-report",
+    "#citation-provenance",
+    "#provenance-certificate",
+    "🎨 Visual Book",
+  ];
+
+  async function scanZoteroResearchAssets(libraryID = null) {
+    const libID = libraryID || Zotero.Libraries.userLibraryID;
+    const itemById = new Map();
+    const collectionHintById = new Map();
+
+    // 1. Scan target report collections (📊 Triage Reports, 🌌 Constellation Reports, plus registry folders)
+    const targetColNames = new Set([
+      "📊 Triage Reports",
+      String(getPref("batch.reportCollection", "📊 Triage Reports") || "📊 Triage Reports").trim(),
+      "🌌 Constellation Reports",
+    ]);
+    const reg = getSuiteRegistry();
+    if (reg && typeof reg.listAssetFolders === "function") {
+      try {
+        for (const f of reg.listAssetFolders()) {
+          if (f && f.path) targetColNames.add(String(f.path).trim());
+        }
+      } catch (_) {}
+    }
+
+    try {
+      const cols = Zotero.Collections.getByLibrary(libID, true) || [];
+      for (const col of cols) {
+        if (!col || !col.name) continue;
+        const cName = String(col.name).trim();
+        const matchesCol =
+          targetColNames.has(cName) ||
+          /triage\s+reports|constellation\s+reports|provenance\s+reports/i.test(cName);
+        if (!matchesCol) continue;
+        const children = col.getChildItems ? col.getChildItems() : [];
+        for (const it of children || []) {
+          if (!it || it.deleted) continue;
+          if (!it.isNote() && !it.isAttachment()) continue;
+          itemById.set(it.id, it);
+          collectionHintById.set(it.id, cName);
+        }
+      }
+    } catch (_) {}
+
+    // 2. Scan library items carrying suite output tags
+    for (const tag of ZOTERO_GENERATED_ASSET_TAGS) {
+      try {
+        const s = new Zotero.Search();
+        s.libraryID = libID;
+        s.addCondition("tag", "is", tag);
+        const ids = await s.search();
+        for (const id of (ids || []).slice(0, 300)) {
+          if (itemById.has(id)) continue;
+          const it = await Zotero.Items.getAsync(id);
+          if (!it || it.deleted) continue;
+          if (!it.isNote() && !it.isAttachment()) continue;
+          itemById.set(id, it);
+        }
+      } catch (_) {}
+    }
+
+    const parentCache = new Map();
+    const getParentInfo = async (parentId) => {
+      if (!parentId) return null;
+      if (parentCache.has(parentId)) return parentCache.get(parentId);
+      let info = null;
+      try {
+        const p = await Zotero.Items.getAsync(parentId);
+        if (p && !p.deleted) {
+          info = {
+            id: p.id,
+            key: p.key,
+            title: String(p.getField?.("title") || p.key || "").trim(),
+            tags: (p.getTags?.() || []).map((t) => String(t.tag || "")),
+          };
+        }
+      } catch (_) {}
+      parentCache.set(parentId, info);
+      return info;
+    };
+
+    const rawAssets = [];
+    for (const [id, item] of itemById.entries()) {
+      try {
+        const itemTags = (item.getTags?.() || []).map((t) => String(t.tag || ""));
+        const isNote = item.isNote();
+        const isAtt = item.isAttachment();
+        const parentInfo = item.parentItemID ? await getParentInfo(item.parentItemID) : null;
+        const colName = collectionHintById.get(id) || "";
+
+        let title = "";
+        let fileName = "";
+        let filePath = "";
+        let ext = "";
+        let sizeBytes = 0;
+
+        if (isAtt) {
+          title = String(item.getField?.("title") || item.attachmentFilename || item.key || "").trim();
+          fileName = String(item.attachmentFilename || title || item.key || "").trim();
+          try {
+            filePath = (await item.getFilePathAsync()) || "";
+            if (filePath) {
+              const stat = await IOUtils.stat(filePath);
+              if (stat && Number.isFinite(Number(stat.size))) sizeBytes = Number(stat.size);
+            }
+          } catch (_) {}
+          const lowName = (fileName || filePath || title).toLowerCase();
+          if (lowName.endsWith(".excalidraw.md")) ext = ".excalidraw.md";
+          else if (/\.(pdf|svg|html|htm|md|csv|tsv|qdpx|qdc|zip)$/i.test(lowName)) {
+            ext = lowName.slice(lowName.lastIndexOf("."));
+          } else {
+            const ct = String(item.attachmentContentType || "").toLowerCase();
+            if (ct.includes("pdf")) ext = ".pdf";
+            else if (ct.includes("svg")) ext = ".svg";
+            else if (ct.includes("html")) ext = ".html";
+            else if (ct.includes("tab-separated")) ext = ".tsv";
+            else if (ct.includes("csv")) ext = ".csv";
+            else if (ct.includes("markdown")) ext = ".md";
+          }
+          if (fileName && ext && !fileName.toLowerCase().endsWith(ext)) {
+            fileName = `${fileName}${ext}`;
+          }
+        } else if (isNote) {
+          const noteHtml = item.getNote() || "";
+          const firstLine = stripHtmlToPlain(noteHtml).split(/\r?\n/).find((ln) => ln.trim()) || item.key;
+          title = String(item.getNoteTitle?.() || firstLine || item.key).trim().slice(0, 120);
+          fileName = `${title}.html`;
+          ext = ".html";
+          sizeBytes = noteHtml.length;
+        }
+
+        const modStr = String(item.dateModified || item.dateAdded || "");
+        const dateM = /(20\d{2}-\d{2}-\d{2})/.exec(modStr);
+        const dateISO = dateM ? dateM[1] : "";
+        const mtime = modStr ? Date.parse(modStr.replace(" ", "T") + (modStr.includes("T") ? "" : "Z")) || 0 : 0;
+
+        const classified = CommandCenterCore.classifyResearchAsset({
+          id: `zitem_${item.id}`,
+          itemID: item.id,
+          itemKey: item.key,
+          itemKind: isNote ? "note" : "attachment",
+          hasLocalFile: Boolean(filePath),
+          filePath,
+          parentItemID: item.parentItemID || null,
+          parentTitle: parentInfo ? parentInfo.title : "",
+          collection: colName,
+          title,
+          fileName,
+          ext,
+          sizeBytes,
+          mtime,
+          dateISO,
+          tags: itemTags,
+        });
+
+        if (!classified.isSuiteAsset) continue;
+        rawAssets.push(classified);
+      } catch (_) {}
+    }
+
+    return CommandCenterCore.detectSupersededAssets(rawAssets);
+  }
+
+  async function selectZoteroAsset(itemID) {
+    const mainWin = Zotero.getMainWindow();
+    if (mainWin?.ZoteroPane && typeof mainWin.ZoteroPane.selectItem === "function") {
+      await mainWin.ZoteroPane.selectItem(Number(itemID), true);
+      if (typeof mainWin.focus === "function") mainWin.focus();
+      return true;
+    }
+    return false;
+  }
+
+  async function openZoteroAsset(itemID) {
+    const item = await Zotero.Items.getAsync(Number(itemID));
+    if (!item || item.deleted) return false;
+    if (item.isAttachment()) {
+      const filePath = await item.getFilePathAsync();
+      if (filePath) {
+        const isPdf = /\.pdf$/i.test(filePath) || String(item.attachmentContentType || "").includes("pdf");
+        if (isPdf && Zotero.Reader && typeof Zotero.Reader.open === "function") {
+          await Zotero.Reader.open(item.id);
+          return true;
+        }
+        Zotero.launchFile(filePath);
+        return true;
+      }
+      const url = item.getField?.("url");
+      if (url && typeof Zotero.launchURL === "function") {
+        Zotero.launchURL(url);
+        return true;
+      }
+      return selectZoteroAsset(item.id);
+    }
+    if (item.isNote()) {
+      await selectZoteroAsset(item.id);
+      const mainWin = Zotero.getMainWindow();
+      if (mainWin?.ZoteroPane && typeof mainWin.ZoteroPane.openNoteWindow === "function") {
+        mainWin.ZoteroPane.openNoteWindow(item.id);
+      }
+      return true;
+    }
+    return selectZoteroAsset(item.id);
+  }
+
+  async function revealZoteroAssetFile(itemID) {
+    const item = await Zotero.Items.getAsync(Number(itemID));
+    if (!item || item.deleted || !item.isAttachment()) return false;
+    const filePath = await item.getFilePathAsync();
+    if (!filePath) return false;
+    try {
+      const nsFile = Zotero.File.pathToFile(filePath);
+      if (nsFile && nsFile.exists()) {
+        nsFile.reveal();
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  async function bundleAndShareZoteroAssetsViaPicker(win, assets, { scopeName = "Zotero Research Delivery" } = {}) {
+    const list = Array.isArray(assets) ? assets : [];
+    const prepared = [];
+    for (const a of list) {
+      if (!a || !a.itemID) continue;
+      const item = await Zotero.Items.getAsync(Number(a.itemID));
+      if (!item || item.deleted) continue;
+      if (item.isAttachment()) {
+        const filePath = await item.getFilePathAsync();
+        if (!filePath) continue;
+        const bytes = await IOUtils.read(filePath);
+        prepared.push(Object.assign({}, a, { name: a.fileName || item.attachmentFilename || `${item.key}${a.ext || ""}`, data: bytes }));
+      } else if (item.isNote()) {
+        const rawHtml = item.getNote() || "";
+        const safeName = `${TriageCore.sanitizeFileName(a.title || item.key)}.html`;
+        const wrapped = [
+          "<!DOCTYPE html>",
+          '<html lang="en"><head><meta charset="utf-8"/>',
+          `<title>${TriageCore.escapeHtml(a.title || "Zotero Note")}</title>`,
+          "<style>body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,sans-serif;max-width:920px;margin:28px auto;padding:0 18px;line-height:1.55;color:#1e293b;}blockquote{margin:10px 0;padding:8px 12px;border-radius:6px;}</style>",
+          `</head><body>${rawHtml}</body></html>`,
+        ].join("\n");
+        prepared.push(Object.assign({}, a, { name: safeName, data: wrapped }));
+      }
+    }
+    if (!prepared.length) throw new Error("No readable Zotero attachments or notes selected.");
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const bundle = CommandCenterCore.buildAssetDeliveryBundle(prepared, {
+      scopeName,
+      dateISO,
+      triageCore: TriageCore,
+    });
+    const savedPath = await saveBinaryFileViaPicker(win, bundle.fileName, bundle.zipBytes, {
+      title: "Export Research Asset Delivery Bundle (.zip)",
+      filterLabel: "Delivery Bundle (*.zip)",
+      filterMask: "*.zip",
+    });
+    return savedPath ? { path: savedPath, bundle } : null;
+  }
+
+  async function trashZoteroResearchAssets(assets) {
+    const list = Array.isArray(assets) ? assets : [];
+    const allowedTagSet = new Set(ZOTERO_GENERATED_ASSET_TAGS.map((t) => t.toLowerCase()));
+    let trashedCount = 0;
+    for (const a of list) {
+      if (!a || !a.itemID) continue;
+      const item = await Zotero.Items.getAsync(Number(a.itemID));
+      if (!item || item.deleted) continue;
+      // Strict safety guard: NEVER touch regular parent items, source PDFs, or annotations!
+      if (!item.isNote() && !item.isAttachment()) continue;
+      const tags = (item.getTags?.() || []).map((t) => String(t.tag || "").toLowerCase());
+      const hasGeneratedTag = tags.some((t) => allowedTagSet.has(t));
+      const inReportCol = Boolean(a.collection && /triage\s+reports|constellation\s+reports|provenance\s+reports/i.test(a.collection));
+      if (!hasGeneratedTag && !inReportCol) continue;
+      if (item.isAttachment() && isSourcePDFAttachment(item) && !hasGeneratedTag) continue;
+      item.deleted = true;
+      await item.saveTx();
+      trashedCount++;
+    }
+    return { trashedCount };
+  }
+
+  async function exportTriageAnalyticsViaPicker(win, stats, { format = "svg", theme = "dark", scopeName = "Zotero Library" } = {}) {
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const tax = resolveTaxonomy();
+    const safeScope = TriageCore.sanitizeFileName(scopeName || "Zotero Library");
+    if (format === "html") {
+      const html = CommandCenterCore.renderTriageAnalyticsHTML(stats, {
+        taxonomy: tax,
+        title: "Corpus Triage Progress Report",
+        scopeName,
+        dateISO,
+      });
+      return saveTextFileViaPicker(win, `Triage Analytics — ${safeScope} (${dateISO}).html`, html, {
+        title: "Export Advisor Progress Report (.html)",
+        filterLabel: "HTML Report (*.html)",
+        filterMask: "*.html",
+      });
+    }
+    const svgRes = CommandCenterCore.renderTriageAnalyticsSVG(stats, {
+      taxonomy: tax,
+      theme,
+      title: "Corpus Triage Analytics",
+      scopeName,
+      dateISO,
+    });
+    return saveTextFileViaPicker(win, `Triage Analytics — ${safeScope} (${dateISO}).svg`, svgRes.svg, {
+      title: "Export Corpus Triage Analytics (.svg)",
+      filterLabel: "Vector SVG (*.svg)",
+      filterMask: "*.svg",
+    });
   }
 
   async function saveMethodsTransparencyAsZoteroNote(mdText, title = "Study") {
@@ -960,11 +1335,14 @@
     const { scrubbed } = CommandCenterCore.scrubForColleagueShare(pack);
     const stem = TriageCore.sanitizeFileName(scrubbed.name || "Methodology_Pack");
     if (format === "qdc") {
-      const qdc = TriageCore.buildRefiQdaCodebookXML({
-        taxonomy: { slots: scrubbed.palette },
-        objectives: scrubbed.objectives,
-        title: scrubbed.name,
-      });
+      const qdc = TriageCore.buildRefiQdaCodebookXML(
+        { slots: scrubbed.palette },
+        {
+          activeProfiles: scrubbed.objectives,
+          origin: scrubbed.name || "Researcher Suite Command Center",
+          dateISO,
+        }
+      );
       return saveTextFileViaPicker(win, `${stem}_${dateISO}.qdc`, qdc, {
         title: "Export REFI-QDA Codebook (.qdc)",
         filterLabel: "REFI-QDA Codebook (*.qdc)",
@@ -1027,7 +1405,7 @@
       Components,
       initialTab: tab,
     };
-    const features = "chrome,dialog=no,centerscreen,resizable,width=1140,height=780";
+    const features = "chrome,dialog=no,centerscreen,resizable,width=1220,height=800";
     const dlg = win.openDialog(
       "chrome://taxonomy-triage/content/command-center.xhtml",
       "tpt-command-center-window",
@@ -5703,6 +6081,13 @@
       broadcastPaletteToSuite,
       getDetectedSuitePlugins,
       scanLibraryCorpusForSaturation,
+      scanZoteroResearchAssets,
+      selectZoteroAsset,
+      openZoteroAsset,
+      revealZoteroAssetFile,
+      bundleAndShareZoteroAssetsViaPicker,
+      trashZoteroResearchAssets,
+      exportTriageAnalyticsViaPicker,
       saveMethodsTransparencyAsZoteroNote,
       exportColleagueShareKitViaPicker,
       loadColleagueDiffFileViaPicker,

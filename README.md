@@ -5,7 +5,7 @@ Optional, **verbatim-grounded AI first-pass PDF & Zotero Note highlighter**, **c
 > **Asstrole Researcher Suite (4-Layer Local-First Architecture):**
 > - **Layer 0 · [ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge):** Unified Zotero 7 ⇄ Obsidian split-pane PDF & note bridge.
 > - **Layer 1 · [Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker) & [for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker):** Keyboard-first semantic note palette (`Alt+1..9`), customizable swatches & tools, note fonts (`F`), 60-Second Playground, and colored summary cards (`v1.10.0`).
-> - **Layer 2 · [Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx` & Researcher Suite Command Center engine (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) with native Excalidraw + Shareable PDF Visual Books (`v1.13.0`).
+> - **Layer 2 · [Taxonomy PDF Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, Researcher Suite Command Center & Research Assets Analytics Hub (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) with native Excalidraw + Shareable PDF Visual Books (`v1.14.0`).
 > - **Layer 3 · [Taxonomy Constellation for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, and 5-Zone Panoramic Murals (`v1.2.0`), directly harvesting Zotero 7 collections via `http://localhost:23119`.
 
 ![Researcher Suite 4-Layer Architecture & Unified Suite Health Strip](docs/suite-architecture-onboarding.svg)
@@ -22,6 +22,15 @@ Optional, **verbatim-grounded AI first-pass PDF & Zotero Note highlighter**, **c
 ![Unlockable Atelier Collector Visual Book Themes](docs/atelier-themes-gallery.svg)
 
 ![Verbatim-Grounded AI PDF Triage Pipeline](docs/workflow.svg)
+
+---
+
+## What's New in `v1.14.0` (Command Center Tab 6: Research Assets Hub & Pure-Vector Triage Analytics)
+
+- **🗂️ Tab 6: `Assets & Stats` inside the Stay-Open Researcher Suite Command Center:**
+  - **📊 Collapsible Corpus Triage Statistics & Pure-Vector Visuals Dashboard:** Zero-LLM, zero-CDN pure-JS telemetry displaying 5 live KPI cards plus 4 crisp pure-vector SVG charts (OLED Dark `#05070a` & Light toggle): **9-Color Taxonomy Coding Balance**, **PRISMA Reading-Tier Distribution**, **Objective × Lens Saturation Heatmap**, and **Triage Velocity Sparkline**, with 1-click **`📈 Export Analytics (.svg)`** and offline OLED **`🌐 Progress Report (.html)`** export via `nsIFilePicker`.
+  - **📁 Native Zotero 7 Asset Hub Matrix:** Scans `📊 Triage Reports`, `🌌 Constellation Reports`, and library items tagged `#ai-visual-board-pdf`, `#ai-visual-board`, `#ai-advisor-brief-html`, `#ai-defense-qa-md`, `#ai-defense-qa-tsv`, `#ai-summary`, `#triage-report`, `#constellation-report`, and `🎨 Visual Book` across 9 suite categories, grouped cleanly into **📁 Study Run / Parent Paper Bundles** or **📄 Flat List** with subtype-aware **`● Superseded`** duplicate detection and 1-click **`🧹 Select Older Duplicates`**.
+  - **Direct Zotero Actions & Bulk Delivery:** Jump directly with **`Select in Zotero`**, **`Open`** (Zotero PDF Reader / external browser / note editor), and **`Reveal File`** (`nsIFile.reveal()`); package checked attachments (`IOUtils.read`) and notes (`getNote()`) into a privacy-scrubbed pure-JS **Delivery `.zip`** via `nsIFilePicker`; or safely **`🗑️ Move Selected to Trash`** after confirmation (strictly guarded to generated outputs — never touches parent PDFs or manual annotations).
 
 ---
 

@@ -816,3 +816,165 @@ window#tpt-command-center-window,
 .tpt-cc-mt-12 {
   margin-top: 12px;
 }
+
+/* ── Tab 6: Research Assets & Triage Analytics (v1.14.0) ─────────────────── */
+
+.tpt-cc-analytics-deck {
+  border: 1px solid var(--cc-border);
+  border-radius: 10px;
+  background: var(--cc-surface-2);
+  padding: 10px 14px;
+  flex-shrink: 0;
+}
+
+.tpt-cc-analytics-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.tpt-cc-analytics-body {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.tpt-cc-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 8px;
+}
+
+.tpt-cc-kpi-card {
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-surface);
+}
+
+.tpt-cc-kpi-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--cc-muted);
+}
+
+.tpt-cc-kpi-val {
+  font-size: 1.12rem;
+  font-weight: 700;
+  color: var(--cc-text);
+  margin: 2px 0;
+}
+
+.tpt-cc-kpi-sub {
+  font-size: 11px;
+  color: var(--cc-muted);
+}
+
+.tpt-cc-svg-stage {
+  border: 1px solid var(--cc-border);
+  border-radius: 14px;
+  overflow: hidden;
+  background: transparent;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.tpt-cc-svg-stage svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tpt-cc-pill.is-zero {
+  opacity: 0.56;
+}
+
+.tpt-cc-sort-select {
+  height: 26px;
+  padding: 2px 8px;
+  font-size: 11.5px;
+}
+
+.tpt-cc-bulk-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--cc-accent);
+  background: var(--cc-surface-2);
+}
+
+.tpt-cc-assets-matrix {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.tpt-cc-chk-col {
+  width: 30px;
+  text-align: center;
+}
+
+.tpt-cc-chevron-btn {
+  appearance: none;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-surface-2);
+  border-radius: 5px;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  font-size: 11px;
+  color: var(--cc-muted);
+  cursor: pointer;
+}
+
+.tpt-cc-chips-cell {
+  min-width: 180px;
+}
+
+.tpt-cc-cat-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 23px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-surface-2);
+  color: var(--cc-text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tpt-cc-cat-chip:hover {
+  background: var(--cc-surface);
+}
+
+.tpt-cc-subrow td {
+  background: var(--cc-surface-2);
+  font-size: 11.5px;
+}
+
+.tpt-cc-sub-indent {
+  color: var(--cc-faint);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  margin-left: 8px;
+}
+
+.tpt-cc-table tbody tr.is-superseded td {
+  opacity: 0.78;
+}
