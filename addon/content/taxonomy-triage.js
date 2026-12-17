@@ -898,12 +898,34 @@
           const plain = stripHtmlToPlain(html);
           let parentTags = [];
           let title = plain.split("\n")[0].slice(0, 100) || note.key;
+          let citekey = "";
+          let year = "";
+          let authors = [];
+          let parentKey = note.key;
+          let collectionIDs = typeof note.getCollections === "function" ? note.getCollections() || [] : [];
+          let parentRef = null;
           if (note.parentItemID) {
             const parent = await Zotero.Items.getAsync(note.parentItemID);
             if (parent && !parent.deleted) {
+              parentRef = parent;
+              parentKey = parent.key || parentKey;
               title = parent.getField?.("title") || title;
               parentTags = (parent.getTags?.() || []).map((t) => String(t.tag || ""));
+              citekey = extractParentCitekey(parent);
+              year = extractParentYear(parent);
+              try {
+                authors = (parent.getCreators?.() || [])
+                  .map((c) => String(c.lastName || c.name || "").trim())
+                  .filter(Boolean);
+              } catch (_) {}
+              if (typeof parent.getCollections === "function") {
+                collectionIDs = [...new Set([...collectionIDs, ...(parent.getCollections() || [])])];
+              }
             }
+          }
+          if (!citekey && authors.length) {
+            const slugAuth = authors[0].toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 18);
+            if (slugAuth) citekey = `${slugAuth}${year || ""}`;
           }
           const noteTags = (note.getTags?.() || []).map((t) => String(t.tag || ""));
           const allTags = [...new Set([...parentTags, ...noteTags])];
@@ -915,16 +937,31 @@
           else if (isT3) tier3Count++;
 
           const slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
+          const highlights = [];
+          const slot2Quotes = [];
+          const slot7Quotes = [];
           const dsRe = /data-tnt-slot=["']([1-9])["']/gi;
           let dm;
           while ((dm = dsRe.exec(html)) !== null) {
             slotCounts[dm[1]] += 1;
           }
-          const bqRe = /<blockquote[^>]*border-left[^"']*?(#[0-9a-f]{6})/gi;
+          const bqFullRe = /<blockquote[^>]*border-left[^"']*?(#[0-9a-f]{6})[^>]*>([\s\S]*?)<\/blockquote>/gi;
           let bm;
-          while ((bm = bqRe.exec(html)) !== null) {
+          while ((bm = bqFullRe.exec(html)) !== null) {
             const sn = hexToSlot.get(bm[1].toLowerCase());
-            if (sn) slotCounts[sn] += 1;
+            if (sn) {
+              slotCounts[sn] += 1;
+              const innerPlain = stripHtmlToPlain(bm[2] || "").replace(/\s+/g, " ").trim();
+              const qm = /[“"]([^”"]{12,420})[”"]/.exec(innerPlain);
+              const pgM = /\bpp?\.?\s*([0-9ivxlcdm\-–]+)\b/i.exec(innerPlain);
+              const qTxt = qm ? qm[1].trim() : innerPlain.slice(0, 260);
+              const pg = pgM ? pgM[1] : "";
+              if (qTxt) {
+                highlights.push({ slot: sn, pageLabel: pg, text: qTxt });
+                if (sn === "2" && slot2Quotes.length < 8) slot2Quotes.push({ page: pg, quote: qTxt });
+                if (sn === "7" && slot7Quotes.length < 8) slot7Quotes.push({ page: pg, quote: qTxt });
+              }
+            }
           }
 
           const quotes = [];
@@ -945,7 +982,15 @@
 
           items.push({
             id: note.parentItemID ? String(note.parentItemID) : note.key,
+            itemKey: citekey ? `@${citekey}` : parentKey,
+            parentKey,
+            parentItemID: note.parentItemID || null,
+            noteID: note.id,
+            collectionIDs,
             title,
+            citekey,
+            year,
+            authors,
             tags: allTags,
             readingTier: isT1 ? "tier1" : isT2 ? "tier2" : isT3 ? "tier3" : "",
             dateISO,
@@ -955,7 +1000,11 @@
             passageCount: effPassages,
             text: plain.slice(0, 6000),
             passages: quotes,
+            highlights,
+            slot2Quotes,
+            slot7Quotes,
           });
+          void parentRef;
         } catch (_) {}
       }
     } catch (_) {}
@@ -989,6 +1038,10 @@
     "#constellation-report",
     "#citation-provenance",
     "#provenance-certificate",
+    "#notebooklm-synthesis",
+    "#notebooklm-packet",
+    "#notebooklm-prompt",
+    "#analytics-chart",
     "🎨 Visual Book",
   ];
 
@@ -1275,10 +1328,100 @@
     return { trashedCount };
   }
 
-  async function exportTriageAnalyticsViaPicker(win, stats, { format = "svg", theme = "dark", scopeName = "Zotero Library" } = {}) {
+  async function exportTriageAnalyticsViaPicker(
+    win,
+    stats,
+    {
+      format = "svg",
+      theme = "dark",
+      scopeName = "Zotero Library",
+      chartId = "",
+      bucket = "auto",
+      irrResult = null,
+      constellation = null,
+      libraryID = null,
+      indexInLibrary = true,
+    } = {}
+  ) {
     const dateISO = new Date().toISOString().slice(0, 10);
     const tax = resolveTaxonomy();
     const safeScope = TriageCore.sanitizeFileName(scopeName || "Zotero Library");
+    const libID = libraryID || getSelectedLibraryID();
+    const caps = inspectZoteroLibraryCapabilities(libID);
+
+    let savedPath = null;
+    if (chartId) {
+      const cid = CommandCenterCore.normalizeAnalyticsChartId(chartId);
+      if (format === "pdf") {
+        const pdfRes = CommandCenterCore.renderAnalyticsChartPDF(cid, stats, {
+          taxonomy: tax,
+          theme,
+          scopeName,
+          dateISO,
+          bucket,
+          irrResult,
+          constellation,
+        });
+        savedPath = await saveBinaryFileViaPicker(win, pdfRes.fileName, pdfRes.bytes, {
+          title: `Export ${pdfRes.title} (.pdf)`,
+          filterLabel: "Vector PDF Poster (*.pdf)",
+          filterMask: "*.pdf",
+        });
+      } else if (format === "html") {
+        const html = CommandCenterCore.renderAnalyticsBriefHTML(stats, {
+          activeChartId: cid,
+          taxonomy: tax,
+          title: "OLED Research Progress Brief",
+          scopeName,
+          dateISO,
+          irrResult,
+          constellation,
+        });
+        savedPath = await saveTextFileViaPicker(win, `OLED Progress Brief — ${safeScope} (${dateISO}).html`, html, {
+          title: "Export OLED Progress Brief (.html)",
+          filterLabel: "HTML Report (*.html)",
+          filterMask: "*.html",
+        });
+      } else {
+        const svgRes = CommandCenterCore.renderAnalyticsChartSVG(cid, stats, {
+          taxonomy: tax,
+          theme,
+          scopeName,
+          dateISO,
+          bucket,
+          irrResult,
+          constellation,
+        });
+        savedPath = await saveTextFileViaPicker(win, svgRes.fileName, svgRes.svg, {
+          title: `Export ${svgRes.title} (.svg)`,
+          filterLabel: "Vector SVG (*.svg)",
+          filterMask: "*.svg",
+        });
+      }
+
+      // Respect P13 Group `filesEditable` (`caps.canAttachFiles`) preflight before indexing attachment in Zotero!
+      if (savedPath && indexInLibrary && caps.canAttachFiles && Zotero.Attachments?.importFromFile) {
+        try {
+          const colName = String(getPref("batch.reportCollection", "📊 Triage Reports") || "📊 Triage Reports").trim();
+          const col = colName ? await findOrCreateCollectionByName(libID, colName) : null;
+          const att = await Zotero.Attachments.importFromFile({
+            file: savedPath,
+            libraryID: libID,
+            collections: col ? [col.id] : [],
+          });
+          if (att) {
+            att.addTag("#analytics-chart");
+            att.addTag("#taxonomy-triage");
+            if (caps.isGroup) att.addTag(CommandCenterCore.formatCoderTag(getCoderId()));
+            await att.saveTx();
+          }
+        } catch (e) {
+          logError(e);
+        }
+      }
+      return savedPath;
+    }
+
     if (format === "html") {
       const html = CommandCenterCore.renderTriageAnalyticsHTML(stats, {
         taxonomy: tax,
@@ -1304,6 +1447,472 @@
       filterLabel: "Vector SVG (*.svg)",
       filterMask: "*.svg",
     });
+  }
+
+  // ── v1.17.0 Live Constellation Context, NotebookLM Studio & Handyman's Workbench (Zotero 7) ──
+
+  function getActiveAnalyticsChartId() {
+    return CommandCenterCore.normalizeAnalyticsChartId(getPref("analytics.activeChartId", "coding_balance"));
+  }
+
+  function setActiveAnalyticsChartId(chartId) {
+    const id = CommandCenterCore.normalizeAnalyticsChartId(chartId);
+    setPref("analytics.activeChartId", id);
+    return id;
+  }
+
+  function getAnalyticsVelocityBucket() {
+    return String(getPref("analytics.velocityBucket", "auto") || "auto");
+  }
+
+  function setAnalyticsVelocityBucket(bkt) {
+    const clean = ["auto", "daily", "weekly"].includes(String(bkt)) ? String(bkt) : "auto";
+    setPref("analytics.velocityBucket", clean);
+    return clean;
+  }
+
+  function getLiveConstellationContext(libraryID = null) {
+    const conAddon = Zotero.TaxonomyConstellation || null;
+    const empty = {
+      installed: Boolean(conAddon),
+      available: false,
+      isDemo: false,
+      clashes: [],
+      bridges: [],
+      gaps: [],
+      clusters: [],
+    };
+    try {
+      const conWin = Services.wm.getMostRecentWindow("tct-constellation-window");
+      const uiState = conWin && !isDead(conWin) && conWin.TaxonomyConstellationUI?.getState
+        ? conWin.TaxonomyConstellationUI.getState()
+        : conWin && !isDead(conWin) && conWin.TaxonomyConstellationUI?.state
+        ? conWin.TaxonomyConstellationUI.state
+        : null;
+      if (uiState && uiState.offlineGraph && uiState.corpus && !uiState.corpus.isDemo) {
+        const srcById = new Map((uiState.corpus.sources || []).map((s) => [s.sourceId, s]));
+        const atomById = new Map((uiState.corpus.atoms || []).map((a) => [a.atomId, a]));
+        const labelFor = (sid) => {
+          const s = srcById.get(sid);
+          return s ? String(s.citekey || s.displayAuthorYear || s.title || sid).replace(/^@+/, "") : String(sid || "");
+        };
+        const pageFor = (aid) => {
+          const a = aid ? atomById.get(aid) : null;
+          return a && a.pageLabel ? String(a.pageLabel) : "";
+        };
+        const clashes = [];
+        const bridges = [];
+        const gaps = [];
+        for (const e of uiState.offlineGraph.discoveryEdges || []) {
+          const entry = {
+            citekeyA: labelFor(e.sourceA),
+            citekeyB: labelFor(e.sourceB),
+            pageA: pageFor(e.atomA),
+            pageB: pageFor(e.atomB),
+            sharedConcept: String(e.pivotB || ""),
+            summary: String(e.summary || e.rationale || e.pivotB || ""),
+          };
+          if (e.kind === "contradicts" || e.kind === "friction") clashes.push(entry);
+          else if (e.kind === "swanson-abc") bridges.push(entry);
+          else if (e.kind === "gap-resolved" || e.kind === "gap-partial") {
+            gaps.push({ citekey: entry.citekeyA, page: entry.pageA, summary: entry.summary });
+          }
+        }
+        const clusters = (uiState.offlineGraph.communities || []).map((c, idx) => {
+          const memberIds = Array.isArray(c.memberIds) ? c.memberIds : Array.isArray(c.sourceIds) ? c.sourceIds : [];
+          return {
+            id: String(c.communityId !== undefined ? c.communityId : idx + 1),
+            label: String(c.label || `Cluster ${idx + 1}`),
+            citekeys: memberIds.map(labelFor).filter(Boolean),
+          };
+        });
+        return {
+          installed: true,
+          available: true,
+          isDemo: false,
+          clashes,
+          bridges,
+          gaps,
+          clusters,
+        };
+      }
+    } catch (_) {}
+    void libraryID;
+    return empty;
+  }
+
+  function getNotebookLMLedgers() {
+    try {
+      const raw = JSON.parse(String(getPref("notebooklm.ledgers", "[]") || "[]"));
+      const list = Array.isArray(raw)
+        ? raw.map((l, idx) => CommandCenterCore.normalizeNotebookLMLedger(l, idx))
+        : [];
+      if (list.length) return list;
+    } catch (_) {}
+    return [
+      CommandCenterCore.normalizeNotebookLMLedger({
+        notebookId: "primary-zotero-notebook",
+        label: "Primary Zotero Study Notebook",
+        url: "",
+      }),
+    ];
+  }
+
+  function getActiveNotebookLMLedger() {
+    const list = getNotebookLMLedgers();
+    const wanted = String(getPref("notebooklm.activeLedgerId", "") || "").trim();
+    return list.find((l) => l.notebookId === wanted) || list[0];
+  }
+
+  function setActiveNotebookLMLedgerId(notebookId) {
+    setPref("notebooklm.activeLedgerId", String(notebookId || "").trim());
+  }
+
+  function upsertNotebookLMLedger(partial) {
+    const list = getNotebookLMLedgers();
+    const norm = CommandCenterCore.normalizeNotebookLMLedger(partial, list.length);
+    const idx = list.findIndex((l) => l.notebookId === norm.notebookId);
+    if (idx >= 0) list[idx] = norm;
+    else list.push(norm);
+    setPref("notebooklm.ledgers", JSON.stringify(list));
+    setActiveNotebookLMLedgerId(norm.notebookId);
+    return norm;
+  }
+
+  function markActiveNotebookLMLedgerSynced(items) {
+    const active = getActiveNotebookLMLedger();
+    const stamped = CommandCenterCore.recordNotebookLMSync(active, items);
+    return upsertNotebookLMLedger(stamped);
+  }
+
+  function listZoteroNotebookLMScopes(assets = [], libraryID = null, constellation = null) {
+    const libID = libraryID || getSelectedLibraryID();
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    const items = Array.isArray(lastCorpusSaturationItems) ? lastCorpusSaturationItems : [];
+    const scopes = [{ key: "all", label: `${caps.libraryName || "Zotero Library"} (${items.length})` }];
+
+    try {
+      const cols = Zotero.Collections.getByLibrary(libID, true) || [];
+      for (const col of cols.slice(0, 60)) {
+        if (!col || !col.name) continue;
+        const cnt = items.filter((it) => Array.isArray(it.collectionIDs) && it.collectionIDs.includes(col.id)).length;
+        if (cnt > 0 || col.id === getSelectedCollectionInfo().collectionID) {
+          scopes.push({ key: `col:${col.id}`, label: `Collection: ${col.name} (${cnt})` });
+        }
+      }
+    } catch (_) {}
+
+    const runs = CommandCenterCore.groupAssetsByStudyRun(Array.isArray(assets) ? assets : []).filter((r) => r.scopeName);
+    const seenRuns = new Set();
+    for (const r of runs.slice(0, 20)) {
+      const sk = r.scopeName.trim();
+      if (!sk || seenRuns.has(sk.toLowerCase())) continue;
+      seenRuns.add(sk.toLowerCase());
+      scopes.push({ key: `run:${sk}`, label: `Study Run: ${sk}` });
+    }
+
+    const con = constellation || getLiveConstellationContext(libID);
+    for (const cl of con.clusters || []) {
+      scopes.push({ key: `cluster:${cl.id}`, label: `Constellation: ${cl.label} (${(cl.citekeys || []).length})` });
+    }
+    return scopes;
+  }
+
+  function resolveZoteroNotebookLMScopeSync(scopeKey = "all", libraryID = null, constellation = null) {
+    const libID = libraryID || getSelectedLibraryID();
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    const allItems = Array.isArray(lastCorpusSaturationItems) ? lastCorpusSaturationItems : [];
+    const key = String(scopeKey || "all");
+    let filtered = allItems;
+    let scopeName = caps.libraryName || "Zotero Library";
+    let collectionID = null;
+
+    if (key.startsWith("col:")) {
+      const cid = Number(key.slice(4));
+      collectionID = Number.isFinite(cid) ? cid : null;
+      const col = collectionID ? Zotero.Collections.get(collectionID) : null;
+      scopeName = col && col.name ? String(col.name) : "Zotero Collection";
+      filtered = allItems.filter((it) => Array.isArray(it.collectionIDs) && it.collectionIDs.includes(collectionID));
+    } else if (key.startsWith("run:")) {
+      const runName = key.slice(4);
+      scopeName = runName;
+      const low = runName.toLowerCase();
+      const hits = allItems.filter(
+        (it) =>
+          String(it.title || "").toLowerCase().includes(low) ||
+          (it.tags || []).some((t) => String(t).toLowerCase().includes(low))
+      );
+      filtered = hits.length ? hits : allItems;
+    } else if (key.startsWith("cluster:")) {
+      const clId = key.slice(8);
+      const con = constellation || getLiveConstellationContext(libID);
+      const cl = (con.clusters || []).find((c) => String(c.id) === clId);
+      if (cl) {
+        scopeName = cl.label;
+        const ckSet = new Set((cl.citekeys || []).map((c) => c.toLowerCase()));
+        filtered = allItems.filter((it) => it.citekey && ckSet.has(String(it.citekey).toLowerCase()));
+      }
+    }
+
+    const citekeyMap = {};
+    const slot2Limitations = [];
+    const slot7Gaps = [];
+    for (const it of allItems) {
+      if (it.citekey && it.parentKey) citekeyMap[it.citekey] = it.parentKey;
+    }
+    for (const it of filtered) {
+      const ck = String(it.citekey || it.parentKey || "source").replace(/^@+/, "");
+      for (const q of it.slot2Quotes || []) {
+        if (slot2Limitations.length < 12) slot2Limitations.push({ citekey: ck, page: q.page, quote: q.quote });
+      }
+      for (const q of it.slot7Quotes || []) {
+        if (slot7Gaps.length < 12) slot7Gaps.push({ citekey: ck, page: q.page, quote: q.quote });
+      }
+    }
+
+    return {
+      scopeName,
+      collectionID,
+      libraryID: libID,
+      libraryPrefix: zoteroLibraryLinkPrefix(libID),
+      caps,
+      items: filtered,
+      citekeyMap,
+      slot2Limitations,
+      slot7Gaps,
+    };
+  }
+
+  async function exportNotebookLMPacketViaPicker(win, compiled) {
+    return saveTextFileViaPicker(win, compiled.fileName || "NotebookLM_Packet.md", compiled.markdown, {
+      title: "Export Citation-Anchored NotebookLM Packet (.md)",
+      filterLabel: "Markdown Packet (*.md)",
+      filterMask: "*.md",
+    });
+  }
+
+  async function exportNotebookLMPromptViaPicker(win, promptText, { templateId = "audio_debate", scopeName = "Study Corpus" } = {}) {
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const fname = `NotebookLM Prompt ${templateId} — ${TriageCore.sanitizeFileName(scopeName)} (${dateISO}).md`;
+    return saveTextFileViaPicker(win, fname, promptText, {
+      title: "Save Grounded NotebookLM Prompt (.md)",
+      filterLabel: "Markdown Prompt (*.md)",
+      filterMask: "*.md",
+    });
+  }
+
+  async function saveNotebookLMSynthesisAsZoteroNote(
+    rawText,
+    {
+      title = "NotebookLM Grounded Synthesis",
+      notebookLabel = "",
+      templateId = "",
+      scopeName = "",
+      libraryID = null,
+      collectionID = null,
+      citekeyMap = null,
+      win = null,
+    } = {}
+  ) {
+    const libID = libraryID || getSelectedLibraryID();
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    const libPrefix = zoteroLibraryLinkPrefix(libID);
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const resolved = CommandCenterCore.resolveNotebookLMSynthesisMarkdown(rawText, {
+      platform: "zotero",
+      libraryPrefix: libPrefix,
+      citekeyMap: citekeyMap || resolveZoteroNotebookLMScopeSync("all", libID).citekeyMap,
+      title,
+      notebookLabel,
+      templateId,
+      scopeName,
+      dateISO,
+    });
+
+    // Respect P13 Read-Only Group capability preflight: fall back to local Markdown file export if library forbids notes
+    if (!caps.canWriteNotes) {
+      const fallbackPath = await saveTextFileViaPicker(
+        win,
+        `NotebookLM Synthesis — ${TriageCore.sanitizeFileName(title)} (${dateISO}).md`,
+        resolved.markdown,
+        {
+          title: "Read-Only Zotero Group: Save NotebookLM Synthesis Locally (.md)",
+          filterLabel: "Markdown Synthesis (*.md)",
+          filterMask: "*.md",
+        }
+      );
+      return {
+        savedAsNote: false,
+        localPath: fallbackPath,
+        resolved,
+      };
+    }
+
+    const note = new Zotero.Item("note");
+    note.libraryID = libID;
+    note.setNote(resolved.zoteroHtml);
+    note.addTag("#notebooklm-synthesis");
+    note.addTag("#taxonomy-triage");
+    if (caps.isGroup) {
+      note.addTag(CommandCenterCore.formatCoderTag(ensureCoderIdConfirmed(win)));
+    }
+    if (collectionID) {
+      note.addToCollection(collectionID);
+    } else {
+      const colName = String(getPref("batch.reportCollection", "📊 Triage Reports") || "📊 Triage Reports").trim();
+      if (colName) {
+        try {
+          const col = await findOrCreateCollectionByName(libID, colName);
+          if (col) note.addToCollection(col.id);
+        } catch (_) {}
+      }
+    }
+    await note.saveTx();
+    return {
+      savedAsNote: true,
+      noteID: note.id,
+      noteKey: note.key,
+      resolved,
+    };
+  }
+
+  function getHandymanShowMottos() {
+    return getPref("handyman.showMottos", true) !== false;
+  }
+
+  function setHandymanShowMottos(show) {
+    const flag = Boolean(show);
+    setPref("handyman.showMottos", flag);
+    return flag;
+  }
+
+  function getHandymanMottoIndex() {
+    return Math.max(0, Math.floor(Number(getPref("handyman.mottoIndex", 0)) || 0));
+  }
+
+  function setHandymanMottoIndex(idx) {
+    const next = Math.abs(Math.floor(Number(idx) || 0)) % CommandCenterCore.HANDYMAN_MOTTOS.length;
+    setPref("handyman.mottoIndex", next);
+    return next;
+  }
+
+  async function runZoteroHandymanSweep(libraryID = null, cachedAssets = null) {
+    const libID = libraryID || getSelectedLibraryID();
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    const assets = Array.isArray(cachedAssets) ? cachedAssets : await scanZoteroResearchAssets(libID);
+    const ledgerMap = getRunLedgerIndex();
+    const scannedNotes = [];
+
+    for (const tag of ["#ai-summary", "#notebooklm-synthesis"]) {
+      try {
+        const s = new Zotero.Search();
+        s.libraryID = libID;
+        s.addCondition("itemType", "is", "note");
+        s.addCondition("tag", "is", tag);
+        const ids = await s.search();
+        for (const id of (ids || []).slice(0, 250)) {
+          const note = await Zotero.Items.getAsync(id);
+          if (!note || note.deleted) continue;
+          const html = note.getNote() || "";
+          const parent = note.parentItemID ? await Zotero.Items.getAsync(note.parentItemID) : null;
+          const label = parent
+            ? `${String(parent.getField?.("title") || parent.key).slice(0, 70)} (#ai-summary)`
+            : String(note.getNoteTitle?.() || stripHtmlToPlain(html).split("\n")[0] || note.key).slice(0, 80);
+          const ledgerKey = getZoteroLedgerKey(note, parent);
+          const hasIndexLedger = Array.isArray(ledgerMap[ledgerKey]) && ledgerMap[ledgerKey].length > 0;
+          const hasInlineLedger = CommandCenterCore.parseRunLedgerBlock(html).length > 0;
+
+          scannedNotes.push({
+            id: `znote_${note.id}`,
+            itemID: note.id,
+            itemKey: note.key,
+            kind: "zotero-note",
+            isZoteroSummaryNote: tag === "#ai-summary",
+            hasLedger: hasIndexLedger || hasInlineLedger,
+            title: label,
+            html,
+            isGroup: Boolean(caps.isGroup),
+            groupId: String(caps.groupID || caps.groupId || ""),
+          });
+        }
+      } catch (_) {}
+    }
+
+    return CommandCenterCore.runSuiteDiagnosticAudit({
+      notes: scannedNotes,
+      assets,
+      canonicalSlots: resolveTaxonomy().slots,
+      peerPalettes: getSuitePalettePeers(),
+      currentObjectives: getResearchProfiles(),
+      registryPlugins: getDetectedSuitePlugins(),
+      defaultIsGroup: Boolean(caps.isGroup),
+      defaultGroupId: String(caps.groupID || caps.groupId || ""),
+    });
+  }
+
+  async function backfillZoteroSummaryLedgers(libraryID = null) {
+    const libID = libraryID || getSelectedLibraryID();
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    if (!caps.canWriteNotes) throw readOnlyError(caps);
+    const cctx = resolveClearContext(libID);
+    const audit = await runZoteroHandymanSweep(libID);
+    const targets = audit.byCategory?.missing_triage_frontmatter || [];
+    const tax = resolveTaxonomy();
+    const cfg = getLlmConfig("bulk");
+    let updatedCount = 0;
+
+    for (const issue of targets) {
+      if (!issue.itemID) continue;
+      const note = await Zotero.Items.getAsync(Number(issue.itemID));
+      if (!note || note.deleted || !note.isNote?.()) continue;
+      if (cctx.clearScope === "coder_only" && !mayClearItem(note, cctx)) continue;
+      const parent = note.parentItemID ? await Zotero.Items.getAsync(note.parentItemID) : null;
+      const html = note.getNote() || "";
+      const bqHits = (html.match(/<blockquote/gi) || []).length;
+      await recordRunLedgerForZoteroNote(note, parent, {
+        plan: { highlights: new Array(bqHits), skipped: [], stats: { bySlot: {} } },
+        synthesis: { thesis: "" },
+        taxonomy: tax,
+        cfg,
+        modelTier: "bulk",
+        activeProfiles: getActiveResearchProfiles(),
+        readingTier: "",
+        pass2Only: false,
+        summaryHtml: html,
+      });
+      updatedCount++;
+    }
+    return { updatedCount };
+  }
+
+  async function repairBrokenZoteroNoteUris(libraryID = null) {
+    const libID = libraryID || getSelectedLibraryID();
+    const caps = inspectZoteroLibraryCapabilities(libID);
+    if (!caps.canWriteNotes) throw readOnlyError(caps);
+    const cctx = resolveClearContext(libID);
+    const audit = await runZoteroHandymanSweep(libID);
+    const targets = audit.byCategory?.broken_zotero_uri || [];
+    let fixedNotes = 0;
+    let fixedLinks = 0;
+
+    for (const issue of targets) {
+      if (!issue.itemID) continue;
+      const note = await Zotero.Items.getAsync(Number(issue.itemID));
+      if (!note || note.deleted || !note.isNote?.()) continue;
+      if (cctx.clearScope === "coder_only" && !mayClearItem(note, cctx)) continue;
+      const html = note.getNote() || "";
+      const repaired = CommandCenterCore.repairBrokenZoteroUrisInText(html, {
+        isGroup: Boolean(caps.isGroup),
+        groupId: String(caps.groupID || caps.groupId || ""),
+      });
+      if (repaired.changed) {
+        note.setNote(repaired.text);
+        await note.saveTx();
+        fixedNotes++;
+        fixedLinks += repaired.fixedCount;
+      }
+    }
+    return { fixedNotes, fixedLinks };
   }
 
   async function saveMethodsTransparencyAsZoteroNote(mdText, title = "Study") {
@@ -7414,6 +8023,28 @@
       getAdjudicationLog,
       saveAdjudicationLog,
       saveAdjudicationLogAsZoteroNote,
+      getActiveAnalyticsChartId,
+      setActiveAnalyticsChartId,
+      getAnalyticsVelocityBucket,
+      setAnalyticsVelocityBucket,
+      getLiveConstellationContext,
+      getNotebookLMLedgers,
+      getActiveNotebookLMLedger,
+      setActiveNotebookLMLedgerId,
+      upsertNotebookLMLedger,
+      markActiveNotebookLMLedgerSynced,
+      listZoteroNotebookLMScopes,
+      resolveZoteroNotebookLMScopeSync,
+      exportNotebookLMPacketViaPicker,
+      exportNotebookLMPromptViaPicker,
+      saveNotebookLMSynthesisAsZoteroNote,
+      getHandymanShowMottos,
+      setHandymanShowMottos,
+      getHandymanMottoIndex,
+      setHandymanMottoIndex,
+      runZoteroHandymanSweep,
+      backfillZoteroSummaryLedgers,
+      repairBrokenZoteroNoteUris,
       _lastCorpusItems: lastCorpusSaturationItems,
     },
     hooks: {

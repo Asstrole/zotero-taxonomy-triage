@@ -129,3 +129,11 @@ pref("extensions.taxonomy-triage.coderId", "");
 // Optional default folder for outputs when a group disallows file editing.
 pref("extensions.taxonomy-triage.group.localExportDir", "");
 pref("extensions.taxonomy-triage.irr.adjudications", "{}");
+
+// ── v1.17.0 8-Chart Analytics Gallery, Tab 7 NotebookLM Studio & Handyman's Workbench ──
+pref("extensions.taxonomy-triage.analytics.activeChartId", "coding_balance");
+pref("extensions.taxonomy-triage.analytics.velocityBucket", "auto");
+pref("extensions.taxonomy-triage.notebooklm.ledgers", "[]");
+pref("extensions.taxonomy-triage.notebooklm.activeLedgerId", "");
+pref("extensions.taxonomy-triage.handyman.showMottos", true);
+pref("extensions.taxonomy-triage.handyman.mottoIndex", 0);

@@ -1698,3 +1698,438 @@ describe("Pillar 3: inter-rater reliability engine (exact κ)", () => {
     assert.deepEqual(cc.extractCodingsFromMarkdownNote("no coder tag <mark class=\"hl-green\">x</mark>"), []);
   });
 });
+
+// ── Wave 6C (v1.17.0): Pillars 4, 6 & 7 — 8-Chart Gallery, NotebookLM Studio & Handyman's Workbench ──
+
+describe("Pillar 4 (v1.17.0): 8-Chart Pure-Vector SVG Gallery, Vector PDF 1.4 Poster & OLED Progress Brief", () => {
+  it("computes exact Herfindahl author concentration (N_eff) and renders all 8 charts cleanly in Dark & Light themes", () => {
+    assert.equal(cc.ANALYTICS_CHARTS.length, 8);
+    const expectedIds = [
+      "coding_balance",
+      "prisma_funnel",
+      "objective_heatmap",
+      "velocity_sparkline",
+      "year_taxonomy_drift",
+      "author_concentration",
+      "irr_confusion",
+      "executive_one_pager",
+    ];
+    assert.deepEqual(cc.ANALYTICS_CHARTS.map((c) => c.id), expectedIds);
+
+    // Exact Herfindahl N_eff check: counts [4, 2, 1, 1] -> p = [0.5, 0.25, 0.125, 0.125], HHI = 0.34375 (0.3438), N_eff = 2.91 (< 5 -> echo risk)
+    const acEcho = cc.computeAuthorConcentration({ Lindqvist: 4, Okafor: 2, Ferreira: 1, Nakamura: 1 }, { totalPapers: 8 });
+    assert.equal(acEcho.totalAttributed, 8);
+    assert.equal(acEcho.uniqueAuthors, 4);
+    assert.equal(acEcho.hhi.toFixed(4), "0.3438");
+    assert.equal(acEcho.nEff.toFixed(2), (1 / 0.34375).toFixed(2));
+    assert.equal(acEcho.echoChamberRisk, true);
+
+    // Healthy pluralism: 6 equal independent voices -> HHI = 1/6, N_eff = 6.0 (>= 5 -> healthy)
+    const acHealthy = cc.computeAuthorConcentration({ A1: 2, A2: 2, A3: 2, A4: 2, A5: 2, A6: 2 }, { totalPapers: 12 });
+    assert.equal(acHealthy.nEff.toFixed(2), "6.00");
+    assert.equal(acHealthy.echoChamberRisk, false);
+
+    const objectives = [
+      {
+        id: "obj_gov",
+        name: "Institutional <Trust> & Governance",
+        color: "#38BDF8",
+        lenses: ["Appeal Rights & <Due Process>", "Auditability"],
+      },
+      {
+        id: "obj_temp",
+        name: "Frontline Temporality",
+        color: "#34D399",
+        lenses: ["Temporal Compression", "Override Logs"],
+      },
+    ];
+
+    const corpusItems = [
+      {
+        id: "c1",
+        citekey: "lindqvist2021",
+        title: "Lindqvist & <Co> (2021)",
+        year: 2021,
+        authors: ["Lindqvist & Partners"],
+        dateISO: "2026-12-01",
+        readingTier: "tier1",
+        auditHealth: "Healthy",
+        slotCounts: { "1": 2, "2": 2, "3": 1, "4": 4, "5": 3, "6": 2, "7": 1, "8": 0, "9": 0 },
+        passages: ["Appeal Rights & <Due Process> shape municipal auditability."],
+      },
+      {
+        id: "c2",
+        citekey: "okafor2023",
+        title: "Okafor (2023)",
+        year: 2023,
+        authors: ["Okafor"],
+        dateISO: "2026-12-09",
+        readingTier: "tier1",
+        auditHealth: "Healthy",
+        slotCounts: { "1": 1, "2": 3, "3": 0, "4": 5, "5": 2, "6": 3, "7": 2, "8": 1, "9": 0 },
+        passages: ["Temporal Compression constrains frontline discretion."],
+      },
+      {
+        id: "c3",
+        citekey: "ferreira2025",
+        title: "Ferreira (2025)",
+        year: 2025,
+        authors: ["Ferreira"],
+        dateISO: "2026-12-16",
+        readingTier: "tier2",
+        auditHealth: "Healthy",
+        slotCounts: { "1": 1, "2": 1, "3": 1, "4": 3, "5": 1, "6": 2, "7": 3, "8": 0, "9": 1 },
+        passages: ["Auditability requires immutable override logs."],
+      },
+      {
+        id: "c4",
+        citekey: "lindqvist2026",
+        title: "Lindqvist (2026)",
+        year: 2026,
+        authors: ["Lindqvist & Partners"],
+        dateISO: "2026-12-17",
+        readingTier: "tier3",
+        auditHealth: "Needs review",
+        slotCounts: { "1": 0, "2": 2, "3": 0, "4": 2, "5": 1, "6": 1, "7": 2, "8": 1, "9": 1 },
+        passages: ["Temporal Compression under rapid triage."],
+      },
+    ];
+
+    const stats = cc.computeCorpusTriageStats({
+      corpusItems,
+      objectives,
+      taxonomy: { slots: cc.DEFAULT_SLOTS },
+      identifiedCount: 9,
+    });
+    assert.equal(Object.keys(stats.byYearSlot).length, 4);
+    assert.ok(Array.isArray(stats.yearDriftSeries) && stats.yearDriftSeries.length === 4);
+    assert.ok(stats.authorConcentration && stats.authorConcentration.totalAttributed === 4);
+
+    const irrSample = cc.computeInterRaterReliability(unitsFromPairTable([[18, 2], [3, 17]], [4, 7]));
+    const constellation = {
+      available: true,
+      clashes: [{ citekeyA: "lindqvist2021", citekeyB: "okafor2023", summary: "Appeal <rights> vs. 90s compression & load" }],
+      bridges: [{ citekeyA: "okafor2023", citekeyB: "ferreira2025", summary: "Audit logs <-> frontline discretion" }],
+      gaps: [{ citekey: "ferreira2025", quote: "Longitudinal retention > 6 months remains untested." }],
+    };
+
+    for (const chartId of expectedIds) {
+      for (const theme of ["dark", "light"]) {
+        const res = cc.renderAnalyticsChartSVG(chartId, stats, {
+          theme,
+          scopeName: "Governance & <Accountability> Study",
+          studyVersion: "v1.17",
+          dateISO: "2026-12-17",
+          bucket: chartId === "velocity_sparkline" ? (theme === "dark" ? "daily" : "weekly") : "auto",
+          irrResult: chartId === "irr_confusion" && theme === "light" ? null : irrSample,
+          constellation,
+        });
+        assert.equal(res.chartId, chartId);
+        assert.ok(res.svg.startsWith("<svg ") && res.svg.endsWith("</svg>"));
+        assert.ok(!res.svg.includes(FLOWER_CHAR), `Zero retired flower symbols in ${chartId}`);
+        assert.ok(!/\b(?:NaN|Infinity|undefined)\b/.test(res.svg), `Zero NaN/Infinity/undefined in ${chartId} (${theme})`);
+        if (theme === "dark") assert.ok(res.svg.includes("#05070A"), `${chartId} dark theme uses OLED #05070A`);
+        else assert.ok(res.svg.includes("#F8FAFC"), `${chartId} light theme uses print-safe #F8FAFC`);
+        if (chartId === "executive_one_pager") {
+          assert.equal(res.width, 1280);
+          assert.equal(res.height, 720);
+        }
+        assertWellFormedSvg(res.svg);
+      }
+
+      // Empty corpus + sparse-year fallback must also render valid XML with zero NaN
+      const emptyStats = cc.computeCorpusTriageStats({});
+      const emptyRes = cc.renderAnalyticsChartSVG(chartId, emptyStats, { theme: "dark", dateISO: "2026-12-17" });
+      assert.ok(!/\b(?:NaN|Infinity|undefined)\b/.test(emptyRes.svg));
+      assertWellFormedSvg(emptyRes.svg);
+    }
+
+    // Vector PDF 1.4 Poster exporter (pure-JS, zero external compression deps, mobile-compatible)
+    for (const chartId of ["coding_balance", "year_taxonomy_drift", "author_concentration", "executive_one_pager"]) {
+      const pdfRes = cc.renderAnalyticsChartPDF(chartId, stats, {
+        theme: "light",
+        scopeName: "Governance Study",
+        dateISO: "2026-12-17",
+        constellation,
+        irrResult: irrSample,
+      });
+      assert.ok(pdfRes.bytes instanceof Uint8Array);
+      assert.ok(pdfRes.bytes.length > 800);
+      assert.equal(pdfRes.pageCount, 1);
+      assert.ok(pdfRes.fileName.endsWith(".pdf"));
+      const pdfText = Buffer.from(pdfRes.bytes).toString("latin1");
+      assert.ok(pdfText.startsWith("%PDF-1.4\n"));
+      assert.ok(pdfText.trimEnd().endsWith("%%EOF"));
+    }
+
+    // Standalone OLED HTML Progress Brief
+    const briefHtml = cc.renderAnalyticsBriefHTML(stats, {
+      activeChartId: "executive_one_pager",
+      scopeName: "Governance Study",
+      dateISO: "2026-12-17",
+      constellation,
+      irrResult: irrSample,
+    });
+    assert.ok(briefHtml.includes('data-theme="dark"') && briefHtml.includes("--bg: #05070a;"));
+    assert.ok(!/<(?:script|link)[^>]+https?:\/\//i.test(briefHtml), "Zero external CDNs in OLED brief");
+    assert.ok(!briefHtml.includes(FLOWER_CHAR));
+    const scriptMatch = /<script>([\s\S]*?)<\/script>/i.exec(briefHtml);
+    assert.ok(scriptMatch && scriptMatch[1].length > 30);
+    assert.doesNotThrow(() => new Function(scriptMatch[1]));
+  });
+});
+
+describe("Pillar 6 (v1.17.0): Tab 7 NotebookLM Studio, Delta Sync Ledger, 8 Prompt Templates & Return Resolver", () => {
+  it("generates all 8 context-aware prompts and strictly withholds user Objectives in Track B Epoche", () => {
+    assert.equal(cc.NOTEBOOKLM_TEMPLATES.length, 8);
+    const objectives = [
+      {
+        id: "obj_secret",
+        name: "Municipal Algorithmic Veto Architecture",
+        version: "1.2",
+        objective: "Examine how statutory appeal thresholds shape street-level override discretion.",
+        lenses: ["Statutory Appeal Thresholds", "Override Audit Trails"],
+      },
+    ];
+    const ctxWithCon = {
+      scopeName: "Algorithmic Governance Corpus",
+      isDelta: true,
+      deltaCount: 2,
+      totalSources: 6,
+      objectives,
+      citekeys: ["lindqvist2021", "okafor2024", "ferreira2025"],
+      slot2Limitations: [{ citekey: "lindqvist2021", page: "14", quote: "Sample restricted to metropolitan agencies." }],
+      slot7Gaps: [{ citekey: "ferreira2025", page: "29", quote: "Post-override accountability past 6 months remains unmeasured." }],
+      blindSpots: ["Slot 3 (Critique)", "Rural municipalities"],
+      authorConcentration: { totalAttributed: 6, uniqueAuthors: 3, nEff: 2.65, hhi: 0.38, echoChamberRisk: true },
+      constellation: {
+        available: true,
+        clashes: [{ citekeyA: "lindqvist2021", pageA: "12", citekeyB: "okafor2024", pageB: "8", summary: "Formal appeal rights vs. 90-second decision windows." }],
+        bridges: [{ citekeyA: "okafor2024", pageA: "19", citekeyB: "ferreira2025", pageB: "22", summary: "Peer calibration logs bridge clinical & municipal audits." }],
+      },
+    };
+
+    for (const tpl of cc.NOTEBOOKLM_TEMPLATES) {
+      const prompt = cc.generateNotebookLMPrompt(tpl.id, ctxWithCon);
+      assert.ok(typeof prompt === "string" && prompt.length > 180, `Template ${tpl.id} emits rich prompt`);
+      assert.ok(prompt.includes("[p. ") || prompt.includes("@lindqvist2021"), `Template ${tpl.id} includes citekey/page grounding`);
+
+      if (tpl.id === "track_b_epoche") {
+        assert.ok(!prompt.includes("Municipal Algorithmic Veto Architecture"), "Track B Epoche MUST withhold Objective title");
+        assert.ok(!prompt.includes("Statutory Appeal Thresholds"), "Track B Epoche MUST withhold Objective lenses");
+        assert.ok(!prompt.includes("Override Audit Trails"), "Track B Epoche MUST withhold Objective lenses");
+        assert.ok(prompt.includes("DELIBERATELY WITHHELD"), "Track B Epoche documents methodological bracketing");
+      } else if (tpl.id === "synthesis_matrix") {
+        assert.ok(prompt.includes("| Source (@citekey) | Statutory Appeal Thresholds | Override Audit Trails |"));
+      } else if (tpl.id === "audio_debate") {
+        assert.ok(prompt.includes("[p. 12 | @lindqvist2021]") && prompt.includes("[p. 8 | @okafor2024]"));
+        assert.ok(prompt.includes("Swanson A-B-C Bridge"));
+      } else if (tpl.id === "viva_examiner") {
+        assert.ok(prompt.includes("N_eff = 2.65") && prompt.includes("[p. 14 | @lindqvist2021]") && prompt.includes("[p. 29 | @ferreira2025]"));
+      } else if (tpl.id === "provenance_contract") {
+        assert.ok(prompt.includes("Citation Provenance Auditor"));
+      }
+    }
+
+    // Graceful fallback when Taxonomy Constellation has not run yet
+    const promptNoCon = cc.generateNotebookLMPrompt("audio_debate", {
+      scopeName: "Fresh Study",
+      objectives,
+      citekeys: ["alpha2023", "beta2024"],
+      constellation: null,
+    });
+    assert.ok(promptNoCon.includes("Taxonomy Constellation has not run on this scope yet"));
+  });
+
+  it("tracks Delta Sync Ledger hashes without auto-marking on compile, and resolves return citations for Obsidian & Zotero", () => {
+    const itemA = {
+      itemKey: "KEY_AAA1",
+      citekey: "lindqvist2021",
+      title: "Lindqvist (2021)",
+      year: 2021,
+      readingTier: "Tier 1 Full Read",
+      thesis: "Initial synthesis of municipal appeal thresholds.",
+      highlights: [{ slot: "4", pageLabel: "14", text: "Formal appeal rights rarely pause automated dispatch." }],
+    };
+    const itemB = {
+      itemKey: "KEY_BBB2",
+      citekey: "okafor2024",
+      title: "Okafor (2024)",
+      year: 2024,
+      readingTier: "Tier 2 Targeted",
+      thesis: "Frontline temporal compression study.",
+      highlights: [{ slot: "2", pageLabel: "8", text: "Caseworkers average 90 seconds per override review." }],
+    };
+
+    const emptyLedger = cc.normalizeNotebookLMLedger({ notebookId: "nlm_gov", label: "Governance Notebook" });
+    const d0 = cc.computeNotebookLMDelta([itemA, itemB], emptyLedger);
+    assert.equal(d0.newCount, 2);
+    assert.equal(d0.updatedCount, 0);
+    assert.equal(d0.unchangedCount, 0);
+
+    // Compiling a packet MUST NEVER mutate or auto-mark the ledger synced
+    const fullPkt = cc.compileNotebookLMStudioPacket([itemA, itemB], {
+      scopeName: "Governance",
+      notebookLabel: "Governance Notebook",
+      mode: "full",
+      ledger: emptyLedger,
+      dateISO: "2026-12-17",
+    });
+    assert.equal(fullPkt.itemCount, 2);
+    assert.ok(fullPkt.markdown.includes("=== METADATA BLOCK ==="));
+    assert.ok(fullPkt.markdown.includes("[p. 14 | @lindqvist2021]"));
+    assert.ok(fullPkt.markdown.includes("[p. 8 | @okafor2024]"));
+    assert.deepEqual(emptyLedger.syncedHashes, {}, "Ledger remains untouched after packet compilation");
+
+    // Explicit user confirmation marks items synced
+    const syncedLedger = cc.recordNotebookLMSync(emptyLedger, [itemA, itemB], { nowISO: "2026-12-17T12:00:00.000Z" });
+    assert.equal(Object.keys(syncedLedger.syncedHashes).length, 2);
+    const d1 = cc.computeNotebookLMDelta([itemA, itemB], syncedLedger);
+    assert.equal(d1.deltaCount, 0);
+    assert.equal(d1.unchangedCount, 2);
+
+    // Re-synthesizing itemB + adding itemC emits ONLY the 2 delta sources
+    const itemBUpdated = Object.assign({}, itemB, { thesis: "Updated frontier Pass-2 synthesis on temporal compression." });
+    const itemC = {
+      itemKey: "KEY_CCC3",
+      citekey: "ferreira2025",
+      title: "Ferreira (2025)",
+      year: 2025,
+      highlights: [{ slot: "7", pageLabel: "29", text: "Six-month post-override retention remains unstudied." }],
+    };
+    const deltaPkt = cc.compileNotebookLMStudioPacket([itemA, itemBUpdated, itemC], {
+      scopeName: "Governance",
+      notebookLabel: "Governance Notebook",
+      mode: "delta",
+      ledger: syncedLedger,
+      dateISO: "2026-12-17",
+    });
+    assert.equal(deltaPkt.isDelta, true);
+    assert.equal(deltaPkt.itemCount, 2);
+    assert.equal(deltaPkt.delta.newCount, 1);
+    assert.equal(deltaPkt.delta.updatedCount, 1);
+    assert.equal(deltaPkt.delta.unchangedCount, 1);
+    assert.ok(!deltaPkt.markdown.includes("Formal appeal rights rarely pause automated dispatch."), "Unchanged itemA excluded from Delta Packet");
+    assert.ok(deltaPkt.markdown.includes("[p. 8 | @okafor2024]") && deltaPkt.markdown.includes("[p. 29 | @ferreira2025]"));
+
+    // Return-loop synthesis resolver (Obsidian + Zotero Personal/Group + bare-quote provenance warning)
+    const rawSynthesis = [
+      "Lindqvist shows that \"Formal appeal rights rarely pause automated dispatch.\" [p. 14 | @lindqvist2021].",
+      "By contrast, @okafor2024 documents rapid caseworker compression [@ferreira2025, p. 29].",
+      'However, one unattributed claim asserts "Automated scoring eliminates municipal discretion across every agency nationwide" without a locator.',
+    ].join("\n\n");
+
+    const obsResolved = cc.resolveNotebookLMSynthesisMarkdown(rawSynthesis, {
+      platform: "obsidian",
+      citekeyMap: { lindqvist2021: "Literature/Lindqvist 2021.md" },
+      title: "Governance Synthesis",
+      notebookLabel: "Governance Notebook",
+      templateId: "provenance_contract",
+      dateISO: "2026-12-17",
+    });
+    assert.ok(obsResolved.markdown.includes('source_tool: "notebooklm"'));
+    assert.ok(obsResolved.markdown.includes("[[Literature/Lindqvist 2021|@lindqvist2021]] (p. 14)"));
+    assert.ok(obsResolved.markdown.includes("[[@okafor2024]]"));
+    assert.ok(obsResolved.markdown.includes("[[@ferreira2025]] (p. 29)"));
+    assert.equal(obsResolved.hasUnverifiedQuotes, true);
+    assert.equal(obsResolved.unverifiedBareQuotes.length, 1);
+    assert.ok(obsResolved.markdown.includes("[!warning] Provenance Pre-Flight"));
+
+    const zotGroupResolved = cc.resolveNotebookLMSynthesisMarkdown(rawSynthesis, {
+      platform: "zotero",
+      libraryPrefix: "groups/998877",
+      citekeyMap: { lindqvist2021: "ABCD1234" },
+      title: "Group Synthesis",
+      dateISO: "2026-12-17",
+    });
+    assert.ok(zotGroupResolved.bodyMarkdown.includes("[@lindqvist2021, p. 14](zotero://select/groups/998877/items/ABCD1234)"));
+    assert.ok(zotGroupResolved.zoteroHtml.includes('<a href="zotero://select/groups/998877/items/ABCD1234">@lindqvist2021, p. 14</a>'));
+    assert.ok(zotGroupResolved.zoteroHtml.includes('data-source-tool="notebooklm"'));
+  });
+});
+
+describe("Pillar 7 (v1.17.0): Handyman's Workbench mottos, 6-category diagnostic sweep & safe repairs", () => {
+  it("rotates workshop mottos, detects all 6 diagnostic categories, repairs broken Zotero URIs & backfills frontmatter", () => {
+    assert.equal(cc.HANDYMAN_MOTTOS.length, 8);
+    assert.equal(cc.HANDYMAN_MOTTOS[0], "Measure twice, cite once.");
+    assert.equal(cc.getHandymanMotto(0), "Measure twice, cite once.");
+    assert.equal(cc.getHandymanMotto(8), "Measure twice, cite once.");
+
+    const rawLoopbackUrl = `http://127.0.0.1${":23119"}/better-bibtex/export`;
+    const repairedGroup = cc.repairBrokenZoteroUrisInText(
+      `Source: ${rawLoopbackUrl} and [PDF](zotero://open-pdf/library/items/ab12cd34?page=5)`,
+      { isGroup: true, groupId: "776655" }
+    );
+    assert.equal(repairedGroup.changed, true);
+    assert.equal(repairedGroup.fixedCount, 2);
+    assert.ok(repairedGroup.text.includes("http://localhost:23119/better-bibtex/export"));
+    assert.ok(repairedGroup.text.includes("zotero://open-pdf/groups/776655/items/AB12CD34?page=5"));
+
+    const repairedPersonal = cc.repairBrokenZoteroUrisInText(
+      "Malformed: zotero://select/groups//items/ef56ab78",
+      { isGroup: false }
+    );
+    assert.equal(repairedPersonal.changed, true);
+    assert.ok(repairedPersonal.text.includes("zotero://select/library/items/EF56AB78"));
+
+    // Legacy triaged note frontmatter backfill
+    const legacyMd = [
+      "<!-- TAXONOMY_TRIAGE_SUMMARY_START -->",
+      "> [!summary] Reading Tier: Tier 1 · Full Read",
+      "> [!tnt-4] Empirical Findings",
+      '> - "Quote one" (p. 3)',
+      '> - "Quote two" (p. 4)',
+      "> [!tnt-7] Knowledge Gaps",
+      '> - "Gap quote" (p. 9)',
+      "<!-- TAXONOMY_TRIAGE_SUMMARY_END -->",
+    ].join("\n");
+    const bf = cc.deriveBackfillTriageFrontmatter(legacyMd, {});
+    assert.equal(bf.needsBackfill, true);
+    assert.equal(bf.patch.tpt_reading_tier, "Tier 1 Full Read");
+    assert.equal(bf.patch.tpt_verified_count, 3);
+    assert.equal(bf.patch.tpt_slots_used, 2);
+
+    // Full 6-category diagnostic sweep
+    const driftedPeerSlots = cc.DEFAULT_SLOTS.map((s) => (String(s.num) === "4" ? Object.assign({}, s, { hex: "#112233" }) : s));
+    const audit = cc.runSuiteDiagnosticAudit({
+      notes: [
+        {
+          id: "n_uri",
+          path: "Notes/BadUri.md",
+          content: `Broken link ${rawLoopbackUrl} and unbalanced <!-- TAXONOMY_TRIAGE_SUMMARY_START -->`,
+          frontmatter: {},
+        },
+        {
+          id: "n_zot",
+          title: "Legacy Zotero Summary",
+          isZoteroSummaryNote: true,
+          hasLedger: false,
+          content: "<div><h1>📊 AI Taxonomy Summary</h1></div>",
+        },
+      ],
+      assets: [
+        Object.assign(
+          cc.classifyResearchAsset({ id: "a_old", path: "_Visual_Books/Visual Book — Demo (2026-12-10).pdf", mtimeMs: 1000, sizeBytes: 50000 }),
+          { generatedHash: "aaaa1111", expectedHash: "bbbb2222" }
+        ),
+        cc.classifyResearchAsset({ id: "a_new", path: "_Visual_Books/Visual Book — Demo (2026-12-17).pdf", mtimeMs: 9000, sizeBytes: 54000 }),
+      ],
+      canonicalSlots: cc.DEFAULT_SLOTS,
+      peerPalettes: [{ id: "constellation", name: "Taxonomy Constellation", slots: driftedPeerSlots }],
+      currentObjectives: [],
+      registryPlugins: [{ id: "taxonomy-pdf-triage", installed: true }],
+    });
+
+    assert.equal(audit.healthy, false);
+    assert.ok(audit.byCategory.broken_zotero_uri.length >= 1);
+    assert.ok(audit.byCategory.missing_triage_frontmatter.length >= 2);
+    assert.ok(audit.byCategory.orphan_summary_callout.length >= 1);
+    assert.ok(audit.byCategory.stale_visual_book_hash.length >= 1);
+    assert.ok(audit.byCategory.superseded_clutter.length >= 1);
+    assert.ok(audit.byCategory.palette_drift.length === 1);
+
+    const cleanAudit = cc.runSuiteDiagnosticAudit({});
+    assert.equal(cleanAudit.healthy, true);
+    assert.equal(cleanAudit.totalIssues, 0);
+  });
+});

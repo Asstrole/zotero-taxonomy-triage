@@ -1417,3 +1417,148 @@ window#tpt-command-center-window,
   border: 1px solid var(--cc-border);
   background: var(--cc-surface-2);
 }
+
+/* ── v1.17.0 8-Chart Analytics Gallery, Tab 7 NotebookLM Studio & Handyman's Workbench ── */
+
+.tpt-cc-chart-gallery-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tpt-cc-chart-pills {
+  flex-wrap: wrap;
+}
+
+.tpt-cc-chart-caption-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.tpt-cc-svg-stage.is-wide-poster {
+  max-width: 1180px;
+}
+
+.tpt-cc-nlm-action-bar {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tpt-cc-nlm-tpl-pills {
+  flex-wrap: wrap;
+}
+
+.tpt-cc-nlm-pre {
+  max-height: 290px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.tpt-cc-nlm-textarea {
+  width: 100%;
+  min-height: 150px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.tpt-cc-handyman-pegboard {
+  border: 1px solid var(--cc-border);
+  border-left: 3px solid var(--cc-amber, #f59e0b);
+  border-radius: 10px;
+  background: var(--cc-surface-2);
+  padding: 10px 14px;
+}
+
+.tpt-cc-handyman-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.tpt-cc-handyman-motto-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tpt-cc-handyman-motto {
+  font-style: italic;
+  font-size: 12px;
+  color: var(--cc-muted);
+}
+
+.tpt-cc-handyman-body {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--cc-border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tpt-cc-handyman-belt {
+  flex-wrap: wrap;
+}
+
+.tpt-cc-handyman-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 8px;
+}
+
+.tpt-cc-handyman-card {
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tpt-cc-handyman-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.tpt-cc-handyman-item {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.tpt-cc-link-btn {
+  appearance: none;
+  display: inline;
+  height: auto;
+  padding: 0 2px;
+  border: none;
+  border-bottom: 1px dashed var(--cc-accent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--cc-accent);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tpt-cc-link-btn:hover {
+  opacity: 0.85;
+}

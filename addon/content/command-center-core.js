@@ -2255,6 +2255,10 @@
       /^audit\s+certificate\s*(?:—|–|:|-|_)+\s*/i,
       /^provenance\s+(?:audit|report|certificate)\s*(?:—|–|:|-|_)+\s*/i,
       /^triage\s+analytics\s*(?:—|–|:|-|_)+\s*/i,
+      /^analytics\s+chart\s*(?:—|–|:|-|_)+\s*/i,
+      /^executive\s+one[-_\s]?pager\s*(?:—|–|:|-|_)+\s*/i,
+      /^oled\s+progress\s+brief\s*(?:—|–|:|-|_)+\s*/i,
+      /^notebooklm(?:\s+(?:packet|synthesis|prompt))?\s*(?:—|–|:|-|_)+\s*/i,
       /^methods[_\s]coding[_\s]protocol\s*(?:—|–|:|-|_)+\s*/i,
     ];
     for (const rx of prefixPatterns) {
@@ -2294,9 +2298,19 @@
       if (cleanExt === "csv" || cleanExt === "tsv" || fileNameLower.includes("coded")) return "excerpts_csv";
       return "project_qdpx";
     }
+    if (category === "notebooklm") {
+      if (fileNameLower.includes("synthesis")) return "synthesis_md";
+      if (fileNameLower.includes("prompt")) return "prompt_md";
+      return "packet_md";
+    }
     if (category === "visual_book") {
       if (cleanExt === "excalidraw.md" || fileNameLower.endsWith(".excalidraw.md")) return "excalidraw";
       if (fileNameLower.includes("seminar deck")) return "seminar_deck";
+      if (fileNameLower.includes("executive one-pager") || fileNameLower.includes("executive_one_pager")) {
+        return `analytics_one_pager_${cleanExt || "svg"}`;
+      }
+      const chartTag = /chart[_\s-]+([a-z0-9_]+)/i.exec(fileNameLower);
+      if (chartTag) return `analytics_${chartTag[1].toLowerCase()}_${cleanExt || "svg"}`;
       if (cleanExt === "svg") return "svg_board";
       if (cleanExt === "pdf") return "pdf_book";
       return cleanExt || "visual";
@@ -2372,9 +2386,11 @@
     }
     // 5. NotebookLM
     else if (
-      /^(?:📚\s*)?notebooklm(?:\s+packet)?/i.test(fileName) ||
-      /^(?:📚\s*)?notebooklm(?:\s+packet)?/i.test(title) ||
-      hasTagPrefix("#notebooklm-packet")
+      /^(?:[📚📓]\s*)?notebooklm(?:\s+(?:packet|synthesis|prompt))?/i.test(fileName) ||
+      /^(?:[📚📓]\s*)?notebooklm(?:\s+(?:packet|synthesis|prompt))?/i.test(title) ||
+      hasTagPrefix("#notebooklm-") ||
+      tagSet.has("#notebooklm") ||
+      (fm && (fm.source_tool === "notebooklm" || fm.tpt_schema === "tpt-notebooklm-synthesis-v1"))
     ) {
       category = "notebooklm";
     }
@@ -2393,8 +2409,8 @@
     // 7. Advisor Brief (.html)
     else if (
       (ext === ".html" || ext === ".htm") &&
-      (/(?:advisor\s+brief|methodology[_\s]handout|handout|triage\s+analytics)/i.test(fileName) ||
-        /(?:advisor\s+brief|methodology[_\s]handout|triage\s+analytics)/i.test(title) ||
+      (/(?:advisor\s+brief|methodology[_\s]handout|handout|triage\s+analytics|oled\s+progress\s+brief|executive\s+one[-_\s]?pager)/i.test(fileName) ||
+        /(?:advisor\s+brief|methodology[_\s]handout|triage\s+analytics|oled\s+progress\s+brief|executive\s+one[-_\s]?pager)/i.test(title) ||
         pathLower.includes("_triage_reports/") ||
         pathLower.includes("share_kits/"))
     ) {
@@ -2408,10 +2424,13 @@
       fileLower.endsWith(".excalidraw.md") ||
       /^(?:🎨\s*)?(?:visual\s+(?:book|board|summary)|seminar\s+deck|vs\s*(?:—|–|-))/i.test(fileName) ||
       /^(?:🎨\s*)?(?:visual\s+(?:book|board|summary)|seminar\s+deck|vs\s*(?:—|–|-))/i.test(title) ||
+      /^(?:📊\s*)?(?:analytics\s+chart|executive\s+one[-_\s]?pager)/i.test(fileName) ||
+      /^(?:📊\s*)?(?:analytics\s+chart|executive\s+one[-_\s]?pager)/i.test(title) ||
       hasTagPrefix("#ai-visual-board") ||
+      hasTagPrefix("#analytics-chart") ||
       tagSet.has("#🎨 visual book") ||
       tags.some((t) => t.includes("visual book")) ||
-      (ext === ".svg" && /triage\s+analytics/i.test(fileName))
+      ((ext === ".svg" || ext === ".pdf") && /(?:triage\s+analytics|analytics\s+chart|executive\s+one[-_\s]?pager)/i.test(fileName))
     ) {
       category = "visual_book";
     }
@@ -2899,6 +2918,9 @@
     let auditCheckedCount = 0;
     let auditHealthyCount = 0;
     const dateBuckets = new Map();
+    const byYearSlot = {};
+    const authorCounts = {};
+    let unattributedAuthorCount = 0;
 
     for (const it of items) {
       // Tier
@@ -2922,12 +2944,26 @@
 
       // Slot counts & passage total
       let itemPassages = 0;
+      const itemBySlot = {};
+      for (const s of normSlots) itemBySlot[String(s.num)] = 0;
+
       if (it.slotCounts && typeof it.slotCounts === "object") {
         for (const [k, v] of Object.entries(it.slotCounts)) {
           const sk = String(k).trim();
           const n = Math.max(0, Math.floor(safeNum(v, 0)));
           if (Object.prototype.hasOwnProperty.call(slotCounts, sk)) {
             slotCounts[sk] += n;
+            itemBySlot[sk] += n;
+            itemPassages += n;
+          }
+        }
+      } else if (it.bySlot && typeof it.bySlot === "object") {
+        for (const [k, v] of Object.entries(it.bySlot)) {
+          const sk = String(k).trim();
+          const n = Math.max(0, Math.floor(safeNum(v, 0)));
+          if (Object.prototype.hasOwnProperty.call(slotCounts, sk)) {
+            slotCounts[sk] += n;
+            itemBySlot[sk] += n;
             itemPassages += n;
           }
         }
@@ -2937,6 +2973,7 @@
           const sk = String(hl.slot || hl.slotNum || "").trim();
           if (Object.prototype.hasOwnProperty.call(slotCounts, sk)) {
             slotCounts[sk]++;
+            itemBySlot[sk]++;
           }
         }
         itemPassages = it.highlights.length;
@@ -2950,6 +2987,33 @@
         }
       }
       totalPassages += itemPassages;
+
+      // Publication year x taxonomy slot bucket
+      const pubYear = extractPublicationYearFromItem(it);
+      if (pubYear) {
+        if (!byYearSlot[pubYear]) {
+          const init = { papers: 0, total: 0 };
+          for (const s of normSlots) init[String(s.num)] = 0;
+          byYearSlot[pubYear] = init;
+        }
+        const yb = byYearSlot[pubYear];
+        yb.papers += 1;
+        let yrCoded = 0;
+        for (const s of normSlots) {
+          const k = String(s.num);
+          yb[k] += itemBySlot[k] || 0;
+          yrCoded += itemBySlot[k] || 0;
+        }
+        yb.total += yrCoded;
+      }
+
+      // Author / Research group attribution
+      const leadVoice = extractLeadAuthorFromItem(it);
+      if (leadVoice) {
+        authorCounts[leadVoice] = (authorCounts[leadVoice] || 0) + 1;
+      } else {
+        unattributedAuthorCount++;
+      }
 
       // Velocity date bucket
       const dISO = extractAssetDateISO(it, [it.title, it.path, it.fileName]);
@@ -3024,35 +3088,38 @@
       };
     });
 
-    // Chronological velocity timeline (collapse into weekly buckets if > 14 distinct days)
+    // Chronological velocity timeline (always compute both daily & weekly buckets)
     const sortedDays = [...dateBuckets.values()].sort((a, b) => a.dateISO.localeCompare(b.dateISO));
-    let velocityTimeline;
-    let velocityGranularity = "day";
-    if (sortedDays.length > 14) {
-      velocityGranularity = "week";
-      const weekMap = new Map();
-      for (const d of sortedDays) {
-        const dt = new Date(`${d.dateISO}T12:00:00Z`);
-        const dayOfWeek = (dt.getUTCDay() + 6) % 7; // Mon=0
-        const mon = new Date(dt.getTime() - dayOfWeek * 86400000);
-        const wkKey = mon.toISOString().slice(0, 10);
-        if (!weekMap.has(wkKey)) weekMap.set(wkKey, { bucket: wkKey, label: wkKey.slice(5), papers: 0, passages: 0 });
-        const wb = weekMap.get(wkKey);
-        wb.papers += d.papers;
-        wb.passages += d.passages;
-      }
-      velocityTimeline = [...weekMap.values()].sort((a, b) => a.bucket.localeCompare(b.bucket));
-    } else {
-      velocityTimeline = sortedDays.map((d) => ({
-        bucket: d.dateISO,
-        label: d.dateISO.slice(5),
-        papers: d.papers,
-        passages: d.passages,
-      }));
+    const velocityDaily = sortedDays.map((d) => ({
+      bucket: d.dateISO,
+      label: d.dateISO.slice(5),
+      papers: d.papers,
+      passages: d.passages,
+    }));
+    const weekMapAll = new Map();
+    for (const d of sortedDays) {
+      const dt = new Date(`${d.dateISO}T12:00:00Z`);
+      const dayOfWeek = (dt.getUTCDay() + 6) % 7; // Mon=0
+      const mon = new Date(dt.getTime() - dayOfWeek * 86400000);
+      const wkKey = mon.toISOString().slice(0, 10);
+      if (!weekMapAll.has(wkKey)) weekMapAll.set(wkKey, { bucket: wkKey, label: wkKey.slice(5), papers: 0, passages: 0 });
+      const wb = weekMapAll.get(wkKey);
+      wb.papers += d.papers;
+      wb.passages += d.passages;
     }
+    const velocityWeekly = [...weekMapAll.values()].sort((a, b) => a.bucket.localeCompare(b.bucket));
+
+    const velocityGranularity = sortedDays.length > 14 ? "week" : "day";
+    const velocityTimeline = velocityGranularity === "week" ? velocityWeekly : velocityDaily;
 
     const peakPapers = velocityTimeline.reduce((m, v) => Math.max(m, v.papers), 0);
     const peakPassages = velocityTimeline.reduce((m, v) => Math.max(m, v.passages), 0);
+
+    const yearDriftSeries = normalizeByYearSlotSeries(byYearSlot, normSlots);
+    const authorConcentration = computeAuthorConcentration(authorCounts, {
+      unattributedCount: unattributedAuthorCount,
+      totalPapers: items.length,
+    });
 
     // Asset inventory stats
     const totalAssets = assetList.length;
@@ -3093,8 +3160,14 @@
       objectiveMatrix,
       velocityGranularity,
       velocityTimeline,
+      velocityDaily,
+      velocityWeekly,
       peakPapers,
       peakPassages,
+      byYearSlot,
+      yearDriftSeries,
+      authorCounts,
+      authorConcentration,
     };
   }
 
@@ -6565,6 +6638,3110 @@
     return codings;
   }
 
+  // ── Pillar 4 (v1.17.0): Modular 8-Chart Pure-Vector SVG / PDF / OLED HTML Analytics Engine ──
+
+  const ANALYTICS_CHARTS = [
+    {
+      id: "coding_balance",
+      num: 1,
+      shortLabel: "1. Balance",
+      title: "9-Color Taxonomy Coding Balance",
+      caption: "Horizontal distribution of verbatim-verified passages across all 9 taxonomy slots with proportional share and target balance guide.",
+    },
+    {
+      id: "prisma_funnel",
+      num: 2,
+      shortLabel: "2. PRISMA Funnel",
+      title: "PRISMA Screening & Reading-Tier Funnel",
+      caption: "Screening disposition from identified corpus records to triaged sources and Tier 1 Full Read, Tier 2 Targeted, and Tier 3 Reference queues.",
+    },
+    {
+      id: "objective_heatmap",
+      num: 3,
+      shortLabel: "3. Objective x Lens",
+      title: "Objective x Lens Saturation Heatmap",
+      caption: "Evidence density across active Research Objectives and operationalized lenses, highlighting saturated cells, growing lenses, and blind spots.",
+    },
+    {
+      id: "velocity_sparkline",
+      num: 4,
+      shortLabel: "4. Velocity",
+      title: "Triage Velocity & Momentum Sparkline",
+      caption: "Chronological momentum of triaged papers and verified passages across daily or weekly research sessions.",
+    },
+    {
+      id: "year_taxonomy_drift",
+      num: 5,
+      shortLabel: "5. Year x Drift",
+      title: "Publication Year x Taxonomy Drift Stacked Ribbon",
+      caption: "Chronological shifts in findings, theories, methods, limitations, and knowledge gaps across publication years in the corpus.",
+    },
+    {
+      id: "author_concentration",
+      num: 6,
+      shortLabel: "6. Author N_eff",
+      title: "Author / Research Group Concentration Donut (N_eff)",
+      caption: "Inverse Herfindahl effective author diversity (N_eff = 1 / sum(p_i^2)) flagging potential echo-chamber dominance when N_eff < 5.",
+    },
+    {
+      id: "irr_confusion",
+      num: 7,
+      shortLabel: "7. IRR kappa Matrix",
+      title: "Inter-Rater Reliability (kappa) Confusion Matrix",
+      caption: "Pairwise and multi-coder slot agreement matrix visualizing exact diagonal consensus and off-diagonal coding confusion.",
+    },
+    {
+      id: "executive_one_pager",
+      num: 8,
+      shortLabel: "8. Executive One-Pager",
+      title: "Executive Research One-Pager Poster (16:9)",
+      caption: "Widescreen 16:9 briefing poster combining 4 KPI tiles, 9-Color Taxonomy Balance, PRISMA split, active Objectives, and top Constellation & Gap discoveries.",
+    },
+  ];
+
+  const ANALYTICS_CHART_ALIASES = {
+    balance: "coding_balance",
+    "1": "coding_balance",
+    prisma: "prisma_funnel",
+    "2": "prisma_funnel",
+    heatmap: "objective_heatmap",
+    "3": "objective_heatmap",
+    velocity: "velocity_sparkline",
+    "4": "velocity_sparkline",
+    drift: "year_taxonomy_drift",
+    year_drift: "year_taxonomy_drift",
+    "5": "year_taxonomy_drift",
+    author: "author_concentration",
+    neff: "author_concentration",
+    "6": "author_concentration",
+    irr: "irr_confusion",
+    irr_matrix: "irr_confusion",
+    "7": "irr_confusion",
+    onepager: "executive_one_pager",
+    one_pager: "executive_one_pager",
+    poster: "executive_one_pager",
+    "8": "executive_one_pager",
+  };
+
+  function normalizeAnalyticsChartId(chartId) {
+    const raw = String(chartId || "coding_balance").trim().toLowerCase();
+    if (ANALYTICS_CHARTS.some((c) => c.id === raw)) return raw;
+    return ANALYTICS_CHART_ALIASES[raw] || "coding_balance";
+  }
+
+  function extractPublicationYearFromItem(item) {
+    if (!item || typeof item !== "object") return "";
+    const fm = item.frontmatter && typeof item.frontmatter === "object" ? item.frontmatter : null;
+    const directCandidates = [
+      item.year,
+      item.pubYear,
+      item.publicationYear,
+      fm && fm.year,
+      fm && fm.publication_year,
+    ];
+    for (const cand of directCandidates) {
+      if (cand == null) continue;
+      const s = String(cand).trim();
+      const m = /\b(1[89]\d{2}|20\d{2})\b/.exec(s);
+      if (m) return m[1];
+    }
+    const ck = String(item.citekey || item.citationKey || (fm && (fm.citekey || fm.citationKey)) || "").trim();
+    if (ck) {
+      const cm = /(1[89]\d{2}|20\d{2})/.exec(ck);
+      if (cm) return cm[1];
+    }
+    const cit = String(item.citation || (fm && fm.citation) || "").trim();
+    if (cit) {
+      const ym = /\b(1[89]\d{2}|20\d{2})\b/.exec(cit);
+      if (ym) return ym[1];
+    }
+    const title = String(item.title || "").trim();
+    if (title && !/^20\d{2}-\d{2}-\d{2}/.test(title)) {
+      const tm = /\(\s*(1[89]\d{2}|20\d{2})[a-z]?\s*\)/.exec(title) || /\b(19\d{2}|20[0-2]\d)\b/.exec(title);
+      if (tm) return tm[1];
+    }
+    return "";
+  }
+
+  function titleCaseName(raw) {
+    const clean = String(raw || "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    if (/[A-Z]/.test(clean.slice(1))) return clean;
+    return clean
+      .split(" ")
+      .map((w) => (w ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : ""))
+      .join(" ");
+  }
+
+  function extractLeadAuthorFromItem(item) {
+    if (!item || typeof item !== "object") return "";
+    const fm = item.frontmatter && typeof item.frontmatter === "object" ? item.frontmatter : null;
+    const directGroup = item.authorGroup || item.researchGroup || item.firstAuthor || (fm && (fm.author_group || fm.first_author));
+    if (directGroup && String(directGroup).trim()) {
+      return clipSvgLabel(String(directGroup).trim(), 36);
+    }
+    const creators = item.creators || item.authors || (fm && (fm.authors || fm.author || fm.creators));
+    if (Array.isArray(creators) && creators.length > 0) {
+      const first = creators[0];
+      if (first && typeof first === "object") {
+        const name = String(first.lastName || first.family || first.name || "").trim();
+        if (name) return clipSvgLabel(name, 36);
+      } else if (typeof first === "string" && first.trim()) {
+        const rawFirst = first.trim();
+        const surname = rawFirst.includes(",") ? rawFirst.split(",")[0].trim() : rawFirst.split(/\s+/).slice(-1)[0].trim();
+        if (surname) return clipSvgLabel(surname, 36);
+      }
+    } else if (typeof creators === "string" && creators.trim()) {
+      const firstPart = creators.split(/;|(?:\s+and\s+)|&/i)[0].trim();
+      if (firstPart) {
+        const surname = firstPart.includes(",") ? firstPart.split(",")[0].trim() : firstPart;
+        if (surname) return clipSvgLabel(surname, 36);
+      }
+    }
+    if (typeof item.author === "string" && item.author.trim()) {
+      const a = item.author.split(/;|(?:\s+and\s+)|&/i)[0].trim();
+      if (a) return clipSvgLabel(a.includes(",") ? a.split(",")[0].trim() : a, 36);
+    }
+    const ck = String(item.citekey || item.citationKey || (fm && (fm.citekey || fm.citationKey)) || "")
+      .replace(/^@/, "")
+      .trim();
+    if (ck) {
+      const m = /^([A-Za-z][A-Za-z'-]{1,28}?)(?:_|1[89]\d{2}|20\d{2})/.exec(ck);
+      if (m && !/^(?:source|item|note|paper|doc|batch|triage|report|pack)$/i.test(m[1])) {
+        return titleCaseName(m[1]);
+      }
+    }
+    const cit = String(item.citation || "").trim();
+    if (cit) {
+      const cm = /^([A-Z][A-Za-z'-]{1,28})(?:,|\s+et\s+al\.|\s+&|\s+\()/.exec(cit);
+      if (cm) return cm[1];
+    }
+    return "";
+  }
+
+  function normalizeByYearSlotSeries(byYearSlot, slots = null) {
+    const normSlots = normalizePaletteSlots(slots || DEFAULT_SLOTS);
+    const src = byYearSlot && typeof byYearSlot === "object" ? byYearSlot : {};
+    const years = Object.keys(src)
+      .filter((y) => /^\d{4}$/.test(String(y).trim()))
+      .sort((a, b) => Number(a) - Number(b));
+    return years.map((yr) => {
+      const row = src[yr] && typeof src[yr] === "object" ? src[yr] : {};
+      const slotMap = {};
+      let sum = 0;
+      for (const s of normSlots) {
+        const k = String(s.num);
+        const v = Math.max(0, Math.floor(safeNum(row[k] !== undefined ? row[k] : row.bySlot && row.bySlot[k], 0)));
+        slotMap[k] = v;
+        sum += v;
+      }
+      const papers = Math.max(0, Math.floor(safeNum(row.papers, sum > 0 ? 1 : 0)));
+      const total = Math.max(sum, Math.floor(safeNum(row.total, sum)));
+      return {
+        year: String(yr),
+        papers,
+        total,
+        codedTotal: sum,
+        bySlot: slotMap,
+      };
+    });
+  }
+
+  function computeAuthorConcentration(authorInput, { unattributedCount = 0, totalPapers = 0 } = {}) {
+    const countsMap = new Map();
+    if (Array.isArray(authorInput)) {
+      for (const entry of authorInput) {
+        if (!entry) continue;
+        if (typeof entry === "string") {
+          const k = entry.trim();
+          if (k) countsMap.set(k, (countsMap.get(k) || 0) + 1);
+        } else if (typeof entry === "object") {
+          const k = String(entry.name || entry.author || "").trim();
+          const c = Math.max(0, safeNum(entry.count !== undefined ? entry.count : 1, 0));
+          if (k && c > 0) countsMap.set(k, (countsMap.get(k) || 0) + c);
+        }
+      }
+    } else if (authorInput && typeof authorInput === "object") {
+      if (typeof authorInput.nEff === "number" && Array.isArray(authorInput.topAuthors)) {
+        return authorInput;
+      }
+      for (const [k, v] of Object.entries(authorInput)) {
+        const cleanK = String(k || "").trim();
+        const c = Math.max(0, safeNum(v, 0));
+        if (cleanK && c > 0) countsMap.set(cleanK, (countsMap.get(cleanK) || 0) + c);
+      }
+    }
+
+    const entries = [...countsMap.entries()]
+      .map(([name, count]) => ({ name, count }))
+      .filter((e) => e.count > 0)
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+
+    const totalAttributed = entries.reduce((acc, e) => acc + e.count, 0);
+    if (totalAttributed <= 0) {
+      return {
+        totalAttributed: 0,
+        unattributedCount: Math.max(0, safeNum(unattributedCount, totalPapers)),
+        uniqueAuthors: 0,
+        hhi: 0,
+        nEff: 0,
+        echoChamberRisk: false,
+        status: "empty",
+        topAuthors: [],
+        tailCount: 0,
+        tailAuthorsCount: 0,
+        tailSharePct: 0,
+      };
+    }
+
+    let hhi = 0;
+    for (const e of entries) {
+      const p = e.count / totalAttributed;
+      hhi += p * p;
+    }
+    const rawNeff = hhi > 0 ? 1 / hhi : 0;
+    const nEff = Math.round(rawNeff * 100) / 100;
+    const echoChamberRisk = nEff < 5;
+    const status = echoChamberRisk ? "echo_chamber" : nEff < 10 ? "moderate" : "diverse";
+
+    const topSlice = entries.slice(0, 5).map((e) => ({
+      name: e.name,
+      count: e.count,
+      share: e.count / totalAttributed,
+      sharePct: Math.round((e.count / totalAttributed) * 1000) / 10,
+    }));
+    const tailEntries = entries.slice(5);
+    const tailCount = tailEntries.reduce((acc, e) => acc + e.count, 0);
+    const tailSharePct = tailCount > 0 ? Math.round((tailCount / totalAttributed) * 1000) / 10 : 0;
+
+    return {
+      totalAttributed,
+      unattributedCount: Math.max(0, safeNum(unattributedCount, 0)),
+      uniqueAuthors: entries.length,
+      hhi: Math.round(hhi * 10000) / 10000,
+      nEff,
+      echoChamberRisk,
+      status,
+      topAuthors: topSlice,
+      tailCount,
+      tailAuthorsCount: tailEntries.length,
+      tailSharePct,
+    };
+  }
+
+  function getAnalyticsThemePalette(theme = "dark") {
+    const isLight = String(theme || "dark").toLowerCase() === "light";
+    return isLight
+      ? {
+          isLight: true,
+          bg: "#F8FAFC",
+          panel: "#FFFFFF",
+          card: "#F1F5F9",
+          inset: "#F8FAFC",
+          border: "#CBD5E1",
+          heading: "#0F172A",
+          text: "#334155",
+          muted: "#64748B",
+          track: "#E2E8F0",
+          accent: "#0284C7",
+          violet: "#7C3AED",
+          ok: "#059669",
+          okBg: "#ECFDF5",
+          warn: "#D97706",
+          warnBg: "#FFFBEB",
+          rose: "#E11D48",
+          roseBg: "#FFF1F2",
+          tier1: "#EA580C",
+          tier1Bg: "#FFF7ED",
+          tier2: "#0284C7",
+          tier2Bg: "#F0F9FF",
+          tier3: "#475569",
+          tier3Bg: "#F1F5F9",
+          dotRing: "#FFFFFF",
+          whiteOuterRing: "#475569",
+        }
+      : {
+          isLight: false,
+          bg: "#05070A",
+          panel: "#0B0E14",
+          card: "#101520",
+          inset: "#080C13",
+          border: "#1E2738",
+          heading: "#EEF2F7",
+          text: "#C5CDD8",
+          muted: "#8B96A9",
+          track: "#172030",
+          accent: "#38BDF8",
+          violet: "#A78BFA",
+          ok: "#34D399",
+          okBg: "#0B241E",
+          warn: "#FBBF24",
+          warnBg: "#261E0E",
+          rose: "#FB7185",
+          roseBg: "#291219",
+          tier1: "#F97316",
+          tier1Bg: "#27170E",
+          tier2: "#38BDF8",
+          tier2Bg: "#0D2235",
+          tier3: "#94A3B8",
+          tier3Bg: "#141B26",
+          dotRing: "#FFFFFF",
+          whiteOuterRing: "#64748B",
+        };
+  }
+
+  function renderSvgTrueColorDot(cx, cy, r, hex, pal) {
+    const clean = validHex(hex, "#888888");
+    const outer = isNearWhiteHex(clean)
+      ? `<circle cx="${cx}" cy="${cy}" r="${(r + 1.4).toFixed(1)}" fill="none" stroke="${pal.whiteOuterRing}" stroke-width="1"/>`
+      : "";
+    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="${clean}" stroke="${pal.dotRing}" stroke-width="1.4"/>${outer}`;
+  }
+
+  function renderSvgRibbonMedallion(xRight, yTop, slots, pal) {
+    const list = Array.isArray(slots) && slots.length ? slots.slice(0, 9) : DEFAULT_SLOTS;
+    const ribW = list.length * 16 + 18;
+    const rx = xRight - ribW;
+    const parts = [
+      `<rect x="${rx}" y="${yTop}" width="${ribW}" height="26" rx="13" fill="${pal.card}" stroke="${pal.border}" stroke-width="1"/>`,
+    ];
+    list.forEach((s, idx) => {
+      parts.push(renderSvgTrueColorDot(rx + 17 + idx * 16, yTop + 13, 4.8, s.hex, pal));
+    });
+    return parts.join("");
+  }
+
+  /**
+   * Builds an exact cubic-Bezier annular sector SVG path (`M ... C ... L ... C ... Z`).
+   * Splits sweeps > 90 deg into <= 90 deg segments so 100% single-voice donuts never degenerate
+   * and convert 1:1 into native PDF 1.4 cubic Bezier curves.
+   */
+  function buildDonutSliceSvgPath(cx, cy, rOuter, rInner, startAngle, endAngle) {
+    const sweep = Math.max(0, Math.min(Math.PI * 2, endAngle - startAngle));
+    if (sweep <= 0.0001) return "";
+    const segCount = Math.max(1, Math.ceil(sweep / (Math.PI / 2)));
+    const dTheta = sweep / segCount;
+    const k = (4 / 3) * Math.tan(dTheta / 4);
+    const fmt = (n) => (Math.round(n * 100) / 100).toString();
+
+    const cmds = [];
+    for (let i = 0; i < segCount; i++) {
+      const a0 = startAngle + i * dTheta;
+      const a1 = a0 + dTheta;
+      const cos0 = Math.cos(a0);
+      const sin0 = Math.sin(a0);
+      const cos1 = Math.cos(a1);
+      const sin1 = Math.sin(a1);
+      const x0 = cx + rOuter * cos0;
+      const y0 = cy + rOuter * sin0;
+      const x1 = cx + rOuter * cos1;
+      const y1 = cy + rOuter * sin1;
+      const c1x = x0 - k * rOuter * sin0;
+      const c1y = y0 + k * rOuter * cos0;
+      const c2x = x1 + k * rOuter * sin1;
+      const c2y = y1 - k * rOuter * cos1;
+      if (i === 0) cmds.push(`M ${fmt(x0)} ${fmt(y0)}`);
+      cmds.push(`C ${fmt(c1x)} ${fmt(c1y)} ${fmt(c2x)} ${fmt(c2y)} ${fmt(x1)} ${fmt(y1)}`);
+    }
+
+    for (let i = segCount - 1; i >= 0; i--) {
+      const a1 = startAngle + (i + 1) * dTheta;
+      const a0 = startAngle + i * dTheta;
+      const cos1 = Math.cos(a1);
+      const sin1 = Math.sin(a1);
+      const cos0 = Math.cos(a0);
+      const sin0 = Math.sin(a0);
+      const x1 = cx + rInner * cos1;
+      const y1 = cy + rInner * sin1;
+      const x0 = cx + rInner * cos0;
+      const y0 = cy + rInner * sin0;
+      const c1x = x1 + k * rInner * sin1;
+      const c1y = y1 - k * rInner * cos1;
+      const c2x = x0 - k * rInner * sin0;
+      const c2y = y0 + k * rInner * cos0;
+      if (i === segCount - 1) cmds.push(`L ${fmt(x1)} ${fmt(y1)}`);
+      cmds.push(`C ${fmt(c1x)} ${fmt(c1y)} ${fmt(c2x)} ${fmt(c2y)} ${fmt(x0)} ${fmt(y0)}`);
+    }
+    cmds.push("Z");
+    return cmds.join(" ");
+  }
+
+  function renderAnalyticsChartSVG(
+    chartId,
+    stats = null,
+    {
+      taxonomy = null,
+      theme = "dark",
+      title = "",
+      scopeName = "",
+      dateISO = "",
+      bucket = "auto",
+      identifiedCount = null,
+      irrResult = null,
+      constellation = null,
+      studyVersion = "",
+    } = {}
+  ) {
+    const id = normalizeAnalyticsChartId(chartId);
+    const meta = ANALYTICS_CHARTS.find((c) => c.id === id) || ANALYTICS_CHARTS[0];
+    const st = stats && typeof stats === "object" ? stats : computeCorpusTriageStats({ taxonomy });
+    const pal = getAnalyticsThemePalette(theme);
+    const dateStr = dateISO || nowIsoString().slice(0, 10);
+    const scopeLabel = clipSvgLabel(scopeName || "Workspace Corpus", 44);
+    const font = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
+    const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+    const normSlots = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy || DEFAULT_SLOTS);
+    const slots =
+      Array.isArray(st.slotDistribution) && st.slotDistribution.length
+        ? st.slotDistribution
+        : normSlots.map((s) => ({
+            num: String(s.num),
+            name: s.name,
+            hex: s.hex,
+            label: s.label,
+            enabled: s.enabled !== false,
+            count: safeNum(st.slotCounts && st.slotCounts[s.num], 0),
+            sharePct: 0,
+            isBlindSpot: false,
+          }));
+
+    const chartTitle = title || meta.title;
+    const baseFileName = sanitizeFileName(
+      `Analytics Chart ${meta.num} ${id} — ${scopeLabel} (${dateStr})`,
+      `Analytics_Chart_${id}`
+    );
+
+    // ── Chart 7: IRR Confusion Matrix (delegates cleanly to P13 renderer or helpful empty-state) ──
+    if (id === "irr_confusion") {
+      const effIrr = irrResult || st.irrResult || null;
+      if (effIrr && typeof effIrr === "object" && safeNum(effIrr.N_coders, 0) >= 2 && safeNum(effIrr.N_units, 0) > 0) {
+        const delegated = renderIrrConfusionMatrixSVG(effIrr, {
+          taxonomy: { slots: normSlots },
+          theme,
+          title: chartTitle,
+          dateISO: dateStr,
+        });
+        return {
+          chartId: id,
+          title: chartTitle,
+          caption: meta.caption,
+          svg: delegated.svg,
+          width: delegated.width,
+          height: delegated.height,
+          fileName: `${baseFileName}.svg`,
+        };
+      }
+      const W = 900;
+      const H = 360;
+      const parts = [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeXmlAttr(chartTitle)}">`,
+        `  <title>${escapeHtml(chartTitle)}</title>`,
+        `  <rect x="0" y="0" width="${W}" height="${H}" rx="14" fill="${pal.bg}"/>`,
+        `  <text x="34" y="42" font-family="${font}" font-size="20" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(chartTitle, 56))}</text>`,
+        `  <text x="34" y="64" font-family="${font}" font-size="12.5" fill="${pal.muted}">${escapeHtml(`${scopeLabel} · ${dateStr} · Cohen's & Fleiss' kappa Multi-Coder Diagnostics`)}</text>`,
+        `  ${renderSvgRibbonMedallion(W - 34, 26, slots, pal)}`,
+        `  <rect x="34" y="88" width="${W - 68}" height="224" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1.2" stroke-dasharray="5 4"/>`,
+        `  <text x="${W / 2}" y="146" text-anchor="middle" font-family="${font}" font-size="16" font-weight="700" fill="${pal.heading}">No Multi-Coder Ratings Loaded Yet (N_coders &lt; 2)</text>`,
+        `  <text x="${W / 2}" y="176" text-anchor="middle" font-family="${font}" font-size="13" fill="${pal.text}">To populate the 9x9 Inter-Rater Reliability (kappa) confusion matrix:</text>`,
+        `  <text x="${W / 2}" y="206" text-anchor="middle" font-family="${font}" font-size="12.5" fill="${pal.muted}">1. Set each teammate's Coder ID (#coder-xx) in Settings or Shared Zotero Group Library.</text>`,
+        `  <text x="${W / 2}" y="230" text-anchor="middle" font-family="${font}" font-size="12.5" fill="${pal.muted}">2. Open Tab 5 (Cockpit · Team &amp; IRR) and click Scan for Multi-Coder IRR or Import Coder Bundles (.json / .qdpx).</text>`,
+        `  <text x="${W / 2}" y="254" text-anchor="middle" font-family="${font}" font-size="12.5" fill="${pal.muted}">3. Return here to export your publication-ready 9x9 Confusion Matrix (.svg / .pdf) and APA 7 reliability report.</text>`,
+        `  <text x="34" y="${H - 18}" font-family="${font}" font-size="11" fill="${pal.muted}">Researcher Suite Command Center · Pure-Vector IRR Diagnostics</text>`,
+        `  <text x="${W - 34}" y="${H - 18}" text-anchor="end" font-family="${mono}" font-size="11" fill="${pal.muted}">${pal.isLight ? "Light Print" : "OLED Dark #05070A"}</text>`,
+        `</svg>`,
+      ];
+      return {
+        chartId: id,
+        title: chartTitle,
+        caption: meta.caption,
+        svg: parts.join("\n"),
+        width: W,
+        height: H,
+        fileName: `${baseFileName}.svg`,
+      };
+    }
+
+    // ── Chart 1: 9-Color Taxonomy Coding Balance ─────────────────────────────
+    if (id === "coding_balance") {
+      const W = 900;
+      const H = 416;
+      const totalCoded = Math.max(
+        safeNum(st.totalSlotCoded, 0),
+        slots.reduce((a, s) => a + safeNum(s.count, 0), 0)
+      );
+      const activeSlotCount = Math.max(1, slots.filter((s) => s.enabled !== false).length);
+      const targetSharePct = Math.round((100 / activeSlotCount) * 10) / 10;
+      const targetCount = totalCoded > 0 ? totalCoded / activeSlotCount : 1;
+      const maxCount = Math.max(1, targetCount * 1.35, ...slots.map((s) => safeNum(s.count, 0)));
+      const barX = 278;
+      const barW = 436;
+      const guideX = Math.round(barX + Math.min(1, targetCount / maxCount) * barW);
+
+      const out = [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeXmlAttr(chartTitle)}">`,
+        `  <title>${escapeHtml(chartTitle)}</title>`,
+        `  <rect x="0" y="0" width="${W}" height="${H}" rx="14" fill="${pal.bg}"/>`,
+        `  <text x="34" y="42" font-family="${font}" font-size="20" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(chartTitle, 54))}</text>`,
+        `  <text x="34" y="64" font-family="${font}" font-size="12.5" fill="${pal.muted}">${escapeHtml(`${scopeLabel} · ${totalCoded} Verified Coded Passages · ${dateStr}`)}</text>`,
+        `  ${renderSvgRibbonMedallion(W - 34, 26, slots, pal)}`,
+        `  <rect x="34" y="82" width="${W - 68}" height="296" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+        `  <line x1="${guideX}" y1="108" x2="${guideX}" y2="362" stroke="${pal.accent}" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.8"/>`,
+        `  <text x="${Math.min(W - 150, Math.max(barX + 6, guideX + 6))}" y="102" font-family="${font}" font-size="10.5" font-weight="700" fill="${pal.accent}">${escapeHtml(`Target Guide (${targetSharePct}%)`)}</text>`,
+      ];
+
+      slots.slice(0, 9).forEach((s, idx) => {
+        const rowY = 124 + idx * 27;
+        const cnt = safeNum(s.count, 0);
+        const pct = totalCoded > 0 ? Math.round((cnt / totalCoded) * 100) : safeNum(s.sharePct, 0);
+        const fillW = cnt > 0 ? Math.max(8, Math.round((cnt / maxCount) * barW)) : 0;
+        const hex = validHex(s.hex, "#888888");
+        const barStroke = isNearWhiteHex(hex) ? ` stroke="${pal.whiteOuterRing}" stroke-width="1"` : "";
+        const labelStr = clipSvgLabel(`${s.num}. ${s.name}`, 25);
+        const statTxt = s.isBlindSpot && cnt === 0 ? "0 (0% · gap)" : `${cnt} (${pct}%)`;
+        const statCol = s.isBlindSpot ? pal.warn : pal.text;
+
+        out.push(
+          `  ${renderSvgTrueColorDot(54, rowY - 4, 5.5, hex, pal)}`,
+          `  <text x="68" y="${rowY}" font-family="${font}" font-size="12.5" font-weight="600" fill="${pal.heading}">${escapeHtml(labelStr)}</text>`,
+          `  <rect x="${barX}" y="${rowY - 11}" width="${barW}" height="13" rx="6.5" fill="${pal.track}"/>`
+        );
+        if (fillW > 0) {
+          out.push(`  <rect x="${barX}" y="${rowY - 11}" width="${fillW}" height="13" rx="6.5" fill="${hex}"${barStroke}/>`);
+        }
+        out.push(
+          `  <text x="${W - 52}" y="${rowY}" text-anchor="end" font-family="${mono}" font-size="11.5" font-weight="600" fill="${statCol}">${escapeHtml(statTxt)}</text>`
+        );
+      });
+
+      out.push(
+        `  <text x="34" y="${H - 16}" font-family="${font}" font-size="11" fill="${pal.muted}">Researcher Suite Command Center · 9-Color Semantic Taxonomy Telemetry</text>`,
+        `  <text x="${W - 34}" y="${H - 16}" text-anchor="end" font-family="${mono}" font-size="11" fill="${pal.muted}">${pal.isLight ? "Light Print" : "OLED Dark #05070A"}</text>`,
+        `</svg>`
+      );
+      return {
+        chartId: id,
+        title: chartTitle,
+        caption: meta.caption,
+        svg: out.join("\n"),
+        width: W,
+        height: H,
+        fileName: `${baseFileName}.svg`,
+      };
+    }
+
+    // ── Chart 2: PRISMA Screening & Reading-Tier Funnel ──────────────────────
+    if (id === "prisma_funnel") {
+      const W = 900;
+      const H = 416;
+      const triaged = Math.max(0, safeNum(st.totalPapers, 0));
+      const t1 = Math.max(0, safeNum(st.tier1Count, 0));
+      const t2 = Math.max(0, safeNum(st.tier2Count, 0));
+      const t3 = Math.max(0, safeNum(st.tier3Count, 0));
+      const uncls = Math.max(0, safeNum(st.unclassifiedTierCount, 0));
+      const tieredTotal = t1 + t2 + t3;
+      const identified = Math.max(
+        triaged,
+        identifiedCount != null ? safeNum(identifiedCount, triaged) : safeNum(st.identifiedPapers, triaged)
+      );
+      const pct = (n, d) => (d > 0 ? `${Math.round((n / d) * 100)}%` : "0%");
+
+      const out = [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeXmlAttr(chartTitle)}">`,
+        `  <title>${escapeHtml(chartTitle)}</title>`,
+        `  <rect x="0" y="0" width="${W}" height="${H}" rx="14" fill="${pal.bg}"/>`,
+        `  <text x="34" y="42" font-family="${font}" font-size="20" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(chartTitle, 54))}</text>`,
+        `  <text x="34" y="64" font-family="${font}" font-size="12.5" fill="${pal.muted}">${escapeHtml(`${scopeLabel} · Identified ${identified} -> Triaged ${triaged} · ${dateStr}`)}</text>`,
+        `  ${renderSvgRibbonMedallion(W - 34, 26, slots, pal)}`,
+        // Stage 1 trapezoid
+        `  <polygon points="120,86 780,86 730,140 170,140" fill="${pal.accent}" fill-opacity="0.18" stroke="${pal.accent}" stroke-width="1.6"/>`,
+        `  <text x="${W / 2}" y="110" text-anchor="middle" font-family="${font}" font-size="13.5" font-weight="700" fill="${pal.heading}">${escapeHtml(`1. Identified Corpus Records: ${identified} Paper${identified === 1 ? "" : "s"}`)}</text>`,
+        `  <text x="${W / 2}" y="129" text-anchor="middle" font-family="${font}" font-size="11.5" fill="${pal.muted}">Candidate literature records indexed in study scope</text>`,
+        // Stage 2 trapezoid
+        `  <polygon points="175,152 725,152 675,206 225,206" fill="${pal.violet}" fill-opacity="0.20" stroke="${pal.violet}" stroke-width="1.6"/>`,
+        `  <text x="${W / 2}" y="176" text-anchor="middle" font-family="${font}" font-size="13.5" font-weight="700" fill="${pal.heading}">${escapeHtml(`2. Verbatim-Triaged & Audited: ${triaged} Paper${triaged === 1 ? "" : "s"} (${pct(triaged, identified)})`)}</text>`,
+        `  <text x="${W / 2}" y="195" text-anchor="middle" font-family="${font}" font-size="11.5" fill="${pal.muted}">${escapeHtml(`${safeNum(st.totalPassages, 0)} verified passages · ${safeNum(st.auditHealthyPct, 100)}% self-audit health`)}</text>`,
+        // Connector lines to 3 tier cards
+        `  <line x1="${W / 2}" y1="206" x2="${W / 2}" y2="226" stroke="${pal.border}" stroke-width="1.6"/>`,
+        `  <line x1="172" y1="226" x2="728" y2="226" stroke="${pal.border}" stroke-width="1.6"/>`,
+        `  <line x1="172" y1="226" x2="172" y2="244" stroke="${pal.border}" stroke-width="1.6"/>`,
+        `  <line x1="450" y1="226" x2="450" y2="244" stroke="${pal.border}" stroke-width="1.6"/>`,
+        `  <line x1="728" y1="226" x2="728" y2="244" stroke="${pal.border}" stroke-width="1.6"/>`,
+      ];
+
+      const tierCards = [
+        { x: 44, label: "Tier 1 · Full Read", tag: "#triage-tier-1", count: t1, share: pct(t1, tieredTotal || triaged), col: pal.tier1, bg: pal.tier1Bg },
+        { x: 322, label: "Tier 2 · Targeted", tag: "#triage-tier-2", count: t2, share: pct(t2, tieredTotal || triaged), col: pal.tier2, bg: pal.tier2Bg },
+        { x: 600, label: "Tier 3 · Reference", tag: "#triage-tier-3", count: t3, share: pct(t3, tieredTotal || triaged), col: pal.tier3, bg: pal.tier3Bg },
+      ];
+      for (const tc of tierCards) {
+        out.push(
+          `  <rect x="${tc.x}" y="244" width="256" height="122" rx="11" fill="${tc.bg}" stroke="${tc.col}" stroke-width="1.6"/>`,
+          `  ${renderSvgTrueColorDot(tc.x + 22, 268, 5.5, tc.col, pal)}`,
+          `  <text x="${tc.x + 36}" y="273" font-family="${font}" font-size="13.5" font-weight="700" fill="${pal.heading}">${escapeHtml(tc.label)}</text>`,
+          `  <text x="${tc.x + 22}" y="316" font-family="${mono}" font-size="28" font-weight="700" fill="${tc.col}">${tc.count}</text>`,
+          `  <text x="${tc.x + 236}" y="314" text-anchor="end" font-family="${mono}" font-size="13" font-weight="700" fill="${pal.text}">${escapeHtml(`${tc.share} share`)}</text>`,
+          `  <text x="${tc.x + 22}" y="348" font-family="${mono}" font-size="11" fill="${pal.muted}">${escapeHtml(tc.tag)}</text>`
+        );
+      }
+
+      const footLeft =
+        uncls > 0
+          ? `Researcher Suite Command Center · PRISMA Funnel (${uncls} paper${uncls === 1 ? "" : "s"} pending tier tag)`
+          : "Researcher Suite Command Center · PRISMA Reading-Tier Disposition";
+      out.push(
+        `  <text x="34" y="${H - 16}" font-family="${font}" font-size="11" fill="${pal.muted}">${escapeHtml(footLeft)}</text>`,
+        `  <text x="${W - 34}" y="${H - 16}" text-anchor="end" font-family="${mono}" font-size="11" fill="${pal.muted}">${pal.isLight ? "Light Print" : "OLED Dark #05070A"}</text>`,
+        `</svg>`
+      );
+      return {
+        chartId: id,
+        title: chartTitle,
+        caption: meta.caption,
+        svg: out.join("\n"),
+        width: W,
+        height: H,
+        fileName: `${baseFileName}.svg`,
+      };
+    }
+
+    // ── Chart 3: Objective x Lens Saturation Heatmap ─────────────────────────
+    if (id === "objective_heatmap") {
+      const objRows = Array.isArray(st.objectiveMatrix) ? st.objectiveMatrix.slice(0, 8) : [];
+      const W = 940;
+      const bodyRowsH = objRows.length > 0 ? objRows.length * 60 + 28 : 190;
+      const H = 128 + bodyRowsH;
+
+      const out = [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeXmlAttr(chartTitle)}">`,
+        `  <title>${escapeHtml(chartTitle)}</title>`,
+        `  <rect x="0" y="0" width="${W}" height="${H}" rx="14" fill="${pal.bg}"/>`,
+        `  <text x="34" y="42" font-family="${font}" font-size="20" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(chartTitle, 52))}</text>`,
+        `  <text x="34" y="64" font-family="${font}" font-size="12.5" fill="${pal.muted}">${escapeHtml(`${scopeLabel} · ${objRows.length} Active Objective${objRows.length === 1 ? "" : "s"} · ${dateStr}`)}</text>`,
+        // Legend pills top right
+        `  ${renderSvgTrueColorDot(W - 332, 46, 5, pal.ok, pal)}`,
+        `  <text x="${W - 320}" y="50" font-family="${font}" font-size="11.5" fill="${pal.text}">Saturated (3+)</text>`,
+        `  ${renderSvgTrueColorDot(W - 216, 46, 5, pal.warn, pal)}`,
+        `  <text x="${W - 204}" y="50" font-family="${font}" font-size="11.5" fill="${pal.text}">Growing (1-2)</text>`,
+        `  ${renderSvgTrueColorDot(W - 106, 46, 5, pal.rose, pal)}`,
+        `  <text x="${W - 94}" y="50" font-family="${font}" font-size="11.5" fill="${pal.text}">Blind Spot</text>`,
+        `  <rect x="34" y="84" width="${W - 68}" height="${bodyRowsH}" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+      ];
+
+      if (objRows.length === 0) {
+        out.push(
+          `  <text x="${W / 2}" y="172" text-anchor="middle" font-family="${font}" font-size="14.5" font-weight="700" fill="${pal.heading}">No Active Research Objectives Configured Yet</text>`,
+          `  <text x="${W / 2}" y="198" text-anchor="middle" font-family="${font}" font-size="12.5" fill="${pal.muted}">Author or install Research Objectives in Tab 1 to inspect per-lens saturation and blind spots.</text>`
+        );
+      } else {
+        const leftColW = 248;
+        const cellStartX = 34 + leftColW + 16;
+        const cellTotalW = W - 68 - leftColW - 34;
+
+        objRows.forEach((obj, rIdx) => {
+          const ry = 104 + rIdx * 60;
+          const objHex = validHex(obj.color, DEFAULT_OBJECTIVE_COLOR);
+          const stCol =
+            obj.status === "saturated"
+              ? pal.ok
+              : obj.status === "growing"
+              ? pal.warn
+              : obj.status === "gap"
+              ? pal.rose
+              : pal.muted;
+
+          out.push(
+            `  ${renderSvgTrueColorDot(54, ry + 16, 5.5, objHex, pal)}`,
+            `  <text x="68" y="${ry + 20}" font-family="${font}" font-size="12.5" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(obj.objectiveName, 26))}</text>`,
+            `  <text x="68" y="${ry + 38}" font-family="${mono}" font-size="11" fill="${stCol}">${escapeHtml(`${obj.saturationPct}% · ${obj.paperCount}p · ${obj.passageCount}q`)}</text>`
+          );
+
+          const cells = Array.isArray(obj.cells) ? obj.cells.slice(0, 6) : [];
+          if (!cells.length) {
+            out.push(
+              `  <rect x="${cellStartX}" y="${ry + 2}" width="${cellTotalW}" height="46" rx="8" fill="${pal.card}" stroke="${pal.border}" stroke-dasharray="4 3"/>`,
+              `  <text x="${cellStartX + 14}" y="${ry + 29}" font-family="${font}" font-size="11.5" fill="${pal.muted}">${escapeHtml(`No operationalized lenses defined (${obj.paperCount} matched papers)`)}</text>`
+            );
+          } else {
+            const gap = 8;
+            const cw = Math.floor((cellTotalW - gap * (cells.length - 1)) / cells.length);
+            const maxLensChars = Math.max(8, Math.floor((cw - 16) / 6.8));
+            cells.forEach((cell, cIdx) => {
+              const cx = cellStartX + cIdx * (cw + gap);
+              const isSat = cell.level === "saturated";
+              const isGrow = cell.level === "growing";
+              const bgCol = isSat ? pal.okBg : isGrow ? pal.warnBg : pal.roseBg;
+              const bdCol = isSat ? pal.ok : isGrow ? pal.warn : pal.rose;
+              const statusWord = isSat ? "Saturated" : isGrow ? "Growing" : "Blind Spot";
+              const dash = !isSat && !isGrow ? ` stroke-dasharray="3 2"` : "";
+
+              out.push(
+                `  <rect x="${cx}" y="${ry + 2}" width="${cw}" height="46" rx="8" fill="${bgCol}" stroke="${bdCol}" stroke-width="1.2"${dash}/>`,
+                `  <text x="${cx + 10}" y="${ry + 20}" font-family="${font}" font-size="11.5" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(cell.lensName, maxLensChars))}</text>`,
+                `  <text x="${cx + 10}" y="${ry + 38}" font-family="${font}" font-size="10.5" fill="${bdCol}">${escapeHtml(statusWord)}</text>`,
+                `  <text x="${cx + cw - 10}" y="${ry + 38}" text-anchor="end" font-family="${mono}" font-size="11.5" font-weight="700" fill="${bdCol}">${cell.count}q</text>`
+              );
+            });
+          }
+        });
+      }
+
+      out.push(
+        `  <text x="34" y="${H - 16}" font-family="${font}" font-size="11" fill="${pal.muted}">Researcher Suite Command Center · Objective x Lens Saturation Matrix</text>`,
+        `  <text x="${W - 34}" y="${H - 16}" text-anchor="end" font-family="${mono}" font-size="11" fill="${pal.muted}">${pal.isLight ? "Light Print" : "OLED Dark #05070A"}</text>`,
+        `</svg>`
+      );
+      return {
+        chartId: id,
+        title: chartTitle,
+        caption: meta.caption,
+        svg: out.join("\n"),
+        width: W,
+        height: H,
+        fileName: `${baseFileName}.svg`,
+      };
+    }
+
+    // ── Chart 4: Triage Velocity & Momentum Sparkline (Daily / Weekly) ───────
+    if (id === "velocity_sparkline") {
+      const W = 900;
+      const H = 396;
+      const reqBucket = String(bucket || "auto").toLowerCase();
+      let useWeekly = st.velocityGranularity === "week";
+      if (reqBucket === "weekly" || reqBucket === "week") useWeekly = true;
+      else if (reqBucket === "daily" || reqBucket === "day") useWeekly = false;
+
+      let series = useWeekly && Array.isArray(st.velocityWeekly) && st.velocityWeekly.length
+        ? st.velocityWeekly
+        : !useWeekly && Array.isArray(st.velocityDaily) && st.velocityDaily.length
+        ? st.velocityDaily
+        : Array.isArray(st.velocityTimeline)
+        ? st.velocityTimeline
+        : [];
+
+      if (useWeekly && (!Array.isArray(st.velocityWeekly) || !st.velocityWeekly.length) && series.length > 0) {
+        const wkMap = new Map();
+        for (const d of series) {
+          const rawB = String(d.bucket || d.dateISO || "");
+          if (/^\d{4}-\d{2}-\d{2}$/.test(rawB)) {
+            const dt = new Date(`${rawB}T12:00:00Z`);
+            const dow = (dt.getUTCDay() + 6) % 7;
+            const mon = new Date(dt.getTime() - dow * 86400000).toISOString().slice(0, 10);
+            if (!wkMap.has(mon)) wkMap.set(mon, { bucket: mon, label: mon.slice(5), papers: 0, passages: 0 });
+            const w = wkMap.get(mon);
+            w.papers += safeNum(d.papers, 0);
+            w.passages += safeNum(d.passages, 0);
+          }
+        }
+        if (wkMap.size > 0) series = [...wkMap.values()].sort((a, b) => a.bucket.localeCompare(b.bucket));
+      }
+
+      const modeLabel = useWeekly ? "Weekly Buckets" : "Daily Buckets";
+      const maxPass = Math.max(1, ...series.map((x) => safeNum(x.passages, 0)));
+      const maxPap = Math.max(1, ...series.map((x) => safeNum(x.papers, 0)));
+      const usePassages = series.some((x) => safeNum(x.passages, 0) > 0);
+      const primaryMax = usePassages ? maxPass : maxPap;
+
+      const plotX = 82;
+      const plotY = 112;
+      const plotW = W - 130;
+      const plotH = 204;
+      const baseY = plotY + plotH;
+
+      const out = [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeXmlAttr(chartTitle)}">`,
+        `  <title>${escapeHtml(chartTitle)}</title>`,
+        `  <rect x="0" y="0" width="${W}" height="${H}" rx="14" fill="${pal.bg}"/>`,
+        `  <text x="34" y="42" font-family="${font}" font-size="20" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(chartTitle, 50))}</text>`,
+        `  <text x="34" y="64" font-family="${font}" font-size="12.5" fill="${pal.muted}">${escapeHtml(`${scopeLabel} · ${modeLabel} (${series.length} active) · ${dateStr}`)}</text>`,
+        `  <rect x="${W - 252}" y="28" width="218" height="30" rx="8" fill="${pal.card}" stroke="${pal.border}"/>`,
+        `  <text x="${W - 143}" y="47" text-anchor="middle" font-family="${mono}" font-size="11.5" font-weight="700" fill="${pal.accent}">${escapeHtml(`Peak: ${maxPap}p / ${maxPass}q`)}</text>`,
+        `  <rect x="34" y="82" width="${W - 68}" height="274" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+        // Gridlines & Y-axis labels
+        `  <line x1="${plotX}" y1="${plotY}" x2="${plotX + plotW}" y2="${plotY}" stroke="${pal.border}" stroke-dasharray="3 3"/>`,
+        `  <line x1="${plotX}" y1="${plotY + Math.round(plotH / 2)}" x2="${plotX + plotW}" y2="${plotY + Math.round(plotH / 2)}" stroke="${pal.border}" stroke-dasharray="3 3"/>`,
+        `  <line x1="${plotX}" y1="${baseY}" x2="${plotX + plotW}" y2="${baseY}" stroke="${pal.border}" stroke-width="1.2"/>`,
+        `  <text x="${plotX - 12}" y="${plotY + 4}" text-anchor="end" font-family="${mono}" font-size="11" fill="${pal.muted}">${primaryMax}</text>`,
+        `  <text x="${plotX - 12}" y="${plotY + Math.round(plotH / 2) + 4}" text-anchor="end" font-family="${mono}" font-size="11" fill="${pal.muted}">${Math.round(primaryMax / 2)}</text>`,
+        `  <text x="${plotX - 12}" y="${baseY + 4}" text-anchor="end" font-family="${mono}" font-size="11" fill="${pal.muted}">0</text>`,
+      ];
+
+      if (series.length === 0) {
+        out.push(
+          `  <text x="${W / 2}" y="${plotY + 104}" text-anchor="middle" font-family="${font}" font-size="13.5" fill="${pal.muted}">Triage PDFs or Markdown notes to chart ${useWeekly ? "weekly" : "daily"} research velocity.</text>`
+        );
+      } else if (series.length === 1) {
+        const cx = plotX + Math.round(plotW / 2);
+        const val = usePassages ? safeNum(series[0].passages, 0) : safeNum(series[0].papers, 0);
+        const topY = plotY + 24;
+        out.push(
+          `  <rect x="${cx - 24}" y="${topY}" width="48" height="${baseY - topY}" rx="7" fill="${pal.accent}" fill-opacity="0.22" stroke="${pal.accent}" stroke-width="1.6"/>`,
+          `  ${renderSvgTrueColorDot(cx, topY, 5.5, pal.accent, pal)}`,
+          `  <text x="${cx}" y="${topY - 10}" text-anchor="middle" font-family="${mono}" font-size="12" font-weight="700" fill="${pal.heading}">${val}${usePassages ? "q" : "p"}</text>`,
+          `  <text x="${cx}" y="${baseY + 22}" text-anchor="middle" font-family="${mono}" font-size="11.5" fill="${pal.text}">${escapeHtml(series[0].label || series[0].bucket)}</text>`
+        );
+      } else {
+        const pts = series.map((item, idx) => {
+          const val = usePassages ? safeNum(item.passages, 0) : safeNum(item.papers, 0);
+          const px = Math.round(plotX + (idx / (series.length - 1)) * plotW);
+          const py = Math.round(baseY - (val / primaryMax) * (plotH - 18));
+          return { x: px, y: py, val, papers: safeNum(item.papers, 0), label: String(item.label || item.bucket || "") };
+        });
+        const poly = pts.map((p) => `${p.x},${p.y}`).join(" ");
+        out.push(
+          `  <polygon points="${pts[0].x},${baseY} ${poly} ${pts[pts.length - 1].x},${baseY}" fill="${pal.accent}" fill-opacity="0.16"/>`,
+          `  <polyline points="${poly}" fill="none" stroke="${pal.accent}" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round"/>`
+        );
+        if (usePassages && maxPap > 0) {
+          const papPoly = series
+            .map((item, idx) => {
+              const px = Math.round(plotX + (idx / (series.length - 1)) * plotW);
+              const py = Math.round(baseY - (safeNum(item.papers, 0) / maxPap) * (plotH - 22));
+              return `${px},${py}`;
+            })
+            .join(" ");
+          out.push(`  <polyline points="${papPoly}" fill="none" stroke="${pal.violet}" stroke-width="1.8" stroke-dasharray="5 3" opacity="0.85"/>`);
+        }
+
+        const labelStep = Math.max(1, Math.ceil(pts.length / 9));
+        pts.forEach((p, idx) => {
+          out.push(`  ${renderSvgTrueColorDot(p.x, p.y, 4.5, pal.accent, pal)}`);
+          if (pts.length <= 10 || idx % labelStep === 0 || idx === pts.length - 1) {
+            out.push(
+              `  <text x="${p.x}" y="${p.y - 10}" text-anchor="middle" font-family="${mono}" font-size="10.5" font-weight="600" fill="${pal.heading}">${p.val}</text>`,
+              `  <text x="${p.x}" y="${baseY + 22}" text-anchor="middle" font-family="${mono}" font-size="11" fill="${pal.muted}">${escapeHtml(clipSvgLabel(p.label, 10))}</text>`
+            );
+          }
+        });
+      }
+
+      out.push(
+        `  <text x="34" y="${H - 16}" font-family="${font}" font-size="11" fill="${pal.muted}">${escapeHtml(`Solid line: ${usePassages ? "Verified Passages" : "Papers Triaged"} · Dashed line: Papers per bucket`)}</text>`,
+        `  <text x="${W - 34}" y="${H - 16}" text-anchor="end" font-family="${mono}" font-size="11" fill="${pal.muted}">${pal.isLight ? "Light Print" : "OLED Dark #05070A"}</text>`,
+        `</svg>`
+      );
+      return {
+        chartId: id,
+        title: chartTitle,
+        caption: meta.caption,
+        svg: out.join("\n"),
+        width: W,
+        height: H,
+        fileName: `${baseFileName}.svg`,
+      };
+    }
+
+    // ── Chart 5: Publication Year x Taxonomy Drift Stacked Ribbon ────────────
+    if (id === "year_taxonomy_drift") {
+      const W = 960;
+      const H = 440;
+      const series =
+        Array.isArray(st.yearDriftSeries) && st.yearDriftSeries.length
+          ? st.yearDriftSeries
+          : normalizeByYearSlotSeries(st.byYearSlot, normSlots);
+      const nonEmptyYears = series.filter((y) => y.codedTotal > 0);
+
+      const plotX = 82;
+      const plotY = 104;
+      const plotW = 584;
+      const plotH = 248;
+      const baseY = plotY + plotH;
+      const legX = 706;
+      const legW = 220;
+
+      const yearSpanTxt =
+        nonEmptyYears.length >= 2
+          ? `${nonEmptyYears[0].year}-${nonEmptyYears[nonEmptyYears.length - 1].year} (${nonEmptyYears.length} publication years)`
+          : nonEmptyYears.length === 1
+          ? `Single publication year (${nonEmptyYears[0].year})`
+          : "Awaiting publication year metadata";
+
+      const out = [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeXmlAttr(chartTitle)}">`,
+        `  <title>${escapeHtml(chartTitle)}</title>`,
+        `  <rect x="0" y="0" width="${W}" height="${H}" rx="14" fill="${pal.bg}"/>`,
+        `  <text x="34" y="42" font-family="${font}" font-size="20" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(chartTitle, 54))}</text>`,
+        `  <text x="34" y="64" font-family="${font}" font-size="12.5" fill="${pal.muted}">${escapeHtml(`${scopeLabel} · ${yearSpanTxt} · ${dateStr}`)}</text>`,
+        `  <rect x="34" y="84" width="656" height="316" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+        `  <rect x="${legX}" y="84" width="${legW}" height="316" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+        `  <text x="${legX + 16}" y="110" font-family="${font}" font-size="12.5" font-weight="700" fill="${pal.heading}">9-Slot Legend</text>`,
+      ];
+
+      // Right-hand dedicated legend (never overlaps plot area)
+      const slotYearTotals = {};
+      for (const s of normSlots) slotYearTotals[String(s.num)] = 0;
+      for (const yr of nonEmptyYears) {
+        for (const s of normSlots) {
+          slotYearTotals[String(s.num)] += safeNum(yr.bySlot[String(s.num)], 0);
+        }
+      }
+      normSlots.slice(0, 9).forEach((s, idx) => {
+        const ly = 136 + idx * 28;
+        const cnt = nonEmptyYears.length ? slotYearTotals[String(s.num)] : safeNum(slots[idx] && slots[idx].count, 0);
+        out.push(
+          `  ${renderSvgTrueColorDot(legX + 20, ly - 4, 5, s.hex, pal)}`,
+          `  <text x="${legX + 34}" y="${ly}" font-family="${font}" font-size="11.5" font-weight="600" fill="${pal.text}">${escapeHtml(clipSvgLabel(`${s.num}. ${s.name}`, 21))}</text>`,
+          `  <text x="${legX + legW - 14}" y="${ly}" text-anchor="end" font-family="${mono}" font-size="11" fill="${pal.muted}">${cnt}</text>`
+        );
+      });
+
+      // Y-axis share gridlines (0%, 25%, 50%, 75%, 100%)
+      for (const pctTick of [0, 25, 50, 75, 100]) {
+        const gy = Math.round(baseY - (pctTick / 100) * plotH);
+        const dash = pctTick === 0 || pctTick === 100 ? "" : ` stroke-dasharray="3 3"`;
+        out.push(
+          `  <line x1="${plotX}" y1="${gy}" x2="${plotX + plotW}" y2="${gy}" stroke="${pal.border}" stroke-width="1"${dash}/>`,
+          `  <text x="${plotX - 10}" y="${gy + 4}" text-anchor="end" font-family="${mono}" font-size="10.5" fill="${pal.muted}">${pctTick}%</text>`
+        );
+      }
+
+      if (nonEmptyYears.length === 0) {
+        out.push(
+          `  <rect x="${plotX + 24}" y="${plotY + 46}" width="${plotW - 48}" height="152" rx="10" fill="${pal.card}" stroke="${pal.border}" stroke-dasharray="4 4"/>`,
+          `  <text x="${plotX + Math.round(plotW / 2)}" y="${plotY + 112}" text-anchor="middle" font-family="${font}" font-size="14" font-weight="700" fill="${pal.heading}">Sparse Chronological Metadata (0 Publication Years Indexed)</text>`,
+          `  <text x="${plotX + Math.round(plotW / 2)}" y="${plotY + 138}" text-anchor="middle" font-family="${font}" font-size="12" fill="${pal.muted}">Include year frontmatter or @authorYYYY citekeys across 2+ years to chart taxonomy drift.</text>`
+        );
+      } else if (nonEmptyYears.length === 1) {
+        const only = nonEmptyYears[0];
+        const colW = 116;
+        const colX = plotX + Math.round((plotW - colW) / 2);
+        let curBottom = baseY;
+        for (const s of normSlots) {
+          const val = safeNum(only.bySlot[String(s.num)], 0);
+          if (val <= 0) continue;
+          const segH = Math.max(2, Math.round((val / only.codedTotal) * plotH));
+          const topY = Math.max(plotY, curBottom - segH);
+          const hex = validHex(s.hex, "#888888");
+          const stAttr = isNearWhiteHex(hex) ? ` stroke="${pal.whiteOuterRing}" stroke-width="1"` : "";
+          out.push(`  <rect x="${colX}" y="${topY}" width="${colW}" height="${curBottom - topY}" fill="${hex}" fill-opacity="0.82"${stAttr}/>`);
+          curBottom = topY;
+        }
+        out.push(
+          `  <text x="${colX + colW / 2}" y="${baseY + 20}" text-anchor="middle" font-family="${mono}" font-size="12" font-weight="700" fill="${pal.heading}">${escapeHtml(only.year)}</text>`,
+          `  <text x="${colX + colW / 2}" y="${baseY + 35}" text-anchor="middle" font-family="${mono}" font-size="10.5" fill="${pal.muted}">${escapeHtml(`n=${only.papers}p (${only.codedTotal}q)`)}</text>`,
+          `  <text x="${plotX + 14}" y="${plotY + 20}" font-family="${font}" font-size="11" fill="${pal.muted}">Single-year snapshot — triage sources from additional years for multi-year drift ribbons.</text>`
+        );
+      } else {
+        const nY = nonEmptyYears.length;
+        const xAt = (i) => Math.round(plotX + (i / (nY - 1)) * plotW);
+        const cumShares = nonEmptyYears.map(() => 0);
+
+        for (const s of normSlots) {
+          const sk = String(s.num);
+          const hasAny = nonEmptyYears.some((yr) => safeNum(yr.bySlot[sk], 0) > 0);
+          if (!hasAny) continue;
+
+          const lowerPts = nonEmptyYears.map((_, i) => {
+            const y = Math.round(baseY - cumShares[i] * plotH);
+            return { x: xAt(i), y };
+          });
+          const upperPts = nonEmptyYears.map((yr, i) => {
+            const inc = yr.codedTotal > 0 ? safeNum(yr.bySlot[sk], 0) / yr.codedTotal : 0;
+            cumShares[i] = Math.min(1, cumShares[i] + inc);
+            const y = Math.round(baseY - cumShares[i] * plotH);
+            return { x: xAt(i), y };
+          });
+
+          const polyStr = [
+            ...upperPts.map((p) => `${p.x},${p.y}`),
+            ...lowerPts.slice().reverse().map((p) => `${p.x},${p.y}`),
+          ].join(" ");
+          const topLine = upperPts.map((p) => `${p.x},${p.y}`).join(" ");
+          const hex = validHex(s.hex, "#888888");
+          const strokeHex = isNearWhiteHex(hex) ? pal.whiteOuterRing : hex;
+          out.push(
+            `  <polygon points="${polyStr}" fill="${hex}" fill-opacity="0.72"/>`,
+            `  <polyline points="${topLine}" fill="none" stroke="${strokeHex}" stroke-width="1.3" opacity="0.95"/>`
+          );
+        }
+
+        const tickStep = Math.max(1, Math.ceil(nY / 9));
+        nonEmptyYears.forEach((yr, idx) => {
+          const tx = xAt(idx);
+          out.push(`  <line x1="${tx}" y1="${baseY}" x2="${tx}" y2="${baseY + 5}" stroke="${pal.muted}" stroke-width="1"/>`);
+          if (nY <= 9 || idx % tickStep === 0 || idx === nY - 1) {
+            out.push(
+              `  <text x="${tx}" y="${baseY + 20}" text-anchor="middle" font-family="${mono}" font-size="11.5" font-weight="700" fill="${pal.heading}">${escapeHtml(yr.year)}</text>`,
+              `  <text x="${tx}" y="${baseY + 35}" text-anchor="middle" font-family="${mono}" font-size="10" fill="${pal.muted}">${escapeHtml(`n=${yr.papers}`)}</text>`
+            );
+          }
+        });
+      }
+
+      out.push(
+        `  <text x="34" y="${H - 14}" font-family="${font}" font-size="11" fill="${pal.muted}">Researcher Suite Command Center · 100%-Normalized Stacked Publication Year x Taxonomy Drift</text>`,
+        `  <text x="${W - 34}" y="${H - 14}" text-anchor="end" font-family="${mono}" font-size="11" fill="${pal.muted}">${pal.isLight ? "Light Print" : "OLED Dark #05070A"}</text>`,
+        `</svg>`
+      );
+      return {
+        chartId: id,
+        title: chartTitle,
+        caption: meta.caption,
+        svg: out.join("\n"),
+        width: W,
+        height: H,
+        fileName: `${baseFileName}.svg`,
+      };
+    }
+
+    // ── Chart 6: Author / Research Group Concentration Donut (N_eff) ─────────
+    if (id === "author_concentration") {
+      const W = 940;
+      const H = 432;
+      const ac =
+        st.authorConcentration && typeof st.authorConcentration === "object"
+          ? st.authorConcentration
+          : computeAuthorConcentration(st.authorCounts || {}, { totalPapers: safeNum(st.totalPapers, 0) });
+
+      const sliceColors = [pal.accent, pal.violet, pal.ok, pal.warn, pal.rose, "#2DD4BF"];
+      const cx = 196;
+      const cy = 238;
+      const rOuter = 108;
+      const rInner = 72;
+
+      const out = [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeXmlAttr(chartTitle)}">`,
+        `  <title>${escapeHtml(chartTitle)}</title>`,
+        `  <rect x="0" y="0" width="${W}" height="${H}" rx="14" fill="${pal.bg}"/>`,
+        `  <text x="34" y="42" font-family="${font}" font-size="20" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(chartTitle, 54))}</text>`,
+        `  <text x="34" y="64" font-family="${font}" font-size="12.5" fill="${pal.muted}">${escapeHtml(`${scopeLabel} · Effective Voices N_eff = 1 / sum(p_i^2) · ${dateStr}`)}</text>`,
+        `  ${renderSvgRibbonMedallion(W - 34, 26, slots, pal)}`,
+        `  <rect x="34" y="84" width="324" height="308" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+        `  <rect x="374" y="84" width="${W - 408}" height="308" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+      ];
+
+      // Donut base ring
+      const fullRingPath = buildDonutSliceSvgPath(cx, cy, rOuter, rInner, -Math.PI / 2, (3 * Math.PI) / 2);
+      out.push(`  <path d="${fullRingPath}" fill="${pal.track}"/>`);
+
+      if (ac.totalAttributed <= 0) {
+        out.push(
+          `  <text x="${cx}" y="${cy - 6}" text-anchor="middle" font-family="${mono}" font-size="18" font-weight="700" fill="${pal.muted}">N_eff n/a</text>`,
+          `  <text x="${cx}" y="${cy + 16}" text-anchor="middle" font-family="${font}" font-size="11.5" fill="${pal.muted}">0 Attributed</text>`,
+          `  <text x="396" y="132" font-family="${font}" font-size="14.5" font-weight="700" fill="${pal.heading}">No Author / Citekey Attribution Detected Yet</text>`,
+          `  <text x="396" y="160" font-family="${font}" font-size="12.5" fill="${pal.muted}">Add Zotero creators, YAML author fields, or @authorYYYY citekeys to measure</text>`,
+          `  <text x="396" y="182" font-family="${font}" font-size="12.5" fill="${pal.muted}">effective voice diversity (N_eff) and check for single-lab echo-chamber risk.</text>`
+        );
+      } else {
+        const slices = ac.topAuthors.map((a, idx) => ({
+          label: a.name,
+          count: a.count,
+          share: a.count / ac.totalAttributed,
+          sharePct: a.sharePct,
+          color: sliceColors[idx % sliceColors.length],
+        }));
+        if (ac.tailCount > 0) {
+          slices.push({
+            label: `${ac.tailAuthorsCount} Independent Voices`,
+            count: ac.tailCount,
+            share: ac.tailCount / ac.totalAttributed,
+            sharePct: ac.tailSharePct,
+            color: sliceColors[5],
+          });
+        }
+
+        let angle = -Math.PI / 2;
+        for (const sl of slices) {
+          const nextAngle = angle + sl.share * Math.PI * 2;
+          const dPath = buildDonutSliceSvgPath(cx, cy, rOuter, rInner, angle, nextAngle);
+          if (dPath) {
+            out.push(`  <path d="${dPath}" fill="${sl.color}" stroke="${pal.panel}" stroke-width="1.5"/>`);
+          }
+          angle = nextAngle;
+        }
+
+        const badgeCol = ac.echoChamberRisk ? pal.rose : pal.ok;
+        const statusShort = ac.echoChamberRisk ? "Echo Risk (<5)" : "Healthy (>=5)";
+        out.push(
+          `  <text x="${cx}" y="${cy - 18}" text-anchor="middle" font-family="${font}" font-size="11.5" font-weight="600" fill="${pal.muted}">Effective N_eff</text>`,
+          `  <text x="${cx}" y="${cy + 8}" text-anchor="middle" font-family="${mono}" font-size="25" font-weight="700" fill="${pal.heading}">${ac.nEff.toFixed(1)}</text>`,
+          `  <text x="${cx}" y="${cy + 29}" text-anchor="middle" font-family="${font}" font-size="11.5" font-weight="700" fill="${badgeCol}">${escapeHtml(statusShort)}</text>`
+        );
+
+        // Right-hand breakdown card
+        out.push(
+          `  <text x="396" y="112" font-family="${font}" font-size="14" font-weight="700" fill="${pal.heading}">${escapeHtml(`Corpus Voice Concentration (${ac.totalAttributed} papers · ${ac.uniqueAuthors} distinct · HHI = ${ac.hhi.toFixed(2)})`)}</text>`
+        );
+
+        const bannerBg = ac.echoChamberRisk ? pal.roseBg : pal.okBg;
+        const bannerBd = ac.echoChamberRisk ? pal.rose : pal.ok;
+        const bannerTxt = ac.echoChamberRisk
+          ? `Echo-Chamber Alert: N_eff = ${ac.nEff.toFixed(2)} (< 5.0) · top voices dominate; add independent groups.`
+          : `Healthy Epistemic Pluralism: N_eff = ${ac.nEff.toFixed(2)} (>= 5.0) across ${ac.uniqueAuthors} research groups.`;
+
+        out.push(
+          `  <rect x="396" y="124" width="${W - 440}" height="34" rx="8" fill="${bannerBg}" stroke="${bannerBd}" stroke-width="1.1"/>`,
+          `  <text x="408" y="145" font-family="${font}" font-size="10.8" font-weight="600" fill="${bannerBd}">${escapeHtml(clipSvgLabel(bannerTxt, 94))}</text>`
+        );
+
+        const maxSliceCount = Math.max(1, ...slices.map((s) => s.count));
+        slices.slice(0, 6).forEach((sl, idx) => {
+          const ry = 186 + idx * 32;
+          const bw = Math.max(8, Math.round((sl.count / maxSliceCount) * 144));
+          out.push(
+            `  ${renderSvgTrueColorDot(406, ry - 4, 5.5, sl.color, pal)}`,
+            `  <text x="422" y="${ry}" font-family="${font}" font-size="12.5" font-weight="600" fill="${pal.heading}">${escapeHtml(clipSvgLabel(sl.label, 28))}</text>`,
+            `  <rect x="646" y="${ry - 10}" width="144" height="11" rx="5.5" fill="${pal.track}"/>`,
+            `  <rect x="646" y="${ry - 10}" width="${bw}" height="11" rx="5.5" fill="${sl.color}"/>`,
+            `  <text x="${W - 52}" y="${ry}" text-anchor="end" font-family="${mono}" font-size="11.5" font-weight="600" fill="${pal.text}">${escapeHtml(`${sl.count} (${Math.round(sl.sharePct)}%)`)}</text>`
+          );
+        });
+      }
+
+      out.push(
+        `  <text x="34" y="${H - 14}" font-family="${font}" font-size="11" fill="${pal.muted}">Researcher Suite Command Center · Herfindahl Author Diversity &amp; Echo-Chamber Audit</text>`,
+        `  <text x="${W - 34}" y="${H - 14}" text-anchor="end" font-family="${mono}" font-size="11" fill="${pal.muted}">${pal.isLight ? "Light Print" : "OLED Dark #05070A"}</text>`,
+        `</svg>`
+      );
+      return {
+        chartId: id,
+        title: chartTitle,
+        caption: meta.caption,
+        svg: out.join("\n"),
+        width: W,
+        height: H,
+        fileName: `${baseFileName}.svg`,
+      };
+    }
+
+    // ── Chart 8: Executive Research One-Pager Poster (16:9 Vector 1280x720) ──
+    const W = 1280;
+    const H = 720;
+    const ac =
+      st.authorConcentration && typeof st.authorConcentration === "object"
+        ? st.authorConcentration
+        : computeAuthorConcentration(st.authorCounts || {}, { totalPapers: safeNum(st.totalPapers, 0) });
+    const totalCoded = Math.max(
+      safeNum(st.totalSlotCoded, 0),
+      slots.reduce((a, s) => a + safeNum(s.count, 0), 0)
+    );
+    const slot7Entry = slots.find((s) => String(s.num) === "7") || slots[6] || { count: 0, name: "Knowledge Gaps" };
+    const slot7Count = safeNum(slot7Entry.count, 0);
+    const con = constellation && typeof constellation === "object" ? constellation : {};
+    const clashes = Array.isArray(con.clashes) ? con.clashes : [];
+    const bridges = Array.isArray(con.bridges) ? con.bridges : [];
+    const conGaps = Array.isArray(con.gaps) ? con.gaps : [];
+    const posterTitle = title || `EXECUTIVE RESEARCH BRIEF — ${scopeLabel}${studyVersion ? ` (${studyVersion})` : ""}`;
+    const posterFileName = sanitizeFileName(`Executive One-Pager — ${scopeLabel} (${dateStr})`, "Executive_One_Pager");
+
+    const effIrr = irrResult || st.irrResult || null;
+    const irrBit =
+      effIrr && effIrr.kappa != null && Number.isFinite(effIrr.kappa)
+        ? ` · ${effIrr.methodLabel || "IRR"} = ${effIrr.kappa.toFixed(2)}`
+        : "";
+    const subHeader = `Researcher Suite Command Center · ${safeNum(st.totalPapers, 0)} Papers · ${safeNum(st.totalPassages, 0)} Verified Passages${irrBit} · ${dateStr}`;
+
+    const out = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="${escapeXmlAttr(posterTitle)}">`,
+      `  <title>${escapeHtml(posterTitle)}</title>`,
+      `  <rect x="0" y="0" width="${W}" height="${H}" rx="16" fill="${pal.bg}" stroke="${pal.border}" stroke-width="1.5"/>`,
+      `  <rect x="1" y="1" width="${W - 2}" height="88" rx="15" fill="${pal.accent}" fill-opacity="0.12"/>`,
+      `  <line x1="0" y1="89" x2="${W}" y2="89" stroke="${pal.border}" stroke-width="1"/>`,
+      `  <text x="36" y="40" font-family="${font}" font-size="22" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(posterTitle, 74))}</text>`,
+      `  <text x="36" y="66" font-family="${font}" font-size="13" fill="${pal.muted}">${escapeHtml(clipSvgLabel(subHeader, 132))}</text>`,
+      `  ${renderSvgRibbonMedallion(W - 36, 31, slots, pal)}`,
+    ];
+
+    // 4 KPI Tiles (y=104..188)
+    const kpiTiles = [
+      {
+        label: "TIER 1 FULL READS",
+        val: `${safeNum(st.tier1Count, 0)} / ${safeNum(st.totalPapers, 0)}`,
+        sub: `Tier 2: ${safeNum(st.tier2Count, 0)} · Tier 3: ${safeNum(st.tier3Count, 0)}`,
+        col: pal.tier1,
+      },
+      {
+        label: "GROUNDING INTEGRITY",
+        val: `${safeNum(st.auditHealthyPct, 100)}%`,
+        sub: `${safeNum(st.totalPassages, 0)} verbatim quotes (${safeNum(st.avgPassagesPerPaper, 0)}/paper)`,
+        col: pal.ok,
+      },
+      {
+        label: "AUTHOR DIVERSITY (N_EFF)",
+        val: ac.totalAttributed > 0 ? `N_eff ${ac.nEff.toFixed(1)}` : "N_eff n/a",
+        sub:
+          ac.totalAttributed > 0
+            ? ac.echoChamberRisk
+              ? `Echo-chamber alert (<5.0 · ${ac.uniqueAuthors} voices)`
+              : `Healthy diversity (${ac.uniqueAuthors} voices · HHI ${ac.hhi.toFixed(2)})`
+            : "Add citekeys/authors to compute N_eff",
+        col: ac.echoChamberRisk ? pal.rose : pal.violet,
+      },
+      {
+        label: "BRIDGES, CLASHES & GAPS",
+        val: bridges.length || clashes.length ? `${bridges.length}B · ${clashes.length}C` : `${slot7Count} Gaps`,
+        sub:
+          bridges.length || clashes.length
+            ? `${slot7Count} Slot-7 Knowledge Gaps indexed`
+            : "Open Constellation to map cross-silo bridges",
+        col: pal.accent,
+      },
+    ];
+
+    kpiTiles.forEach((kt, idx) => {
+      const kx = 36 + idx * 306;
+      out.push(
+        `  <rect x="${kx}" y="104" width="288" height="84" rx="11" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+        `  ${renderSvgTrueColorDot(kx + 18, 124, 4.5, kt.col, pal)}`,
+        `  <text x="${kx + 30}" y="128" font-family="${font}" font-size="11" font-weight="700" fill="${pal.muted}">${escapeHtml(kt.label)}</text>`,
+        `  <text x="${kx + 18}" y="158" font-family="${mono}" font-size="23" font-weight="700" fill="${kt.col}">${escapeHtml(kt.val)}</text>`,
+        `  <text x="${kx + 18}" y="177" font-family="${font}" font-size="11.5" fill="${pal.text}">${escapeHtml(clipSvgLabel(kt.sub, 44))}</text>`
+      );
+    });
+
+    // Left Top Panel: Mini 9-Color Taxonomy Balance (x=36..626, y=204..482)
+    const lpX = 36;
+    const lpW = 590;
+    out.push(
+      `  <rect x="${lpX}" y="204" width="${lpW}" height="278" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+      `  <text x="${lpX + 20}" y="232" font-family="${font}" font-size="14.5" font-weight="700" fill="${pal.heading}">9-Color Taxonomy Coding Balance</text>`,
+      `  <text x="${lpX + lpW - 20}" y="232" text-anchor="end" font-family="${mono}" font-size="11.5" fill="${pal.muted}">${totalCoded} coded</text>`
+    );
+    const maxSlot = Math.max(1, ...slots.map((s) => safeNum(s.count, 0)));
+    const miniBarX = lpX + 216;
+    const miniBarW = 264;
+    slots.slice(0, 9).forEach((s, idx) => {
+      const ry = 258 + idx * 24;
+      const cnt = safeNum(s.count, 0);
+      const pct = totalCoded > 0 ? Math.round((cnt / totalCoded) * 100) : safeNum(s.sharePct, 0);
+      const fw = cnt > 0 ? Math.max(6, Math.round((cnt / maxSlot) * miniBarW)) : 0;
+      const hex = validHex(s.hex, "#888888");
+      const bs = isNearWhiteHex(hex) ? ` stroke="${pal.whiteOuterRing}" stroke-width="0.9"` : "";
+      out.push(
+        `  ${renderSvgTrueColorDot(lpX + 24, ry - 4, 4.5, hex, pal)}`,
+        `  <text x="${lpX + 36}" y="${ry}" font-family="${font}" font-size="11.5" font-weight="600" fill="${pal.text}">${escapeHtml(clipSvgLabel(`${s.num}. ${s.name}`, 22))}</text>`,
+        `  <rect x="${miniBarX}" y="${ry - 9}" width="${miniBarW}" height="10" rx="5" fill="${pal.track}"/>`
+      );
+      if (fw > 0) {
+        out.push(`  <rect x="${miniBarX}" y="${ry - 9}" width="${fw}" height="10" rx="5" fill="${hex}"${bs}/>`);
+      }
+      out.push(
+        `  <text x="${lpX + lpW - 20}" y="${ry}" text-anchor="end" font-family="${mono}" font-size="11" fill="${pal.muted}">${escapeHtml(`${cnt} (${pct}%)`)}</text>`
+      );
+    });
+
+    // Left Bottom Panel: PRISMA Reading-Tier Split (x=36..626, y=496..674)
+    const td = st.tierDistribution || {
+      tier1: { count: safeNum(st.tier1Count, 0), pct: 0 },
+      tier2: { count: safeNum(st.tier2Count, 0), pct: 0 },
+      tier3: { count: safeNum(st.tier3Count, 0), pct: 0 },
+      total: safeNum(st.tier1Count, 0) + safeNum(st.tier2Count, 0) + safeNum(st.tier3Count, 0),
+    };
+    out.push(
+      `  <rect x="${lpX}" y="496" width="${lpW}" height="178" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+      `  <text x="${lpX + 20}" y="524" font-family="${font}" font-size="14.5" font-weight="700" fill="${pal.heading}">PRISMA Screening &amp; Reading-Tier Split</text>`,
+      `  <text x="${lpX + lpW - 20}" y="524" text-anchor="end" font-family="${mono}" font-size="11.5" fill="${pal.muted}">${safeNum(td.total, 0)} tiered</text>`,
+      `  <rect x="${lpX + 20}" y="538" width="${lpW - 40}" height="18" rx="6" fill="${pal.track}"/>`
+    );
+    if (safeNum(td.total, 0) > 0) {
+      let cxBar = lpX + 20;
+      const totBarW = lpW - 40;
+      const segs = [
+        { count: td.tier1.count, col: pal.tier1 },
+        { count: td.tier2.count, col: pal.tier2 },
+        { count: td.tier3.count, col: pal.tier3 },
+      ].filter((x) => x.count > 0);
+      segs.forEach((seg, sIdx) => {
+        const isLast = sIdx === segs.length - 1;
+        const w = isLast ? Math.max(4, lpX + 20 + totBarW - cxBar) : Math.max(4, Math.round((seg.count / td.total) * totBarW));
+        out.push(`  <rect x="${cxBar}" y="538" width="${w}" height="18" rx="4" fill="${seg.col}"/>`);
+        cxBar += w;
+      });
+    }
+    const miniTiers = [
+      { label: "Tier 1 Full Read", val: `${td.tier1.count} (${td.tier1.pct}%)`, col: pal.tier1, bg: pal.tier1Bg },
+      { label: "Tier 2 Targeted", val: `${td.tier2.count} (${td.tier2.pct}%)`, col: pal.tier2, bg: pal.tier2Bg },
+      { label: "Tier 3 Reference", val: `${td.tier3.count} (${td.tier3.pct}%)`, col: pal.tier3, bg: pal.tier3Bg },
+    ];
+    miniTiers.forEach((mt, idx) => {
+      const tx = lpX + 20 + idx * 186;
+      out.push(
+        `  <rect x="${tx}" y="572" width="178" height="84" rx="9" fill="${mt.bg}" stroke="${mt.col}" stroke-width="1.2"/>`,
+        `  <text x="${tx + 14}" y="596" font-family="${font}" font-size="11.5" font-weight="700" fill="${pal.heading}">${escapeHtml(mt.label)}</text>`,
+        `  <text x="${tx + 14}" y="632" font-family="${mono}" font-size="19" font-weight="700" fill="${mt.col}">${escapeHtml(mt.val)}</text>`
+      );
+    });
+
+    // Right Top Panel: Active Research Objectives (x=648..1244, y=204..428)
+    const rpX = 648;
+    const rpW = 596;
+    const objRows = Array.isArray(st.objectiveMatrix) ? st.objectiveMatrix.slice(0, 4) : [];
+    out.push(
+      `  <rect x="${rpX}" y="204" width="${rpW}" height="224" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+      `  <text x="${rpX + 20}" y="232" font-family="${font}" font-size="14.5" font-weight="700" fill="${pal.heading}">Active Research Objectives &amp; Lens Coverage</text>`,
+      `  <text x="${rpX + rpW - 20}" y="232" text-anchor="end" font-family="${mono}" font-size="11.5" fill="${pal.muted}">${escapeHtml(`Avg ${safeNum(st.saturationPortfolio && st.saturationPortfolio.avgSaturationPct, 0)}% sat`)}</text>`
+    );
+    if (objRows.length === 0) {
+      out.push(
+        `  <rect x="${rpX + 20}" y="252" width="${rpW - 40}" height="152" rx="9" fill="${pal.card}" stroke="${pal.border}" stroke-dasharray="4 3"/>`,
+        `  <text x="${rpX + rpW / 2}" y="324" text-anchor="middle" font-family="${font}" font-size="13" font-weight="600" fill="${pal.heading}">No Active Research Objectives Configured</text>`,
+        `  <text x="${rpX + rpW / 2}" y="348" text-anchor="middle" font-family="${font}" font-size="11.5" fill="${pal.muted}">Add Objectives in Tab 1 to display live lens saturation bars on this poster.</text>`
+      );
+    } else {
+      objRows.forEach((obj, idx) => {
+        const oy = 262 + idx * 42;
+        const pct = Math.max(0, Math.min(100, safeNum(obj.saturationPct, 0)));
+        const progX = rpX + 382;
+        const progW = 132;
+        const fillW = pct > 0 ? Math.max(6, Math.round((pct / 100) * progW)) : 0;
+        const barCol = pct >= 70 ? pal.ok : pct >= 30 ? pal.warn : pal.rose;
+        const gapsInObj = (obj.cells || []).filter((c) => c.count === 0).length;
+        const subNote = `${obj.paperCount}p · ${obj.passageCount}q${gapsInObj > 0 ? ` · ${gapsInObj} gap lens` : " · all covered"}`;
+
+        out.push(
+          `  ${renderSvgTrueColorDot(rpX + 26, oy - 3, 5, obj.color, pal)}`,
+          `  <text x="${rpX + 40}" y="${oy + 1}" font-family="${font}" font-size="12.5" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(obj.objectiveName, 48))}</text>`,
+          `  <text x="${rpX + 40}" y="${oy + 17}" font-family="${mono}" font-size="10.5" fill="${pal.muted}">${escapeHtml(clipSvgLabel(subNote, 44))}</text>`,
+          `  <rect x="${progX}" y="${oy - 7}" width="${progW}" height="11" rx="5.5" fill="${pal.track}"/>`
+        );
+        if (fillW > 0) {
+          out.push(`  <rect x="${progX}" y="${oy - 7}" width="${fillW}" height="11" rx="5.5" fill="${barCol}"/>`);
+        }
+        out.push(
+          `  <text x="${rpX + rpW - 20}" y="${oy + 3}" text-anchor="end" font-family="${mono}" font-size="12" font-weight="700" fill="${barCol}">${pct}%</text>`
+        );
+      });
+    }
+
+    // Right Bottom Panel: Top Constellation & Blind-Spot Discoveries (x=648..1244, y=442..674)
+    out.push(
+      `  <rect x="${rpX}" y="442" width="${rpW}" height="232" rx="12" fill="${pal.panel}" stroke="${pal.border}" stroke-width="1"/>`,
+      `  <text x="${rpX + 20}" y="470" font-family="${font}" font-size="14.5" font-weight="700" fill="${pal.heading}">Top Constellation Clashes, Bridges &amp; Blind-Spot Discoveries</text>`
+    );
+
+    const topClash = clashes[0];
+    const topBridge = bridges[0];
+    const topGap = conGaps[0];
+    const slot2Entry = slots.find((s) => String(s.num) === "2") || { count: 0, name: "Questions & Conflict" };
+
+    const discoveries = [
+      topClash
+        ? {
+            col: pal.rose,
+            head: `Dialectical Clash: ${topClash.citekeyA || "Source A"} vs. ${topClash.citekeyB || "Source B"}`,
+            body: topClash.summary || topClash.title || "Cross-corpus empirical tension detected across cited passages.",
+          }
+        : {
+            col: pal.rose,
+            head: `Dialectical Tensions & Limitations (Slot 2: ${safeNum(slot2Entry.count, 0)} passages)`,
+            body:
+              safeNum(slot2Entry.count, 0) > 0
+                ? `${safeNum(slot2Entry.count, 0)} conflict/limitation passages coded — open Taxonomy Constellation to pair cross-paper clashes.`
+                : "Run Taxonomy Constellation on this study scope to surface cross-paper dialectical clashes.",
+          },
+      topBridge
+        ? {
+            col: pal.accent,
+            head: `Swanson Bridge: ${topBridge.citekeyA || "Cluster A"} <-> ${topBridge.citekeyB || "Cluster B"}`,
+            body: topBridge.summary || topBridge.sharedConcept || "Non-citing literatures connected via shared intermediate construct.",
+          }
+        : {
+            col: pal.accent,
+            head: `Cross-Corpus Synthesis & Method Pluralism`,
+            body:
+              safeNum(st.totalPapers, 0) > 0
+                ? `${safeNum(st.totalPapers, 0)} triaged papers ready for Louvain clustering & Swanson A-B-C structural-hole discovery.`
+                : "Triage 3+ sources to unlock cross-cluster Swanson A-B-C bridge detection.",
+          },
+      topGap
+        ? {
+            col: pal.ok,
+            head: `Open Knowledge Gap: ${topGap.citekey || "Slot 7 Frontier"}`,
+            body: topGap.quote || topGap.summary || "Unresolved empirical question ready for Literature Review positioning.",
+          }
+        : {
+            col: pal.warn,
+            head: `Knowledge Gaps & Thin Slots (Slot 7: ${slot7Count} gaps)`,
+            body:
+              st.blindSpots && st.blindSpots.length
+                ? `Thin taxonomy coverage in: ${st.blindSpots.slice(0, 3).join(", ")}.`
+                : `${slot7Count} Slot-7 Knowledge Gap passage${slot7Count === 1 ? "" : "s"} anchored for Chapter 2 contribution framing.`,
+          },
+    ];
+
+    discoveries.forEach((d, idx) => {
+      const dy = 486 + idx * 58;
+      out.push(
+        `  <rect x="${rpX + 20}" y="${dy}" width="${rpW - 40}" height="50" rx="8" fill="${pal.card}" stroke="${pal.border}" stroke-width="1"/>`,
+        `  ${renderSvgTrueColorDot(rpX + 36, dy + 17, 4.8, d.col, pal)}`,
+        `  <text x="${rpX + 50}" y="${dy + 21}" font-family="${font}" font-size="12" font-weight="700" fill="${pal.heading}">${escapeHtml(clipSvgLabel(d.head, 68))}</text>`,
+        `  <text x="${rpX + 50}" y="${dy + 39}" font-family="${font}" font-size="11" fill="${pal.muted}">${escapeHtml(clipSvgLabel(d.body, 88))}</text>`
+      );
+    });
+
+    out.push(
+      `  <text x="36" y="700" font-family="${font}" font-size="11.5" fill="${pal.muted}">Researcher Suite Command Center · Verbatim-Verified Executive Briefing Poster (16:9 Vector)</text>`,
+      `  <text x="${W - 36}" y="700" text-anchor="end" font-family="${mono}" font-size="11.5" fill="${pal.muted}">${pal.isLight ? "Light Print Theme" : "OLED Dark #05070A"}</text>`,
+      `</svg>`
+    );
+
+    return {
+      chartId: id,
+      title: posterTitle,
+      caption: meta.caption,
+      svg: out.join("\n"),
+      width: W,
+      height: H,
+      fileName: `${posterFileName}.svg`,
+    };
+  }
+
+  // ── Pure-JS Native Vector PDF 1.4 Exporter for All 8 Analytics Charts ─────
+
+  const ANALYTICS_PDF_HELV_WIDTHS = [
+    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278,
+    556, 556, 556, 556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556,
+    1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833, 722, 778,
+    667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556,
+    333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556,
+    556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+  ];
+
+  const ANALYTICS_PDF_TRANSLIT = {
+    "\u03BA": "kappa",
+    "\u2192": "->",
+    "\u2190": "<-",
+    "\u2194": "<->",
+    "\u2265": ">=",
+    "\u2264": "<=",
+    "\u00D7": "x",
+    "\u25CF": "\u2022",
+    "\u2014": "-",
+    "\u2013": "-",
+    "\u2026": "...",
+    "\u00B7": "\u00B7",
+  };
+
+  function pdfWinAnsiBytes(str) {
+    const out = [];
+    const decoded = decodeHtmlEntities(String(str || ""));
+    for (const ch of Array.from(decoded)) {
+      const repl = ANALYTICS_PDF_TRANSLIT[ch];
+      if (repl !== undefined) {
+        for (const rch of Array.from(repl)) {
+          const cp = rch.codePointAt(0);
+          if (cp === 0x2022) out.push(0x95);
+          else if (cp >= 0x20 && cp <= 0x7e) out.push(cp);
+          else if (cp >= 0xa0 && cp <= 0xff) out.push(cp);
+        }
+        continue;
+      }
+      const cp = ch.codePointAt(0);
+      if (cp >= 0x20 && cp <= 0x7e) out.push(cp);
+      else if (cp >= 0xa0 && cp <= 0xff) out.push(cp);
+      else if (cp === 0x2022) out.push(0x95);
+      else {
+        const norm = ch.normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
+        for (const nch of Array.from(norm)) {
+          const ncp = nch.codePointAt(0);
+          if (ncp >= 0x20 && ncp <= 0x7e) out.push(ncp);
+        }
+      }
+    }
+    return out;
+  }
+
+  function pdfMeasureWidth(bytes, fsPt, isBold, isMono) {
+    if (isMono) return bytes.length * fsPt * 0.6;
+    let u = 0;
+    for (const b of bytes) {
+      if (b >= 32 && b <= 126) u += ANALYTICS_PDF_HELV_WIDTHS[b - 32];
+      else if (b === 0x95) u += 350;
+      else if (b === 0xb7) u += 278;
+      else u += 556;
+    }
+    return (u / 1000) * fsPt * (isBold ? 1.05 : 1.0);
+  }
+
+  function pdfLiteral(bytes) {
+    let s = "(";
+    for (const b of bytes) {
+      if (b === 0x28) s += "\\(";
+      else if (b === 0x29) s += "\\)";
+      else if (b === 0x5c) s += "\\\\";
+      else if (b >= 0x20 && b <= 0x7e) s += String.fromCharCode(b);
+      else s += "\\" + (b & 0xff).toString(8).padStart(3, "0");
+    }
+    return s + ")";
+  }
+
+  function fmtPdfN(n) {
+    const v = Math.round(Number(n) * 100) / 100;
+    return Object.is(v, -0) ? "0" : String(v);
+  }
+
+  function parseSvgColorToRgbStr(raw, fallbackHex = "#888888") {
+    const s = String(raw || "").trim();
+    if (!s || s === "none" || s === "transparent") return null;
+    const rgbaM = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)$/i.exec(s);
+    if (rgbaM) {
+      const r = Math.min(255, Number(rgbaM[1])) / 255;
+      const g = Math.min(255, Number(rgbaM[2])) / 255;
+      const b = Math.min(255, Number(rgbaM[3])) / 255;
+      const a = rgbaM[4] !== undefined ? Math.max(0, Math.min(1, Number(rgbaM[4]))) : 1;
+      return { rgb: `${r.toFixed(3)} ${g.toFixed(3)} ${b.toFixed(3)}`, alpha: a };
+    }
+    if (/^#[0-9a-f]{3,6}$/i.test(s)) {
+      const [r, g, b] = hexToRgb(validHex(s, fallbackHex));
+      return { rgb: `${(r / 255).toFixed(3)} ${(g / 255).toFixed(3)} ${(b / 255).toFixed(3)}`, alpha: 1 };
+    }
+    return null;
+  }
+
+  function pdfRoundedRectOps(x, y, w, h, r) {
+    const rad = Math.max(0, Math.min(r, w / 2, h / 2));
+    if (rad <= 0.1) return `${fmtPdfN(x)} ${fmtPdfN(y)} ${fmtPdfN(w)} ${fmtPdfN(h)} re`;
+    const k = rad * 0.55228475;
+    const x1 = x + w;
+    const y1 = y + h;
+    return [
+      `${fmtPdfN(x + rad)} ${fmtPdfN(y)} m`,
+      `${fmtPdfN(x1 - rad)} ${fmtPdfN(y)} l`,
+      `${fmtPdfN(x1 - rad + k)} ${fmtPdfN(y)} ${fmtPdfN(x1)} ${fmtPdfN(y + rad - k)} ${fmtPdfN(x1)} ${fmtPdfN(y + rad)} c`,
+      `${fmtPdfN(x1)} ${fmtPdfN(y1 - rad)} l`,
+      `${fmtPdfN(x1)} ${fmtPdfN(y1 - rad + k)} ${fmtPdfN(x1 - rad + k)} ${fmtPdfN(y1)} ${fmtPdfN(x1 - rad)} ${fmtPdfN(y1)} c`,
+      `${fmtPdfN(x + rad)} ${fmtPdfN(y1)} l`,
+      `${fmtPdfN(x + rad - k)} ${fmtPdfN(y1)} ${fmtPdfN(x)} ${fmtPdfN(y1 - rad + k)} ${fmtPdfN(x)} ${fmtPdfN(y1 - rad)} c`,
+      `${fmtPdfN(x)} ${fmtPdfN(y + rad)} l`,
+      `${fmtPdfN(x)} ${fmtPdfN(y + rad - k)} ${fmtPdfN(x + rad - k)} ${fmtPdfN(y)} ${fmtPdfN(x + rad)} ${fmtPdfN(y)} c h`,
+    ].join(" ");
+  }
+
+  function pdfCircleOps(cx, cy, r) {
+    const k = r * 0.55228475;
+    return [
+      `${fmtPdfN(cx + r)} ${fmtPdfN(cy)} m`,
+      `${fmtPdfN(cx + r)} ${fmtPdfN(cy + k)} ${fmtPdfN(cx + k)} ${fmtPdfN(cy + r)} ${fmtPdfN(cx)} ${fmtPdfN(cy + r)} c`,
+      `${fmtPdfN(cx - k)} ${fmtPdfN(cy + r)} ${fmtPdfN(cx - r)} ${fmtPdfN(cy + k)} ${fmtPdfN(cx - r)} ${fmtPdfN(cy)} c`,
+      `${fmtPdfN(cx - r)} ${fmtPdfN(cy - k)} ${fmtPdfN(cx - k)} ${fmtPdfN(cy - r)} ${fmtPdfN(cx)} ${fmtPdfN(cy - r)} c`,
+      `${fmtPdfN(cx + k)} ${fmtPdfN(cy - r)} ${fmtPdfN(cx + r)} ${fmtPdfN(cy - k)} ${fmtPdfN(cx + r)} ${fmtPdfN(cy)} c h`,
+    ].join(" ");
+  }
+
+  function convertSvgPathToPdfOps(d, px, py) {
+    const tokens = String(d || "").match(/[MLCZmlcz]|-?\d+(?:\.\d+)?/g) || [];
+    const ops = [];
+    let i = 0;
+    while (i < tokens.length) {
+      const cmd = tokens[i++];
+      if (cmd === "M") {
+        const x = Number(tokens[i++]);
+        const y = Number(tokens[i++]);
+        ops.push(`${fmtPdfN(px(x))} ${fmtPdfN(py(y))} m`);
+      } else if (cmd === "L") {
+        const x = Number(tokens[i++]);
+        const y = Number(tokens[i++]);
+        ops.push(`${fmtPdfN(px(x))} ${fmtPdfN(py(y))} l`);
+      } else if (cmd === "C") {
+        const x1 = Number(tokens[i++]);
+        const y1 = Number(tokens[i++]);
+        const x2 = Number(tokens[i++]);
+        const y2 = Number(tokens[i++]);
+        const x = Number(tokens[i++]);
+        const y = Number(tokens[i++]);
+        ops.push(`${fmtPdfN(px(x1))} ${fmtPdfN(py(y1))} ${fmtPdfN(px(x2))} ${fmtPdfN(py(y2))} ${fmtPdfN(px(x))} ${fmtPdfN(py(y))} c`);
+      } else if (cmd === "Z" || cmd === "z") {
+        ops.push("h");
+      }
+    }
+    return ops.join(" ");
+  }
+
+  /**
+   * Pure-JS native vector PDF 1.4 exporter for any of the 8 analytics charts.
+   * Works identically on Obsidian Desktop, Obsidian Mobile (iOS/Android), and Zotero 7+.
+   */
+  function renderAnalyticsChartPDF(chartId, stats = null, opts = {}) {
+    const svgRes = renderAnalyticsChartSVG(chartId, stats, opts);
+    const svgText = String(svgRes.svg || "");
+    const scale = 0.75; // 1280x720 -> 960x540 pt exact 16:9 widescreen PDF
+    const pageW = Math.round(svgRes.width * scale * 100) / 100;
+    const pageH = Math.round(svgRes.height * scale * 100) / 100;
+    const px = (x) => Number(x) * scale;
+    const py = (y) => pageH - Number(y) * scale;
+    const ps = (len) => Number(len) * scale;
+
+    const gsMap = new Map();
+    const getGsName = (fillAlpha, strokeAlpha) => {
+      const fa = Math.round(Math.max(0, Math.min(1, fillAlpha)) * 1000) / 1000;
+      const sa = Math.round(Math.max(0, Math.min(1, strokeAlpha)) * 1000) / 1000;
+      if (fa >= 0.999 && sa >= 0.999) return "";
+      const key = `${fa}_${sa}`;
+      if (!gsMap.has(key)) gsMap.set(key, { name: `GS${gsMap.size + 1}`, fa, sa });
+      return gsMap.get(key).name;
+    };
+
+    const ops = [];
+    const tagRe = /<(rect|circle|line|polygon|polyline|path)\b([^>]*?)\/>|<text\b([^>]*)>([\s\S]*?)<\/text>/g;
+    let m;
+    while ((m = tagRe.exec(svgText)) !== null) {
+      if (m[1]) {
+        const tag = m[1];
+        const attrs = `<x ${m[2]}>`;
+        const fillCol = parseSvgColorToRgbStr(xmlAttr(attrs, "fill"), "");
+        const strokeCol = parseSvgColorToRgbStr(xmlAttr(attrs, "stroke"), "");
+        const baseOp = xmlAttr(attrs, "opacity") ? Number(xmlAttr(attrs, "opacity")) : 1;
+        const fillOp = (xmlAttr(attrs, "fill-opacity") ? Number(xmlAttr(attrs, "fill-opacity")) : 1) * baseOp * (fillCol ? fillCol.alpha : 1);
+        const strokeOp = (xmlAttr(attrs, "stroke-opacity") ? Number(xmlAttr(attrs, "stroke-opacity")) : 1) * baseOp * (strokeCol ? strokeCol.alpha : 1);
+        const sw = xmlAttr(attrs, "stroke-width") ? Number(xmlAttr(attrs, "stroke-width")) : strokeCol ? 1 : 0;
+        const dashRaw = xmlAttr(attrs, "stroke-dasharray");
+        const hasFill = Boolean(fillCol);
+        const hasStroke = Boolean(strokeCol && sw > 0);
+        if (!hasFill && !hasStroke) continue;
+
+        let pathOp = "";
+        let isClosed = true;
+        if (tag === "rect") {
+          const x = Number(xmlAttr(attrs, "x") || 0);
+          const y = Number(xmlAttr(attrs, "y") || 0);
+          const w = Number(xmlAttr(attrs, "width") || 0);
+          const h = Number(xmlAttr(attrs, "height") || 0);
+          const rx = Number(xmlAttr(attrs, "rx") || 0);
+          if (w <= 0 || h <= 0) continue;
+          pathOp = pdfRoundedRectOps(px(x), py(y + h), ps(w), ps(h), ps(rx));
+        } else if (tag === "circle") {
+          const cx = Number(xmlAttr(attrs, "cx") || 0);
+          const cy = Number(xmlAttr(attrs, "cy") || 0);
+          const r = Number(xmlAttr(attrs, "r") || 0);
+          if (r <= 0) continue;
+          pathOp = pdfCircleOps(px(cx), py(cy), ps(r));
+        } else if (tag === "line") {
+          const x1 = Number(xmlAttr(attrs, "x1") || 0);
+          const y1 = Number(xmlAttr(attrs, "y1") || 0);
+          const x2 = Number(xmlAttr(attrs, "x2") || 0);
+          const y2 = Number(xmlAttr(attrs, "y2") || 0);
+          pathOp = `${fmtPdfN(px(x1))} ${fmtPdfN(py(y1))} m ${fmtPdfN(px(x2))} ${fmtPdfN(py(y2))} l`;
+          isClosed = false;
+        } else if (tag === "polygon" || tag === "polyline") {
+          const ptsRaw = String(xmlAttr(attrs, "points") || "").trim();
+          const pairs = ptsRaw
+            .split(/\s+/)
+            .map((p) => p.split(",").map(Number))
+            .filter((p) => p.length === 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+          if (pairs.length < 2) continue;
+          const segs = pairs.map((pt, idx) => `${fmtPdfN(px(pt[0]))} ${fmtPdfN(py(pt[1]))} ${idx === 0 ? "m" : "l"}`);
+          if (tag === "polygon") segs.push("h");
+          pathOp = segs.join(" ");
+          isClosed = tag === "polygon";
+        } else if (tag === "path") {
+          pathOp = convertSvgPathToPdfOps(xmlAttr(attrs, "d"), px, py);
+          if (!pathOp) continue;
+        }
+
+        ops.push("q");
+        const gs = getGsName(hasFill ? fillOp : 1, hasStroke ? strokeOp : 1);
+        if (gs) ops.push(`/${gs} gs`);
+        if (dashRaw && dashRaw !== "none") {
+          const nums = dashRaw
+            .split(/[\s,]+/)
+            .map((n) => ps(Number(n)))
+            .filter((n) => Number.isFinite(n) && n > 0)
+            .map(fmtPdfN);
+          if (nums.length) ops.push(`[${nums.join(" ")}] 0 d`);
+        }
+        if (hasFill) ops.push(`${fillCol.rgb} rg`);
+        if (hasStroke) ops.push(`${strokeCol.rgb} RG ${fmtPdfN(Math.max(0.4, ps(sw)))} w 1 J 1 j`);
+        const paint = hasFill && hasStroke && isClosed ? "B" : hasFill && isClosed ? "f" : "S";
+        ops.push(`${pathOp} ${paint} Q`);
+      } else {
+        // <text>
+        const attrs = `<x ${m[3]}>`;
+        const content = m[4].replace(/<[^>]+>/g, "");
+        const bytes = pdfWinAnsiBytes(content);
+        if (!bytes.length) continue;
+        const x = Number(xmlAttr(attrs, "x") || 0);
+        const y = Number(xmlAttr(attrs, "y") || 0);
+        const fsSvg = Number(xmlAttr(attrs, "font-size") || 12);
+        const fsPt = ps(fsSvg);
+        const fw = String(xmlAttr(attrs, "font-weight") || "");
+        const ff = String(xmlAttr(attrs, "font-family") || "").toLowerCase();
+        const isBold = fw === "700" || fw === "600" || fw === "bold";
+        const isMono = ff.includes("mono");
+        const anchor = String(xmlAttr(attrs, "text-anchor") || "start");
+        const fillCol = parseSvgColorToRgbStr(xmlAttr(attrs, "fill"), "#EEF2F7") || { rgb: "0.933 0.949 0.969", alpha: 1 };
+        const fontRef = isMono ? (isBold ? "/F4" : "/F3") : isBold ? "/F2" : "/F1";
+        const wPt = pdfMeasureWidth(bytes, fsPt, isBold, isMono);
+        let xPt = px(x);
+        if (anchor === "middle") xPt -= wPt / 2;
+        else if (anchor === "end") xPt -= wPt;
+        const yPt = py(y);
+        ops.push(`BT ${fontRef} ${fmtPdfN(fsPt)} Tf ${fillCol.rgb} rg 1 0 0 1 ${fmtPdfN(xPt)} ${fmtPdfN(yPt)} Tm ${pdfLiteral(bytes)} Tj ET`);
+      }
+    }
+
+    const stream = ops.join("\n") + "\n";
+    const gsEntries = [];
+    const objetos = [
+      "<< /Type /Catalog /Pages 3 0 R >>",
+      `<< /Title ${pdfLiteral(pdfWinAnsiBytes(svgRes.title))} /Creator (Researcher Suite Command Center v1.17.0) /Producer (ResearcherCommandCenterCore PDF 1.4) >>`,
+      "<< /Type /Pages /Kids [8 0 R] /Count 1 >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>",
+      "<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>",
+      "", // placeholder Obj 8 (/Page)
+      `<< /Length ${stream.length} >>\nstream\n${stream}endstream`,
+    ];
+
+    for (const g of gsMap.values()) {
+      const objId = objetos.length + 1;
+      objetos.push(`<< /Type /ExtGState /ca ${g.fa} /CA ${g.sa} >>`);
+      gsEntries.push(`/${g.name} ${objId} 0 R`);
+    }
+
+    const extGStateDict = gsEntries.length ? ` /ExtGState << ${gsEntries.join(" ")} >>` : "";
+    objetos[7] = `<< /Type /Page /Parent 3 0 R /MediaBox [0 0 ${fmtPdfN(pageW)} ${fmtPdfN(pageH)}] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R /F4 7 0 R >>${extGStateDict} >> /Contents 9 0 R >>`;
+
+    const chunks = ["%PDF-1.4\n%\xE2\xE3\xCF\xD3\n"];
+    let offset = chunks[0].length;
+    const offsets = [0];
+    for (let i = 0; i < objetos.length; i++) {
+      offsets.push(offset);
+      const s = `${i + 1} 0 obj\n${objetos[i]}\nendobj\n`;
+      chunks.push(s);
+      offset += s.length;
+    }
+    const xrefOffset = offset;
+    chunks.push(`xref\n0 ${objetos.length + 1}\n0000000000 65535 f \n`);
+    for (let i = 1; i < offsets.length; i++) {
+      chunks.push(`${String(offsets[i]).padStart(10, "0")} 00000 n \n`);
+    }
+    chunks.push(`trailer\n<< /Size ${objetos.length + 1} /Root 1 0 R /Info 2 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`);
+
+    const fullStr = chunks.join("");
+    const bytes = new Uint8Array(fullStr.length);
+    for (let i = 0; i < fullStr.length; i++) bytes[i] = fullStr.charCodeAt(i) & 0xff;
+
+    return {
+      chartId: svgRes.chartId,
+      title: svgRes.title,
+      bytes,
+      widthPt: pageW,
+      heightPt: pageH,
+      pageCount: 1,
+      fileName: svgRes.fileName.replace(/\.svg$/i, ".pdf"),
+    };
+  }
+
+  /**
+   * Self-contained #05070a OLED Dark-first standalone HTML Progress Brief
+   * embedding active chart + Executive One-Pager + interactive 8-chart switcher & Light/Print mode.
+   */
+  function renderAnalyticsBriefHTML(
+    stats,
+    {
+      activeChartId = "executive_one_pager",
+      taxonomy = null,
+      title = "OLED Research Progress Brief",
+      scopeName = "",
+      dateISO = "",
+      irrResult = null,
+      constellation = null,
+      studyVersion = "",
+    } = {}
+  ) {
+    const st = stats && typeof stats === "object" ? stats : computeCorpusTriageStats({ taxonomy });
+    const dateStr = dateISO || nowIsoString().slice(0, 10);
+    const primaryId = normalizeAnalyticsChartId(activeChartId);
+    const chartIdsToEmbed = [...new Set([primaryId, "executive_one_pager", "coding_balance", "prisma_funnel", "year_taxonomy_drift", "author_concentration"])];
+
+    const panelsHtml = chartIdsToEmbed
+      .map((cid) => {
+        const meta = ANALYTICS_CHARTS.find((c) => c.id === cid) || ANALYTICS_CHARTS[0];
+        const darkSvg = renderAnalyticsChartSVG(cid, st, {
+          taxonomy,
+          theme: "dark",
+          scopeName,
+          dateISO: dateStr,
+          irrResult,
+          constellation,
+          studyVersion,
+        }).svg;
+        const lightSvg = renderAnalyticsChartSVG(cid, st, {
+          taxonomy,
+          theme: "light",
+          scopeName,
+          dateISO: dateStr,
+          irrResult,
+          constellation,
+          studyVersion,
+        }).svg;
+        return [
+          `<section class="ab-card" data-chart-panel="${escapeHtml(cid)}">`,
+          `  <div class="ab-card-head"><h2>${escapeHtml(meta.title)}</h2><span class="ab-cap">${escapeHtml(meta.caption)}</span></div>`,
+          `  <div class="svg-host svg-dark">${darkSvg}</div>`,
+          `  <div class="svg-host svg-light">${lightSvg}</div>`,
+          `</section>`,
+        ].join("\n");
+      })
+      .join("\n");
+
+    const ac = st.authorConcentration || computeAuthorConcentration(st.authorCounts || {});
+    const inlineScript = [
+      "(function(){",
+      '  var root = document.documentElement;',
+      '  var btn = document.getElementById("ab-theme-btn");',
+      '  var pBtn = document.getElementById("ab-print-btn");',
+      '  function sync(){ if(btn) btn.textContent = root.getAttribute("data-theme")==="light" ? "OLED Dark" : "Light Mode"; }',
+      '  if(btn){ btn.addEventListener("click", function(){ var n = root.getAttribute("data-theme")==="light" ? "dark" : "light"; root.setAttribute("data-theme", n); root.style.colorScheme = n; sync(); }); sync(); }',
+      '  if(pBtn){ pBtn.addEventListener("click", function(){ window.print(); }); }',
+      "})();",
+    ].join("\n");
+
+    return [
+      "<!DOCTYPE html>",
+      '<html lang="en" data-theme="dark" style="color-scheme: dark;">',
+      "<head>",
+      '<meta charset="utf-8"/>',
+      '<meta name="viewport" content="width=device-width, initial-scale=1"/>',
+      `<title>${escapeHtml(title)}${scopeName ? ` — ${escapeHtml(scopeName)}` : ""}</title>`,
+      "<style>",
+      ":root, html[data-theme='dark'] { color-scheme: dark; --bg: #05070a; --surface: #0b0e14; --card: #101520; --border: #1e2738; --heading: #eef2f7; --text: #c5cdd8; --muted: #8b96a9; --accent: #38bdf8; }",
+      "html[data-theme='light'] { color-scheme: light; --bg: #f8fafc; --surface: #ffffff; --card: #ffffff; --border: #cbd5e1; --heading: #0f172a; --text: #334155; --muted: #64748b; --accent: #0284c7; }",
+      "* { box-sizing: border-box; }",
+      "html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif; }",
+      ".wrap { max-width: 1220px; margin: 0 auto; padding: 24px 20px 52px; display: flex; flex-direction: column; gap: 18px; }",
+      ".top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }",
+      ".top h1 { margin: 0; font-size: 1.4rem; color: var(--heading); }",
+      ".sub { font-size: 0.88rem; color: var(--muted); margin-top: 3px; }",
+      ".btns { display: flex; gap: 8px; }",
+      ".btn { border: 1px solid var(--border); background: var(--surface); color: var(--heading); padding: 7px 13px; border-radius: 8px; font-weight: 600; font-size: 0.85rem; cursor: pointer; }",
+      ".btn:hover { border-color: var(--accent); }",
+      ".kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }",
+      ".kpi { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }",
+      ".kpi-l { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; }",
+      ".kpi-v { font-size: 1.35rem; font-weight: 700; color: var(--heading); margin: 4px 0 2px; }",
+      ".kpi-s { font-size: 0.8rem; color: var(--muted); }",
+      ".ab-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px; break-inside: avoid; }",
+      ".ab-card-head { margin-bottom: 10px; }",
+      ".ab-card-head h2 { margin: 0 0 3px; font-size: 1.05rem; color: var(--heading); }",
+      ".ab-cap { font-size: 0.82rem; color: var(--muted); }",
+      ".svg-host svg { width: 100%; height: auto; display: block; border-radius: 12px; }",
+      "html[data-theme='dark'] .svg-light { display: none; }",
+      "html[data-theme='light'] .svg-dark { display: none; }",
+      "@media print { html, body { background: #ffffff; color: #0f172a; } .btns { display: none; } .svg-dark { display: none; } .svg-light { display: block; } }",
+      "</style>",
+      "</head>",
+      "<body>",
+      '<main class="wrap">',
+      '  <header class="top">',
+      "    <div>",
+      `      <h1>${escapeHtml(title)}${scopeName ? ` — ${escapeHtml(scopeName)}` : ""}</h1>`,
+      `      <div class="sub">Exported ${escapeHtml(dateStr)} · 100% Offline Pure-Vector OLED Research Brief (Zero External CDNs)</div>`,
+      "    </div>",
+      '    <div class="btns">',
+      '      <button id="ab-theme-btn" type="button" class="btn">Light Mode</button>',
+      '      <button id="ab-print-btn" type="button" class="btn">Print / PDF</button>',
+      "    </div>",
+      "  </header>",
+      '  <section class="kpis">',
+      `    <div class="kpi"><div class="kpi-l">Papers Triaged</div><div class="kpi-v">${safeNum(st.totalPapers, 0)}</div><div class="kpi-s">Tier 1: ${safeNum(st.tier1Count, 0)} · Tier 2: ${safeNum(st.tier2Count, 0)} · Tier 3: ${safeNum(st.tier3Count, 0)}</div></div>`,
+      `    <div class="kpi"><div class="kpi-l">Verified Passages</div><div class="kpi-v">${safeNum(st.totalPassages, 0)}</div><div class="kpi-s">Avg ${safeNum(st.avgPassagesPerPaper, 0)} / paper · ${safeNum(st.auditHealthyPct, 100)}% audit health</div></div>`,
+      `    <div class="kpi"><div class="kpi-l">Objective Saturation</div><div class="kpi-v">${safeNum(st.saturationPortfolio && st.saturationPortfolio.avgSaturationPct, 0)}%</div><div class="kpi-s">${safeNum(st.saturationPortfolio && st.saturationPortfolio.saturatedCount, 0)} saturated · ${safeNum(st.saturationPortfolio && st.saturationPortfolio.growingCount, 0)} growing</div></div>`,
+      `    <div class="kpi"><div class="kpi-l">Author Diversity (N_eff)</div><div class="kpi-v">${ac.totalAttributed > 0 ? ac.nEff.toFixed(1) : "n/a"}</div><div class="kpi-s">${ac.totalAttributed > 0 ? (ac.echoChamberRisk ? "Echo-chamber risk (<5.0)" : `${ac.uniqueAuthors} distinct research voices`) : "Add author/citekey metadata"}</div></div>`,
+      "  </section>",
+      panelsHtml,
+      "</main>",
+      `<script>${inlineScript}</script>`,
+      "</body>",
+      "</html>",
+    ].join("\n");
+  }
+
+  // ── Pillar 6 (v1.17.0): Pure-JS NotebookLM Studio, Delta Sync Ledger & Return Resolver ──
+
+  const NOTEBOOKLM_LEDGER_SCHEMA = "tpt-nlm-ledger-v1";
+  const NOTEBOOKLM_SYNTHESIS_SCHEMA = "tpt-notebooklm-synthesis-v1";
+
+  const NOTEBOOKLM_TEMPLATES = [
+    {
+      id: "audio_debate",
+      icon: "🎙️",
+      shortLabel: "🎙️ Audio Debate",
+      label: "🎙️ Audio Overview Debate Steering",
+      description: "Steers NotebookLM's two-host Audio Overview to debate live Constellation Dialectical Clashes and Swanson Bridges by @citekey and [p. X].",
+    },
+    {
+      id: "viva_examiner",
+      icon: "🎓",
+      shortLabel: "🎓 Viva Examiner",
+      label: "🎓 Qualifying Exam / Viva Hostile Examiner",
+      description: "Generates adversarial committee questions targeting active Objectives, Slot 2 Limitations, Slot 7 Gaps, and Author Concentration N_eff.",
+    },
+    {
+      id: "synthesis_matrix",
+      icon: "📊",
+      shortLabel: "📊 Synthesis Matrix",
+      label: "📊 Lens-Aligned Synthesis Matrix",
+      description: "Builds a strict [p. X | @citekey] comparison table dynamically matched to your active Research Objective lenses.",
+    },
+    {
+      id: "contradiction_audit",
+      icon: "⚔️",
+      shortLabel: "⚔️ Contradiction Audit",
+      label: "⚔️ Contradiction & Boundary-Condition Audit",
+      description: "Probes detected Dialectical Friction pairs to isolate methodological, temporal, or institutional boundary conditions.",
+    },
+    {
+      id: "gap_to_contribution",
+      icon: "🕳️",
+      shortLabel: "🕳️ Gap-to-Contribution",
+      label: "🕳️ Gap-to-Contribution Framing",
+      description: "Transforms Slot 7 Knowledge Gaps and Epoché blind spots into Literature Review contribution positioning.",
+    },
+    {
+      id: "mindmap_seed",
+      icon: "🗺️",
+      shortLabel: "🗺️ Mind-Map Seed",
+      label: "🗺️ Mind-Map & Seminar Narrative Seed",
+      description: "Emits a 3-level citekey-anchored concept hierarchy tailored for NotebookLM Mind Map and Seminar Briefing Docs.",
+    },
+    {
+      id: "track_b_epoche",
+      icon: "🔭",
+      shortLabel: "🔭 Track B Epoché",
+      label: "🔭 Track B Epoché — Anti-Confirmation-Bias",
+      description: "Deliberately withholds your Research Objectives so NotebookLM surfaces unframed themes, rival variables, and blind spots.",
+    },
+    {
+      id: "provenance_contract",
+      icon: "🛡️",
+      shortLabel: "🛡️ Provenance Contract",
+      label: "🛡️ Provenance-Ready Synthesis Contract",
+      description: "Enforces character-exact verbatim quotes and [p. X | @citekey] anchors on every claim for downstream verification in Citation Provenance Auditor.",
+    },
+  ];
+
+  const NOTEBOOKLM_TEMPLATE_ALIASES = {
+    audio: "audio_debate",
+    viva: "viva_examiner",
+    matrix: "synthesis_matrix",
+    clash: "contradiction_audit",
+    gaps: "gap_to_contribution",
+    mindmap: "mindmap_seed",
+    epoche: "track_b_epoche",
+    contract: "provenance_contract",
+  };
+
+  function normalizeNotebookLMTemplateId(templateId) {
+    const raw = String(templateId || "audio_debate").trim().toLowerCase();
+    if (NOTEBOOKLM_TEMPLATES.some((t) => t.id === raw)) return raw;
+    return NOTEBOOKLM_TEMPLATE_ALIASES[raw] || "audio_debate";
+  }
+
+  function formatCiteAnchor(citekey, pageLabel = "") {
+    const ck = String(citekey || "source").replace(/^@+/, "").trim() || "source";
+    const pg = String(pageLabel || "").replace(/^pp?\.?\s*/i, "").trim();
+    return pg ? `[p. ${pg} | @${ck}]` : `[@${ck}]`;
+  }
+
+  function generateNotebookLMPrompt(templateId, context = {}) {
+    const id = normalizeNotebookLMTemplateId(templateId);
+    const ctx = context && typeof context === "object" ? context : {};
+    const scopeName = String(ctx.scopeName || "Active Study Corpus").trim();
+    const isDelta = Boolean(ctx.isDelta);
+    const deltaCount = safeNum(ctx.deltaCount, 0);
+    const totalSources = safeNum(ctx.totalSources, Array.isArray(ctx.items) ? ctx.items.length : 0);
+    const packetDesc = isDelta
+      ? `DELTA SYNC PACKET (${deltaCount} newly triaged/updated source${deltaCount === 1 ? "" : "s"} out of ${totalSources} total)`
+      : `FULL CORPUS PACKET (${totalSources} synced source${totalSources === 1 ? "" : "s"})`;
+
+    const rawObjs = Array.isArray(ctx.objectives) ? ctx.objectives : [];
+    const activeObjs = normalizeCommandCenterObjectives(rawObjs).filter((o) => !o.archived && o.enabled !== false);
+    const primaryObj = activeObjs[0] || null;
+    const allLenses = [];
+    for (const o of activeObjs) {
+      for (const l of o.lensEntries || []) {
+        if (l && l.name && !allLenses.some((x) => x.toLowerCase() === l.name.toLowerCase())) {
+          allLenses.push(l.name);
+        }
+      }
+    }
+
+    const con = ctx.constellation && typeof ctx.constellation === "object" ? ctx.constellation : null;
+    const hasCon = Boolean(con && (con.available || (Array.isArray(con.clashes) && con.clashes.length) || (Array.isArray(con.bridges) && con.bridges.length)));
+    const clashes = Array.isArray(con && con.clashes) ? con.clashes : [];
+    const bridges = Array.isArray(con && con.bridges) ? con.bridges : [];
+
+    const slot2Items = Array.isArray(ctx.slot2Limitations) ? ctx.slot2Limitations : [];
+    const slot7Items = Array.isArray(ctx.slot7Gaps) ? ctx.slot7Gaps : [];
+    const epocheBlindSpots = Array.isArray(ctx.blindSpots) ? ctx.blindSpots : [];
+    const ac =
+      ctx.authorConcentration && typeof ctx.authorConcentration === "object"
+        ? ctx.authorConcentration
+        : ctx.stats && ctx.stats.authorConcentration
+        ? ctx.stats.authorConcentration
+        : null;
+
+    const citekeys = (Array.isArray(ctx.citekeys) ? ctx.citekeys : (Array.isArray(ctx.items) ? ctx.items.map((x) => x && (x.citekey || x.id)) : []))
+      .map((c) => String(c || "").replace(/^@+/, "").trim())
+      .filter(Boolean);
+    const sampleCkA = citekeys[0] || "sourceA";
+    const sampleCkB = citekeys[1] || citekeys[0] || "sourceB";
+
+    const constellationNotice = hasCon
+      ? `Constellation Graph Telemetry: ${clashes.length} Dialectical Clash(es) and ${bridges.length} Swanson A-B-C Bridge(s) injected from live registry.`
+      : "Constellation Note: Taxonomy Constellation has not run on this scope yet; prompt falls back cleanly to verified Triage passages (run Constellation anytime to inject live cross-cluster clashes & Swanson bridges).";
+
+    if (id === "track_b_epoche") {
+      // STRICT GUARDRAIL: Explicitly withhold ALL user Research Objective titles, questions, and lenses!
+      const sourceLine = citekeys.length
+        ? `Uploaded Corpus Citekeys (${citekeys.length}): ${citekeys.slice(0, 14).map((c) => `@${c}`).join(", ")}${citekeys.length > 14 ? ", ..." : ""}`
+        : `Uploaded Scope: ${scopeName} (${packetDesc})`;
+      return [
+        "=== NOTEBOOKLM TRACK B EPOCHE (ANTI-CONFIRMATION-BIAS) PROMPT ===",
+        `Corpus Scope: ${scopeName} · ${packetDesc}`,
+        sourceLine,
+        "",
+        "METHODOLOGICAL EPOCHE DIRECTIVE (USER OBJECTIVES DELIBERATELY WITHHELD):",
+        "My pre-existing Research Objectives and theoretical lenses have been intentionally withheld from this prompt to prevent confirmation bias.",
+        "Read ONLY the verbatim evidence in the uploaded packet with unprimed eyes and deliver:",
+        "1. Three Emergent Unframed Themes: Major empirical patterns or mechanisms recurring across sources that stand independently of any single author's framing.",
+        "2. Hidden Methodological or Measurement Tensions: Unacknowledged operational, sampling, or scale discrepancies dividing the uploaded studies.",
+        "3. Silences & Unasked Questions: Populations, boundary conditions, or temporal horizons missing across the uploaded sources.",
+        "",
+        "STRICT PROVENANCE RULE:",
+        "- Anchor every single claim and quotation using exact [p. X | @citekey] markers from the packet.",
+        "- Enclose direct quotations in double quotes character-for-character as they appear in the source packet.",
+      ].join("\n");
+    }
+
+    const objHeaderLines = activeObjs.length
+      ? activeObjs.map(
+          (o) =>
+            `- ${o.name} (v${o.version}): ${o.objective || "Analytical lens evaluation"}${o.lensEntries.length ? ` [Lenses: ${o.lensEntries.map((l) => l.name).join(", ")}]` : ""}`
+        )
+      : ["- General 9-Color Semantic Taxonomy Synthesis (no specific Objective armed — arm an Objective in Tab 1 to specialize)"];
+
+    if (id === "audio_debate") {
+      const clashLines = clashes.length
+        ? clashes.slice(0, 3).map(
+            (c, i) =>
+              `  ${i + 1}. Dialectical Clash — ${formatCiteAnchor(c.citekeyA || sampleCkA, c.pageA)} vs. ${formatCiteAnchor(c.citekeyB || sampleCkB, c.pageB)}: ${c.summary || c.title || "Competing empirical claims"}`
+          )
+        : [
+            `  1. Primary Empirical Tension — compare competing claims and boundary conditions across @${sampleCkA} and @${sampleCkB} using their Slot 2 (Questions/Conflict) and Slot 4 (Findings) passages.`,
+          ];
+      const bridgeLines = bridges.length
+        ? bridges.slice(0, 2).map(
+            (b, i) =>
+              `  ${i + 1}. Swanson A-B-C Bridge — ${formatCiteAnchor(b.citekeyA || sampleCkA, b.pageA)} <-> ${formatCiteAnchor(b.citekeyB || sampleCkB, b.pageB)}: ${b.summary || b.sharedConcept || "Cross-silo bridge"}`
+          )
+        : [
+            "  1. Cross-Study Synthesis Bridge — connect non-citing empirical findings and theoretical mechanisms across the uploaded packet.",
+          ];
+      const gapAnchor = slot7Items[0]
+        ? `${formatCiteAnchor(slot7Items[0].citekey || sampleCkA, slot7Items[0].page)}: "${clipSvgLabel(slot7Items[0].quote || slot7Items[0].text, 140)}"`
+        : `the highest-priority Slot 7 Knowledge Gap in the uploaded packet`;
+
+      return [
+        "=== NOTEBOOKLM AUDIO OVERVIEW DEBATE STEERING ===",
+        `Active Study Scope: ${scopeName} · ${packetDesc}`,
+        constellationNotice,
+        "Armed Research Objectives:",
+        ...objHeaderLines,
+        "",
+        "INSTRUCTIONS FOR THE TWO AUDIO HOSTS:",
+        "Stage a rigorous, engaging scholarly debate structured around our verified corpus discoveries:",
+        "- Opening Clash (Host A vs. Host B):",
+        ...clashLines,
+        "- Mid-Episode Structural Synthesis (Swanson Bridges):",
+        ...bridgeLines,
+        `- Closing Research Frontier: Conclude by debating how to resolve ${gapAnchor}.`,
+        "",
+        "GROUNDING RULE: Cite explicit author @citekey and printed page numbers [p. X | @citekey] whenever referencing empirical findings—never invent extrapolated examples outside the packet.",
+      ].join("\n");
+    }
+
+    if (id === "viva_examiner") {
+      const limLines = slot2Items.length
+        ? slot2Items.slice(0, 3).map((it, i) => `  ${i + 1}. ${formatCiteAnchor(it.citekey || sampleCkA, it.page)} — "${clipSvgLabel(it.quote || it.text, 130)}"`)
+        : [`  1. Methodological limitations and construct ambiguities coded in Slot 2 across @${sampleCkA} and @${sampleCkB}.`];
+      const gapLines = slot7Items.length
+        ? slot7Items.slice(0, 3).map((it, i) => `  ${i + 1}. ${formatCiteAnchor(it.citekey || sampleCkB, it.page)} — "${clipSvgLabel(it.quote || it.text, 130)}"`)
+        : [`  1. Unresolved Slot 7 Knowledge Gaps across the uploaded packet.`];
+      const neffLine =
+        ac && ac.totalAttributed > 0
+          ? ac.echoChamberRisk
+            ? `Author Concentration Alert: Effective author diversity N_eff = ${ac.nEff.toFixed(2)} (< 5.0 across ${ac.uniqueAuthors} groups) — challenge potential single-lab echo-chamber bias!`
+            : `Author Concentration Telemetry: Effective author diversity N_eff = ${ac.nEff.toFixed(2)} across ${ac.uniqueAuthors} distinct research groups (HHI = ${ac.hhi.toFixed(2)}).`
+          : "Author Concentration Check: Evaluate whether the uploaded packet over-relies on a narrow set of research groups or geographies.";
+
+      return [
+        "=== QUALIFYING EXAM / VIVA HOSTILE EXAMINER PROMPT ===",
+        `Active Study Scope: ${scopeName} · ${packetDesc}`,
+        "Target Research Framework:",
+        ...objHeaderLines,
+        neffLine,
+        "",
+        "Slot 2 Coded Limitations & Tensions to Probe:",
+        ...limLines,
+        "Slot 7 Coded Knowledge Gaps to Probe:",
+        ...gapLines,
+        "",
+        "EXAMINER TASK:",
+        "Act as an incisive doctoral committee examiner. Using ONLY the uploaded verbatim packet:",
+        "1. Pose 5 escalating adversarial defense questions testing construct validity, methodological vulnerability, rival explanations, and author concentration (N_eff).",
+        "2. Under each question, draft a model defensible response anchored strictly to [p. X | @citekey] citations and verbatim double-quoted evidence.",
+      ].join("\n");
+    }
+
+    if (id === "synthesis_matrix") {
+      const cols = allLenses.length
+        ? allLenses.slice(0, 6)
+        : ["Core Thesis & Construct", "Methodology & Sample", "Key Empirical Findings", "Open Knowledge Gaps"];
+      const tableHeader = `| Source (@citekey) | ${cols.join(" | ")} |`;
+      const tableSep = `| :--- | ${cols.map(() => ":---").join(" | ")} |`;
+
+      return [
+        "=== LENS-ALIGNED SYNTHESIS MATRIX PROMPT ===",
+        `Active Study Scope: ${scopeName} · ${packetDesc}`,
+        "Active Objectives Driving Matrix Columns:",
+        ...objHeaderLines,
+        "",
+        "MATRIX CONSTRUCTION TASK:",
+        "Build a comprehensive Markdown comparison matrix across EVERY uploaded source using these exact lens-aligned columns:",
+        tableHeader,
+        tableSep,
+        "",
+        "CELL VERIFICATION RULES:",
+        "1. Every populated cell MUST include at least one exact [p. X | @citekey] page anchor.",
+        '2. If an uploaded source contains no evidence for a column lens, write "Not addressed in source" (never guess or extrapolate).',
+        "3. Below the table, list 3 cross-column synthesis takeaways highlighting saturated lenses versus under-evidenced blind spots.",
+      ].join("\n");
+    }
+
+    if (id === "contradiction_audit") {
+      const pairLines = clashes.length
+        ? clashes.slice(0, 4).map(
+            (c, i) =>
+              `- Pair ${i + 1}: ${formatCiteAnchor(c.citekeyA || sampleCkA, c.pageA)} vs. ${formatCiteAnchor(c.citekeyB || sampleCkB, c.pageB)} — ${c.summary || c.title || "Divergent findings"}`
+          )
+        : [
+            `- Scan all uploaded sources (starting with @${sampleCkA} and @${sampleCkB}) for conflicting empirical effects, incompatible theoretical definitions, or divergent policy/clinical outcomes.`,
+          ];
+
+      return [
+        "=== CONTRADICTION & BOUNDARY-CONDITION AUDIT ===",
+        `Active Study Scope: ${scopeName} · ${packetDesc}`,
+        constellationNotice,
+        "",
+        "Detected Dialectical Friction Pairs to Audit:",
+        ...pairLines,
+        "",
+        "AUDIT PROTOCOL:",
+        "For each contradiction pair:",
+        "1. Quote both competing claims verbatim inside double quotes with exact [p. X | @citekey] anchors.",
+        "2. Isolate the exact boundary conditions (sample population, measurement instrument, institutional context, or publication period) that explain why the studies diverge.",
+        "3. Propose a concrete empirical or interpretive reconciliation testable in my study.",
+      ].join("\n");
+    }
+
+    if (id === "gap_to_contribution") {
+      const gapList = slot7Items.length
+        ? slot7Items.slice(0, 5).map((g, i) => `- Gap ${i + 1}: ${formatCiteAnchor(g.citekey || sampleCkA, g.page)} "${clipSvgLabel(g.quote || g.text, 145)}"`)
+        : [`- Extract all Slot 7 (Knowledge Gaps & Further Research) passages anchored across the uploaded packet.`];
+      const blindList = epocheBlindSpots.length
+        ? epocheBlindSpots.slice(0, 4).map((b) => `- Blind Spot: ${b}`)
+        : ["- Cross-check uncovered Objective lenses and under-coded taxonomy categories."];
+
+      return [
+        "=== GAP-TO-CONTRIBUTION FRAMING PROMPT ===",
+        `Active Study Scope: ${scopeName} · ${packetDesc}`,
+        "Active Research Objectives:",
+        ...objHeaderLines,
+        "",
+        "Verified Slot 7 Knowledge Gaps:",
+        ...gapList,
+        "Corpus & Epoché Blind Spots:",
+        ...blindList,
+        "",
+        "LITERATURE REVIEW POSITIONING TASK:",
+        "Synthesize these verified gaps and blind spots into 3 crisp scholarly contribution statements:",
+        "1. Documented Literature Limitation (what prior work leaves unresolved, anchored to [p. X | @citekey]).",
+        "2. Consequences of the Gap (why leaving this gap open distorts theory or practice, anchored to [p. X | @citekey]).",
+        `3. Study Contribution Positioning (how ${primaryObj ? `"${primaryObj.name}"` : "our active study"} directly addresses this gap without overstating causal claims).`,
+      ].join("\n");
+    }
+
+    if (id === "mindmap_seed") {
+      const rootLabel = primaryObj ? `${primaryObj.name} (${scopeName})` : scopeName;
+      const branches = allLenses.length
+        ? allLenses.slice(0, 4).map((l, i) => `  - Level 1 Branch ${i + 1}: ${l}`)
+        : [
+            "  - Level 1 Branch 1: Theoretical & Conceptual Foundations (Slot 5)",
+            "  - Level 1 Branch 2: Methodological Designs & Contexts (Slot 6)",
+            "  - Level 1 Branch 3: Convergent & Divergent Findings (Slots 2 & 4)",
+            "  - Level 1 Branch 4: Open Knowledge Gaps & Next Steps (Slot 7)",
+          ];
+
+      return [
+        "=== MIND-MAP & SEMINAR NARRATIVE SEED ===",
+        `Active Study Scope: ${scopeName} · ${packetDesc}`,
+        "",
+        "HIERARCHICAL CONCEPT MAP SPECIFICATION (3 LEVELS):",
+        `- Root Node: ${rootLabel}`,
+        ...branches,
+        "  - Level 2 Sub-Nodes: Group specific mechanisms, competing schools, and empirical contexts under each branch.",
+        "  - Level 3 Evidence Leaves: Attach exact [p. X | @citekey] anchors and 1-sentence findings to every leaf node.",
+        "",
+        "Follow the hierarchy with a 300-word Seminar Narrative Walkthrough guiding a reader from foundational constructs through key dialectical tensions to open gaps.",
+      ].join("\n");
+    }
+
+    // 8. provenance_contract
+    return [
+      "=== PROVENANCE-READY SYNTHESIS CONTRACT (FOR CITATION PROVENANCE AUDITOR) ===",
+      `Active Study Scope: ${scopeName} · ${packetDesc}`,
+      "Target Research Objectives:",
+      ...objHeaderLines,
+      "",
+      "DRAFTING TASK:",
+      `Write a rigorous 500-700 word thematic synthesis addressing ${primaryObj ? `"${primaryObj.name}"` : "the active study framework"} using ONLY the uploaded verbatim packet.`,
+      "",
+      "NON-NEGOTIABLE VERIFICATION CONTRACT:",
+      "1. Every factual or interpretive assertion MUST end with an explicit [p. X | @citekey] anchor.",
+      "2. Every direct quotation MUST be enclosed in double quotes (\"...\") and match the source packet character-for-character (zero silent ellipses or word substitutions).",
+      "3. Never blend claims from two papers into an unattributed sentence—tag each source separately ([p. X | @sourceA]; [p. Y | @sourceB]).",
+      "4. Never cite works that are not present in the uploaded Source Manifest.",
+      "(This synthesis will be pasted directly into Command Center Tab 7 -> Citation Provenance Auditor for automated character-level quote and page verification.)",
+    ].join("\n");
+  }
+
+  function normalizeNotebookLMLedger(raw, idx = 0) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const label = String(src.label || src.name || "").trim() || `Study Notebook ${idx + 1}`;
+    const notebookId = String(src.notebookId || src.id || slugifyId(label, "nlm")).trim();
+    const url = String(src.url || "").trim();
+    const lastSyncedISO = String(src.lastSyncedISO || "").trim();
+    const rawHashes = src.syncedHashes && typeof src.syncedHashes === "object" ? src.syncedHashes : {};
+    const syncedHashes = {};
+    for (const [k, v] of Object.entries(rawHashes)) {
+      const ck = String(k || "").trim();
+      const cv = String(v || "").trim();
+      if (ck && cv) syncedHashes[ck] = cv;
+    }
+    return {
+      schema: NOTEBOOKLM_LEDGER_SCHEMA,
+      notebookId,
+      label,
+      url,
+      lastSyncedISO,
+      syncedHashes,
+    };
+  }
+
+  function getNotebookLMItemKey(item, fallbackIdx = 0) {
+    if (!item || typeof item !== "object") return `item_${fallbackIdx}`;
+    const raw =
+      item.itemKey ||
+      item.key ||
+      (item.citekey ? `@${String(item.citekey).replace(/^@+/, "")}` : "") ||
+      item.path ||
+      item.id ||
+      item.title ||
+      `item_${fallbackIdx}`;
+    return String(raw).trim();
+  }
+
+  function computeNotebookLMItemHash(item) {
+    if (!item || typeof item !== "object") return fnv1aHash("");
+    if (typeof item.contentHash === "string" && item.contentHash.trim()) {
+      return item.contentHash.trim();
+    }
+    const hl = Array.isArray(item.plan && item.plan.highlights)
+      ? item.plan.highlights.map((h) => `${h.slot || ""}:${h.pageLabel || ""}:${h.text || ""}`)
+      : Array.isArray(item.highlights)
+      ? item.highlights.map((h) => `${h.slot || ""}:${h.pageLabel || ""}:${h.text || ""}`)
+      : Array.isArray(item.passages)
+      ? item.passages.map((p) => (typeof p === "string" ? p : `${p.page || ""}:${p.text || p.quote || ""}`))
+      : [];
+    const canonical = JSON.stringify({
+      title: String(item.title || "").trim(),
+      citekey: String(item.citekey || "").replace(/^@+/, "").trim(),
+      readingTier: String(item.readingTier || (item.tier && item.tier.shortLabel) || "").trim(),
+      thesis: String(item.thesis || (item.synthesis && item.synthesis.thesis) || "").trim(),
+      slotCounts: item.slotCounts || item.bySlot || {},
+      passageCount: safeNum(item.passageCount, hl.length),
+      hl,
+      textSample: hl.length ? "" : String(item.text || "").slice(0, 2000),
+    });
+    return fnv1aHash(canonical);
+  }
+
+  /**
+   * Computes exact NotebookLM delta without mutating or auto-marking the ledger synced.
+   */
+  function computeNotebookLMDelta(items = [], ledger = null) {
+    const normLedger = normalizeNotebookLMLedger(ledger);
+    const list = Array.isArray(items) ? items.filter((x) => x && typeof x === "object") : [];
+    const newItems = [];
+    const updatedItems = [];
+    const unchangedItems = [];
+    const currentHashes = {};
+    const deltaHashes = {};
+
+    list.forEach((item, idx) => {
+      const key = getNotebookLMItemKey(item, idx);
+      const hash = computeNotebookLMItemHash(item);
+      currentHashes[key] = hash;
+      const prevHash = normLedger.syncedHashes[key];
+      if (!prevHash) {
+        newItems.push(item);
+        deltaHashes[key] = hash;
+      } else if (prevHash !== hash) {
+        updatedItems.push(item);
+        deltaHashes[key] = hash;
+      } else {
+        unchangedItems.push(item);
+      }
+    });
+
+    const deltaItems = [...newItems, ...updatedItems];
+    return {
+      notebookId: normLedger.notebookId,
+      label: normLedger.label,
+      lastSyncedISO: normLedger.lastSyncedISO,
+      totalCount: list.length,
+      newItems,
+      newCount: newItems.length,
+      updatedItems,
+      updatedCount: updatedItems.length,
+      unchangedItems,
+      unchangedCount: unchangedItems.length,
+      deltaItems,
+      deltaCount: deltaItems.length,
+      hasDelta: deltaItems.length > 0,
+      currentHashes,
+      deltaHashes,
+    };
+  }
+
+  /**
+   * Explicit user-confirmed ledger update (`Mark Uploaded to NotebookLM`).
+   * Never invoked automatically during packet compile.
+   */
+  function recordNotebookLMSync(ledger, syncedItemsOrHashes = [], { nowISO = "", label = "", url = "" } = {}) {
+    const base = normalizeNotebookLMLedger(ledger);
+    const nextHashes = Object.assign({}, base.syncedHashes);
+
+    if (Array.isArray(syncedItemsOrHashes)) {
+      syncedItemsOrHashes.forEach((item, idx) => {
+        if (!item || typeof item !== "object") return;
+        const key = getNotebookLMItemKey(item, idx);
+        nextHashes[key] = computeNotebookLMItemHash(item);
+      });
+    } else if (syncedItemsOrHashes && typeof syncedItemsOrHashes === "object") {
+      for (const [k, v] of Object.entries(syncedItemsOrHashes)) {
+        const ck = String(k || "").trim();
+        const cv = String(v || "").trim();
+        if (ck && cv) nextHashes[ck] = cv;
+      }
+    }
+
+    return normalizeNotebookLMLedger({
+      notebookId: base.notebookId,
+      label: label ? String(label).trim() : base.label,
+      url: url !== "" ? String(url).trim() : base.url,
+      lastSyncedISO: nowIsoString(nowISO),
+      syncedHashes: nextHashes,
+    });
+  }
+
+  function compileNotebookLMStudioPacket(
+    items = [],
+    {
+      taxonomy = null,
+      triageCore = null,
+      scopeName = "Study Corpus",
+      notebookLabel = "Primary Notebook",
+      mode = "full",
+      ledger = null,
+      groupBy = "lens",
+      dateISO = "",
+    } = {}
+  ) {
+    const dateStr = dateISO || nowIsoString().slice(0, 10);
+    const list = Array.isArray(items) ? items.filter((x) => x && typeof x === "object") : [];
+    const delta = computeNotebookLMDelta(list, ledger);
+    const isDelta = String(mode || "full").toLowerCase() === "delta";
+    const targetItems = isDelta ? delta.deltaItems : list;
+
+    const metaLines = [
+      "=== METADATA BLOCK ===",
+      `Study Scope: ${scopeName}`,
+      `Target Notebook: ${notebookLabel}`,
+      `Packet Mode: ${isDelta ? `DELTA SYNC (${delta.newCount} new, ${delta.updatedCount} updated, ${delta.unchangedCount} already synced)` : `FULL PACKET (${targetItems.length} sources)`}`,
+      `Compiled Date: ${dateStr}`,
+      "Provenance Anchor Contract: Every verbatim excerpt carries an explicit [p. X | @citekey] anchor.",
+      "======================",
+      "",
+    ];
+
+    if (targetItems.length === 0) {
+      return {
+        markdown: [
+          ...metaLines,
+          `# NotebookLM Delta Packet — ${scopeName}`,
+          "",
+          "All indexed sources in this scope match the last confirmed NotebookLM sync hash (`0` new or updated sources).",
+          "",
+        ].join("\n"),
+        itemCount: 0,
+        isDelta,
+        delta,
+        compiledHashes: {},
+        fileName: `${sanitizeFileName(`NotebookLM ${isDelta ? "Delta " : ""}Packet — ${scopeName} (${dateStr})`, "NotebookLM_Packet")}.md`,
+      };
+    }
+
+    const richTriageShape = targetItems.every(
+      (it) => it.plan && Array.isArray(it.plan.highlights) && it.plan.highlights.length > 0
+    );
+    let bodyMd = "";
+    if (richTriageShape && triageCore && typeof triageCore.formatNotebookLMPacketMD === "function") {
+      bodyMd = triageCore.formatNotebookLMPacketMD(targetItems, taxonomy, {
+        groupBy,
+        scopeName,
+        dateISO: dateStr,
+      });
+    } else {
+      const normSlots = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy || DEFAULT_SLOTS);
+      const slotByNum = new Map(normSlots.map((s) => [String(s.num), s]));
+      const lines = [
+        `# NotebookLM Synthesis Anchor Packet — ${scopeName}`,
+        "",
+        "## Source Manifest",
+        "",
+      ];
+      const normalizedSources = targetItems.map((it, idx) => {
+        const rawCk = String(it.citekey || it.citationKey || "").replace(/^@+/, "").trim();
+        const fallbackCk = String(it.title || it.fileName || `source_${idx + 1}`)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "_")
+          .replace(/^_+|_+$/g, "")
+          .slice(0, 28) || `source_${idx + 1}`;
+        const ck = rawCk || fallbackCk;
+        const yr = extractPublicationYearFromItem(it);
+        const tier = String(it.readingTier || (it.tier && it.tier.shortLabel) || "").trim();
+        const thesis = String(it.thesis || (it.synthesis && it.synthesis.thesis) || "").trim();
+        lines.push(`- @${ck} — ${String(it.title || it.fileName || ck).trim()}${yr ? ` (${yr})` : ""}${tier ? ` [${tier}]` : ""}`);
+        if (thesis) lines.push(`  - Core Thesis: ${thesis} [@${ck}]`);
+        return { it, ck, yr };
+      });
+
+      lines.push("", "## Verbatim Evidence & Page Anchors", "");
+      for (const { it, ck } of normalizedSources) {
+        lines.push(`### Source: @${ck} — ${String(it.title || ck).trim()}`, "");
+        const hls =
+          (it.plan && Array.isArray(it.plan.highlights) && it.plan.highlights) ||
+          (Array.isArray(it.highlights) && it.highlights) ||
+          [];
+        if (hls.length > 0) {
+          for (const h of hls) {
+            const q = String(h.text || h.quote || "").replace(/\s+/g, " ").trim();
+            if (!q) continue;
+            const sMeta = slotByNum.get(String(h.slot || ""));
+            const sPrefix = sMeta ? `[Slot ${sMeta.num}: ${sMeta.name}] ` : "";
+            lines.push(`- ${sPrefix}"${q}" ${formatCiteAnchor(ck, h.pageLabel || h.page || "")}`);
+          }
+        } else if (Array.isArray(it.passages) && it.passages.length > 0) {
+          for (const p of it.passages) {
+            if (typeof p === "string") {
+              const q = p.replace(/\s+/g, " ").trim();
+              if (q) lines.push(`- "${q}" [@${ck}]`);
+            } else if (p && typeof p === "object") {
+              const q = String(p.quote || p.text || "").replace(/\s+/g, " ").trim();
+              if (q) lines.push(`- "${q}" ${formatCiteAnchor(ck, p.pageLabel || p.page || "")}`);
+            }
+          }
+        } else if (typeof it.text === "string" && it.text.trim()) {
+          const excerpt = it.text.replace(/\s+/g, " ").trim().slice(0, 1200);
+          lines.push(`- Excerpt: "${excerpt}" [@${ck}]`);
+        }
+        lines.push("");
+      }
+      bodyMd = lines.join("\n");
+    }
+
+    const compiledHashes = {};
+    targetItems.forEach((it, idx) => {
+      compiledHashes[getNotebookLMItemKey(it, idx)] = computeNotebookLMItemHash(it);
+    });
+
+    return {
+      markdown: metaLines.join("\n") + bodyMd.trimEnd() + "\n",
+      itemCount: targetItems.length,
+      isDelta,
+      delta,
+      compiledHashes,
+      fileName: `${sanitizeFileName(`NotebookLM ${isDelta ? "Delta " : ""}Packet — ${scopeName} (${dateStr})`, "NotebookLM_Packet")}.md`,
+    };
+  }
+
+  /**
+   * Resolves pasted NotebookLM synthesis prose into citekey-linked Obsidian Markdown
+   * (`[[@citekey]]`) or Zotero URI Markdown/HTML (`zotero://select/...`), wraps with
+   * `source_tool: "notebooklm"` YAML metadata, and flags unverified bare quotes for
+   * downstream auditing in `Citation Provenance Auditor`.
+   */
+  function resolveNotebookLMSynthesisMarkdown(
+    rawText,
+    {
+      platform = "obsidian",
+      libraryPrefix = "library",
+      citekeyMap = null,
+      title = "NotebookLM Grounded Synthesis",
+      notebookLabel = "",
+      templateId = "",
+      scopeName = "",
+      dateISO = "",
+    } = {}
+  ) {
+    const isZotero = String(platform || "obsidian").toLowerCase() === "zotero";
+    const libPath = String(libraryPrefix || "library").replace(/^\/+|\/+$/g, "") || "library";
+    const dateStr = dateISO || nowIsoString().slice(0, 10);
+    const mapObj =
+      citekeyMap instanceof Map
+        ? Object.fromEntries(citekeyMap.entries())
+        : citekeyMap && typeof citekeyMap === "object"
+        ? citekeyMap
+        : {};
+
+    const lookupEntry = (ck) => {
+      const clean = String(ck || "").replace(/^@+/, "").trim();
+      return mapObj[clean] || mapObj[`@${clean}`] || mapObj[clean.toLowerCase()] || null;
+    };
+
+    const citedSet = new Set();
+    let resolvedLinkCount = 0;
+
+    const formatResolvedCite = (rawCk, pagePart = "") => {
+      const ck = String(rawCk || "").replace(/^@+/, "").trim();
+      if (!ck) return rawCk;
+      citedSet.add(ck);
+      resolvedLinkCount++;
+      const entry = lookupEntry(ck);
+      const cleanPage = String(pagePart || "").replace(/^pp?\.?\s*/i, "").trim();
+
+      if (isZotero) {
+        const itemKey =
+          typeof entry === "string" && /^[A-Z0-9]{8}$/i.test(entry.trim())
+            ? entry.trim().toUpperCase()
+            : entry && typeof entry === "object" && entry.itemKey
+            ? String(entry.itemKey).trim().toUpperCase()
+            : "";
+        const uri = itemKey
+          ? `zotero://select/${libPath}/items/${itemKey}`
+          : `zotero://select/${libPath}/items?q=${encodeURIComponent(ck)}`;
+        return cleanPage ? `[@${ck}, p. ${cleanPage}](${uri})` : `[@${ck}](${uri})`;
+      }
+
+      // Obsidian wiki-link resolution (compatible with Citation Provenance Auditor!)
+      const noteTarget =
+        typeof entry === "string" && entry.trim()
+          ? entry.trim().replace(/\.md$/i, "")
+          : entry && typeof entry === "object" && entry.notePath
+          ? String(entry.notePath).trim().replace(/\.md$/i, "")
+          : "";
+      const wiki = noteTarget && noteTarget !== `@${ck}` ? `[[${noteTarget}|@${ck}]]` : `[[@${ck}]]`;
+      return cleanPage ? `${wiki} (p. ${cleanPage})` : wiki;
+    };
+
+    const srcLines = String(rawText || "").replace(/\r\n?/g, "\n").split("\n");
+    const unverifiedBareQuotes = [];
+    const resolvedLines = [];
+    let inFence = false;
+
+    for (let idx = 0; idx < srcLines.length; idx++) {
+      const line = srcLines[idx];
+      if (/^\s*(?:```|~~~)/.test(line)) {
+        inFence = !inFence;
+        resolvedLines.push(line);
+        continue;
+      }
+      if (inFence) {
+        resolvedLines.push(line);
+        continue;
+      }
+
+      // Detect bare double-quoted claims (>= 4 words) on lines lacking any @citekey, zotero://, or (Author, YYYY) citation
+      const quoteMatches = [...line.matchAll(/(?:"([^"\n]{18,})"|“([^”\n]{18,})”)/g)];
+      if (quoteMatches.length > 0) {
+        const hasCitationOnLine =
+          /@[A-Za-z][A-Za-z0-9_:.#$%&\-+?~]*/.test(line) ||
+          /zotero:\/\//i.test(line) ||
+          /\([A-Z][A-Za-z'’-]+(?:\s+(?:et\s+al\.|&\s+[A-Z][A-Za-z'’-]+))?,?\s*(?:1[89]\d{2}|20\d{2})/.test(line);
+        if (!hasCitationOnLine) {
+          for (const qm of quoteMatches) {
+            const qText = String(qm[1] || qm[2] || "").trim();
+            if (qText.split(/\s+/).length >= 4) {
+              unverifiedBareQuotes.push({ line: idx + 1, quote: qText });
+            }
+          }
+        }
+      }
+
+      // 1. Convert [p. X | @citekey] and [@citekey | p. X] anchors first
+      let transformed = line.replace(
+        /\[\s*(?:pp?\.?\s*([0-9ivxlcdm\-–]+)\s*\|\s*@([A-Za-z0-9_][A-Za-z0-9_:.#$%&\-+?~]*)|@([A-Za-z0-9_][A-Za-z0-9_:.#$%&\-+?~]*)\s*(?:\||,)\s*pp?\.?\s*([0-9ivxlcdm\-–]+))\s*\]/gi,
+        (_, p1, ck1, ck2, p2) => formatResolvedCite((ck1 || ck2).replace(/[.,;:]+$/, ""), p1 || p2)
+      );
+
+      // 2. Convert bracketed [@citekey] (not followed by `(` markdown link and not already `[[@citekey]]`)
+      transformed = transformed.replace(
+        /(?<!\[)\[\s*@([A-Za-z0-9_][A-Za-z0-9_:.#$%&\-+?~]*?)\s*\](?!\]|\()/g,
+        (_, ck) => formatResolvedCite(ck.replace(/[.,;:]+$/, ""), "")
+      );
+
+      // 3. Convert bare @citekey tokens (ignoring emails `user@domain`, existing `[[...]]`, and `[...](...)`)
+      transformed = transformed.replace(
+        /(^|[\s(;])@([A-Za-z][A-Za-z0-9_:-]{2,64})/g,
+        (full, pre, rawCk) => {
+          const trimmed = rawCk.replace(/[.,;:!?]+$/, "");
+          const trail = rawCk.slice(trimmed.length);
+          // Require digit/year or underscore/colon or known citekey in map to avoid accidental social handles unless typical citekey
+          if (!/\d/.test(trimmed) && !lookupEntry(trimmed) && trimmed.length < 4) return full;
+          return `${pre}${formatResolvedCite(trimmed, "")}${trail}`;
+        }
+      );
+
+      resolvedLines.push(transformed);
+    }
+
+    const bodyCore = resolvedLines.join("\n").trim();
+    const citedKeys = [...citedSet];
+    const warnLines = [];
+    if (unverifiedBareQuotes.length > 0) {
+      warnLines.push(
+        "",
+        "---",
+        "",
+        `> [!warning] Provenance Pre-Flight: ${unverifiedBareQuotes.length} Unanchored Direct Quote${unverifiedBareQuotes.length === 1 ? "" : "s"} Flagged`,
+        "> Run **Verify in Citation Provenance Auditor** to check character-exactness and attach missing `[p. X | @citekey]` locators:",
+        ...unverifiedBareQuotes.slice(0, 12).map((u) => `> - Line ${u.line}: "${clipSvgLabel(u.quote, 140)}"`)
+      );
+    }
+
+    const cleanTitle = String(title || "NotebookLM Grounded Synthesis").trim();
+    const yamlLines = [
+      "---",
+      `tpt_schema: "${NOTEBOOKLM_SYNTHESIS_SCHEMA}"`,
+      'source_tool: "notebooklm"',
+      `title: "${cleanTitle.replace(/"/g, '\\"')}"`,
+      scopeName ? `scope: "${String(scopeName).replace(/"/g, '\\"')}"` : "",
+      notebookLabel ? `notebook_label: "${String(notebookLabel).replace(/"/g, '\\"')}"` : "",
+      templateId ? `template_id: "${String(templateId).replace(/"/g, '\\"')}"` : "",
+      `created: "${dateStr}"`,
+      `cited_count: ${citedKeys.length}`,
+      `unverified_bare_quotes: ${unverifiedBareQuotes.length}`,
+      "tags:",
+      "  - notebooklm-synthesis",
+      "  - taxonomy-triage",
+      "---",
+      "",
+      `# 📓 ${cleanTitle}`,
+      "",
+      bodyCore,
+      ...warnLines,
+      "",
+    ].filter((ln) => ln !== "");
+
+    // Build clean Zotero standalone note HTML with clickable zotero://select links
+    const htmlParagraphs = bodyCore
+      .split(/\n{2,}/)
+      .map((blk) => {
+        const escaped = escapeHtml(blk).replace(
+          /\[@([^\]]+)\]\((zotero:\/\/select\/[^)\s]+)\)/g,
+          (_, lbl, uri) => `<a href="${uri}">@${lbl}</a>`
+        );
+        return `<p>${escaped.replace(/\n/g, "<br/>")}</p>`;
+      })
+      .join("\n");
+
+    const htmlWarn = unverifiedBareQuotes.length
+      ? `<h2>Provenance Pre-Flight Warnings (${unverifiedBareQuotes.length} Bare Quote${unverifiedBareQuotes.length === 1 ? "" : "s"})</h2><ul>${unverifiedBareQuotes
+          .slice(0, 12)
+          .map((u) => `<li>Line ${u.line}: &ldquo;${escapeHtml(clipSvgLabel(u.quote, 140))}&rdquo;</li>`)
+          .join("")}</ul>`
+      : "";
+
+    const zoteroHtml = [
+      `<div data-schema="${NOTEBOOKLM_SYNTHESIS_SCHEMA}" data-source-tool="notebooklm">`,
+      `<h1>📓 ${escapeHtml(cleanTitle)}</h1>`,
+      `<p><strong>Source Tool:</strong> NotebookLM${notebookLabel ? ` (${escapeHtml(notebookLabel)})` : ""}${templateId ? ` · <strong>Template:</strong> <code>${escapeHtml(templateId)}</code>` : ""} · <strong>Date:</strong> ${escapeHtml(dateStr)} · <strong>Linked Citations:</strong> ${citedKeys.length}</p>`,
+      htmlParagraphs,
+      htmlWarn,
+      `</div>`,
+    ].join("\n");
+
+    return {
+      markdown: yamlLines.join("\n") + "\n",
+      bodyMarkdown: bodyCore,
+      zoteroHtml,
+      citedKeys,
+      resolvedLinkCount,
+      unverifiedBareQuotes,
+      hasUnverifiedQuotes: unverifiedBareQuotes.length > 0,
+    };
+  }
+
+  // ── Pillar 7 (v1.17.0): Handyman's Workbench Pure-JS Diagnostics & Safe Repairs ──
+
+  const HANDYMAN_MOTTOS = [
+    "Measure twice, cite once.",
+    "A plumb line for every claim.",
+    "No stripped threads in the bibliography.",
+    "Sharp chisels, cleaner literature reviews.",
+    "Square corners, verbatim quotes.",
+    "Keep the workbench swept and the codebook level.",
+    "True joints hold under committee load.",
+    "Check the page numbers before driving the nail.",
+  ];
+
+  function getHandymanMotto(index = 0) {
+    const idx = Math.abs(Math.floor(safeNum(index, 0))) % HANDYMAN_MOTTOS.length;
+    return HANDYMAN_MOTTOS[idx];
+  }
+
+  function repairBrokenZoteroUrisInText(text, { isGroup = false, groupId = "" } = {}) {
+    let s = String(text || "");
+    let fixedCount = 0;
+    const gid = String(groupId || "").replace(/[^0-9]/g, "");
+
+    // 1. Replace raw IPv4 loopback (:23119) with canonical localhost:23119
+    s = s.replace(/http:\/\/127\.0\.0\.1[:]23119\b/gi, () => {
+      fixedCount++;
+      return "http://localhost:23119";
+    });
+
+    // 2. Repair personal `library/items` URI when item actually belongs to a Zotero Group (`groups/<id>/items`)
+    if (isGroup && gid) {
+      s = s.replace(/\bzotero:\/\/(open-pdf|select)\/library\/items\/([A-Z0-9]{8})\b/gi, (_, verb, key) => {
+        fixedCount++;
+        return `zotero://${verb.toLowerCase()}/groups/${gid}/items/${key.toUpperCase()}`;
+      });
+    } else if (!isGroup) {
+      // Repair malformed empty group segment `zotero://open-pdf/groups//items/KEY` -> `library/items/KEY`
+      s = s.replace(/\bzotero:\/\/(open-pdf|select)\/groups\/+\/items\/([A-Z0-9]{8})\b/gi, (_, verb, key) => {
+        fixedCount++;
+        return `zotero://${verb.toLowerCase()}/library/items/${key.toUpperCase()}`;
+      });
+    }
+
+    return { text: s, fixedCount, changed: fixedCount > 0 };
+  }
+
+  function deriveBackfillTriageFrontmatter(noteText, existingFrontmatter = null, { taxonomy = null } = {}) {
+    const txt = String(noteText || "");
+    const fm = existingFrontmatter && typeof existingFrontmatter === "object" ? existingFrontmatter : {};
+    const normSlots = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy || DEFAULT_SLOTS);
+
+    const slotCounts = {};
+    for (const s of normSlots) slotCounts[String(s.num)] = 0;
+
+    const calloutRe = /^>\s*\[!tnt-([1-9])\][^\n]*\n((?:>(?!\s*\[!)[^\n]*\n?)*)/gm;
+    let cm;
+    while ((cm = calloutRe.exec(txt)) !== null) {
+      const sn = cm[1];
+      const block = cm[2] || "";
+      const qHits = block.match(/^>\s*-\s*[“"]/gm);
+      slotCounts[sn] = (slotCounts[sn] || 0) + (qHits && qHits.length ? qHits.length : 1);
+    }
+    const inlineRe = /data-tnt-slot=["']([1-9])["']/g;
+    let im;
+    while ((im = inlineRe.exec(txt)) !== null) {
+      slotCounts[im[1]] = (slotCounts[im[1]] || 0) + 1;
+    }
+
+    const totalQuotes = Object.values(slotCounts).reduce((a, b) => a + b, 0);
+    const slotsUsed = Object.values(slotCounts).filter((n) => n > 0).length;
+
+    let readingTier = String(fm.tpt_reading_tier || "").trim();
+    if (!readingTier) {
+      const tierBanner = /(Tier\s*1[^|\n]*Full\s*Read|Tier\s*2[^|\n]*(?:Skim|Targeted|Selective)|Tier\s*3[^|\n]*(?:Parked|Reference|Archive))/i.exec(txt);
+      if (tierBanner) {
+        if (/tier\s*1/i.test(tierBanner[1])) readingTier = "Tier 1 Full Read";
+        else if (/tier\s*2/i.test(tierBanner[1])) readingTier = "Tier 2 Targeted";
+        else readingTier = "Tier 3 Reference";
+      } else if (totalQuotes >= 8 && slotsUsed >= 3) {
+        readingTier = "Tier 1 Full Read";
+      } else if (totalQuotes >= 3 && slotsUsed >= 2) {
+        readingTier = "Tier 2 Targeted";
+      } else {
+        readingTier = "Tier 3 Reference";
+      }
+    }
+
+    const patch = {};
+    if (!fm.tpt_reading_tier) patch.tpt_reading_tier = readingTier;
+    if (fm.tpt_verified_count === undefined || fm.tpt_verified_count === null || fm.tpt_verified_count === "") {
+      patch.tpt_verified_count = totalQuotes;
+    }
+    if (fm.tpt_slots_used === undefined || fm.tpt_slots_used === null) {
+      patch.tpt_slots_used = slotsUsed;
+    }
+    return {
+      patch,
+      needsBackfill: Object.keys(patch).length > 0,
+      verifiedCount: totalQuotes,
+      slotsUsed,
+      readingTier,
+    };
+  }
+
+  /**
+   * Pure-JS Handyman's Workbench Diagnostic Auditor.
+   * Categorizes actionable issues across:
+   * - `broken_zotero_uri`
+   * - `stale_visual_book_hash`
+   * - `missing_triage_frontmatter`
+   * - `palette_drift`
+   * - `superseded_clutter`
+   * - `orphan_summary_callout`
+   */
+  function runSuiteDiagnosticAudit({
+    notes = [],
+    assets = [],
+    canonicalSlots = null,
+    peerPalettes = [],
+    currentObjectives = [],
+    registryPlugins = [],
+    defaultIsGroup = false,
+    defaultGroupId = "",
+  } = {}) {
+    const byCategory = {
+      broken_zotero_uri: [],
+      stale_visual_book_hash: [],
+      missing_triage_frontmatter: [],
+      palette_drift: [],
+      superseded_clutter: [],
+      orphan_summary_callout: [],
+    };
+    const issues = [];
+    const addIssue = (issue) => {
+      if (!byCategory[issue.category]) byCategory[issue.category] = [];
+      byCategory[issue.category].push(issue);
+      issues.push(issue);
+    };
+
+    const activeObjById = new Map(
+      normalizeCommandCenterObjectives(currentObjectives)
+        .filter((o) => !o.archived)
+        .map((o) => [o.id, o])
+    );
+
+    // 1. Scan notes for broken zotero:// URIs, missing frontmatter/ledger, and orphan summary callouts
+    const noteList = Array.isArray(notes) ? notes.filter((n) => n && typeof n === "object") : [];
+    for (const note of noteList) {
+      const refId = String(note.id || note.path || note.itemKey || note.title || "note").trim();
+      const label = String(note.title || note.path || note.fileName || refId).trim();
+      const content = String(note.content || note.text || note.html || "");
+      const fm = note.frontmatter && typeof note.frontmatter === "object" ? note.frontmatter : {};
+      const isGroup = note.isGroup !== undefined ? Boolean(note.isGroup) : Boolean(defaultIsGroup);
+      const groupId = String(note.groupId || defaultGroupId || "").replace(/[^0-9]/g, "");
+
+      // Check 1A: Broken zotero:// URIs or raw IPv4 loopback (:23119)
+      const badLoopback = /http:\/\/127\.0\.0\.1[:]23119\b/i.test(content);
+      const emptyItemUri = /\bzotero:\/\/(?:open-pdf|select)\/(?:library|groups\/\d*)\/items\/(?=[?#\s)"'>]|$)/i.test(content);
+      const emptyGroupUri = /\bzotero:\/\/(?:open-pdf|select)\/groups\/+\/items\//i.test(content);
+      const personalInGroup =
+        isGroup && Boolean(groupId) && /\bzotero:\/\/(?:open-pdf|select)\/library\/items\/[A-Z0-9]{8}\b/i.test(content);
+      const wrongGroupId =
+        isGroup &&
+        Boolean(groupId) &&
+        (() => {
+          const gm = /\bzotero:\/\/(?:open-pdf|select)\/groups\/(\d+)\/items\/[A-Z0-9]{8}\b/i.exec(content);
+          return Boolean(gm && gm[1] !== groupId);
+        })();
+
+      if (badLoopback || emptyItemUri || emptyGroupUri || personalInGroup || wrongGroupId) {
+        const reason = personalInGroup
+          ? `Personal zotero://.../library/items URI inside Group ${groupId}`
+          : wrongGroupId
+          ? `Mismatched Group ID in zotero:// URI (expected groups/${groupId})`
+          : badLoopback
+          ? "Uses raw IPv4 loopback (:23119) instead of http://localhost:23119"
+          : "Malformed zotero:// deep-link URI";
+        addIssue({
+          id: `uri_${fnv1aHash(refId)}`,
+          category: "broken_zotero_uri",
+          severity: "warn",
+          targetId: refId,
+          targetLabel: label,
+          path: String(note.path || ""),
+          itemID: note.itemID || null,
+          message: `${label}: ${reason}`,
+          repairAction: "repair_zotero_uri",
+        });
+      }
+
+      // Check 1B: Missing legacy triage YAML frontmatter (Obsidian) or missing Run Ledger (Zotero #ai-summary)
+      const hasObsSummary =
+        content.includes("<!-- TAXONOMY_TRIAGE_SUMMARY_START -->") ||
+        /^>\s*\[!tnt-[1-9]\]/m.test(content) ||
+        /AI Taxonomy Summary$/i.test(label);
+      const isZoteroAiSummary = Boolean(note.isZoteroSummaryNote || content.includes("📊 AI Taxonomy Summary"));
+
+      if (isZoteroAiSummary) {
+        const hasLedger = content.includes(RUN_LEDGER_MARKER_PREFIX) || Boolean(note.hasLedger);
+        if (!hasLedger) {
+          addIssue({
+            id: `fm_${fnv1aHash(refId)}`,
+            category: "missing_triage_frontmatter",
+            severity: "info",
+            targetId: refId,
+            targetLabel: label,
+            itemID: note.itemID || null,
+            message: `${label}: Legacy #ai-summary note missing tpt-run-v1 provenance ledger block`,
+            repairAction: "backfill_zotero_ledger",
+          });
+        }
+      } else if (hasObsSummary && note.kind !== "zotero-note") {
+        const missingTier = !fm.tpt_reading_tier;
+        const missingCount = fm.tpt_verified_count === undefined || fm.tpt_verified_count === null || fm.tpt_verified_count === "";
+        if (missingTier || missingCount) {
+          const missingFields = [missingTier ? "tpt_reading_tier" : "", missingCount ? "tpt_verified_count" : ""].filter(Boolean);
+          addIssue({
+            id: `fm_${fnv1aHash(refId)}`,
+            category: "missing_triage_frontmatter",
+            severity: "info",
+            targetId: refId,
+            targetLabel: label,
+            path: String(note.path || ""),
+            missingFields,
+            message: `${label}: Legacy triaged note missing YAML ${missingFields.join(" & ")}`,
+            repairAction: "backfill_frontmatter",
+          });
+        }
+      }
+
+      // Check 1C: Orphan or broken summary callout markers
+      const starts = (content.match(/<!--\s*TAXONOMY_TRIAGE_SUMMARY_START\s*-->/g) || []).length;
+      const ends = (content.match(/<!--\s*TAXONOMY_TRIAGE_SUMMARY_END\s*-->/g) || []).length;
+      if (starts !== ends || starts > 1 || Boolean(note.missingSourcePdf)) {
+        const why =
+          starts !== ends
+            ? `Unbalanced summary markers (${starts} start vs ${ends} end)`
+            : starts > 1
+            ? `Duplicate summary blocks (${starts} blocks)`
+            : "Summary note references a missing source-pdf target";
+        addIssue({
+          id: `orph_${fnv1aHash(refId)}`,
+          category: "orphan_summary_callout",
+          severity: "warn",
+          targetId: refId,
+          targetLabel: label,
+          path: String(note.path || ""),
+          itemID: note.itemID || null,
+          message: `${label}: ${why}`,
+          repairAction: "inspect_orphan_summary",
+        });
+      }
+    }
+
+    // 2. Stale Visual Book / Visual Board hashes + Superseded Clutter
+    const assetList = Array.isArray(assets) ? assets.filter((a) => a && typeof a === "object") : [];
+    for (const asset of assetList) {
+      const refId = String(asset.id || asset.path || asset.itemKey || asset.title || "asset").trim();
+      const label = String(asset.fileName || asset.title || asset.path || refId).trim();
+      const fm = asset.frontmatter && typeof asset.frontmatter === "object" ? asset.frontmatter : {};
+      const genHash = String(asset.generatedHash || asset.tpt_generated_hash || fm.tpt_generated_hash || "").trim();
+      const expHash = String(asset.expectedHash || "").trim();
+      let objStale = false;
+      let staleDetail = "";
+
+      if (genHash && expHash && genHash !== expHash) {
+        objStale = true;
+        staleDetail = `tpt_generated_hash (${genHash.slice(0, 8)}) lags source/objective hash (${expHash.slice(0, 8)})`;
+      } else if (asset.objectiveId && asset.objectiveVersion && activeObjById.has(String(asset.objectiveId))) {
+        const liveObj = activeObjById.get(String(asset.objectiveId));
+        if (String(liveObj.version) !== String(asset.objectiveVersion)) {
+          objStale = true;
+          staleDetail = `Built with ${liveObj.name} v${asset.objectiveVersion} (current is v${liveObj.version})`;
+        }
+      } else if (Boolean(asset.isStaleHash)) {
+        objStale = true;
+        staleDetail = String(asset.staleReason || "Visual output hash predates latest objective/highlight edit");
+      }
+
+      if (objStale) {
+        addIssue({
+          id: `hash_${fnv1aHash(refId)}`,
+          category: "stale_visual_book_hash",
+          severity: "info",
+          targetId: refId,
+          targetLabel: label,
+          path: String(asset.path || ""),
+          itemID: asset.itemID || null,
+          message: `${label}: ${staleDetail}`,
+          repairAction: "inspect_stale_visual",
+        });
+      }
+    }
+
+    const enrichedAssets = detectSupersededAssets(assetList);
+    const superseded = enrichedAssets.filter((a) => a.isSuperseded);
+    if (superseded.length > 0) {
+      const reclaimBytes = superseded.reduce((acc, a) => acc + safeNum(a.sizeBytes, 0), 0);
+      for (const sup of superseded) {
+        const refId = String(sup.id || sup.path || sup.title || "sup").trim();
+        const label = String(sup.fileName || sup.title || refId).trim();
+        addIssue({
+          id: `sup_${fnv1aHash(refId)}`,
+          category: "superseded_clutter",
+          severity: "info",
+          targetId: refId,
+          targetLabel: label,
+          path: String(sup.path || ""),
+          itemID: sup.itemID || null,
+          sizeBytes: safeNum(sup.sizeBytes, 0),
+          reclaimBytesTotal: reclaimBytes,
+          supersededById: sup.supersededById || "",
+          message: `${label}: Superseded duplicate (${formatBytesHuman(sup.sizeBytes)})`,
+          repairAction: "archive_superseded",
+        });
+      }
+    }
+
+    // 3. Cross-Suite 9-Color Palette Drift
+    if (canonicalSlots && Array.isArray(peerPalettes) && peerPalettes.length > 0) {
+      const drift = computeSuitePaletteDrift(canonicalSlots, peerPalettes);
+      for (const peer of drift.peers) {
+        if (peer.status === "drifted") {
+          addIssue({
+            id: `pal_${fnv1aHash(peer.id)}`,
+            category: "palette_drift",
+            severity: "warn",
+            targetId: peer.id,
+            targetLabel: peer.name,
+            driftedSlots: peer.driftedSlots,
+            message: `${peer.name}: Differs from canonical 9-slot palette on slot(s) ${peer.driftedSlots.join(", ")}`,
+            repairAction: "broadcast_palette",
+          });
+        }
+      }
+    }
+
+    const regList = Array.isArray(registryPlugins) ? registryPlugins : [];
+    const installedCount = regList.filter((p) => p && p.installed !== false).length;
+
+    return {
+      totalIssues: issues.length,
+      healthy: issues.length === 0,
+      byCategory,
+      issues,
+      summaryLabel:
+        issues.length === 0
+          ? "Suite 100% square — 0 diagnostic issues detected."
+          : `${issues.length} actionable diagnostic item${issues.length === 1 ? "" : "s"} found across workspace.`,
+      registrySummary: {
+        totalPlugins: regList.length,
+        installedCount,
+      },
+    };
+  }
+
   return {
     STUDY_PACK_SCHEMA,
     PALETTE_SCHEMA,
@@ -6626,6 +9803,30 @@
     computeCorpusTriageStats,
     renderTriageAnalyticsSVG,
     renderTriageAnalyticsHTML,
+    ANALYTICS_CHARTS,
+    normalizeAnalyticsChartId,
+    normalizeByYearSlotSeries,
+    computeAuthorConcentration,
+    buildDonutSliceSvgPath,
+    renderAnalyticsChartSVG,
+    renderAnalyticsChartPDF,
+    renderAnalyticsBriefHTML,
+    NOTEBOOKLM_LEDGER_SCHEMA,
+    NOTEBOOKLM_SYNTHESIS_SCHEMA,
+    NOTEBOOKLM_TEMPLATES,
+    normalizeNotebookLMTemplateId,
+    generateNotebookLMPrompt,
+    normalizeNotebookLMLedger,
+    computeNotebookLMItemHash,
+    computeNotebookLMDelta,
+    recordNotebookLMSync,
+    compileNotebookLMStudioPacket,
+    resolveNotebookLMSynthesisMarkdown,
+    HANDYMAN_MOTTOS,
+    getHandymanMotto,
+    repairBrokenZoteroUrisInText,
+    deriveBackfillTriageFrontmatter,
+    runSuiteDiagnosticAudit,
     createSuiteRegistryAdapter,
     createRunLedgerEntry,
     appendRunLedgerEntry,

@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.17.0 · 2026-12-17
+
+- **📊 Pillar 4 — Modular 8-Chart Pure-Vector SVG Analytics Gallery, Vector PDF 1.4 Poster & OLED Progress Brief (`command-center-core.js` — `cmp -s` Byte-Identical with Obsidian `1.17.0`, `command-center.{js,css}`, `taxonomy-triage.js`):**
+  - Upgraded Tab 6 (`🗂️ Assets & Stats`) into an interactive **8-Chart Pure-Vector SVG Gallery** (OLED `#05070A` Dark & `#F8FAFC` Light/Print themes, true-color circular dots, zero `🌸`, zero external CDNs):
+    1. `coding_balance` — **9-Color Taxonomy Coding Balance**
+    2. `prisma_funnel` — **PRISMA Screening & Reading-Tier Funnel**
+    3. `objective_heatmap` — **Objective × Lens Saturation Heatmap**
+    4. `velocity_sparkline` — **Triage Velocity & Momentum Sparkline** (`auto` / `daily` / `weekly`)
+    5. `year_taxonomy_drift` — **Publication Year × Taxonomy Drift Stacked Ribbon**
+    6. `author_concentration` — **Author / Research Group Concentration Donut (`N_eff = 1 / sum(p_i^2)`)** with `< 5.0` echo-chamber risk detection
+    7. `irr_confusion` — **Inter-Rater Reliability (`κ`) Confusion Matrix SVG**
+    8. `executive_one_pager` — **`16:9` Executive Research One-Pager Poster (`1280×720`)**
+  - Added 1-click **`⬇️ Export Chart (.svg)`**, **`📄 Export Poster (.pdf)`** (pure-JS PDF 1.4 vector exporter), and **`🌐 Export OLED Progress Brief (.html)`** via `nsIFilePicker`, automatically indexing `#analytics-chart` linked attachments into `📊 Triage Reports` when P13 `filesEditable` capability preflight permits.
+- **📓 Pillar 6 — Tab 7: `NotebookLM Studio & Grounded Prompt Workbench` (`command-center-core.js`, `command-center.{js,css}`, `taxonomy-triage.js`, `prefs.js`):**
+  - **Zotero Collection / Study Run Packet Compiler & Delta Sync Ledger:** Compiles `[p. X | @citekey]` page-anchored Markdown packets across Zotero Libraries, Collections, Study Runs, or Constellation Clusters; persists per-notebook sync ledgers in Zotero preferences (`notebooklm.ledgers.json`); toggles **`⚡ Delta Packet (N new)`** vs. **`📚 Full Packet`** without ever auto-marking synced on compile (requires explicit **`✓ Mark Synced After Upload`** confirmation).
+  - **8 Live Context-Aware Prompt Templates:** `audio_debate`, `viva_examiner`, `synthesis_matrix`, `contradiction_audit`, `gap_to_contribution`, `mindmap_seed`, `track_b_epoche` (strictly withholding user Objectives), and `provenance_contract`, pulling live Constellation Clashes & Swanson Bridges from `Zotero.ResearcherSuiteRegistry` when `zotero-taxonomy-constellation` is installed.
+  - **Return Verification & Standalone Zotero Note Capture:** Resolves `@citekey` and `[p. X | @citekey]` tokens into clickable `zotero://select/library/items/...` or `zotero://select/groups/<id>/items/...` links, flags bare unanchored quotes, and saves **`📥 Save Synthesis as Zotero Standalone Note (#notebooklm-synthesis)`** (respecting Read-Only Group local-export fallbacks and `#coder-<id>` stamping in Groups).
+- **🔧 Pillar 7 — `Handyman's Workbench` inside Tab 5 (`🛰️ Cockpit · 👥 Team & IRR`):**
+  - Added collapsible pegboard with 8 rotating/dismissible workshop mottos (*"Measure twice, cite once."*, toggleable in Preferences), **`🩺 Run Suite Diagnostic Sweep`**, and 1-click Zotero-native safe repairs (**`🔧 Backfill Legacy #ai-summary Ledgers`**, **`🔧 Repair Group vs. Personal zotero:// URIs`**, **`🔧 Broadcast Canonical Palette`**, and click-to-select stale visual attachments).
+
 ## v1.16.0 · 2026-12-17
 
 - **👥 Shared Zotero Group Libraries, Coder Isolation, Lab Standard Pinning & Inter-Rater Reliability (`κ`) Engine (`command-center-core.js`, `triage-core.js`, `taxonomy-triage.js`, `command-center.{js,css}`, `preferences.xhtml`, `prefs.js`):**
