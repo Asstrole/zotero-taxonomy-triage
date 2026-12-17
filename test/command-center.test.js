@@ -563,4 +563,36 @@ describe("command-center-core", () => {
     unsub();
     assert.ok(events.includes("register") && events.includes("broadcastPalette") && events.includes("unregister"));
   });
+
+  it("v1.13.1 post-audit hardening: Codebook_CAQDAS.qdc preserves custom slots, colors, objectives & lenses inside Colleague Share Kit", () => {
+    const customSlots = cc.DEFAULT_SLOTS.map((s) => Object.assign({}, s));
+    customSlots[0] = Object.assign({}, customSlots[0], { name: "Custom Directive Alpha", hex: "#123456", label: "Custom slot 1 rubric" });
+    const pack = {
+      id: "pack-qdc-check",
+      name: "Custom QDC Audit Study",
+      version: "1.1",
+      palette: customSlots,
+      objectives: [
+        {
+          id: "obj-qdc",
+          name: "Governance Lens Group",
+          color: "#38BDF8",
+          objective: "Evaluate governance rules.",
+          lenses: ["Accountability Rules: Quarterly hearings", "Budget Continuity: Multi-year funding"],
+        },
+      ],
+    };
+    const bundle = cc.buildColleagueShareBundle(pack, {
+      triageCore,
+      dateISO: "2026-12-17",
+      includeQdc: true,
+      includeHtml: true,
+      includeJson: true,
+    });
+    const zip = triageCore.readZipEntries(bundle.zipBytes);
+    const qdcXml = zip.getText("Codebook_CAQDAS.qdc");
+    assert.ok(qdcXml.includes('name="Custom Directive Alpha"') && qdcXml.includes('color="#123456"'), "Custom slot name & hex must be preserved in Codebook_CAQDAS.qdc");
+    assert.ok(qdcXml.includes('name="Objective: Governance Lens Group"'), "Research Objective wrapper code must be exported in Codebook_CAQDAS.qdc");
+    assert.ok(qdcXml.includes('name="Accountability Rules"') && qdcXml.includes('name="Budget Continuity"'), "Analytical lenses must be exported as child <Code> elements in Codebook_CAQDAS.qdc");
+  });
 });

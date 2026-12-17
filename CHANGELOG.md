@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.13.1 · 2026-12-17
+
+- **Post-Audit Shared Core Hardening (`command-center-core.js` — `cmp -s` Byte-Identical with Obsidian `1.13.1`):**
+  - Fixed `buildColleagueShareBundle` argument forwarding to `TriageCore.buildRefiQdaCodebookXML(taxonomy, { activeProfiles, origin, dateISO })` so `Codebook_CAQDAS.qdc` inside Colleague Share Kits preserves custom user taxonomy slot names/colors and exports Research Objectives and analytical lenses as hierarchical REFI-QDA `<Code>` entries.
+
 ## v1.13.0 · 2026-12-17
 
 - **🎛️ Researcher Suite Command Center (`addon/content/command-center.{xhtml,js,css}` — Stay-Open Control Matrix):**

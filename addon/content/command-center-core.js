@@ -1905,11 +1905,14 @@
     if (includeQdc) {
       let qdcXml = "";
       if (typeof triageCore.buildRefiQdaCodebookXML === "function") {
-        qdcXml = triageCore.buildRefiQdaCodebookXML({
-          taxonomy: { slots: scrubbedPack.palette },
-          objectives: scrubbedPack.objectives,
-          title: scrubbedPack.name,
-        });
+        qdcXml = triageCore.buildRefiQdaCodebookXML(
+          { slots: scrubbedPack.palette },
+          {
+            activeProfiles: scrubbedPack.objectives,
+            origin: scrubbedPack.name || "Researcher Suite Command Center",
+            dateISO: dateStr,
+          }
+        );
       } else {
         const codes = scrubbedPack.palette
           .map(
