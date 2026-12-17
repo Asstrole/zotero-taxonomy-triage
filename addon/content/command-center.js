@@ -202,6 +202,9 @@ window.TaxonomyTriageCommandCenter = (function () {
       );
     }
     recomputeTriageAnalytics();
+    try {
+      await refreshTeamContext();
+    } catch (_) {}
     render();
   }
 
@@ -349,6 +352,23 @@ window.TaxonomyTriageCommandCenter = (function () {
         `${activeProfiles.length} objective${activeProfiles.length === 1 ? "" : "s"} · ${armedCount} armed · ${packs.length} packs · ${allAssets.length} asset${allAssets.length === 1 ? "" : "s"}${supersededCount > 0 ? ` (${supersededCount} older)` : ""} · ${totalDrift} drift`
       )
     );
+    if (team.info && team.info.caps) {
+      const c = team.info.caps;
+      const capPill = h(
+        "button",
+        {
+          type: "button",
+          cls: `tpt-cc-badge ${c.mode === "group_readonly" || c.mode === "library_readonly" ? "tpt-cc-badge-warn" : "tpt-cc-badge-ok"}`,
+          title: `${c.advisoryText} (open Team & IRR)`,
+        },
+        `👥 ${c.badgeLabel}${c.isGroup ? ` · #coder-${api.getCoderId()}` : ""}${team.pin && team.pin.hasStandard && !team.pin.inSync ? ` · 📌 v${team.pin.version} [Sync]` : ""}`
+      );
+      capPill.addEventListener("click", () => {
+        activeTab = "cockpit";
+        render();
+      });
+      titleBlock.appendChild(capPill);
+    }
     header.appendChild(titleBlock);
 
     const acts = h("div", { cls: "tpt-cc-btn-row" });
@@ -405,7 +425,7 @@ window.TaxonomyTriageCommandCenter = (function () {
       { id: "packs", label: `📦 Study Packs (${packs.length})` },
       { id: "palettes", label: `🎨 Palettes (${savedPalettes.length + 1})` },
       { id: "share", label: "📤 Share & Diff" },
-      { id: "cockpit", label: "🛰️ Suite Cockpit" },
+      { id: "cockpit", label: "🛰️ Cockpit · 👥 Team & IRR" },
       { id: "assets", label: `🗂️ Assets & Stats (${allAssets.length})` },
     ];
     for (const tab of tabs) {
@@ -1476,6 +1496,19 @@ window.TaxonomyTriageCommandCenter = (function () {
       pills.appendChild(b);
     }
     bar.appendChild(pills);
+    if (team.info && team.info.caps && team.info.caps.isGroup && team.info.caps.canWriteNotes) {
+      const pinBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: `Pin the active palette + objectives as the lab standard in ${team.info.caps.libraryName}` }, "📌 Pin Pack as Group Standard");
+      pinBtn.addEventListener("click", async () => {
+        try {
+          const res = await api.pinPackAsGroupStandard({ libraryID: team.info.libraryID, win: window });
+          await refreshTeamContext();
+          showStatus(`📌 ${res.created ? "Pinned" : "Updated"} Lab Standard v${res.version} in ${team.info.caps.libraryName}.`);
+        } catch (e) {
+          showStatus(e.message || String(e), true);
+        }
+      });
+      bar.appendChild(pinBtn);
+    }
     container.appendChild(bar);
 
     renderPacksTable(tableHost, packs);
@@ -1969,6 +2002,7 @@ window.TaxonomyTriageCommandCenter = (function () {
   // ── TAB 5: SUITE COCKPIT & REGISTRY ────────────────────────────────────────
 
   function renderCockpitTab(container, driftInfo) {
+    renderTeamIrrPanel(container);
     const detected = api.getDetectedSuitePlugins();
     const driftById = new Map((driftInfo.peers || []).map((p) => [p.id, p]));
 
@@ -2056,6 +2090,346 @@ window.TaxonomyTriageCommandCenter = (function () {
     cRow.append(atBtn, chBtn, playBtn, prefBtn);
     craft.appendChild(cRow);
     container.appendChild(craft);
+  }
+
+  // ── 👥 TEAM & IRR (Shared Zotero Group Libraries · Pillar 3) ───────────────
+
+  const team = {
+    info: null, // { libraryID, collectionID, collectionName, caps }
+    pin: null, // getGroupStandardStatus result
+    codings: [], // harvested + imported per-coder codings
+    importedFiles: [],
+    units: [],
+    irr: null,
+    harvestNote: "",
+    adjudications: [],
+    drafts: {}, // unitId -> { slot, rationale }
+    busy: false,
+    theme: "dark",
+    loadedFor: null,
+  };
+
+  async function refreshTeamContext({ force = false } = {}) {
+    try {
+      const info = api.getSelectedCollectionInfo();
+      const key = `${info.libraryID}`;
+      team.info = info;
+      if (force || team.loadedFor !== key) {
+        team.adjudications = api.getAdjudicationLog(info.libraryID) || [];
+        team.loadedFor = key;
+      }
+      team.pin = await api.getGroupStandardStatus(info.libraryID);
+    } catch (e) {
+      io?.Zotero?.logError?.(e);
+    }
+  }
+
+  function recomputeTeamIrr() {
+    const tax = api.resolveTaxonomy();
+    const harvest = CommandCenterCore.buildCodedUnitsFromCodings(team.codings, { taxonomy: { slots: tax.slots } });
+    team.units = harvest.units;
+    team.irr = CommandCenterCore.computeInterRaterReliability(team.units);
+    team.harvestNote = `${team.codings.length} coded highlight(s) · ${harvest.multiCoderUnits} shared unit(s) · ${harvest.singletonUnits} single-coder unit(s)${harvest.skipped ? ` · ${harvest.skipped} skipped (no coder tag or slot)` : ""}`;
+  }
+
+  function slotOptionsFor(select, selected) {
+    const tax = api.resolveTaxonomy();
+    select.appendChild(h("option", { value: "" }, "Consensus slot…"));
+    for (const s of CommandCenterCore.normalizePaletteSlots(tax.slots)) {
+      const opt = h("option", { value: s.num }, `● ${s.num} · ${s.name}`);
+      opt.style.color = s.hex;
+      if (String(selected || "") === s.num) opt.selected = true;
+      select.appendChild(opt);
+    }
+  }
+
+  function renderTeamIrrPanel(container) {
+    const card = h("div", { cls: "tpt-cc-card tpt-cc-team-card" });
+    const head = h("div", { cls: "tpt-cc-team-head" });
+    head.appendChild(h("h3", { cls: "tpt-cc-card-title" }, "👥 Team & IRR · Shared Zotero Group"));
+    container.appendChild(card);
+    card.appendChild(head);
+
+    if (!team.info) {
+      card.appendChild(h("div", { cls: "tpt-cc-muted" }, "Loading library capabilities…"));
+      refreshTeamContext().then(() => render());
+      return;
+    }
+    const caps = team.info.caps;
+    const pills = h("div", { cls: "tpt-cc-btn-row tpt-cc-team-pills" });
+    const capCls = caps.mode === "group_readonly" || caps.mode === "library_readonly" ? "is-outdated" : caps.mode === "group_notes_only" ? "is-warn" : "is-ok";
+    const capPill = h("span", { cls: `tpt-cc-cell-pill ${capCls}`, title: caps.advisoryText }, `👥 ${caps.badgeLabel} · ${caps.libraryName}`);
+    pills.appendChild(capPill);
+
+    const coderId = api.getCoderId();
+    const coderBtn = h(
+      "button",
+      { type: "button", cls: "tpt-cc-cell-pill is-ok", title: "Your coder identity in shared groups (click to change)" },
+      `#coder-${coderId}${api.hasExplicitCoderId() ? "" : " (derived)"} ✎`
+    );
+    coderBtn.addEventListener("click", () => {
+      const input = { value: coderId };
+      const ok = io.Services.prompt.prompt(window, "Coder Identity", "2 to 12 letters or digits (for example, your initials):", input, null, { value: false });
+      if (!ok) return;
+      const next = api.setCoderId(input.value);
+      showStatus(next ? `👥 Coder identity set to #coder-${next}.` : "Coder ID must be 2 to 12 letters or digits.", !next);
+    });
+    pills.appendChild(coderBtn);
+
+    const pin = team.pin;
+    if (pin && pin.hasStandard && pin.inSync) {
+      pills.appendChild(h("span", { cls: "tpt-cc-cell-pill is-ok", title: pin.summary }, `📌 Lab Standard v${pin.version} ✓`));
+    } else if (pin && pin.hasStandard) {
+      const syncBtn = h("button", { type: "button", cls: "tpt-cc-cell-pill is-outdated", title: pin.summary }, `🔄 Sync Lab Standard v${pin.version}`);
+      syncBtn.addEventListener("click", async () => {
+        const res = await api.syncFromGroupStandard(team.info.libraryID);
+        await refreshTeamContext();
+        showStatus(res.synced ? `📌 Synced Lab Standard v${res.version} (${res.packName}). A snapshot was saved first.` : res.reason, !res.synced);
+      });
+      pills.appendChild(syncBtn);
+    } else {
+      pills.appendChild(h("span", { cls: "tpt-cc-muted" }, caps.isGroup ? "No pinned lab standard yet" : ""));
+    }
+    if (caps.canWriteNotes) {
+      const pinBtn = h(
+        "button",
+        { type: "button", cls: "tpt-cc-mini-btn", title: "Create/update the #group-methodology-pin note with the active 9-color palette + objectives" },
+        "📌 Pin Pack as Group Standard"
+      );
+      pinBtn.addEventListener("click", async () => {
+        try {
+          const res = await api.pinPackAsGroupStandard({ libraryID: team.info.libraryID, win: window });
+          await refreshTeamContext();
+          showStatus(`📌 ${res.created ? "Pinned" : "Updated"} Lab Standard v${res.version} in ${caps.libraryName}.`);
+        } catch (e) {
+          showStatus(e.message || String(e), true);
+        }
+      });
+      pills.appendChild(pinBtn);
+    }
+    card.appendChild(pills);
+    card.appendChild(h("div", { cls: "tpt-cc-item-desc" }, caps.advisoryText));
+
+    // Harvest controls
+    const acts = h("div", { cls: "tpt-cc-btn-row tpt-cc-mt-8" });
+    const scanBtn = h(
+      "button",
+      { type: "button", cls: "tpt-cc-btn tpt-cc-btn-cta", disabled: team.busy ? "true" : null },
+      team.info.collectionName ? `🔍 Scan “${team.info.collectionName}” for Multi-Coder IRR` : "🔍 Scan Library for Multi-Coder IRR"
+    );
+    scanBtn.addEventListener("click", async () => {
+      team.busy = true;
+      render();
+      try {
+        await refreshTeamContext();
+        const res = await api.scanGroupCollectionForIRR({ libraryID: team.info.libraryID, collectionID: team.info.collectionID });
+        const imported = team.codings.filter((c) => c._imported);
+        team.codings = imported.concat(res.codings || []);
+        recomputeTeamIrr();
+        showStatus(`🔍 Scanned ${res.scannedPdfs} PDF(s): ${team.harvestNote}.`);
+      } catch (e) {
+        showStatus(e.message || String(e), true);
+      } finally {
+        team.busy = false;
+        render();
+      }
+    });
+    const impBtn = h("button", { type: "button", cls: "tpt-cc-btn" }, "📥 Import Coder Bundles (.json / .qdpx)");
+    impBtn.addEventListener("click", async () => {
+      const res = await api.loadIrrCodingFilesViaPicker(window);
+      if (!res.files.length && !(res.errors || []).length) return;
+      for (const c of res.codings) team.codings.push(Object.assign({ _imported: true }, c));
+      for (const u of res.units) {
+        for (const [cid, slot] of Object.entries(u.ratings || {})) team.codings.push({ _imported: true, coderId: cid, slot, sourceKey: u.sourceKey || "", page: u.page || "", quote: u.quote || "" });
+      }
+      team.importedFiles.push(...res.files);
+      recomputeTeamIrr();
+      showStatus(`📥 Imported ${res.files.length} bundle(s): ${team.harvestNote}.${(res.errors || []).length ? ` Errors: ${res.errors.join("; ")}` : ""}`, (res.errors || []).length > 0);
+    });
+    const expBtn = h("button", { type: "button", cls: "tpt-cc-btn", title: "Share your own coded highlights with teammates who are not in this Zotero group" }, "⬆️ Export My Coding Bundle (.json)");
+    expBtn.addEventListener("click", async () => {
+      const mine = team.codings.filter((c) => c.coderId === coderId);
+      if (!mine.length) {
+        showStatus(`No codings stamped #coder-${coderId} found yet. Run Scan first.`, true);
+        return;
+      }
+      const bundle = CommandCenterCore.buildIrrCodingBundle({ coderId, codings: mine, studyName: team.info.collectionName || caps.libraryName });
+      const path = await api.saveTextFileViaPicker(window, `IRR Coding Bundle — ${coderId.toUpperCase()}.json`, JSON.stringify(bundle, null, 2), {
+        title: "Save coding bundle",
+        filterLabel: "JSON (*.json)",
+        filterMask: "*.json",
+      });
+      if (path) showStatus(`⬆️ Saved ${bundle.codings.length} coding(s) to ${path}`);
+    });
+    const clrBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Reset");
+    clrBtn.addEventListener("click", () => {
+      team.codings = [];
+      team.importedFiles = [];
+      team.units = [];
+      team.irr = null;
+      render();
+    });
+    acts.append(scanBtn, impBtn, expBtn, clrBtn);
+    card.appendChild(acts);
+
+    if (!team.irr) {
+      card.appendChild(
+        h(
+          "div",
+          { cls: "tpt-cc-muted tpt-cc-mt-8" },
+          "Each teammate triages the same shared PDFs with their own coder ID. Scan harvests overlapping #coder-* highlights and computes Cohen's κ (2 coders) or Fleiss' κ (3+ coders)."
+        )
+      );
+      return;
+    }
+    renderTeamIrrResults(card);
+  }
+
+  function renderTeamIrrResults(card) {
+    const irr = team.irr;
+    const tax = api.resolveTaxonomy();
+    const slots = CommandCenterCore.normalizePaletteSlots(tax.slots);
+    const prog = CommandCenterCore.summarizeAdjudicationProgress(team.units, team.adjudications);
+    card.appendChild(h("div", { cls: "tpt-cc-item-desc tpt-cc-mt-8" }, team.harvestNote));
+
+    const kpis = h("div", { cls: "tpt-cc-team-kpis" });
+    const kCls = irr.kappa == null ? "is-disabled" : irr.kappa >= 0.61 ? "is-ok" : irr.kappa >= 0.41 ? "is-warn" : "is-outdated";
+    kpis.appendChild(h("span", { cls: `tpt-cc-team-kpi ${kCls}` }, irr.kappa == null ? "κ n/a" : `${irr.methodLabel} = ${irr.kappa.toFixed(3)}`));
+    kpis.appendChild(h("span", { cls: "tpt-cc-team-kpi" }, irr.label));
+    kpis.appendChild(h("span", { cls: "tpt-cc-team-kpi" }, `Agreement ${irr.percentAgreement == null ? "n/a" : irr.percentAgreement.toFixed(1) + "%"}`));
+    kpis.appendChild(h("span", { cls: "tpt-cc-team-kpi" }, `${irr.N_coders} coders · ${irr.N_units} units`));
+    if (irr.P_o != null) kpis.appendChild(h("span", { cls: "tpt-cc-team-kpi" }, `Pₒ ${irr.P_o.toFixed(3)} · Pₑ ${irr.P_e.toFixed(3)}`));
+    kpis.appendChild(h("span", { cls: "tpt-cc-team-kpi" }, `Adjudicated ${prog.resolvedCount}/${prog.totalDisagreements}`));
+    card.appendChild(kpis);
+    if (irr.method === "none") {
+      card.appendChild(h("div", { cls: "tpt-cc-muted" }, "At least two coders must code the same passages before κ can be computed."));
+      return;
+    }
+
+    // Per-slot κ bars
+    const bars = h("div", { cls: "tpt-cc-team-bars" });
+    for (const ps of irr.perSlot) {
+      const s = slots.find((x) => x.num === String(ps.slot)) || slots[0];
+      const row = h("div", { cls: "tpt-cc-team-bar-row" });
+      const lbl = h("span", { cls: "tpt-cc-team-bar-label" });
+      lbl.appendChild(makeDotEl(s.hex));
+      lbl.appendChild(h("span", {}, ` ${s.num} · ${s.name}`));
+      const track = h("span", { cls: "tpt-cc-team-bar-track" });
+      const fill = h("span", { cls: "tpt-cc-team-bar-fill" });
+      const kv = ps.kappa == null ? 0 : Math.max(0, Math.min(1, ps.kappa));
+      fill.style.width = `${(kv * 100).toFixed(1)}%`;
+      fill.style.background = ps.kappa == null ? "transparent" : ps.kappa >= 0.61 ? "var(--cc-green)" : ps.kappa >= 0.41 ? "var(--cc-amber)" : "var(--cc-red)";
+      track.appendChild(fill);
+      row.append(lbl, track, h("span", { cls: "tpt-cc-team-bar-val" }, ps.kappa == null ? "n/a" : ps.kappa.toFixed(2)));
+      bars.appendChild(row);
+    }
+    card.appendChild(bars);
+
+    // Confusion matrix SVG (DOMParser import, zero innerHTML)
+    const svgTheme = team.theme;
+    const svgRes = CommandCenterCore.renderIrrConfusionMatrixSVG(irr, { taxonomy: { slots: tax.slots }, theme: svgTheme });
+    const svgHost = h("div", { cls: "tpt-cc-team-svg" });
+    appendSvgNodeSafely(svgHost, svgRes.svg);
+    const svgEl = svgHost.querySelector("svg");
+    if (svgEl) {
+      svgEl.setAttribute("width", "100%");
+      svgEl.removeAttribute("height");
+    }
+    card.appendChild(svgHost);
+
+    // Export row
+    const exp = h("div", { cls: "tpt-cc-btn-row tpt-cc-mt-8" });
+    const studyName = team.info.collectionName || team.info.caps.libraryName;
+    const apaText = () =>
+      CommandCenterCore.buildApaIrrParagraph(irr, {
+        studyName,
+        standardVersion: team.pin && team.pin.hasStandard ? team.pin.version : "",
+        resolvedCount: prog.resolvedCount,
+        totalDisagreements: prog.totalDisagreements,
+        taxonomy: { slots: tax.slots },
+      });
+    const apaBtn = h("button", { type: "button", cls: "tpt-cc-btn" }, "📋 Copy APA 7 IRR Paragraph");
+    apaBtn.addEventListener("click", () => {
+      showStatus(copyToClipboard(apaText()) ? "📋 Copied APA 7 IRR Methods paragraph." : "Clipboard unavailable.", false);
+    });
+    const svgBtn = h("button", { type: "button", cls: "tpt-cc-btn" }, "⬇️ Export IRR Confusion Matrix (.svg)");
+    svgBtn.addEventListener("click", async () => {
+      const path = await api.saveTextFileViaPicker(window, svgRes.fileName, svgRes.svg, { title: "Export IRR Confusion Matrix", filterLabel: "SVG (*.svg)", filterMask: "*.svg" });
+      if (path) showStatus(`⬇️ Saved ${path}`);
+    });
+    const themeBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, svgTheme === "dark" ? "☀️ Light matrix" : "🌙 OLED matrix");
+    themeBtn.addEventListener("click", () => {
+      team.theme = svgTheme === "dark" ? "light" : "dark";
+      render();
+    });
+    exp.append(apaBtn, svgBtn, themeBtn);
+    if (team.info.caps.canWriteNotes && team.adjudications.length) {
+      const noteBtn = h("button", { type: "button", cls: "tpt-cc-btn" }, "📝 Save Adjudication Log as Zotero Note");
+      noteBtn.addEventListener("click", async () => {
+        try {
+          await api.saveAdjudicationLogAsZoteroNote({ libraryID: team.info.libraryID, irr, records: team.adjudications, apaParagraph: apaText(), studyName });
+          showStatus("📝 Saved IRR adjudication log note (#irr-adjudication).");
+        } catch (e) {
+          showStatus(e.message || String(e), true);
+        }
+      });
+      exp.appendChild(noteBtn);
+    }
+    card.appendChild(exp);
+    card.appendChild(h("p", { cls: "tpt-cc-team-apa" }, apaText()));
+
+    if (prog.coderAlignment.length) {
+      const al = h("div", { cls: "tpt-cc-item-desc" });
+      al.textContent = `Coder alignment with consensus: ${prog.coderAlignment.map((c) => `#coder-${c.coderId} ${c.pct == null ? "n/a" : c.pct.toFixed(0) + "%"} (${c.agree}/${c.n})`).join(" · ")}`;
+      card.appendChild(al);
+    }
+
+    // Disagreement Adjudication Queue
+    const queue = CommandCenterCore.extractDisagreementQueue(team.units, { taxonomy: { slots: tax.slots }, adjudications: team.adjudications });
+    const qWrap = h("details", { cls: "tpt-cc-team-queue", open: "true" });
+    qWrap.appendChild(h("summary", {}, `⚖️ Disagreement Adjudication Queue (${queue.length} open · ${prog.resolvedCount} locked)`));
+    if (!queue.length) qWrap.appendChild(h("div", { cls: "tpt-cc-muted" }, prog.totalDisagreements ? "All disagreements are adjudicated." : "No disagreements."));
+    for (const item of queue.slice(0, 60)) {
+      const row = h("div", { cls: "tpt-cc-team-q-row" });
+      row.appendChild(h("blockquote", { cls: "tpt-cc-team-quote" }, item.quote.length > 420 ? `${item.quote.slice(0, 419)}…` : item.quote));
+      const meta = h("div", { cls: "tpt-cc-team-q-meta" });
+      meta.appendChild(h("span", { cls: "tpt-cc-muted" }, `${item.sourceKey}${item.page ? ` · p. ${item.page}` : ""} · ${item.distinctSlots} codes`));
+      for (const c of item.coders) {
+        const chip = h("span", { cls: "tpt-cc-team-coder-chip", title: `${c.name} (slot ${c.slot})` });
+        chip.appendChild(makeDotEl(c.hex));
+        chip.appendChild(h("span", {}, ` ${c.coderId.toUpperCase()}: ${c.slot}`));
+        meta.appendChild(chip);
+      }
+      row.appendChild(meta);
+      const draft = team.drafts[item.unitId] || { slot: item.majoritySlot ? String(item.majoritySlot) : "", rationale: "" };
+      team.drafts[item.unitId] = draft;
+      const ctl = h("div", { cls: "tpt-cc-btn-row" });
+      const sel = h("select", { cls: "tpt-cc-input" });
+      slotOptionsFor(sel, draft.slot);
+      sel.addEventListener("change", () => {
+        draft.slot = sel.value;
+      });
+      const rat = h("input", { type: "text", cls: "tpt-cc-input tpt-cc-flex-grow", placeholder: "Consensus rationale (documented in the adjudication log)…", value: draft.rationale });
+      rat.addEventListener("input", () => {
+        draft.rationale = rat.value;
+      });
+      const lock = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta" }, "✅ Lock Consensus");
+      lock.addEventListener("click", () => {
+        const rec = CommandCenterCore.buildAdjudicationRecord(item, { consensusSlot: draft.slot, rationale: draft.rationale, adjudicatedBy: api.getCoderId() });
+        if (!rec) {
+          showStatus("Choose a consensus slot first.", true);
+          return;
+        }
+        team.adjudications = team.adjudications.filter((r) => r.unitId !== rec.unitId).concat([rec]);
+        api.saveAdjudicationLog(team.info.libraryID, team.adjudications);
+        delete team.drafts[item.unitId];
+        showStatus(`✅ Locked consensus slot ${rec.consensusSlot} for unit ${rec.unitId}.`);
+      });
+      ctl.append(sel, rat, lock);
+      row.appendChild(ctl);
+      qWrap.appendChild(row);
+    }
+    card.appendChild(qWrap);
   }
 
   // ── TAB 6: RESEARCH ASSETS & TRIAGE ANALYTICS ──────────────────────────────

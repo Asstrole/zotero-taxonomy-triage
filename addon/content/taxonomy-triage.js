@@ -3800,7 +3800,57 @@
       }
     }
     const harvest = CommandCenterCore.buildCodedUnitsFromCodings(codings, { taxonomy });
-    return Object.assign(harvest, { caps, scannedPdfs, codingCount: codings.length, taxonomy });
+    return Object.assign(harvest, { caps, scannedPdfs, codingCount: codings.length, codings, taxonomy });
+  }
+
+
+  function getSelectedCollectionInfo() {
+    try {
+      const zp = Zotero.getMainWindow()?.ZoteroPane;
+      const col = getActiveSelectedCollection(zp);
+      const libID = getSelectedLibraryID();
+      return {
+        libraryID: libID,
+        collectionID: col ? col.id : null,
+        collectionName: col ? String(col.name || "Collection") : "",
+        caps: inspectZoteroLibraryCapabilities(libID),
+      };
+    } catch (_) {
+      return { libraryID: Zotero.Libraries.userLibraryID, collectionID: null, collectionName: "", caps: inspectZoteroLibraryCapabilities(null) };
+    }
+  }
+
+  /** Multi-select picker for teammate coding bundles (.json tpt-irr-bundle-v1, .qdpx, .qde). */
+  async function loadIrrCodingFilesViaPicker(win) {
+    const w = win || Zotero.getMainWindow();
+    const fp = Components.classes["@mozilla.org/filepicker;1"].createInstance(Components.interfaces.nsIFilePicker);
+    fp.init(w.browsingContext || w, "Import teammate coding bundles (.json / .qdpx / .qde)", fp.modeOpenMultiple);
+    fp.appendFilter("Coding bundles (*.json; *.qdpx; *.qde)", "*.json; *.qdpx; *.qde");
+    fp.appendFilters(fp.filterAll);
+    const rv = await new Promise((resolve) => fp.open(resolve));
+    if (rv !== fp.returnOK) return { codings: [], units: [], files: [] };
+    const taxonomy = resolveTaxonomy();
+    const codings = [];
+    const units = [];
+    const files = [];
+    const errors = [];
+    const en = fp.files;
+    while (en && en.hasMoreElements()) {
+      const f = en.getNext().QueryInterface(Components.interfaces.nsIFile);
+      try {
+        const bytes = await IOUtils.read(f.path);
+        const isZip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+        const parsed = isZip
+          ? CommandCenterCore.parseIrrCodingInput(bytes, { taxonomy, triageCore: TriageCore })
+          : CommandCenterCore.parseIrrCodingInput(await IOUtils.readUTF8(f.path), { taxonomy, triageCore: TriageCore });
+        codings.push(...parsed.codings);
+        units.push(...parsed.units);
+        files.push(f.leafName);
+      } catch (e) {
+        errors.push(`${f.leafName}: ${e.message || e}`);
+      }
+    }
+    return { codings, units, files, errors };
   }
 
   function getAdjudicationLog(libraryID = null) {
@@ -7325,6 +7375,8 @@
       syncFromGroupStandard,
       refreshGroupStandardBanner,
       scanGroupCollectionForIRR,
+      getSelectedCollectionInfo,
+      loadIrrCodingFilesViaPicker,
       getAdjudicationLog,
       saveAdjudicationLog,
       saveAdjudicationLogAsZoteroNote,
