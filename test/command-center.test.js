@@ -2376,4 +2376,44 @@ describe("Pillar 5 (v1.18.0): Research Radar Snapshot, Mini Ego-Constellation SV
     assert.equal(upgraded.getEgoNeighbors("any").length, 1);
     assert.equal(upgraded.focusPaper("any"), true);
   });
+
+  it("v1.18.1 fallback neighbors prefer zoteroItemKey/parentKey over @citekey display itemKey", () => {
+    const active = {
+      id: "101",
+      key: "ACTV1111",
+      itemKey: "ACTV1111",
+      citekey: "okafor2024",
+      title: "Polycentric Governance",
+      readingTier: "tier1",
+      lenses: ["Governance"],
+      slotCounts: [3, 0, 0, 4, 0, 0, 2, 0, 0],
+    };
+    const corpusItems = [
+      {
+        id: "202",
+        itemKey: "@patel2025",
+        parentKey: "PTL22222",
+        zoteroItemKey: "PTL22222",
+        citekey: "patel2025",
+        title: "Rural Microgrid Cooling",
+        lenses: ["Governance"],
+        slotCounts: [2, 0, 0, 5, 0, 0, 0, 0, 0],
+      },
+      {
+        id: "303",
+        itemKey: "@chen2022",
+        parentKey: "CHN33333",
+        citekey: "chen2022",
+        title: "Centralized Grids",
+        lenses: ["Governance"],
+        slotCounts: [1, 0, 0, 3, 0, 0, 1, 0, 0],
+      },
+    ];
+    const snap = cc.computePaperRadarSnapshot(active, { corpusItems });
+    assert.equal(snap.neighborSource, "fallback");
+    assert.equal(snap.egoNeighbors.length, 2);
+    const byCk = Object.fromEntries(snap.egoNeighbors.map((n) => [n.citekey, n]));
+    assert.equal(byCk.patel2025.itemKey, "PTL22222", "uses zoteroItemKey instead of @patel2025");
+    assert.equal(byCk.chen2022.itemKey, "CHN33333", "falls back to parentKey instead of @chen2022");
+  });
 });

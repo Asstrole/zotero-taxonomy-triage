@@ -10460,11 +10460,17 @@
           : `Taxonomy coding cosine ${(slotCos * 100).toFixed(0)}%`;
 
         const ck = String(item.citekey || "").replace(/^@+/, "").trim();
+        const rawItemKey = String(item.itemKey || "").trim();
+        const resolvedZotKey = String(
+          item.zoteroItemKey ||
+            item.parentKey ||
+            (rawItemKey && !rawItemKey.startsWith("@") ? rawItemKey : "")
+        ).trim();
         const label = formatCompactRadarLabel(ck, item.title, item.path);
         fallbackCandidates.push({
-          id: String(item.id || item.itemKey || item.path || ck || label).trim(),
-          key: String(item.itemKey || item.key || ck || item.path || "").trim(),
-          itemKey: String(item.itemKey || item.zoteroItemKey || "").trim(),
+          id: String(item.id || resolvedZotKey || item.path || ck || label).trim(),
+          key: String(resolvedZotKey || item.key || ck || item.path || "").trim(),
+          itemKey: resolvedZotKey,
           path: String(item.path || "").trim(),
           citekey: ck,
           title: String(item.title || label).trim(),

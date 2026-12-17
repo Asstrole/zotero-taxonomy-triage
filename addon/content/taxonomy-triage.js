@@ -44,6 +44,8 @@
   const ccChangeListeners = new Set();
   const radarRefreshHandles = new Set();
   let lastCorpusSaturationItems = [];
+  let lastCorpusSaturationLibraryID = null;
+  let radarWarmScanInFlight = null;
   let commandCenterWin = null;
 
   function log(msg) {
@@ -994,6 +996,8 @@
             id: note.parentItemID ? String(note.parentItemID) : note.key,
             itemKey: citekey ? `@${citekey}` : parentKey,
             parentKey,
+            zoteroItemKey: parentKey,
+            libraryID: libID,
             parentItemID: note.parentItemID || null,
             noteID: note.id,
             collectionIDs,
@@ -1020,6 +1024,7 @@
     } catch (_) {}
 
     lastCorpusSaturationItems = items;
+    lastCorpusSaturationLibraryID = libID;
     if (Zotero.TaxonomyTriage && Zotero.TaxonomyTriage.api) {
       Zotero.TaxonomyTriage.api._lastCorpusItems = items;
     }
@@ -7958,8 +7963,34 @@
       ),
     };
 
+    const parentLibID = parent.libraryID || Zotero.Libraries.userLibraryID;
+    const libCorpusItems = Array.isArray(lastCorpusSaturationItems)
+      ? lastCorpusSaturationItems.filter((it) => it && (it.libraryID === undefined || it.libraryID === parentLibID))
+      : [];
+    // Lazily warm corpus cache once per library when standalone fallback has no cached peers yet
+    if (
+      activeDoc.isTriaged &&
+      constellationEdges.length === 0 &&
+      (lastCorpusSaturationLibraryID !== parentLibID || !Array.isArray(lastCorpusSaturationItems) || lastCorpusSaturationItems.length === 0) &&
+      !radarWarmScanInFlight
+    ) {
+      radarWarmScanInFlight = scanLibraryCorpusForSaturation(parentLibID)
+        .then(() => {
+          radarWarmScanInFlight = null;
+          if (!alive) return;
+          for (const refreshFn of [...radarRefreshHandles]) {
+            try {
+              refreshFn();
+            } catch (_) {}
+          }
+        })
+        .catch(() => {
+          radarWarmScanInFlight = null;
+        });
+    }
+
     const snap = CommandCenterCore.computePaperRadarSnapshot(activeDoc, {
-      corpusItems: Array.isArray(lastCorpusSaturationItems) ? lastCorpusSaturationItems : [],
+      corpusItems: libCorpusItems,
       constellationEdges,
       activeObjectives: getResearchProfiles(),
       taxonomy: activeTax,
@@ -8103,7 +8134,7 @@
         const svgEl = parsed && parsed.documentElement;
         if (svgEl && svgEl.nodeName && svgEl.nodeName.toLowerCase() === "svg") {
           const imported = doc.importNode(svgEl, true);
-          imported.addEventListener("click", (ev) => {
+          const onSelectNode = (ev) => {
             const hit = ev.target && typeof ev.target.closest === "function"
               ? ev.target.closest("[data-neighbor-index]")
               : null;
@@ -8112,6 +8143,13 @@
             if (Number.isFinite(idx) && idx >= 0 && idx < snap.egoNeighbors.length && idx !== curSel) {
               curSel = idx;
               paintEgo();
+            }
+          };
+          imported.addEventListener("click", onSelectNode);
+          imported.addEventListener("keydown", (ev) => {
+            if (ev.key === "Enter" || ev.key === " ") {
+              ev.preventDefault();
+              onSelectNode(ev);
             }
           });
           svgWrap.appendChild(imported);
@@ -8173,15 +8211,34 @@
     btnResynth.disabled = !canWrite;
     if (!canWrite && caps?.readOnlyTooltip) btnResynth.title = caps.readOnlyTooltip;
     btnResynth.addEventListener("click", async () => {
+      if (btnResynth.disabled) return;
+      const origTxt = btnResynth.textContent;
+      btnResynth.disabled = true;
+      btnResynth.textContent = "⏳ Re-Synth…";
       try {
         const att = await resolveRadarPdfAttachment(item);
         if (!att) {
           Services.prompt.alert(win, "Surgical Pass-2 Re-Synthesis", "No PDF attachment found for this item.");
           return;
         }
-        await runSurgicalPass2ResynthesisForItem(att, { parentWin: win });
+        const res = await runSurgicalPass2ResynthesisForItem(att);
+        const ver = res && res.entry && res.entry.version ? res.entry.version : "updated";
+        notifyCommandCenterChanged("radar-pass2-resynthesis");
+        Services.prompt.alert(
+          win,
+          "Surgical Pass-2 Re-Synthesis Complete",
+          `Re-synthesized “${snap.title || "item"}” (${ver}) using preserved verified Pass-1 annotations.`
+        );
       } catch (e) {
         logError(e);
+        Services.prompt.alert(
+          win,
+          "Surgical Pass-2 Re-Synthesis Failed",
+          String((e && e.message) || e || "Unable to run Surgical Pass-2 Re-Synthesis.")
+        );
+      } finally {
+        btnResynth.disabled = !canWrite;
+        btnResynth.textContent = origTxt;
       }
     });
     acts.appendChild(btnResynth);
@@ -8229,6 +8286,12 @@
         }
       }
       const handleByBody = new WeakMap();
+      const renderSeqByBody = new WeakMap();
+      const bumpSeq = (b) => {
+        const next = (renderSeqByBody.get(b) || 0) + 1;
+        renderSeqByBody.set(b, next);
+        return next;
+      };
       radarSectionID = Zotero.ItemPaneManager.registerSection({
         paneID: "taxonomy-research-radar",
         pluginID: addonID,
@@ -8274,6 +8337,7 @@
         },
         onRender: ({ doc, body, item }) => {
           ensureRadarPaneStyle(doc);
+          bumpSeq(body);
           if (!item || item.deleted) return;
           // Immediate lightweight placeholder before async hydration completes
           while (body.firstChild) body.removeChild(body.firstChild);
@@ -8283,11 +8347,12 @@
           body.appendChild(p);
         },
         onAsyncRender: async ({ doc, body, item, setSectionSummary }) => {
+          const seq = bumpSeq(body);
           if (!alive || !item || item.deleted) return;
           ensureRadarPaneStyle(doc);
           try {
             const snap = await buildItemRadarSnapshot(item);
-            if (!alive) return;
+            if (!alive || renderSeqByBody.get(body) !== seq) return;
             if (typeof setSectionSummary === "function") {
               setSectionSummary(
                 snap.isTriaged
@@ -8309,6 +8374,7 @@
 
   function unregisterItemPaneRadarSection() {
     radarRefreshHandles.clear();
+    radarWarmScanInFlight = null;
     if (radarSectionID && Zotero.ItemPaneManager?.unregisterSection) {
       try {
         Zotero.ItemPaneManager.unregisterSection(radarSectionID);
@@ -8335,7 +8401,7 @@
         mode: "full",
         dateISO: new Date().toISOString().slice(0, 10),
       });
-      await exportNotebookLMPacketViaPicker(compiled, win);
+      await exportNotebookLMPacketViaPicker(win, compiled);
     }
     openCommandCenterWindow({
       parentWin: win,
@@ -8346,17 +8412,10 @@
   }
 
   async function launchTargetedBatchForObjective(prof = null, { collectionID = null, parentWin = null } = {}) {
-    const win = parentWin || Zotero.getMainWindow();
-    const libID = getSelectedLibraryID();
-    const caps = inspectZoteroLibraryCapabilities(libID);
-    if (!caps.canWriteNotes) {
-      Services.prompt.alert(
-        win,
-        "Read-Only Zotero Group",
-        caps.readOnlyTooltip || "This Zotero library is read-only. Switch to an editable library or collection."
-      );
-      return null;
-    }
+    const mainWin = Zotero.getMainWindow();
+    const win = parentWin || mainWin;
+    const pane = (win && win.ZoteroPane) || (mainWin && mainWin.ZoteroPane) || null;
+    const selectedLibID = getSelectedLibraryID();
 
     let col = null;
     if (collectionID) {
@@ -8367,7 +8426,7 @@
     if (!col && prof && prof.linkedCollection) {
       const want = String(prof.linkedCollection).trim().toLowerCase();
       try {
-        const allCols = Zotero.Collections.getByLibrary(libID, true) || [];
+        const allCols = Zotero.Collections.getByLibrary(selectedLibID, true) || [];
         col =
           allCols.find(
             (c) => c && (String(c.key || "").toLowerCase() === want || String(c.name || "").toLowerCase() === want)
@@ -8375,7 +8434,18 @@
       } catch (_) {}
     }
     if (!col) {
-      col = getActiveSelectedCollection(win?.ZoteroPane);
+      col = getActiveSelectedCollection(pane);
+    }
+
+    let effLibID = (col && col.libraryID) || selectedLibID;
+    let caps = inspectZoteroLibraryCapabilities(effLibID);
+    if (!caps.canWriteNotes) {
+      Services.prompt.alert(
+        win,
+        "Read-Only Zotero Group",
+        caps.readOnlyTooltip || "This Zotero library is read-only. Switch to an editable library or collection."
+      );
+      return null;
     }
 
     let targets = [];
@@ -8386,13 +8456,25 @@
       scopeLabel = res.collectionName || col.name || scopeLabel;
     }
     if (!targets.length) {
-      // Fall back to selected items in ZoteroPane
-      const sel = win?.ZoteroPane?.getSelectedItems?.() || [];
-      for (const it of sel) {
-        const att = await resolveRadarPdfAttachment(it);
-        if (att) targets.push(att);
+      // Fall back to selected items in main ZoteroPane using canonical resolveTargetPDFs descriptors
+      const sel = pane?.getSelectedItems?.() || [];
+      if (sel.length) {
+        const selLibID = sel[0]?.libraryID || effLibID;
+        if (selLibID !== effLibID) {
+          effLibID = selLibID;
+          caps = inspectZoteroLibraryCapabilities(effLibID);
+          if (!caps.canWriteNotes) {
+            Services.prompt.alert(
+              win,
+              "Read-Only Zotero Group",
+              caps.readOnlyTooltip || "Selected items belong to a read-only Zotero Group library."
+            );
+            return null;
+          }
+        }
+        targets = await resolveTargetPDFs(sel);
+        if (targets.length) scopeLabel = `Selected (${targets.length})`;
       }
-      if (targets.length) scopeLabel = `Selected (${targets.length})`;
     }
     if (!targets.length) {
       Services.prompt.alert(

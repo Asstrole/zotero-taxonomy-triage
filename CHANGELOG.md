@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.18.1 · 2026-12-17
+
+- **🐛 Post-Audit Remediation (`P15` Live Zotero Boundary & Concurrency Fixes):**
+  - **Collection NotebookLM Packet Export (`taxonomy-triage.js`):** Fixed reversed arguments in `compileCollectionNotebookLMPacket()` (`exportNotebookLMPacketViaPicker(win, compiled)`).
+  - **Command Center Targeted Batch Launch (`taxonomy-triage.js`):** Resolved `ZoteroPane` from `Zotero.getMainWindow()` when launched from the Command Center window, passed selected items through canonical `resolveTargetPDFs(sel)` descriptors instead of raw attachment items, and checked library write capabilities against the resolved target collection/item library.
+  - **Item Pane Radar Standalone Neighbors & Library Isolation (`command-center-core.js` — `cmp -s` synced with Obsidian `1.18.1`, `taxonomy-triage.js`):** Stored `zoteroItemKey` + `libraryID` on corpus saturation items, resolved real Zotero item keys (never `@citekey`) for `↗ Select Neighbor`, filtered fallback peers strictly to the active item's library, and added single-flight lazy corpus cache warming on cold start or library switch.
+  - **Item Pane Radar Concurrency, Keyboard & Feedback (`taxonomy-triage.js`):** Added per-`body` sequence guards in `onRender`/`onAsyncRender` to prevent stale async overwrites during rapid item-tree scrolling, added `keydown` (`Enter`/`Space`) neighbor selection parity on SVG nodes, and added busy state, error alerts, and post-run Radar refresh to **`🔄 Re-Synth`**.
+
 ## v1.18.0 · 2026-12-17
 
 - **📡 Pillar 5 — Zotero 7 Native Item Pane `Taxonomy Radar` Section, Collection Context Menus & Direct Targeted Batch Launch (`command-center-core.js` — `cmp -s` Byte-Identical with Obsidian `1.18.0`, `taxonomy-triage.js`, `command-center.{js,css}`, `batch.js`, `bootstrap.js`, `locale/en-US/taxonomy-triage.ftl`):**
