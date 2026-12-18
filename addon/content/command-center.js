@@ -48,7 +48,7 @@ window.TaxonomyTriageCommandCenter = (function () {
   let editingDraft = null;
   let editingIsNew = false;
   let objSplitPct = 50;
-  let objLayoutMode = "split"; // "split" | "stack"
+  let objLayoutMode = "stack"; // "stack" | "split"
   let objTableCollapsed = false;
   let studioPopoutOpen = false;
   let textPopoutSpec = null; // { title, subtitle, text, editable, placeholder, onInput, onCopy, onSave, saveLabel }
@@ -732,7 +732,7 @@ window.TaxonomyTriageCommandCenter = (function () {
     const search = h("input", {
       type: "search",
       cls: "tpt-cc-search-input",
-      placeholder: "Filter objectives, tags, or lenses…",
+      placeholder: "Filter objectives, tags, lenses…",
       value: searchQuery,
     });
     const hasInlineStudio = Boolean(editingDraft) && !studioPopoutOpen;
@@ -740,7 +740,7 @@ window.TaxonomyTriageCommandCenter = (function () {
       "tpt-cc-split",
       hasInlineStudio ? "has-studio" : "",
       hasInlineStudio && objLayoutMode === "stack" ? "is-stacked" : "",
-      hasInlineStudio && objTableCollapsed && objLayoutMode !== "stack" ? "is-matrix-collapsed" : "",
+      hasInlineStudio && objTableCollapsed ? "is-matrix-collapsed" : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -806,12 +806,11 @@ window.TaxonomyTriageCommandCenter = (function () {
       });
       const modeBtn = h(
         "button",
-        { type: "button", cls: "tpt-cc-mini-btn", title: "Switch between Side-by-Side Split and Stacked layouts" },
+        { type: "button", cls: "tpt-cc-mini-btn", title: "Switch between Stacked and Side-by-Side Split layouts" },
         objLayoutMode === "stack" ? "◫ Side-by-Side" : "⬓ Stacked View"
       );
       modeBtn.addEventListener("click", () => {
         objLayoutMode = objLayoutMode === "stack" ? "split" : "stack";
-        if (objLayoutMode === "stack") objTableCollapsed = false;
         render();
       });
       layCtrls.append(drawerBtn, modeBtn);
@@ -820,15 +819,7 @@ window.TaxonomyTriageCommandCenter = (function () {
 
     container.appendChild(bar);
 
-    if (hasInlineStudio && objTableCollapsed && objLayoutMode !== "stack") {
-      const rail = h("div", { cls: "tpt-cc-collapsed-drawer" });
-      const expBtn = h("button", { type: "button", cls: "tpt-cc-drawer-expand-btn", title: "Expand Objectives table" }, "▶");
-      expBtn.addEventListener("click", () => { objTableCollapsed = false; render(); });
-      const vLbl = h("span", { cls: "tpt-cc-drawer-vlabel" }, `Objectives (${profiles.filter((p) => !p.archived).length})`);
-      vLbl.addEventListener("click", () => { objTableCollapsed = false; render(); });
-      rail.append(expBtn, vLbl);
-      split.appendChild(rail);
-    } else {
+    if (!hasInlineStudio || !objTableCollapsed) {
       renderObjectivesTable(matrixPane, profiles);
       split.appendChild(matrixPane);
     }
@@ -862,8 +853,35 @@ window.TaxonomyTriageCommandCenter = (function () {
       const studioPane = h("div", { cls: "tpt-cc-studio-pane" });
       renderObjectiveStudio(studioPane, { isPopout: false });
       split.appendChild(studioPane);
+
+      const shell = h("div", { cls: "tpt-cc-obj-shell" });
+      const rail = h("div", {
+        cls: `tpt-cc-drawer-rail${objTableCollapsed ? " is-collapsed" : " is-expanded"}`,
+        title: objTableCollapsed ? "Expand Objectives table" : "Collapse Objectives table",
+      });
+      const toggleBtn = h(
+        "button",
+        {
+          type: "button",
+          cls: "tpt-cc-drawer-expand-btn",
+          title: objTableCollapsed ? "Expand Objectives table" : "Collapse Objectives table",
+        },
+        objTableCollapsed ? "▶" : "◀"
+      );
+      const toggleDrawer = (ev) => {
+        ev.stopPropagation();
+        objTableCollapsed = !objTableCollapsed;
+        render();
+      };
+      toggleBtn.addEventListener("click", toggleDrawer);
+      const vLbl = h("span", { cls: "tpt-cc-drawer-vlabel" }, `Objectives (${profiles.filter((p) => !p.archived).length})`);
+      rail.addEventListener("click", toggleDrawer);
+      rail.append(toggleBtn, vLbl);
+      shell.append(rail, split);
+      container.appendChild(shell);
+    } else {
+      container.appendChild(split);
     }
-    container.appendChild(split);
   }
 
   function renderObjectivesTable(host, profiles) {
@@ -917,22 +935,26 @@ window.TaxonomyTriageCommandCenter = (function () {
       const hasSaved = Boolean(prof.lastSavedHash);
 
       const metaTd = h("td", { cls: "tpt-cc-meta-cell" });
+      const lead = h("div", { cls: "tpt-cc-row-lead" });
+      lead.appendChild(makeDotEl(prof.color));
+      const leadBody = h("div", { cls: "tpt-cc-row-lead-body" });
       const tl = h("div", { cls: "tpt-cc-title-line" });
-      tl.appendChild(makeDotEl(prof.color));
       tl.appendChild(h("span", { cls: "tpt-cc-item-name" }, prof.name));
       if (prof.studyTag) tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, prof.studyTag));
       tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, `v${prof.version || "1.0"}`));
       if (drifted && !prof.archived) {
         tl.appendChild(h("span", { cls: "tpt-cc-dot-drift", title: "Modified since last Zotero Note save" }));
       }
-      metaTd.appendChild(tl);
-      metaTd.appendChild(
+      leadBody.appendChild(tl);
+      leadBody.appendChild(
         h(
           "div",
           { cls: "tpt-cc-item-desc" },
           prof.objective || `${prof.lensEntries.length} analytical lens${prof.lensEntries.length === 1 ? "" : "es"}`
         )
       );
+      lead.appendChild(leadBody);
+      metaTd.appendChild(lead);
       tr.appendChild(metaTd);
 
       const fieldLabels = {
@@ -2832,8 +2854,16 @@ window.TaxonomyTriageCommandCenter = (function () {
       tr.appendChild(mTd);
 
       const stTd = h("td", { cls: "tpt-cc-status-cell" });
+      const verStr = String(p.version || "").trim();
+      const statusLabel = !p.installed
+        ? "○ Optional"
+        : !verStr
+        ? "✓ Active"
+        : /^\d/.test(verStr)
+        ? `✓ v${verStr}`
+        : `✓ ${verStr.charAt(0).toUpperCase()}${verStr.slice(1)}`;
       stTd.appendChild(
-        h("span", { cls: `tpt-cc-cell-pill ${p.installed ? "is-ok" : "is-disabled"}` }, p.installed ? `✓ v${p.version || "active"}` : "○ Optional")
+        h("span", { cls: `tpt-cc-cell-pill ${p.installed ? "is-ok" : "is-disabled"}` }, statusLabel)
       );
       tr.appendChild(stTd);
 
@@ -3758,7 +3788,7 @@ window.TaxonomyTriageCommandCenter = (function () {
     const search = h("input", {
       type: "search",
       cls: "tpt-cc-search-input",
-      placeholder: "Search assets, parent paper, study scope, or tags…",
+      placeholder: "Search assets, papers, tags…",
       value: assetSearchQuery,
     });
     const matrixHost = h("div", { cls: "tpt-cc-assets-matrix" });
@@ -4161,6 +4191,22 @@ window.TaxonomyTriageCommandCenter = (function () {
     container.appendChild(drawer);
   }
 
+  function getAssetTypeSpec(asset) {
+    if (!asset) return { label: "FILE", cls: "is-type-other" };
+    if (asset.itemKind === "note") return { label: "NOTE", cls: "is-type-md" };
+    const rawExt = String(asset.ext || "").replace(/^\./, "").trim().toLowerCase();
+    if (!rawExt) return { label: "FILE", cls: "is-type-other" };
+    if (rawExt === "pdf") return { label: "PDF", cls: "is-type-pdf" };
+    if (rawExt === "svg") return { label: "SVG", cls: "is-type-svg" };
+    if (rawExt === "html" || rawExt === "htm") return { label: "HTML", cls: "is-type-html" };
+    if (rawExt === "md" || rawExt === "markdown") return { label: "MD", cls: "is-type-md" };
+    if (rawExt === "csv" || rawExt === "tsv") return { label: rawExt.toUpperCase(), cls: "is-type-csv" };
+    if (rawExt === "qdpx" || rawExt === "qdc" || rawExt === "zip" || rawExt === "json") {
+      return { label: rawExt.toUpperCase(), cls: "is-type-archive" };
+    }
+    return { label: rawExt.toUpperCase().slice(0, 6), cls: "is-type-other" };
+  }
+
   function renderAssetsTable(host, allAssets) {
     while (host.firstChild) host.removeChild(host.firstChild);
     const filtered = CommandCenterCore.filterAndSortResearchAssets(allAssets, {
@@ -4202,8 +4248,8 @@ window.TaxonomyTriageCommandCenter = (function () {
 
     const tbody = h("tbody");
     if (assetViewMode === "grouped") {
-      for (const lbl of ["Study Run / Parent Paper", "Linked Outputs (Click to Open)", "Date", "Size", "Actions"]) {
-        hr.appendChild(h("th", {}, lbl));
+      for (const lbl of ["Study Run / Parent Paper", "Type", "Linked Outputs (Click to Open)", "Date", "Size", "Actions"]) {
+        hr.appendChild(h("th", lbl === "Type" ? { cls: "tpt-cc-type-col" } : {}, lbl));
       }
       thead.appendChild(hr);
       table.appendChild(thead);
@@ -4216,7 +4262,7 @@ window.TaxonomyTriageCommandCenter = (function () {
         }
         const isExpanded = expandedStudyRuns.has(run.id);
         const runChecked = run.assets.every((a) => selectedAssetIds.has(a.id));
-        const tr = h("tr", { cls: "tpt-cc-run-row" });
+        const tr = h("tr", { cls: `tpt-cc-run-row${isExpanded ? " is-expanded" : ""}` });
 
         const cbTd = h("td", { cls: "tpt-cc-chk-col" });
         const cb = h("input", { type: "checkbox" });
@@ -4230,19 +4276,43 @@ window.TaxonomyTriageCommandCenter = (function () {
         tr.appendChild(cbTd);
 
         const mTd = h("td", { cls: "tpt-cc-meta-cell" });
-        const tl = h("div", { cls: "tpt-cc-title-line" });
-        const expBtn = h("button", { type: "button", cls: "tpt-cc-chevron-btn" }, isExpanded ? "▾" : "▸");
+        const lead = h("div", { cls: "tpt-cc-row-lead" });
+        const expBtn = h(
+          "button",
+          {
+            type: "button",
+            cls: "tpt-cc-chevron-btn",
+            title: isExpanded ? "Collapse sub-items" : "Expand linked outputs",
+          },
+          isExpanded ? "▾" : "▸"
+        );
         expBtn.addEventListener("click", () => {
           if (expandedStudyRuns.has(run.id)) expandedStudyRuns.delete(run.id);
           else expandedStudyRuns.add(run.id);
           render();
         });
-        tl.append(expBtn, h("span", { cls: "tpt-cc-item-name" }, run.scopeName), h("span", { cls: "tpt-cc-badge" }, `${run.assetCount} linked`));
+        const leadBody = h("div", { cls: "tpt-cc-row-lead-body" });
+        const tl = h("div", { cls: "tpt-cc-title-line" });
+        tl.append(h("span", { cls: "tpt-cc-item-name" }, run.scopeName), h("span", { cls: "tpt-cc-badge" }, `${run.assetCount} linked`));
         if (run.supersededCount > 0) {
           tl.appendChild(h("span", { cls: "tpt-cc-badge tpt-cc-badge-warn" }, `● ${run.supersededCount} older`));
         }
-        mTd.append(tl, h("div", { cls: "tpt-cc-item-desc" }, run.summaryLine));
+        leadBody.append(tl, h("div", { cls: "tpt-cc-item-desc" }, run.summaryLine));
+        lead.append(expBtn, leadBody);
+        mTd.appendChild(lead);
         tr.appendChild(mTd);
+
+        const typeTd = h("td", { cls: "tpt-cc-type-col" });
+        const typeStack = h("div", { cls: "tpt-cc-type-stack" });
+        const seenTypes = new Set();
+        for (const a of run.assets) {
+          const spec = getAssetTypeSpec(a);
+          if (seenTypes.has(spec.label)) continue;
+          seenTypes.add(spec.label);
+          typeStack.appendChild(h("span", { cls: `tpt-cc-type-pill ${spec.cls}` }, spec.label));
+        }
+        typeTd.appendChild(typeStack);
+        tr.appendChild(typeTd);
 
         const chipsTd = h("td", { cls: "tpt-cc-chips-cell" });
         const chipRow = h("div", { cls: "tpt-cc-btn-row" });
@@ -4305,8 +4375,8 @@ window.TaxonomyTriageCommandCenter = (function () {
         }
       }
     } else {
-      for (const lbl of ["Research Asset", "Category", "Date", "Size", "Actions"]) {
-        hr.appendChild(h("th", {}, lbl));
+      for (const lbl of ["Research Asset", "Type", "Category", "Date", "Size", "Actions"]) {
+        hr.appendChild(h("th", lbl === "Type" ? { cls: "tpt-cc-type-col" } : {}, lbl));
       }
       thead.appendChild(hr);
       table.appendChild(thead);
@@ -4334,11 +4404,12 @@ window.TaxonomyTriageCommandCenter = (function () {
     cbTd.appendChild(cb);
     tr.appendChild(cbTd);
 
-    const mTd = h("td", { cls: "tpt-cc-meta-cell" });
+    const mTd = h("td", { cls: `tpt-cc-meta-cell${isSubrow ? " tpt-cc-sub-meta-cell" : ""}` });
+    const lead = h("div", { cls: "tpt-cc-row-lead" });
+    if (isSubrow) lead.appendChild(h("span", { cls: "tpt-cc-sub-indent" }, "↳"));
+    const leadBody = h("div", { cls: "tpt-cc-row-lead-body" });
     const tl = h("div", { cls: "tpt-cc-title-line" });
-    if (isSubrow) tl.appendChild(h("span", { cls: "tpt-cc-sub-indent" }, "↳"));
-    tl.appendChild(h("span", { cls: "tpt-cc-item-name" }, asset.title || asset.fileName));
-    tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, asset.itemKind === "note" ? "note" : asset.ext || "file"));
+    tl.appendChild(h("span", { cls: isSubrow ? "tpt-cc-sub-item-name" : "tpt-cc-item-name" }, asset.title || asset.fileName));
     if (asset.runCount > 0) {
       tl.appendChild(
         h(
@@ -4351,13 +4422,23 @@ window.TaxonomyTriageCommandCenter = (function () {
     if (asset.isSuperseded) {
       tl.appendChild(h("span", { cls: "tpt-cc-badge tpt-cc-badge-warn", title: "Superseded by a newer output" }, "● Superseded"));
     }
-    const subTxt = asset.parentTitle
-      ? `Parent: ${asset.parentTitle}`
-      : asset.collection
-      ? `Collection: ${asset.collection}`
-      : asset.scopeName;
-    mTd.append(tl, h("div", { cls: "tpt-cc-item-desc" }, subTxt));
+    leadBody.appendChild(tl);
+    if (!isSubrow) {
+      const subTxt = asset.parentTitle
+        ? `Parent: ${asset.parentTitle}`
+        : asset.collection
+        ? `Collection: ${asset.collection}`
+        : asset.scopeName;
+      if (subTxt) leadBody.appendChild(h("div", { cls: "tpt-cc-item-desc" }, subTxt));
+    }
+    lead.appendChild(leadBody);
+    mTd.appendChild(lead);
     tr.appendChild(mTd);
+
+    const typeSpec = getAssetTypeSpec(asset);
+    const typeTd = h("td", { cls: "tpt-cc-type-col" });
+    typeTd.appendChild(h("span", { cls: `tpt-cc-type-pill ${typeSpec.cls}` }, typeSpec.label));
+    tr.appendChild(typeTd);
 
     const cTd = h("td", { cls: "tpt-cc-status-cell" });
     const chip = h(

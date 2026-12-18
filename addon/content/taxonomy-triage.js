@@ -1330,6 +1330,51 @@
     return false;
   }
 
+  async function openZoteroUriInProcess(rawUri) {
+    const uri = String(rawUri || "").trim();
+    if (!/^zotero:\/\//i.test(uri)) return false;
+    try {
+      const m = uri.match(/^zotero:\/\/(open-pdf|select)\/(library|groups\/(\d+))\/items\/([A-Z0-9]+)(?:\?([^#]*))?/i);
+      if (!m) return false;
+      const mode = m[1].toLowerCase();
+      const groupID = m[3] ? Number(m[3]) : null;
+      const itemKey = m[4];
+      const qs = m[5] || "";
+      let libID = Zotero.Libraries.userLibraryID;
+      if (groupID && Zotero.Groups?.getLibraryIDFromGroupID) {
+        const gLib = Zotero.Groups.getLibraryIDFromGroupID(groupID);
+        if (gLib) libID = gLib;
+      }
+      const item = await Zotero.Items.getByLibraryAndKeyAsync(libID, itemKey);
+      if (!item || item.deleted) return false;
+      if (mode === "open-pdf" && Zotero.Reader && typeof Zotero.Reader.open === "function") {
+        const params = new URLSearchParams(qs);
+        const annKey = params.get("annotation") || "";
+        const pageNum = Number(params.get("page"));
+        const location = annKey
+          ? { annotationKey: annKey }
+          : Number.isFinite(pageNum) && pageNum >= 1
+          ? { pageIndex: Math.max(0, Math.floor(pageNum) - 1) }
+          : undefined;
+        const reader = await Zotero.Reader.open(item.id, location, { openInBackground: false });
+        if (reader && typeof reader.navigate === "function" && location) {
+          try { await reader.navigate(location); } catch (_) {}
+        }
+        Zotero.getMainWindow()?.focus?.();
+        return true;
+      }
+      const mainWin = Zotero.getMainWindow();
+      if (mainWin?.ZoteroPane && typeof mainWin.ZoteroPane.selectItem === "function") {
+        await mainWin.ZoteroPane.selectItem(item.id);
+        mainWin.focus?.();
+        return true;
+      }
+    } catch (e) {
+      logError(e);
+    }
+    return false;
+  }
+
   async function openZoteroAsset(itemID) {
     const item = await Zotero.Items.getAsync(Number(itemID));
     if (!item || item.deleted) return false;
@@ -1345,9 +1390,14 @@
         return true;
       }
       const url = item.getField?.("url");
-      if (url && typeof Zotero.launchURL === "function") {
-        Zotero.launchURL(url);
-        return true;
+      if (url) {
+        if (/^zotero:\/\//i.test(String(url).trim())) {
+          return await openZoteroUriInProcess(url);
+        }
+        if (typeof Zotero.launchURL === "function") {
+          Zotero.launchURL(url);
+          return true;
+        }
       }
       return selectZoteroAsset(item.id);
     }
@@ -2923,6 +2973,10 @@
       } catch (_) {
         /* fallback to Zotero.launchURL */
       }
+    }
+    if (/^zotero:\/\//i.test(s)) {
+      void openZoteroUriInProcess(s);
+      return;
     }
     Zotero.launchURL(s);
   }

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.21.0 · 2026-12-18
+
+- **🎛️ Command Center V2.3 — Stacked-Default Studio, Always-Visible Left Drawer Rail, Color-Coded Asset Types & Visual Polish (`command-center.{js,css}`, `taxonomy-triage.js`):**
+  - **Tab 1 Objectives Studio Defaults to Stacked View with Zero Gap & Always-Visible Left Drawer Rail:** Clicking `+ New Objective` or `Edit` now opens in Stacked View by default (keeping the full Objectives table visible directly above the editor with zero empty gap), paired with an always-visible slim left vertical drawer rail (`◀` / `▶ Objectives (N)`) to collapse or expand the table in one click in both Stacked and Side-by-Side modes.
+  - **Tab 6 Assets Sub-Item Hierarchy & Tight Color-Coded `Type` Column:** Kept expand chevrons (`▸`/`▾`) and sub-item branch ticks (`↳`) strictly inline beside long titles, visually differentiated nested sub-item rows (soft tinted surface, left cyan guide bar, softer text, no redundant parent caption), and moved file formats into a tight color-coded **`Type`** column (`PDF`, `SVG`, `HTML`, `MD`, `NOTE`, `CSV`, `QDPX`) right beside **`Linked Outputs`**.
+  - **Full-Tab Visual Audit Polish:** Fixed `? Visual Guide` button two-line border overlap (`white-space: nowrap`), tightened tab padding so all 7 tabs fit cleanly on one horizontal row, widened search inputs so placeholders never clip, added bottom clearance on Tab 3 Palette Studio cards, kept Tab 1 objective accent dots inline beside long titles, and formatted Tab 5 Cockpit's non-numeric status pill cleanly (`✓ Configured` instead of `✓ vconfigured`).
+  - **In-Process `zotero://` URI Guard (`taxonomy-triage.js`):** Internal `zotero://open-pdf/...` and `zotero://select/...` URIs now resolve strictly in-process via `Zotero.Reader.open()` / `ZoteroPane.selectItem()` rather than calling `Zotero.launchURL()`, preventing Flatpak/Linux portal re-entry hangs.
+
 ## v1.20.1 · 2026-12-18
 
 - **🐛 Hardened Constellation Launch, Uninstall Lifecycle & Tab 5 Cockpit Parity (`bootstrap.js`, `taxonomy-triage.js`, `command-center.js`):**
