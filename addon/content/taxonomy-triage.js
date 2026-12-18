@@ -731,12 +731,13 @@
   function openConstellationWorkspace(parentWin = null) {
     const con = Zotero.TaxonomyConstellation;
     if (!con) return false;
-    if (typeof con.openConstellationWindow === "function") {
-      con.openConstellationWindow(parentWin || Zotero.getMainWindow?.());
+    const opts = { parentWin: parentWin || Zotero.getMainWindow?.() };
+    if (con.api && typeof con.api.openConstellationWindow === "function") {
+      con.api.openConstellationWindow(opts);
       return true;
     }
-    if (con.api && typeof con.api.openConstellationWindow === "function") {
-      con.api.openConstellationWindow(parentWin || Zotero.getMainWindow?.());
+    if (typeof con.openConstellationWindow === "function") {
+      con.openConstellationWindow(opts);
       return true;
     }
     return false;

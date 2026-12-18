@@ -2524,5 +2524,32 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
         }
       }
     }
+    assert.ok(
+      cc.COMMAND_CENTER_TAB_GUIDES.notebooklm.summary.includes("8 live context-aware"),
+      "NotebookLM guide summary matches the 8 live prompt templates"
+    );
+  });
+
+  it("renders Executive One-Pager 9-Color Coding Balance labels up to 29 chars without premature truncation", () => {
+    const slots = cc.DEFAULT_SLOTS.map((s, i) =>
+      Object.assign({}, s, {
+        name: i === 1 ? "Confounds & Moderators" : i === 2 ? "Nulls & Replication Risk" : s.name,
+        count: i + 1,
+        sharePct: 11,
+      })
+    );
+    const { svg } = cc.renderAnalyticsChartSVG(
+      "executive_one_pager",
+      {
+        scopeName: "Test",
+        totalPapers: 5,
+        totalPassages: 45,
+        totalSlotCoded: 45,
+        slotDistribution: slots,
+      },
+      { taxonomy: { slots }, theme: "dark" }
+    );
+    assert.ok(svg.includes("2. Confounds &amp; Moderators"), "Full Slot 2 name preserved");
+    assert.ok(svg.includes("3. Nulls &amp; Replication Risk"), "Full Slot 3 name preserved");
   });
 });

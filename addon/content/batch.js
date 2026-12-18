@@ -545,6 +545,8 @@ window.TaxonomyTriageBatch = (function () {
     return { hasNotes, allNotes, noun, plural };
   }
 
+  let showNoteStyleWhenPdfOnly = false;
+
   function renderNoteStyleSample() {
     const box = el("tpt-note-sample-box");
     const head = el("tpt-note-sample-head");
@@ -552,10 +554,15 @@ window.TaxonomyTriageBatch = (function () {
     if (!box || !head || !textEl) return;
     const { hasNotes } = queueItemMetrics();
     const styleRow = el("tpt-note-style-row");
+    const toggleBar = el("tpt-note-style-toggle-bar");
+    const toggleBtn = el("tpt-note-style-toggle-btn");
     const layeredField = el("tpt-note-layered-field");
     const deckLabel = el("tpt-outputs-deck-label");
-    if (styleRow) styleRow.hidden = !hasNotes;
-    box.hidden = !hasNotes;
+    const showStyle = hasNotes || showNoteStyleWhenPdfOnly;
+    if (toggleBar) toggleBar.hidden = hasNotes;
+    if (toggleBtn) toggleBtn.textContent = showNoteStyleWhenPdfOnly ? "▾ Hide Note Defaults" : "▸ Configure Note Defaults";
+    if (styleRow) styleRow.hidden = !showStyle;
+    box.hidden = !showStyle;
     if (deckLabel) {
       deckLabel.textContent = hasNotes ? "Note Coding Style & Visual Outputs" : "Outputs & Visual Book Style";
     }
@@ -563,7 +570,7 @@ window.TaxonomyTriageBatch = (function () {
     const lm = getMenuValue(el("tpt-batch-note-layered"), "same-color");
     const den = getMenuValue(el("tpt-batch-note-density"), "balanced");
     if (layeredField) layeredField.hidden = st !== "layered";
-    if (!hasNotes) return;
+    if (!showStyle) return;
 
     const activeSlots = ((io && io.taxonomy && io.taxonomy.slots) || []).filter((s) => s && s.enabled !== false);
     const slotA = activeSlots[0] || { num: 1, name: "Core Claim", hex: "#FFD400" };
@@ -2524,6 +2531,14 @@ window.TaxonomyTriageBatch = (function () {
       btnSinglePreview.addEventListener("click", () => {
         if (running) return;
         io.onSingleInteractivePreview(window);
+      });
+    }
+
+    const noteToggleBtn = el("tpt-note-style-toggle-btn");
+    if (noteToggleBtn) {
+      noteToggleBtn.addEventListener("click", () => {
+        showNoteStyleWhenPdfOnly = !showNoteStyleWhenPdfOnly;
+        renderNoteStyleSample();
       });
     }
 

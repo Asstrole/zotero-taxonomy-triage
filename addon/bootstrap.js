@@ -7,6 +7,15 @@ function install(data, reason) {}
 async function startup({ id, version, rootURI }, reason) {
   await Zotero.initializationPromise;
 
+  if (
+    typeof ADDON_UPGRADE !== "undefined" &&
+    (reason === ADDON_UPGRADE || reason === ADDON_INSTALL || reason === ADDON_DOWNGRADE)
+  ) {
+    try {
+      Services.obs.notifyObservers(null, "startupcache-invalidate");
+    } catch (_) {}
+  }
+
   const aomStartup = Components.classes[
     "@mozilla.org/addons/addon-manager-startup;1"
   ].getService(Components.interfaces.amIAddonManagerStartup);
@@ -16,14 +25,24 @@ async function startup({ id, version, rootURI }, reason) {
     ["locale", "taxonomy-triage", "en-US", rootURI + "locale/en-US/"],
   ]);
 
+  // Append version query token so Gecko's startupCache never serves stale bytecode across in-place XPI upgrades
+  const verQ = `?v=${encodeURIComponent(version || "0")}`;
+  const loadFresh = (relPath, target) => {
+    try {
+      Services.scriptloader.loadSubScript(`${rootURI}${relPath}${verQ}`, target);
+    } catch (_) {
+      Services.scriptloader.loadSubScript(`${rootURI}${relPath}`, target);
+    }
+  };
+
   const coreCtx = { module: { exports: {} } };
-  Services.scriptloader.loadSubScript(`${rootURI}content/triage-core.js`, coreCtx);
+  loadFresh("content/triage-core.js", coreCtx);
 
   const vbCtx = { module: { exports: {} } };
-  Services.scriptloader.loadSubScript(`${rootURI}content/visual-book-core.js`, vbCtx);
+  loadFresh("content/visual-book-core.js", vbCtx);
 
   const ccCtx = { module: { exports: {} } };
-  Services.scriptloader.loadSubScript(`${rootURI}content/command-center-core.js`, ccCtx);
+  loadFresh("content/command-center-core.js", ccCtx);
 
   const ctx = {
     rootURI,
@@ -34,7 +53,7 @@ async function startup({ id, version, rootURI }, reason) {
     CommandCenterCore: ccCtx.module.exports,
     ResearcherCommandCenterCore: ccCtx.module.exports,
   };
-  Services.scriptloader.loadSubScript(`${rootURI}content/taxonomy-triage.js`, ctx);
+  loadFresh("content/taxonomy-triage.js", ctx);
   await Zotero.TaxonomyTriage?.hooks?.onStartup();
 }
 

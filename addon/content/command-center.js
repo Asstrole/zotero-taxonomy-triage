@@ -51,6 +51,7 @@ window.TaxonomyTriageCommandCenter = (function () {
   let objLayoutMode = "split"; // "split" | "stack"
   let objTableCollapsed = false;
   let studioPopoutOpen = false;
+  let textPopoutSpec = null; // { title, subtitle, text, editable, placeholder, onInput, onCopy, onSave, saveLabel }
   let showNewPaletteBar = false;
   let deletedPaletteUndo = null;
   let draggingSlotNum = "";
@@ -396,13 +397,22 @@ window.TaxonomyTriageCommandCenter = (function () {
     header.appendChild(titleBlock);
 
     const acts = h("div", { cls: "tpt-cc-btn-row" });
-    if (typeof api.isConstellationInstalled === "function" && api.isConstellationInstalled()) {
+    const hasConstellation =
+      (typeof api.isConstellationInstalled === "function" && api.isConstellationInstalled()) ||
+      Boolean(io && io.Zotero && io.Zotero.TaxonomyConstellation);
+    if (hasConstellation) {
       const conBtn = h(
         "button",
         { type: "button", cls: "tpt-cc-btn tpt-cc-btn-constellation", title: "Open Taxonomy Constellation Epistemic Synthesis window" },
         "🌌 Constellation"
       );
-      conBtn.addEventListener("click", () => api.openConstellationWorkspace?.(window));
+      conBtn.addEventListener("click", () => {
+        if (typeof api.openConstellationWorkspace === "function") {
+          api.openConstellationWorkspace(window);
+        } else {
+          io?.Zotero?.TaxonomyConstellation?.api?.openConstellationWindow?.({ parentWin: window });
+        }
+      });
       acts.appendChild(conBtn);
     }
     const newObjBtn = h("button", { type: "button", cls: "tpt-cc-btn" }, "+ New Objective");
@@ -481,17 +491,35 @@ window.TaxonomyTriageCommandCenter = (function () {
     root.appendChild(body);
 
     // Bespoke miniature Bento-style SVG Page Header + ? Visual Guide on every tab
-    renderTabPageBanner(body, activeTab);
+    try {
+      renderTabPageBanner(body, activeTab);
+    } catch (bannerErr) {
+      io?.Zotero?.logError?.(bannerErr);
+    }
 
-    if (activeTab === "objectives") renderObjectivesTab(body, profiles);
-    else if (activeTab === "packs") renderPacksTab(body, packs, snapshots);
-    else if (activeTab === "palettes") renderPalettesTab(body, savedPalettes, peers);
-    else if (activeTab === "share") renderShareTab(body, profiles, packs);
-    else if (activeTab === "assets") renderAssetsTab(body, allAssets);
-    else if (activeTab === "notebooklm") renderNotebookLMTab(body, profiles, allAssets);
-    else renderCockpitTab(body, driftInfo);
+    try {
+      if (activeTab === "objectives") renderObjectivesTab(body, profiles);
+      else if (activeTab === "packs") renderPacksTab(body, packs, snapshots);
+      else if (activeTab === "palettes") renderPalettesTab(body, savedPalettes, peers);
+      else if (activeTab === "share") renderShareTab(body, profiles, packs);
+      else if (activeTab === "assets") renderAssetsTab(body, allAssets);
+      else if (activeTab === "notebooklm") renderNotebookLMTab(body, profiles, allAssets);
+      else renderCockpitTab(body, driftInfo);
+    } catch (tabErr) {
+      io?.Zotero?.logError?.(tabErr);
+      const errCard = h("div", { cls: "tpt-cc-card" });
+      errCard.appendChild(h("h3", { cls: "tpt-cc-card-title" }, "⚠️ Tab Render Recovery"));
+      errCard.appendChild(
+        h(
+          "div",
+          { cls: "tpt-cc-muted" },
+          `An unexpected error occurred rendering this tab (${tabErr && tabErr.message ? tabErr.message : String(tabErr)}). Restarting Zotero clears stale startup bytecode caches after manual XPI updates.`
+        )
+      );
+      body.appendChild(errCard);
+    }
 
-    // Standalone Pop-Out Authoring Studio Overlay (Zotero dialog-free modal layer)
+    // Standalone Resizable Pop-Out Authoring Studio Overlay
     if (studioPopoutOpen && editingDraft) {
       const overlay = h("div", { cls: "tpt-cc-overlay" });
       overlay.addEventListener("click", (ev) => {
@@ -506,15 +534,69 @@ window.TaxonomyTriageCommandCenter = (function () {
       root.appendChild(overlay);
     }
 
+    // Standalone Resizable Text / Boilerplate / Prompt Editor Overlay
+    if (textPopoutSpec) {
+      const spec = textPopoutSpec;
+      const overlay = h("div", { cls: "tpt-cc-overlay" });
+      overlay.addEventListener("click", (ev) => {
+        if (ev.target === overlay) {
+          textPopoutSpec = null;
+          render();
+        }
+      });
+      const modal = h("div", { cls: "tpt-cc-overlay-card is-text-popout" });
+      const head = h("div", { cls: "tpt-cc-studio-head" });
+      head.appendChild(h("h3", {}, spec.title || "Expanded Editor"));
+      const hActs = h("div", { cls: "tpt-cc-btn-row" });
+      const cpBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta" }, "📋 Copy");
+      cpBtn.addEventListener("click", () => {
+        if (typeof spec.onCopy === "function") spec.onCopy(spec.text);
+        else if (copyToClipboard(spec.text)) showStatus(`📋 Copied ${spec.title || "text"} to clipboard.`);
+      });
+      hActs.appendChild(cpBtn);
+      if (typeof spec.onSave === "function") {
+        const svBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, spec.saveLabel || "💾 Save");
+        svBtn.addEventListener("click", () => spec.onSave(spec.text));
+        hActs.appendChild(svBtn);
+      }
+      const dkBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "◫ Dock");
+      dkBtn.addEventListener("click", () => {
+        textPopoutSpec = null;
+        render();
+      });
+      hActs.appendChild(dkBtn);
+      head.appendChild(hActs);
+      modal.appendChild(head);
+
+      const tBody = h("div", { cls: "tpt-cc-text-popout-body" });
+      if (spec.subtitle) tBody.appendChild(h("div", { cls: "tpt-cc-muted tpt-cc-mb-8" }, spec.subtitle));
+      const ta = h("textarea", {
+        cls: "tpt-cc-textarea tpt-cc-text-popout-ta",
+        placeholder: spec.placeholder || "",
+      });
+      ta.value = String(spec.text || "");
+      ta.readOnly = !spec.editable;
+      ta.addEventListener("input", () => {
+        spec.text = ta.value;
+        if (typeof spec.onInput === "function") spec.onInput(ta.value);
+      });
+      tBody.appendChild(ta);
+      modal.appendChild(tBody);
+      overlay.appendChild(modal);
+      root.appendChild(overlay);
+    }
+
     // Visual Tab Guide Overlay
-    if (activeGuideTabId && CommandCenterCore.COMMAND_CENTER_TAB_GUIDES[activeGuideTabId]) {
+    const tabGuides = CommandCenterCore && CommandCenterCore.COMMAND_CENTER_TAB_GUIDES;
+    if (activeGuideTabId && tabGuides && tabGuides[activeGuideTabId]) {
       renderTabGuideOverlay(root, activeGuideTabId);
     }
   }
 
   function renderTabPageBanner(container, tabId) {
-    const guide = CommandCenterCore.COMMAND_CENTER_TAB_GUIDES[tabId];
-    if (!guide) return;
+    const tabGuides = CommandCenterCore && CommandCenterCore.COMMAND_CENTER_TAB_GUIDES;
+    const guide = tabGuides && tabGuides[tabId];
+    if (!guide || typeof CommandCenterCore.renderTabBentoBannerSVG !== "function") return;
     const banner = h("div", { cls: "tpt-cc-page-banner" });
     banner.style.setProperty("--tpt-cc-banner-accent", guide.accent || "#38bdf8");
 
@@ -691,6 +773,18 @@ window.TaxonomyTriageCommandCenter = (function () {
     }
     bar.appendChild(pills);
 
+    const filterNewBtn = h(
+      "button",
+      {
+        type: "button",
+        cls: "tpt-cc-mini-btn tpt-cc-filter-cta",
+        title: "Author a fresh Research Objective with structured analytical lenses",
+      },
+      "+ New Objective"
+    );
+    filterNewBtn.addEventListener("click", () => openObjectiveStudio(null));
+    bar.appendChild(filterNewBtn);
+
     const rescanBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: "Re-scan #ai-summary & #triage-tier-1..3 library items for live saturation metrics" }, "↻ Refresh Saturation");
     rescanBtn.addEventListener("click", () => refreshData({ rescanLibrary: true }));
     bar.appendChild(rescanBtn);
@@ -837,23 +931,59 @@ window.TaxonomyTriageCommandCenter = (function () {
       );
       tr.appendChild(metaTd);
 
+      const fieldLabels = {
+        enabledInBatch: "Batch Queue",
+        enabledInPreview: "Single Preview",
+        enabledInConstellation: "Constellation Track A",
+      };
       const toggleField = (field) => {
         const list = CommandCenterCore.normalizeCommandCenterObjectives(api.getResearchProfiles());
         const item = list.find((x) => x.id === prof.id);
-        if (!item || item.archived) return;
-        item[field] = !item[field];
-        item.enabled = Boolean(item.enabledInBatch || item.enabledInPreview || item.enabledInConstellation);
+        if (!item) return;
+        let restored = false;
+        if (item.archived) {
+          item.archived = false;
+          item[field] = true;
+          item.enabled = true;
+          restored = true;
+        } else {
+          item[field] = !item[field];
+          item.enabled = Boolean(item.enabledInBatch || item.enabledInPreview || item.enabledInConstellation);
+        }
         item.updatedAt = new Date().toISOString();
         api.setResearchProfiles(list);
-        render();
+        if (restored) {
+          showStatus(`♻️ Restored “${item.name}” from Archive & armed in ${fieldLabels[field] || field}.`);
+        } else {
+          render();
+        }
+      };
+
+      const restoreArchivedObjective = () => {
+        const list = CommandCenterCore.normalizeCommandCenterObjectives(api.getResearchProfiles());
+        const item = list.find((x) => x.id === prof.id);
+        if (!item) return;
+        item.archived = false;
+        item.enabled = true;
+        item.enabledInBatch = true;
+        item.enabledInPreview = true;
+        item.enabledInConstellation = true;
+        item.updatedAt = new Date().toISOString();
+        api.setResearchProfiles(list);
+        showStatus(`♻️ Restored “${item.name}” to active objectives.`);
       };
 
       const mkPillTd = (on, onTxt, offTxt, tip, field) => {
+        const isActive = Boolean(on && !prof.archived);
         const td = h("td", { cls: "tpt-cc-status-cell" });
         const btn = h(
           "button",
-          { type: "button", cls: `tpt-cc-cell-pill ${on ? "is-ok" : "is-disabled"}`, title: tip },
-          on ? onTxt : offTxt
+          {
+            type: "button",
+            cls: `tpt-cc-cell-pill ${isActive ? "is-ok" : "is-disabled"}`,
+            title: prof.archived ? `Archived — click to restore from Archive & arm in ${fieldLabels[field] || field}` : tip,
+          },
+          isActive ? onTxt : offTxt
         );
         btn.addEventListener("click", () => toggleField(field));
         td.appendChild(btn);
@@ -951,6 +1081,18 @@ window.TaxonomyTriageCommandCenter = (function () {
           });
         });
         actRow1.appendChild(qBtn);
+      } else if (prof.archived) {
+        const restBtn = h(
+          "button",
+          {
+            type: "button",
+            cls: "tpt-cc-mini-btn tpt-cc-btn-ok",
+            title: `Restore “${prof.name}” from Archive and re-arm across Batch, Preview & Constellation`,
+          },
+          "♻️ Restore"
+        );
+        restBtn.addEventListener("click", restoreArchivedObjective);
+        actRow1.appendChild(restBtn);
       }
 
       const editBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent" }, "✎ Edit");
@@ -993,8 +1135,39 @@ window.TaxonomyTriageCommandCenter = (function () {
     tl.appendChild(h("h3", {}, editingIsNew ? "New Research Objective" : `Edit: ${draft.name || "Objective"}`));
     head.appendChild(tl);
     const hBtns = h("div", { cls: "tpt-cc-btn-row" });
+    if (!editingIsNew) {
+      const forkBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: "Clone this objective into a fresh editable v1.0 fork" }, "🧬 Fork");
+      forkBtn.addEventListener("click", () => {
+        const forked = CommandCenterCore.forkObjective(draft);
+        const list = CommandCenterCore.normalizeCommandCenterObjectives(api.getResearchProfiles());
+        list.unshift(forked);
+        api.setResearchProfiles(list);
+        openObjectiveStudio(forked);
+        showStatus(`🧬 Forked “${forked.name}”.`);
+      });
+      hBtns.appendChild(forkBtn);
+
+      const archBtn = h(
+        "button",
+        {
+          type: "button",
+          cls: `tpt-cc-mini-btn${draft.archived ? " tpt-cc-btn-ok" : ""}`,
+          title: draft.archived ? "Restore this objective from Archive" : "Move this objective to Archive (non-destructive)",
+        },
+        draft.archived ? "♻️ Restore" : "📦 Archive"
+      );
+      archBtn.addEventListener("click", () => {
+        draft.archived = !draft.archived;
+        draft.enabled = !draft.archived;
+        draft.enabledInBatch = !draft.archived;
+        draft.enabledInPreview = !draft.archived;
+        draft.enabledInConstellation = !draft.archived;
+        saveEditingObjective();
+      });
+      hBtns.appendChild(archBtn);
+    }
     if (!isPopout) {
-      const popBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: "Open Authoring Studio in a full stand-alone dialog" }, "⤢ Pop Out");
+      const popBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: "Open Authoring Studio in a resizable stand-alone dialog" }, "⤢ Pop Out");
       popBtn.addEventListener("click", () => { studioPopoutOpen = true; render(); });
       hBtns.appendChild(popBtn);
     } else {
@@ -1223,29 +1396,9 @@ window.TaxonomyTriageCommandCenter = (function () {
     // Footer
     const foot = h("div", { cls: "tpt-cc-studio-footer" });
     const left = h("div", { cls: "tpt-cc-btn-row" });
-    if (!editingIsNew) {
-      const forkBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "🧬 Fork");
-      forkBtn.addEventListener("click", () => {
-        const forked = CommandCenterCore.forkObjective(draft);
-        const list = CommandCenterCore.normalizeCommandCenterObjectives(api.getResearchProfiles());
-        list.unshift(forked);
-        api.setResearchProfiles(list);
-        openObjectiveStudio(forked);
-        showStatus(`🧬 Forked “${forked.name}”.`);
-      });
-      left.appendChild(forkBtn);
-
-      const archBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, draft.archived ? "♻️ Restore" : "📦 Archive");
-      archBtn.addEventListener("click", () => {
-        draft.archived = !draft.archived;
-        draft.enabled = !draft.archived;
-        draft.enabledInBatch = !draft.archived;
-        draft.enabledInPreview = !draft.archived;
-        draft.enabledInConstellation = !draft.archived;
-        saveEditingObjective();
-      });
-      left.appendChild(archBtn);
-    }
+    left.appendChild(
+      h("span", { cls: "tpt-cc-muted" }, isPopout ? "Drag bottom-right corner to resize" : "Use 🧬 Fork / 📦 Archive / ⤢ Pop Out above")
+    );
     foot.appendChild(left);
 
     const right = h("div", { cls: "tpt-cc-btn-row" });
@@ -2312,30 +2465,6 @@ window.TaxonomyTriageCommandCenter = (function () {
       dotPick.appendChild(cIn);
       tl.appendChild(dotPick);
       tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, `Slot ${s.num}`));
-
-      if (editingSlotTarget && editingSlotTarget.num === s.num && editingSlotTarget.field === "name") {
-        const nIn = h("input", { type: "text", cls: "tpt-cc-input tpt-cc-slot-inline-input", value: s.name });
-        const commitN = () => {
-          const val = String(nIn.value || "").trim();
-          editingSlotTarget = null;
-          if (val && val !== s.name) {
-            const res = CommandCenterCore.updatePaletteSlotFields(activeNormSlots, s.num, { name: val });
-            if (res.changed) { commitActivePaletteSlots(res.slots); return; }
-          }
-          render();
-        };
-        nIn.addEventListener("keydown", (ev) => {
-          if (ev.key === "Enter") { ev.preventDefault(); commitN(); }
-          else if (ev.key === "Escape") { editingSlotTarget = null; render(); }
-        });
-        nIn.addEventListener("blur", commitN);
-        tl.appendChild(nIn);
-        setTimeout(() => { nIn.focus(); nIn.select(); }, 10);
-      } else {
-        const nSp = h("span", { cls: "tpt-cc-item-name tpt-cc-editable-text", title: "Click to rename slot inline" }, s.name);
-        nSp.addEventListener("click", (ev) => { ev.stopPropagation(); editingSlotTarget = { num: s.num, field: "name" }; render(); });
-        tl.appendChild(nSp);
-      }
       tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, s.hex));
 
       const tools = h("div", { cls: "tpt-cc-slot-card-tools" });
@@ -2369,6 +2498,33 @@ window.TaxonomyTriageCommandCenter = (function () {
       tools.appendChild(pkBtn);
       top.append(tl, tools);
       c.appendChild(top);
+
+      // Dedicated Row 2 for inline editable slot name
+      const nameRow = h("div", { cls: "tpt-cc-slot-card-name-row" });
+      if (editingSlotTarget && editingSlotTarget.num === s.num && editingSlotTarget.field === "name") {
+        const nIn = h("input", { type: "text", cls: "tpt-cc-input tpt-cc-slot-inline-input", value: s.name });
+        const commitN = () => {
+          const val = String(nIn.value || "").trim();
+          editingSlotTarget = null;
+          if (val && val !== s.name) {
+            const res = CommandCenterCore.updatePaletteSlotFields(activeNormSlots, s.num, { name: val });
+            if (res.changed) { commitActivePaletteSlots(res.slots); return; }
+          }
+          render();
+        };
+        nIn.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") { ev.preventDefault(); commitN(); }
+          else if (ev.key === "Escape") { editingSlotTarget = null; render(); }
+        });
+        nIn.addEventListener("blur", commitN);
+        nameRow.appendChild(nIn);
+        setTimeout(() => { nIn.focus(); nIn.select(); }, 10);
+      } else {
+        const nSp = h("span", { cls: "tpt-cc-item-name tpt-cc-editable-text", title: "Click to rename slot inline" }, s.name);
+        nSp.addEventListener("click", (ev) => { ev.stopPropagation(); editingSlotTarget = { num: s.num, field: "name" }; render(); });
+        nameRow.appendChild(nSp);
+      }
+      c.appendChild(nameRow);
 
       if (editingSlotTarget && editingSlotTarget.num === s.num && editingSlotTarget.field === "label") {
         const dIn = h("input", { type: "text", cls: "tpt-cc-input tpt-cc-slot-inline-desc", value: s.label || "", placeholder: "Add keywords or semantic meaning…" });
@@ -2454,7 +2610,7 @@ window.TaxonomyTriageCommandCenter = (function () {
       c1.appendChild(cRow);
     }
 
-    const privBox = h("div", { cls: "tpt-cc-callout tpt-cc-callout-ok tpt-cc-mb-8" });
+    const privBox = h("div", { cls: "tpt-cc-callout tpt-cc-callout-ok tpt-cc-mb-10" });
     privBox.append(
       h("strong", {}, "🛡️ Privacy Pre-Flight: "),
       h(
@@ -2612,7 +2768,31 @@ window.TaxonomyTriageCommandCenter = (function () {
         showStatus(`Save Methods Note failed: ${e.message}`, true);
       }
     });
-    mBtns.append(cpMeth, saveNote);
+    const popMeth = h(
+      "button",
+      { type: "button", cls: "tpt-cc-mini-btn", title: "Open Methods-Section Transparency Boilerplate in a resizable stand-alone editor" },
+      "⤢ Pop Out"
+    );
+    popMeth.addEventListener("click", () => {
+      textPopoutSpec = {
+        title: "Methods-Section Transparency Boilerplate",
+        subtitle: "Edit, copy, or save your publication-ready Methods protocol (drag bottom-right corner to resize).",
+        text: methodsMd,
+        editable: true,
+        saveLabel: "💾 Save as Zotero Note",
+        onSave: async (editedText) => {
+          try {
+            await api.saveMethodsTransparencyAsZoteroNote(editedText, sharePack.name);
+            textPopoutSpec = null;
+            showStatus("💾 Saved Methods Transparency Boilerplate as a Zotero Note (#methods-protocol).");
+          } catch (e) {
+            showStatus(`Save Methods Note failed: ${e.message}`, true);
+          }
+        },
+      };
+      render();
+    });
+    mBtns.append(cpMeth, saveNote, popMeth);
     c3.appendChild(mBtns);
     c3.appendChild(h("pre", { cls: "tpt-cc-rubric-pre" }, methodsMd));
     container.appendChild(c3);
@@ -4506,7 +4686,32 @@ window.TaxonomyTriageCommandCenter = (function () {
       });
       if (p) showStatus(`💾 Saved prompt: ${p}`);
     });
-    prmActs.append(cpPrm, svPrm, h("span", { cls: "tpt-cc-muted" }, activeTplMeta.description));
+    const popPrm = h(
+      "button",
+      { type: "button", cls: "tpt-cc-mini-btn", title: "Open this NotebookLM prompt in a resizable stand-alone editor" },
+      "⤢ Pop Out"
+    );
+    popPrm.addEventListener("click", () => {
+      textPopoutSpec = {
+        title: `NotebookLM Prompt — ${activeTplMeta.label}`,
+        subtitle: activeTplMeta.description,
+        text: livePromptText,
+        editable: true,
+        saveLabel: "💾 Export Prompt (.md)",
+        onSave: async (editedText) => {
+          const p = await api.exportNotebookLMPromptViaPicker(window, editedText, {
+            templateId: activeTplId,
+            scopeName: scopeCtx.scopeName,
+          });
+          if (p) {
+            textPopoutSpec = null;
+            showStatus(`💾 Saved prompt: ${p}`);
+          }
+        },
+      };
+      render();
+    });
+    prmActs.append(cpPrm, svPrm, popPrm, h("span", { cls: "tpt-cc-muted" }, activeTplMeta.description));
     prmCard.appendChild(prmActs);
     prmCard.appendChild(h("pre", { cls: "tpt-cc-rubric-pre tpt-cc-nlm-pre" }, livePromptText));
     container.appendChild(prmCard);
@@ -4536,6 +4741,25 @@ window.TaxonomyTriageCommandCenter = (function () {
       nlmSynthesisTitle = titleIn.value;
     });
     tRow.appendChild(titleIn);
+    const popSynth = h(
+      "button",
+      { type: "button", cls: "tpt-cc-mini-btn", title: "Open the NotebookLM synthesis paste/editor box in a resizable stand-alone dialog" },
+      "⤢ Pop Out"
+    );
+    popSynth.addEventListener("click", () => {
+      textPopoutSpec = {
+        title: "Capture & Verify NotebookLM Synthesis",
+        subtitle: "Paste or refine NotebookLM's response with [p. X | @citekey] anchors (changes sync live back to the studio).",
+        text: nlmSynthesisRaw,
+        editable: true,
+        placeholder: 'Paste NotebookLM response containing [p. 14 | @author2024] anchors and verbatim "..." quotes…',
+        onInput: (val) => {
+          nlmSynthesisRaw = val;
+        },
+      };
+      render();
+    });
+    tRow.appendChild(popSynth);
     retCard.appendChild(tRow);
 
     const synthArea = h(

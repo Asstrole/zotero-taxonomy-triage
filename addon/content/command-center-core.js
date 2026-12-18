@@ -1184,11 +1184,11 @@
       title: "NotebookLM Grounded Prompt Studio",
       kicker: "VERIFIED CITATION PACKETS",
       accent: "#fbbf24",
-      summary: "Compile delta-synced source packets with [p. X | @citekey] page anchors and generate 10 academic NotebookLM prompts tailored to your armed objectives.",
+      summary: "Compile delta-synced source packets with [p. X | @citekey] page anchors and generate 8 live context-aware academic NotebookLM prompts tailored to your armed objectives.",
       guideHeadline: "Traceable Grounded Synthesis Workflow",
       guideCards: [
         { title: "Delta-Synced Source Packets", desc: "Tracks exactly which triaged papers have already been uploaded to NotebookLM so subsequent runs compile only new/changed items." },
-        { title: "10 Academic Prompt Templates", desc: "Generate tailored literature review, dialectical clash, theoretical framing, audio overview, and gap-audit prompts in 1 click." },
+        { title: "8 Context-Aware Prompt Templates", desc: "Generate tailored Audio Debate, Viva Examiner, Synthesis Matrix, Contradiction Audit, Gap-to-Contribution, Mind-Map, Epoché, and Provenance prompts in 1 click." },
         { title: "Unbroken Page Provenance", desc: "Preserves [p. X | @citekey] anchors end-to-end so every NotebookLM synthesis claim traces straight back to exact PDF pages." },
       ],
       quickTip: "Mark your packet synced in the ledger only after uploading or pasting it into Google NotebookLM.",
@@ -3776,8 +3776,8 @@
     );
 
     const maxSlotCount = Math.max(1, ...slots.map((s) => safeNum(s.count, 0)));
-    const barTrackX = p1X + 206;
-    const barTrackW = 228;
+    const barTrackX = p1X + 236;
+    const barTrackW = 198;
     slots.slice(0, 9).forEach((s, idx) => {
       const rowY = p1Y + 50 + idx * 25;
       const hex = validHex(s.hex, "#888888");
@@ -3786,7 +3786,7 @@
       const fillW = count > 0 ? Math.max(11, Math.round((count / maxSlotCount) * barTrackW)) : 0;
       const strokeAttr = isNearWhiteHex(hex) ? ` stroke="${pal.whiteStroke}" stroke-width="1.2"` : "";
       const barStroke = isNearWhiteHex(hex) ? ` stroke="${pal.whiteStroke}" stroke-width="0.9"` : "";
-      const lbl = clipSvgLabel(`${s.num}. ${s.name}`, 24);
+      const lbl = clipSvgLabel(`${s.num}. ${s.name}`, 29);
 
       out.push(
         `    <circle cx="${p1X + 20}" cy="${rowY - 4}" r="5" fill="${hex}"${strokeAttr}/>`,
@@ -8379,8 +8379,8 @@
       `  <text x="${lpX + lpW - 20}" y="232" text-anchor="end" font-family="${mono}" font-size="11.5" fill="${pal.muted}">${totalCoded} coded</text>`
     );
     const maxSlot = Math.max(1, ...slots.map((s) => safeNum(s.count, 0)));
-    const miniBarX = lpX + 216;
-    const miniBarW = 264;
+    const miniBarX = lpX + 250;
+    const miniBarW = 230;
     slots.slice(0, 9).forEach((s, idx) => {
       const ry = 258 + idx * 24;
       const cnt = safeNum(s.count, 0);
@@ -8390,7 +8390,7 @@
       const bs = isNearWhiteHex(hex) ? ` stroke="${pal.whiteOuterRing}" stroke-width="0.9"` : "";
       out.push(
         `  ${renderSvgTrueColorDot(lpX + 24, ry - 4, 4.5, hex, pal)}`,
-        `  <text x="${lpX + 36}" y="${ry}" font-family="${font}" font-size="11.5" font-weight="600" fill="${pal.text}">${escapeHtml(clipSvgLabel(`${s.num}. ${s.name}`, 22))}</text>`,
+        `  <text x="${lpX + 36}" y="${ry}" font-family="${font}" font-size="11.5" font-weight="600" fill="${pal.text}">${escapeHtml(clipSvgLabel(`${s.num}. ${s.name}`, 29))}</text>`,
         `  <rect x="${miniBarX}" y="${ry - 9}" width="${miniBarW}" height="10" rx="5" fill="${pal.track}"/>`
       );
       if (fw > 0) {

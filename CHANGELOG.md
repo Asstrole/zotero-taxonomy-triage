@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.20.0 · 2026-12-18
+
+- **🐛 Fixed Zotero Startup Bytecode Cache Blank Pages & Constellation Launch (`bootstrap.js`, `taxonomy-triage.js`, `command-center.js`):**
+  - Appended version cache-busting query tokens (`?v=<version>`) to every `Services.scriptloader.loadSubScript()` call and notified `startupcache-invalidate` on install/upgrade/downgrade so Gecko's `startupCache` never serves stale bytecode across manual or in-place `.xpi` upgrades.
+  - Added defensive guards around Bento page banners and tab body renderers so Command Center never renders a silent blank screen.
+  - Fixed `openConstellationWorkspace()` to pass the expected `{ parentWin }` options object to `Zotero.TaxonomyConstellation.api.openConstellationWindow()`, and ensured the **`🌌 Constellation`** header button renders whenever Taxonomy Constellation is installed.
+- **🎛️ Command Center V2.2 & Batch Note Style Parity (`command-center-core.js` & `test/command-center.test.js` synced `cmp -s` with Obsidian `1.20.0`, `command-center.{js,css}`, `batch.{xhtml,js,css}`):**
+  - Made the Pop-Out Authoring Studio modal resizable (`resize: both`), added matching **`⤢ Pop Out`** resizable editor overlays for **Methods-Section Transparency Boilerplate** and **NotebookLM Prompt / Synthesis**, moved **`🧬 Fork`** and **`📦 Archive` / `♻️ Restore`** up into the Studio header, added a distinct **`+ New Objective`** button on Tab 1's filter bar, enabled direct **`♻️ Restore`** and click-to-restore on archived rows, refined Tab 3 Palette Studio multi-line card wrapping, and added bottom clearance under the Privacy Pre-Flight banner.
+  - Eliminated the empty ghost box in Batch Triage when only PDFs are queued (`[hidden] { display: none; }`) and added a compact **`📝 Note Coding Style & Live Preview`** toggle strip so note coding defaults remain discoverable and configurable on PDF-only queues.
+
 ## v1.19.0 · 2026-12-18
 
 - **🎛️ Command Center V2.1 — Bespoke Bento Page Headers, Interactive Palette Studio, Resizable Objectives Studio & Study Pack Toggle/Uninstall (`command-center-core.js` & `test/command-center.test.js` synced `cmp -s` with Obsidian `1.19.0`, `command-center.{js,css}`, `taxonomy-triage.js`):**
