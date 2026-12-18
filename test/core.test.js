@@ -543,7 +543,28 @@ describe("triage-core", () => {
     assert.equal(anthReq.url, "https://api.anthropic.com/v1/messages");
     assert.equal(anthReq.headers["x-api-key"], "sk-ant-secret");
     assert.equal(anthReq.headers["anthropic-version"], "2023-06-01");
+    const anthBody = JSON.parse(anthReq.body);
+    assert.equal(Object.prototype.hasOwnProperty.call(anthBody, "temperature"), false, "Anthropic requests omit deprecated temperature");
     assert.equal(core.extractAnthropicText({ content: [{ type: "text", text: '{"ok":true}' }] }), '{"ok":true}');
+
+    // Auto-retry without temperature if any OpenAI/compatible model rejects temperature (HTTP 400)
+    const seenBodies = [];
+    const retryText = await core.callLLM(
+      { provider: "openai", baseURL: "https://api.openai.com/v1", apiKey: "k", model: "o3-mini" },
+      { system: "Sys", user: "Usr", jsonExample: '{"ok":true}' },
+      async (req) => {
+        seenBodies.push(JSON.parse(req.body));
+        if (seenBodies.length === 1) {
+          return { status: 400, json: { error: { message: "temperature is deprecated for this model" } } };
+        }
+        return { status: 200, json: { choices: [{ message: { content: '{"ok":true}' } }] } };
+      },
+      { maxRetries: 0 }
+    );
+    assert.equal(retryText, '{"ok":true}');
+    assert.equal(seenBodies.length, 2);
+    assert.equal(Object.prototype.hasOwnProperty.call(seenBodies[0], "temperature"), true);
+    assert.equal(Object.prototype.hasOwnProperty.call(seenBodies[1], "temperature"), false);
 
     const gemModels = await core.listProviderModels(
       { provider: "gemini", apiKey: "k" },
