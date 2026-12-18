@@ -710,6 +710,38 @@
     return res;
   }
 
+  function deactivateStudyPack(pack, scope = "full") {
+    const curState = getCommandCenterWorkspaceState();
+    const res = CommandCenterCore.deactivateStudyPackWithSnapshot(curState, pack, {
+      scope,
+      snapshots: getWorkspaceSnapshots(),
+    });
+    setWorkspaceSnapshots(res.snapshots);
+    applyCommandCenterWorkspaceState(res.state, {
+      syncSuite: scope === "full" || scope === "palette",
+      reason: `deactivate-pack:${scope}`,
+    });
+    return res;
+  }
+
+  function isConstellationInstalled() {
+    return Boolean(Zotero.TaxonomyConstellation);
+  }
+
+  function openConstellationWorkspace(parentWin = null) {
+    const con = Zotero.TaxonomyConstellation;
+    if (!con) return false;
+    if (typeof con.openConstellationWindow === "function") {
+      con.openConstellationWindow(parentWin || Zotero.getMainWindow?.());
+      return true;
+    }
+    if (con.api && typeof con.api.openConstellationWindow === "function") {
+      con.api.openConstellationWindow(parentWin || Zotero.getMainWindow?.());
+      return true;
+    }
+    return false;
+  }
+
   function restoreWorkspaceSnapshotById(snapshotId = "") {
     const res = CommandCenterCore.restoreWorkspaceSnapshot(getWorkspaceSnapshots(), snapshotId);
     applyCommandCenterWorkspaceState(res, { syncSuite: true, reason: "restore-snapshot" });
@@ -8776,9 +8808,13 @@
       setActiveStudyPackId,
       getCurrentBatchDefaults,
       getCommandCenterWorkspaceState,
+      applyPaletteLocally,
       applyCommandCenterWorkspaceState,
       saveCurrentAsStudyPack,
       installStudyPack,
+      deactivateStudyPack,
+      isConstellationInstalled,
+      openConstellationWorkspace,
       restoreWorkspaceSnapshotById,
       getSuitePalettePeers,
       broadcastPaletteToSuite,

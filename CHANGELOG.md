@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.19.0 · 2026-12-18
+
+- **🎛️ Command Center V2.1 — Bespoke Bento Page Headers, Interactive Palette Studio, Resizable Objectives Studio & Study Pack Toggle/Uninstall (`command-center-core.js` & `test/command-center.test.js` synced `cmp -s` with Obsidian `1.19.0`, `command-center.{js,css}`, `taxonomy-triage.js`):**
+  - **Bespoke Mini Bento SVG Page Headers + `? Visual Guide` on All 7 Tabs:** Every Command Center page now displays a custom pure-vector Bento graphic header, purpose summary, and a **`? Visual Guide`** visual workflow dialog.
+  - **Distinct Page Tabs, Quick `🌌 Constellation` Launcher & Vault-Fleet-Sync Pill Parity:** Elevated the 7 page tabs with bottom-accent indicators, added a 1-click **`🌌 Constellation`** header launcher when installed, and applied crisp bordered emerald & dashed violet capsule pills across all tables.
+  - **Tab 1 Resizable Split / Drawer / Stack / Pop-Out Studio & Zero Scaffold Bleed:** Stacked Row Actions, added a draggable `col-resize` splitter, collapsible left table drawer (`◧`), Side-by-Side ↔ Stacked toggle, standalone **`⤢ Pop Out`** authoring overlay, and wrapping Scaffold chips.
+  - **Tab 2 Study Packs Real Toggle / Uninstall & Prominent Undo:** Clicking active Palette/Objectives pills cleanly deactivates; active packs switch to **`✕ Uninstall Full Pack`**; prominent **`↩ Undo Last Install (N)`** sits right in the toolbar.
+  - **Tab 3 Interactive Palette Studio + Left `🅿️ Parked Swatches` Tray:** Added **`✨ + New / Build Palette`**, inline color picker + name + keywords editing, drag-and-drop card reordering (`←`/`→` fallback), delete-to-left **`🅿️ Parked Swatches`** tray with drag-back-over restore, tooltip on saved-palette delete (`×`), and **`↩ Undo Delete`** banner.
+  - **Tab 6 Elevated `CHART VIEWS` Bar & Subtle Colored KPI Accents.**
+
 ## v1.18.2 · 2026-12-17
 
 - **🐛 Anthropic Claude `temperature` Compatibility Hotfix (`triage-core.js`, synced `cmp -s` with Obsidian `1.18.2` — fixes #1):**

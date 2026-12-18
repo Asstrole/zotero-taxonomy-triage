@@ -2417,3 +2417,112 @@ describe("Pillar 5 (v1.18.0): Research Radar Snapshot, Mini Ego-Constellation SV
     assert.equal(byCk.chen2022.itemKey, "CHN33333", "falls back to parentKey instead of @chen2022");
   });
 });
+
+describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive Palette Studio & Bento SVG Headers", () => {
+  it("deactivateStudyPackWithSnapshot cleanly uninstalls/deactivates pack slices and restores prior state with rollback snapshot", () => {
+    const baseState = {
+      palette: cc.DEFAULT_SLOTS,
+      objectives: [
+        cc.normalizeCommandCenterObjective({ id: "obj_user", name: "User Core Objective", objective: "Study authenticity" }),
+      ],
+      batchDefaults: { layout: "bento", theme: "dark" },
+      activeStudyPackId: "",
+    };
+    const pack = cc.normalizeStudyPack({
+      id: "pack_phenom",
+      name: "Phenomenology & Qualitative",
+      version: "1.0",
+      palette: cc.DEFAULT_SLOTS.map((s) => (s.num === "1" ? Object.assign({}, s, { hex: "#F59E0B", name: "Lived Meaning" }) : s)),
+      objectives: [
+        { id: "obj_phenom_1", name: "Lifeworld Horizon", objective: "Track horizon shifts" },
+        { id: "obj_phenom_2", name: "Intentionality", objective: "Track intentional acts" },
+      ],
+      batchDefaults: { layout: "flow", theme: "dark" },
+    });
+
+    const installed = cc.installStudyPackWithSnapshot(baseState, pack, { scope: "full", snapshots: [] });
+    assert.equal(installed.state.activeStudyPackId, "pack_phenom");
+    assert.equal(installed.state.objectives.filter((o) => !o.archived).length, 2);
+    assert.equal(installed.state.palette[0].name, "Lived Meaning");
+
+    // Deactivate objectives only -> archives pack objectives cleanly & pushes snapshot
+    const deactObj = cc.deactivateStudyPackWithSnapshot(installed.state, pack, {
+      scope: "objectives",
+      snapshots: installed.snapshots,
+    });
+    assert.equal(deactObj.state.objectives.filter((o) => !o.archived).length, 0);
+    assert.equal(deactObj.snapshots.length, 2);
+
+    // Uninstall full pack -> restores prior snapshot palette, objectives, batchDefaults & clears activeStudyPackId
+    const uninstalled = cc.deactivateStudyPackWithSnapshot(installed.state, pack, {
+      scope: "full",
+      snapshots: installed.snapshots,
+    });
+    assert.equal(uninstalled.restoredFromPriorSnapshot, true);
+    assert.equal(uninstalled.state.activeStudyPackId, "");
+    assert.equal(uninstalled.state.palette[0].name, cc.DEFAULT_SLOTS[0].name);
+    assert.equal(uninstalled.state.objectives.filter((o) => !o.archived)[0].id, "obj_user");
+    assert.equal(uninstalled.state.batchDefaults.layout, "bento");
+  });
+
+  it("supports parking swatches, enforcing >=1 active slot, drag-reordering, dragging parked back in, and inline field edits", () => {
+    let slots = cc.normalizePaletteSlots(cc.DEFAULT_SLOTS);
+
+    // Park slots 6..9 to make a purpose-built 5-color palette
+    for (const n of ["6", "7", "8", "9"]) {
+      const r = cc.setPaletteSlotEnabled(slots, n, false);
+      assert.equal(r.changed, true);
+      slots = r.slots;
+    }
+    assert.equal(slots.filter((s) => s.enabled !== false).length, 5);
+    assert.equal(slots.filter((s) => s.enabled === false).length, 4);
+
+    // Try parking down to 0 -> refuses the last active swatch
+    let lean = slots;
+    for (const n of ["2", "3", "4", "5"]) lean = cc.setPaletteSlotEnabled(lean, n, false).slots;
+    assert.equal(lean.filter((s) => s.enabled !== false).length, 1);
+    const refuseLast = cc.setPaletteSlotEnabled(lean, "1", false);
+    assert.equal(refuseLast.changed, false);
+    assert.ok(refuseLast.reason.includes("At least 1 active swatch"));
+
+    // Inline edit slot 1 color, name & keywords
+    const edited = cc.updatePaletteSlotFields(slots, "1", {
+      hex: "#ffaa00",
+      name: "Core Claim",
+      label: "Primary thesis, authenticity construct, new keyword",
+    });
+    assert.equal(edited.changed, true);
+    assert.equal(edited.slots[0].hex, "#FFAA00");
+    assert.equal(edited.slots[0].name, "Core Claim");
+    assert.ok(edited.slots[0].label.includes("new keyword"));
+
+    // Drag active slot 4 into slot 1 position -> re-indexes 1..9 contiguously
+    const moved = cc.reorderPaletteSlots(edited.slots, "4", "1");
+    assert.equal(moved.changed, true);
+    assert.equal(moved.slots[0].num, "1");
+    assert.equal(moved.slots[0].name, cc.DEFAULT_SLOTS[3].name);
+    assert.equal(moved.slots[1].num, "2");
+    assert.equal(moved.slots[1].name, "Core Claim");
+
+    // Drag parked slot 9 back onto slot 2 position with forceEnable -> re-enables and inserts cleanly
+    const draggedBack = cc.reorderPaletteSlots(moved.slots, "9", "2", { forceEnable: true });
+    assert.equal(draggedBack.changed, true);
+    assert.equal(draggedBack.slots[1].enabled, true);
+    assert.equal(draggedBack.slots.filter((s) => s.enabled !== false).length, 6);
+  });
+
+  it("renders valid pure-vector Bento SVG page headers & guide schematics for all 7 tabs with zero NaN and zero flowers", () => {
+    const tabIds = ["objectives", "packs", "palettes", "share", "cockpit", "assets", "notebooklm"];
+    for (const tabId of tabIds) {
+      assert.ok(cc.COMMAND_CENTER_TAB_GUIDES[tabId], `Missing guide metadata for ${tabId}`);
+      for (const theme of ["dark", "light"]) {
+        for (const variant of ["banner", "guide"]) {
+          const svg = cc.renderTabBentoBannerSVG(tabId, { theme, variant });
+          assert.ok(svg.startsWith("<svg ") && svg.endsWith("</svg>"), `Invalid SVG wrapper for ${tabId}/${theme}/${variant}`);
+          assert.ok(!svg.includes("NaN"), `Found NaN in ${tabId}/${theme}/${variant}`);
+          assert.ok(!svg.includes("\u{1F338}"), `Found flower emoji in ${tabId}/${theme}/${variant}`);
+        }
+      }
+    }
+  });
+});

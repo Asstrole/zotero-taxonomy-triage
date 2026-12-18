@@ -911,6 +911,431 @@
     };
   }
 
+  /**
+   * Cleanly deactivates or uninstalls an active Study Pack (or its palette / objectives slice),
+   * automatically snapshotting the current state so deactivation is itself 1-click undoable.
+   */
+  function deactivateStudyPackWithSnapshot(currentState, pack, { scope = "full", snapshots = [], nowISO = "" } = {}) {
+    const normPack = normalizeStudyPack(pack);
+    if (!normPack) throw new Error("Invalid study pack to deactivate");
+    const curPalette = normalizePaletteSlots(currentState && (currentState.palette || currentState.slots));
+    const curObjectives = normalizeCommandCenterObjectives(
+      currentState && (currentState.objectives || currentState.researchProfiles)
+    );
+    const curBatch = normalizeBatchDefaults(currentState && currentState.batchDefaults);
+    const curActivePackId = String((currentState && currentState.activeStudyPackId) || "");
+
+    const { snapshots: nextSnapshots, snapshot } = pushWorkspaceSnapshot(
+      snapshots,
+      {
+        palette: curPalette,
+        objectives: curObjectives,
+        batchDefaults: curBatch,
+        activeStudyPackId: curActivePackId,
+      },
+      {
+        reason: `deactivate "${normPack.name}" (${scope})`,
+        nowISO,
+      }
+    );
+
+    const priorSnap = (Array.isArray(snapshots) ? snapshots : []).find(
+      (s) => s && typeof s.label === "string" && s.label.toLowerCase().includes(`install "${normPack.name.toLowerCase()}"`)
+    );
+
+    let nextPalette = curPalette;
+    if (scope === "full" || scope === "palette") {
+      if (priorSnap && Array.isArray(priorSnap.palette) && priorSnap.palette.length) {
+        nextPalette = normalizePaletteSlots(priorSnap.palette);
+      } else {
+        nextPalette = DEFAULT_SLOTS.map((d) => Object.assign({ enabled: true }, d));
+      }
+    }
+
+    let nextObjectives = curObjectives;
+    if (scope === "full" || scope === "objectives") {
+      const packObjIds = new Set((normPack.objectives || []).map((o) => String(o.id)));
+      const remaining = curObjectives.map((o) => {
+        if (!packObjIds.has(String(o.id))) return o;
+        return Object.assign({}, o, {
+          archived: true,
+          enabled: false,
+          enabledInBatch: false,
+          enabledInPreview: false,
+          enabledInConstellation: false,
+          updatedAt: nowIsoString(nowISO),
+        });
+      });
+      const hasAnyActive = remaining.some((o) => !o.archived);
+      if (!hasAnyActive && scope === "full" && priorSnap && Array.isArray(priorSnap.objectives)) {
+        const priorActive = normalizeCommandCenterObjectives(priorSnap.objectives).filter((o) => !o.archived);
+        if (priorActive.length > 0) {
+          const priorIds = new Set(priorActive.map((o) => String(o.id)));
+          const extraArchived = remaining.filter((o) => !priorIds.has(String(o.id)));
+          nextObjectives = [...priorActive, ...extraArchived];
+        } else {
+          nextObjectives = remaining;
+        }
+      } else {
+        nextObjectives = remaining;
+      }
+    }
+
+    const nextBatch =
+      scope === "full" && priorSnap && priorSnap.batchDefaults
+        ? normalizeBatchDefaults(priorSnap.batchDefaults)
+        : curBatch;
+
+    const nextActivePackId =
+      scope === "full" || curActivePackId === normPack.id
+        ? scope === "full" && priorSnap
+          ? String(priorSnap.activeStudyPackId || "")
+          : ""
+        : curActivePackId;
+
+    return {
+      state: {
+        palette: nextPalette,
+        objectives: nextObjectives,
+        batchDefaults: nextBatch,
+        activeStudyPackId: nextActivePackId,
+      },
+      snapshots: nextSnapshots,
+      snapshot,
+      deactivatedPack: normPack,
+      scope,
+      restoredFromPriorSnapshot: Boolean(priorSnap),
+    };
+  }
+
+  /**
+   * Re-indexes a 9-slot palette cleanly so slot numbers stay contiguous "1".."9"
+   * while preserving each slot's hex, name, label, and enabled/parked flag.
+   */
+  function reindexPaletteSlots(list) {
+    const base = Array.isArray(list) ? list.slice(0, 9) : [];
+    while (base.length < 9) {
+      const def = DEFAULT_SLOTS[base.length];
+      base.push(Object.assign({ enabled: true }, def));
+    }
+    return base.map((s, idx) => {
+      const num = String(idx + 1);
+      const def = DEFAULT_SLOTS[idx];
+      return {
+        num,
+        hex: validHex(s && s.hex, def.hex),
+        name: String((s && s.name) || def.name).trim() || def.name,
+        label: String(s && s.label !== undefined ? s.label : def.label).trim(),
+        mark: `hl-slot-${num}`,
+        enabled: s ? s.enabled !== false : true,
+      };
+    });
+  }
+
+  function setPaletteSlotEnabled(slots, slotNum, enabled) {
+    const norm = normalizePaletteSlots(slots);
+    const targetNum = String(slotNum || "").trim();
+    const activeCount = norm.filter((s) => s.enabled !== false).length;
+    if (!enabled && activeCount <= 1) {
+      const target = norm.find((s) => s.num === targetNum);
+      if (target && target.enabled !== false) {
+        return { slots: norm, changed: false, reason: "At least 1 active swatch must remain in the codebook." };
+      }
+    }
+    let changed = false;
+    const next = norm.map((s) => {
+      if (s.num !== targetNum) return Object.assign({}, s);
+      const nextEnabled = Boolean(enabled);
+      if (s.enabled !== nextEnabled) changed = true;
+      return Object.assign({}, s, { enabled: nextEnabled });
+    });
+    return { slots: next, changed, reason: "" };
+  }
+
+  function reorderPaletteSlots(slots, fromNum, toNum, { forceEnable = false } = {}) {
+    const norm = normalizePaletteSlots(slots).map((s) => Object.assign({}, s));
+    const fromIdx = norm.findIndex((s) => s.num === String(fromNum || "").trim());
+    if (fromIdx < 0) return { slots: norm, changed: false };
+    const [moved] = norm.splice(fromIdx, 1);
+    if (forceEnable) moved.enabled = true;
+    let toIdx = norm.findIndex((s) => s.num === String(toNum || "").trim());
+    if (toIdx < 0) toIdx = norm.length;
+    norm.splice(toIdx, 0, moved);
+    return { slots: reindexPaletteSlots(norm), changed: true };
+  }
+
+  function updatePaletteSlotFields(slots, slotNum, patch = {}) {
+    const norm = normalizePaletteSlots(slots);
+    const targetNum = String(slotNum || "").trim();
+    let changed = false;
+    const next = norm.map((s) => {
+      if (s.num !== targetNum) return Object.assign({}, s);
+      const out = Object.assign({}, s);
+      if (patch.hex !== undefined) {
+        const cleanHex = validHex(patch.hex, out.hex);
+        if (cleanHex !== out.hex) { out.hex = cleanHex; changed = true; }
+      }
+      if (patch.name !== undefined) {
+        const cleanName = String(patch.name || "").trim() || out.name;
+        if (cleanName !== out.name) { out.name = cleanName; changed = true; }
+      }
+      if (patch.label !== undefined) {
+        const cleanLabel = String(patch.label || "").trim();
+        if (cleanLabel !== out.label) { out.label = cleanLabel; changed = true; }
+      }
+      if (patch.enabled !== undefined) {
+        const nextEn = Boolean(patch.enabled);
+        if (nextEn !== out.enabled) { out.enabled = nextEn; changed = true; }
+      }
+      return out;
+    });
+    return { slots: next, changed };
+  }
+
+  // ── Command Center V2.1 Bespoke Bento Page Headers & Visual Tab Guides ─────
+
+  const COMMAND_CENTER_TAB_GUIDES = {
+    objectives: {
+      id: "objectives",
+      title: "Research Objectives & Authoring Studio",
+      kicker: "TRACK A LENS CONTROL",
+      accent: "#38bdf8",
+      summary: "Arm objectives across Batch Queue, Single Preview, and Constellation Track A — or author, scaffold, critique, and fork new lines of inquiry.",
+      guideHeadline: "How Research Objectives Power the Suite",
+      guideCards: [
+        { title: "1-Click Channel Arming", desc: "Toggle Batch Queue, Single Preview, and Constellation Track A pills live without leaving the matrix." },
+        { title: "Interactive AI Studio 2.0", desc: "Distill source notes into a full draft, click-cycle & pin a Fill-in-the-Blank Scaffold, run Diagnostic Critique, or fork Neoteric inversions." },
+        { title: "Flexible Workspace Split", desc: "Drag the center splitter, collapse the left matrix drawer, switch Split/Stack layouts, or Pop Out the Studio into a spacious authoring dialog." },
+      ],
+      quickTip: "Click any objective's Vault .md pill to sync standalone reloadable Markdown notes; hover Saturation pills to spot uncovered lenses.",
+    },
+    packs: {
+      id: "packs",
+      title: "Methodology & Study Packs",
+      kicker: "ATOMIC RESEARCH PROFILES",
+      accent: "#a78bfa",
+      summary: "Switch complete research setups — 9-slot color taxonomy, armed objectives, and batch defaults — in one click with automatic rollback snapshots.",
+      guideHeadline: "Managing Study & Discipline Packs",
+      guideCards: [
+        { title: "Install or Deactivate Cleanly", desc: "Click Install Full Pack to arm an entire discipline setup, or click Uninstall / green ✓ Active pills to deactivate back to your prior state." },
+        { title: "Built-In, Saved & Vault .md", desc: "Mix the 5 curated Academic Discipline Presets with your own custom Study Packs or colleague-shared .md files." },
+        { title: "Zero-Risk Undo Snapshots", desc: "Every install or deactivation auto-saves a rolling workspace snapshot — use ↩ Undo Last Install anytime." },
+      ],
+      quickTip: "Use Diff on any pack row to cherry-pick individual colors or objectives before committing.",
+    },
+    palettes: {
+      id: "palettes",
+      title: "Taxonomy Palette Studio & Suite Sync",
+      kicker: "UNIVERSAL TRUE-COLOR CODEBOOK",
+      accent: "#34d399",
+      summary: "Build custom or purpose-built smaller palettes, edit colors and keywords inline, drag cards to reorder, park unused swatches, and broadcast suite-wide.",
+      guideHeadline: "Visual Codebook Authoring & Sync",
+      guideCards: [
+        { title: "Inline Click-to-Edit & Color Picker", desc: "Click any card's swatch dot for a color picker, or click its Name or Keywords directly to edit in place." },
+        { title: "Drag Reorder & Parked Swatches", desc: "Drag cards to rearrange Alt+1..9 order; click × on any card to move it to the left Parked Swatches tray, then drag it back anytime." },
+        { title: "New Palette + 1-Click Broadcast", desc: "Create custom named palettes right here, recover deletions via ↩ Undo Delete, and Broadcast atomically to Note-Taker & Constellation." },
+      ],
+      quickTip: "Build lean 4- or 5-color study palettes by parking unneeded colors on the left — parked colors stay safely preserved for later.",
+    },
+    share: {
+      id: "share",
+      title: "Colleague Share Kit, Diff & Methods",
+      kicker: "PRIVACY-SCRUBBED COLLABORATION",
+      accent: "#f59e0b",
+      summary: "Bundle privacy-scrubbed .zip / .md / REFI-QDA (.qdc) colleague kits, cherry-pick co-author changes side-by-side, and copy publication-ready Methods prose.",
+      guideHeadline: "Transparent Reproducibility & Team Handoff",
+      guideCards: [
+        { title: "Zero-PII Colleague Bundles", desc: "Automatically strips local vault paths, user directories, and API keys before generating shareable .zip or OLED HTML handouts." },
+        { title: "Interactive Co-Author Diff", desc: "Drop or paste any colleague .md, .qdc, or JSON pack to compare slot-by-slot and merge only what you want." },
+        { title: "APA / PRISMA Methods Generator", desc: "Copy reproducible coding methodology & codebook transparency boilerplate straight into manuscripts." },
+      ],
+      quickTip: "All Share Kits include a self-contained START_HERE guide and dark-first OLED HTML codebook handout.",
+    },
+    cockpit: {
+      id: "cockpit",
+      title: "Suite Cockpit · Team & IRR",
+      kicker: "FLEET TELEMETRY & RELIABILITY",
+      accent: "#2ea8e5",
+      summary: "Monitor Zotero Desktop Local API status, suite-wide plugin versions & palette drift, multi-coder Cohen's/Fleiss' κ reliability, and Handyman diagnostics.",
+      guideHeadline: "Birds-Eye Suite Health & Team Coding",
+      guideCards: [
+        { title: "Live Zotero & Fleet Telemetry", desc: "Verifies Zotero 7 Local API reachability, detects Note-Taker / Triage / Constellation / Provenance versions, and repairs drift in 1 click." },
+        { title: "Inter-Rater Reliability (IRR)", desc: "Compute Cohen's κ and Fleiss' κ across #coder-ID notes or REFI-QDA exports, inspect confusion matrices, and adjudicate disagreements." },
+        { title: "Handyman's Workbench", desc: "Run 1-click diagnostics, fix malformed zotero:// URIs, and backfill frontmatter metadata across your vault." },
+      ],
+      quickTip: "If Zotero Desktop is running but shows a warning badge, enable Local API under Zotero → Settings → Advanced.",
+    },
+    assets: {
+      id: "assets",
+      title: "Research Assets & 8-Chart Analytics",
+      kicker: "PURE-VECTOR TELEMETRY & OUTPUT HUB",
+      accent: "#f472b6",
+      summary: "Explore 8 publication-grade pure-vector SVG/PDF analytics charts, compare versioned Triage runs, and bundle, archive, or clean superseded outputs.",
+      guideHeadline: "Analytics Gallery & Asset Lifecycle",
+      guideCards: [
+        { title: "8 Pure-Vector Charts & Posters", desc: "Switch seamlessly between Taxonomy Balance, PRISMA Funnel, Objective Saturation, Temporal Heatmap, Velocity, Author N_eff, IRR, and Executive One-Pager." },
+        { title: "SVG, PDF 1.4 & OLED Brief Export", desc: "Export crisp vector charts for slides or papers with dark OLED (#05070a) and print-ready Light themes." },
+        { title: "Run History & Superseded Cleanup", desc: "Group outputs by Study Run, re-synthesize with upgraded models, diff runs, and archive or bundle deliverables." },
+      ],
+      quickTip: "Use the Chart View Bar directly below the 5 KPI cards to switch chart modes without losing your filter state.",
+    },
+    notebooklm: {
+      id: "notebooklm",
+      title: "NotebookLM Grounded Prompt Studio",
+      kicker: "VERIFIED CITATION PACKETS",
+      accent: "#fbbf24",
+      summary: "Compile delta-synced source packets with [p. X | @citekey] page anchors and generate 10 academic NotebookLM prompts tailored to your armed objectives.",
+      guideHeadline: "Traceable Grounded Synthesis Workflow",
+      guideCards: [
+        { title: "Delta-Synced Source Packets", desc: "Tracks exactly which triaged papers have already been uploaded to NotebookLM so subsequent runs compile only new/changed items." },
+        { title: "10 Academic Prompt Templates", desc: "Generate tailored literature review, dialectical clash, theoretical framing, audio overview, and gap-audit prompts in 1 click." },
+        { title: "Unbroken Page Provenance", desc: "Preserves [p. X | @citekey] anchors end-to-end so every NotebookLM synthesis claim traces straight back to exact PDF pages." },
+      ],
+      quickTip: "Mark your packet synced in the ledger only after uploading or pasting it into Google NotebookLM.",
+    },
+  };
+
+  function renderTabBentoBannerSVG(tabId, { theme = "dark", variant = "banner" } = {}) {
+    const id = COMMAND_CENTER_TAB_GUIDES[tabId] ? tabId : "objectives";
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b101b";
+    const cell = isLight ? "#ffffff" : "#111827";
+    const cell2 = isLight ? "#f1f5f9" : "#162033";
+    const stroke = isLight ? "#cbd5e1" : "#24324a";
+    const fg = isLight ? "#0f172a" : "#e2e8f0";
+    const muted = isLight ? "#64748b" : "#94a3b8";
+    const acc = COMMAND_CENTER_TAB_GUIDES[id].accent || "#38bdf8";
+    const w = variant === "guide" ? 480 : 144;
+    const h = variant === "guide" ? 120 : 62;
+
+    const wrapSvgWords = (str, maxChars, maxLines) => {
+      const words = String(str || "").trim().split(/\s+/).filter(Boolean);
+      const lines = [];
+      let cur = "";
+      for (const word of words) {
+        const next = cur ? `${cur} ${word}` : word;
+        if (next.length <= maxChars || !cur) {
+          cur = next;
+        } else {
+          lines.push(cur);
+          cur = word;
+          if (lines.length >= maxLines) break;
+        }
+      }
+      if (cur && lines.length < maxLines) lines.push(cur);
+      if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length + 2) {
+        lines[maxLines - 1] = lines[maxLines - 1].slice(0, Math.max(4, maxChars - 1)).replace(/[,;:.-\s]+$/, "") + "…";
+      }
+      return lines;
+    };
+
+    const parts = [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="${escapeHtml(COMMAND_CENTER_TAB_GUIDES[id].title)} graphic">`,
+      `<rect x="0.5" y="0.5" width="${w - 1}" height="${h - 1}" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+    ];
+
+    if (variant === "banner") {
+      if (id === "objectives") {
+        parts.push(`<rect x="6" y="6" width="60" height="50" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<circle cx="13" cy="15" r="3" fill="#FFD400"/><rect x="19" y="13" width="24" height="4" rx="2" fill="${fg}" opacity="0.8"/><rect x="46" y="12.5" width="16" height="5" rx="2.5" fill="#10b981" opacity="0.3" stroke="#34d399" stroke-width="0.8"/>`);
+        parts.push(`<circle cx="13" cy="27" r="3" fill="#38bdf8"/><rect x="19" y="25" width="21" height="4" rx="2" fill="${muted}" opacity="0.75"/><rect x="46" y="24.5" width="16" height="5" rx="2.5" fill="#10b981" opacity="0.3" stroke="#34d399" stroke-width="0.8"/>`);
+        parts.push(`<circle cx="13" cy="39" r="3" fill="#a78bfa"/><rect x="19" y="37" width="23" height="4" rx="2" fill="${muted}" opacity="0.6"/><rect x="46" y="36.5" width="16" height="5" rx="2.5" fill="none" stroke="#a78bfa" stroke-width="0.8" stroke-dasharray="2 1.5"/>`);
+        parts.push(`<line x1="70" y1="10" x2="70" y2="52" stroke="${acc}" stroke-width="1.5" stroke-linecap="round" opacity="0.7"/>`);
+        parts.push(`<rect x="74" y="6" width="64" height="50" rx="6" fill="${cell2}" stroke="${acc}" stroke-opacity="0.55"/>`);
+        parts.push(`<rect x="80" y="12" width="28" height="4" rx="2" fill="${acc}"/><rect x="80" y="20" width="52" height="10" rx="4" fill="${cell}" stroke="${acc}" stroke-opacity="0.45"/><rect x="84" y="23" width="20" height="4" rx="2" fill="${acc}" opacity="0.55"/><rect x="108" y="23" width="18" height="4" rx="2" fill="#34d399" opacity="0.55"/>`);
+        parts.push(`<rect x="80" y="35" width="22" height="5" rx="2.5" fill="#a78bfa" opacity="0.35"/><rect x="106" y="35" width="24" height="5" rx="2.5" fill="#34d399" opacity="0.35"/><rect x="80" y="44" width="46" height="4" rx="2" fill="${muted}" opacity="0.45"/>`);
+      } else if (id === "packs") {
+        parts.push(`<rect x="10" y="10" width="76" height="44" rx="6" fill="${cell2}" stroke="${stroke}" opacity="0.7"/>`);
+        parts.push(`<rect x="6" y="6" width="76" height="44" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.65"/>`);
+        parts.push(`<rect x="13" y="13" width="40" height="5" rx="2.5" fill="${acc}"/><rect x="13" y="22" width="56" height="3.5" rx="1.75" fill="${muted}" opacity="0.6"/>`);
+        const dots = ["#FFD400", "#FF6666", "#2EA8E5", "#5FB236", "#A28AE5", "#F19837", "#EC4899", "#2DD4BF", "#E2E8F0"];
+        dots.forEach((c, i) => parts.push(`<circle cx="${16 + i * 7.2}" cy="34" r="2.5" fill="${c}"/>`));
+        parts.push(`<rect x="13" y="41" width="24" height="4.5" rx="2.2" fill="#10b981" opacity="0.35" stroke="#34d399" stroke-width="0.7"/>`);
+        parts.push(`<rect x="92" y="6" width="46" height="23" rx="6" fill="${cell}" stroke="#34d399" stroke-opacity="0.55"/>`);
+        parts.push(`<rect x="99" y="14" width="32" height="6" rx="3" fill="#10b981" opacity="0.28" stroke="#34d399" stroke-width="0.8"/>`);
+        parts.push(`<rect x="92" y="33" width="46" height="23" rx="6" fill="${cell2}" stroke="${stroke}"/>`);
+        parts.push(`<path d="M107 47 C107 41 123 41 123 47" fill="none" stroke="${acc}" stroke-width="1.6" stroke-linecap="round"/><path d="M104 44 L107 48 L111 45" fill="none" stroke="${acc}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>`);
+      } else if (id === "palettes") {
+        parts.push(`<rect x="6" y="6" width="28" height="50" rx="6" fill="${cell2}" stroke="${stroke}" stroke-dasharray="3 2"/>`);
+        parts.push(`<circle cx="20" cy="18" r="4" fill="#A28AE5" opacity="0.7"/><circle cx="20" cy="31" r="4" fill="#F19837" opacity="0.7"/><circle cx="20" cy="44" r="4" fill="#2DD4BF" opacity="0.7"/>`);
+        parts.push(`<path d="M35 31 L42 31" stroke="${acc}" stroke-width="1.5" stroke-linecap="round"/>`);
+        const gridCols = ["#FFD400", "#FF6666", "#2EA8E5", "#5FB236", "#EC4899", "#F59E0B", "#38BDF8", "#A78BFA", "#F8FAFC"];
+        for (let r = 0; r < 3; r++) {
+          for (let c = 0; c < 3; c++) {
+            const gx = 45 + c * 31;
+            const gy = 6 + r * 17;
+            const col = gridCols[r * 3 + c];
+            parts.push(`<rect x="${gx}" y="${gy}" width="28" height="14" rx="4" fill="${cell}" stroke="${col}" stroke-opacity="0.65"/>`);
+            parts.push(`<circle cx="${gx + 7}" cy="${gy + 7}" r="3" fill="${col}"/><rect x="${gx + 13}" y="${gy + 5.5}" width="11" height="3" rx="1.5" fill="${muted}" opacity="0.7"/>`);
+          }
+        }
+      } else if (id === "share") {
+        parts.push(`<rect x="6" y="6" width="58" height="50" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.6"/>`);
+        parts.push(`<rect x="12" y="13" width="32" height="5" rx="2.5" fill="${acc}"/><rect x="12" y="23" width="44" height="8" rx="4" fill="#10b981" opacity="0.22" stroke="#34d399" stroke-width="0.8"/><rect x="12" y="36" width="20" height="12" rx="3" fill="${cell2}" stroke="${stroke}"/><rect x="36" y="36" width="22" height="12" rx="3" fill="${cell2}" stroke="${stroke}"/>`);
+        parts.push(`<rect x="70" y="6" width="68" height="23" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<rect x="76" y="12" width="24" height="4" rx="2" fill="#34d399" opacity="0.8"/><rect x="76" y="19" width="42" height="4" rx="2" fill="${acc}" opacity="0.7"/>`);
+        parts.push(`<rect x="70" y="33" width="68" height="23" rx="6" fill="${cell2}" stroke="${stroke}"/>`);
+        parts.push(`<rect x="76" y="39" width="48" height="3.5" rx="1.75" fill="${muted}" opacity="0.75"/><rect x="76" y="46" width="36" height="3.5" rx="1.75" fill="${muted}" opacity="0.5"/>`);
+      } else if (id === "cockpit") {
+        parts.push(`<rect x="6" y="6" width="70" height="50" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<line x1="22" y1="22" x2="58" y2="22" stroke="${acc}" stroke-width="1.2" opacity="0.55"/><line x1="22" y1="22" x2="40" y2="42" stroke="#a78bfa" stroke-width="1.2" opacity="0.55"/><line x1="58" y1="22" x2="40" y2="42" stroke="#34d399" stroke-width="1.2" opacity="0.55"/>`);
+        parts.push(`<circle cx="22" cy="22" r="5" fill="#FFD400"/><circle cx="58" cy="22" r="5" fill="${acc}"/><circle cx="40" cy="42" r="5.5" fill="#a78bfa"/>`);
+        parts.push(`<rect x="82" y="6" width="56" height="23" rx="6" fill="${cell2}" stroke="#34d399" stroke-opacity="0.6"/>`);
+        parts.push(`<circle cx="91" cy="17.5" r="3.2" fill="#34d399"/><rect x="98" y="15.5" width="32" height="4" rx="2" fill="${fg}" opacity="0.75"/>`);
+        parts.push(`<rect x="82" y="33" width="56" height="23" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<rect x="88" y="40" width="44" height="5" rx="2.5" fill="${cell2}"/><rect x="88" y="40" width="34" height="5" rx="2.5" fill="${acc}"/><rect x="88" y="48" width="26" height="3" rx="1.5" fill="${muted}" opacity="0.6"/>`);
+      } else if (id === "assets") {
+        parts.push(`<rect x="6" y="6" width="54" height="50" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.55"/>`);
+        const bars = [
+          { x: 13, h: 20, c: "#FFD400" },
+          { x: 22, h: 32, c: "#38bdf8" },
+          { x: 31, h: 26, c: "#34d399" },
+          { x: 40, h: 36, c: "#f472b6" },
+          { x: 49, h: 16, c: "#a78bfa" },
+        ];
+        bars.forEach((b) => parts.push(`<rect x="${b.x}" y="${50 - b.h}" width="6" height="${b.h}" rx="2" fill="${b.c}"/>`));
+        parts.push(`<rect x="65" y="6" width="36" height="23" rx="6" fill="${cell2}" stroke="${stroke}"/>`);
+        parts.push(`<rect x="71" y="11" width="24" height="3.5" rx="1.75" fill="#38bdf8"/><rect x="74" y="16.5" width="18" height="3.5" rx="1.75" fill="#a78bfa"/><rect x="78" y="22" width="10" height="3.5" rx="1.75" fill="#34d399"/>`);
+        parts.push(`<rect x="105" y="6" width="33" height="23" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<circle cx="121.5" cy="17.5" r="7.5" fill="none" stroke="#38bdf8" stroke-width="3"/><circle cx="121.5" cy="17.5" r="7.5" fill="none" stroke="#f472b6" stroke-width="3" stroke-dasharray="16 32"/>`);
+        parts.push(`<rect x="65" y="33" width="73" height="23" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<path d="M72 49 L85 41 L98 45 L112 38 L130 40" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`);
+      } else {
+        parts.push(`<rect x="6" y="6" width="46" height="50" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.6"/>`);
+        parts.push(`<rect x="12" y="13" width="26" height="4" rx="2" fill="${acc}"/><rect x="12" y="21" width="34" height="3.5" rx="1.75" fill="${muted}" opacity="0.65"/><rect x="12" y="28" width="28" height="3.5" rx="1.75" fill="${muted}" opacity="0.65"/><rect x="12" y="39" width="32" height="9" rx="4" fill="#fbbf24" opacity="0.2" stroke="${acc}" stroke-width="0.8"/>`);
+        parts.push(`<path d="M54 31 L63 31" stroke="${acc}" stroke-width="1.6" stroke-linecap="round"/>`);
+        parts.push(`<rect x="65" y="6" width="73" height="50" rx="6" fill="${cell2}" stroke="${stroke}"/>`);
+        parts.push(`<rect x="71" y="12" width="28" height="16" rx="4" fill="${cell}" stroke="#38bdf8" stroke-opacity="0.5"/><rect x="103" y="12" width="29" height="16" rx="4" fill="${cell}" stroke="#a78bfa" stroke-opacity="0.5"/>`);
+        parts.push(`<rect x="71" y="33" width="61" height="17" rx="4" fill="${cell}" stroke="#34d399" stroke-opacity="0.5"/><rect x="77" y="39" width="38" height="4" rx="2" fill="#34d399" opacity="0.65"/>`);
+      }
+    } else {
+      const guide = COMMAND_CENTER_TAB_GUIDES[id];
+      const cards = guide.guideCards || [];
+      cards.slice(0, 3).forEach((gc, idx) => {
+        const cx = 12 + idx * 155;
+        const cw = 144;
+        parts.push(`<rect x="${cx}" y="12" width="${cw}" height="96" rx="8" fill="${cell}" stroke="${idx === 0 ? acc : stroke}" stroke-opacity="${idx === 0 ? "0.8" : "1"}"/>`);
+        parts.push(`<circle cx="${cx + 16}" cy="28" r="8.5" fill="${acc}" opacity="${idx === 0 ? "0.28" : "0.16"}" stroke="${acc}" stroke-width="1"/>`);
+        parts.push(`<text x="${cx + 16}" y="31.5" text-anchor="middle" font-size="9.5" font-weight="700" fill="${fg}">${idx + 1}</text>`);
+        const tLines = wrapSvgWords(gc.title, 20, 2);
+        tLines.forEach((tl, ti) => {
+          parts.push(`<text x="${cx + 10}" y="${49 + ti * 12}" font-size="9.5" font-weight="700" fill="${fg}">${escapeHtml(tl)}</text>`);
+        });
+        const dStartY = tLines.length > 1 ? 74 : 66;
+        const dLines = wrapSvgWords(gc.desc, 25, 2);
+        dLines.forEach((dl, di) => {
+          parts.push(`<text x="${cx + 10}" y="${dStartY + di * 11.5}" font-size="8.2" fill="${muted}">${escapeHtml(dl)}</text>`);
+        });
+        if (idx < 2) {
+          parts.push(`<path d="M${cx + cw + 2} 60 L${cx + cw + 9} 60" stroke="${acc}" stroke-width="1.8" stroke-linecap="round"/>`);
+        }
+      });
+    }
+
+    parts.push("</svg>");
+    return parts.join("");
+  }
+
   // ── Live Evidence Saturation & Corpus Telemetry Engine ─────────────────────
 
   function tokenizeKeywords(text) {
@@ -10729,6 +11154,10 @@
     forkObjective,
     buildObjectiveRubricPreview,
     normalizePaletteSlots,
+    reindexPaletteSlots,
+    setPaletteSlotEnabled,
+    reorderPaletteSlots,
+    updatePaletteSlotFields,
     normalizeSavedPalette,
     upsertSavedPalette,
     removeSavedPalette,
@@ -10745,6 +11174,9 @@
     pushWorkspaceSnapshot,
     restoreWorkspaceSnapshot,
     installStudyPackWithSnapshot,
+    deactivateStudyPackWithSnapshot,
+    COMMAND_CENTER_TAB_GUIDES,
+    renderTabBentoBannerSVG,
     computeObjectiveSaturation,
     summarizeSaturationPortfolio,
     parseColleagueImportPayload,
