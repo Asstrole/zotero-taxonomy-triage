@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.21.1 · 2026-12-18
+
+- **🎛️ Tab 6 Dual Left Drawer Rail (Charts & Assets) + Layout Controls (`command-center.{js,css}`):**
+  - Added an always-visible dual vertical left Drawer Rail (`◀`/`▶ Charts (8)` & `◀`/`▶ Assets (N)`) plus matching toolbar controls (`◧ Collapse Charts`, `◧ Collapse Assets`, `◫ Side-by-Side` / `⬓ Stacked View` with draggable splitter) so either the 8-Chart Analytics Gallery or the Research Assets Table can collapse to give the other 100% full-screen space (matching Tab 1 Objectives).
+  - Styled Excalidraw Visual Book type badges cleanly as **`EXCAL`** in rose-violet.
+
 ## v1.21.0 · 2026-12-18
 
 - **🎛️ Command Center V2.3 — Stacked-Default Studio, Always-Visible Left Drawer Rail, Color-Coded Asset Types & Visual Polish (`command-center.{js,css}`, `taxonomy-triage.js`):**

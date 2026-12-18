@@ -22,6 +22,9 @@ window.TaxonomyTriageCommandCenter = (function () {
   let selectedAssetIds = new Set();
   let expandedStudyRuns = new Set();
   let analyticsOpen = true;
+  let assetsTableOpen = true;
+  let assetsLayoutMode = "stack"; // "stack" | "split"
+  let assetsSplitPct = 50;
   let analyticsTheme =
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
@@ -3558,36 +3561,147 @@ window.TaxonomyTriageCommandCenter = (function () {
     const liveIrr = team.irr || null;
     const ac = stats.authorConcentration || { totalAttributed: 0, nEff: 0, echoChamberRisk: false, uniqueAuthors: 0 };
 
-    // 1. Collapsible 8-Chart Pure-Vector SVG Analytics Gallery & Executive Poster (Pillar 4)
-    const deck = h("details", { cls: "tpt-cc-analytics-deck" });
-    deck.open = analyticsOpen;
-    deck.addEventListener("toggle", () => {
-      analyticsOpen = deck.open;
-    });
+    // 0. Tab 6 Dual Drawer & Layout Controls (consistent with Tab 1 Objectives)
+    const toggleCharts = () => {
+      analyticsOpen = !analyticsOpen;
+      if (!analyticsOpen && !assetsTableOpen) assetsTableOpen = true;
+      render();
+    };
+    const toggleAssets = () => {
+      assetsTableOpen = !assetsTableOpen;
+      if (!assetsTableOpen && !analyticsOpen) analyticsOpen = true;
+      render();
+    };
 
-    const sum = h("summary", { cls: "tpt-cc-analytics-summary" });
-    const sumLeft = h("div", { cls: "tpt-cc-title-line" });
-    sumLeft.appendChild(h("span", { cls: "tpt-cc-item-name" }, "📊 8-Chart Pure-Vector Analytics Gallery & Executive Poster"));
-    sumLeft.appendChild(
-      h(
-        "span",
-        { cls: "tpt-cc-badge" },
-        `${stats.totalPapers} paper${stats.totalPapers === 1 ? "" : "s"} · ${stats.totalPassages} passages · ${stats.totalAssets} assets (${stats.totalAssetSizeLabel})`
-      )
+    const topBar = h("div", { cls: "tpt-cc-assets-viewbar" });
+    const viewCtrls = h("div", { cls: "tpt-cc-btn-row tpt-cc-layout-controls" });
+    const chartsVisBtn = h(
+      "button",
+      {
+        type: "button",
+        cls: `tpt-cc-mini-btn${!analyticsOpen ? " tpt-cc-btn-accent" : ""}`,
+        title: "Collapse or expand the 8-Chart Analytics Gallery",
+      },
+      analyticsOpen ? "◧ Collapse Charts" : "◧ Show Charts (8)"
     );
-    if (ac.totalAttributed > 0 && ac.echoChamberRisk) {
+    chartsVisBtn.addEventListener("click", toggleCharts);
+
+    const assetsVisBtn = h(
+      "button",
+      {
+        type: "button",
+        cls: `tpt-cc-mini-btn${!assetsTableOpen ? " tpt-cc-btn-accent" : ""}`,
+        title: "Collapse or expand the Research Assets table",
+      },
+      assetsTableOpen ? "◧ Collapse Assets" : `◧ Show Assets (${allAssets.length})`
+    );
+    assetsVisBtn.addEventListener("click", toggleAssets);
+
+    const layoutBtn = h(
+      "button",
+      {
+        type: "button",
+        cls: "tpt-cc-mini-btn",
+        title: "Switch Analytics & Assets between stacked and side-by-side split view",
+      },
+      assetsLayoutMode === "stack" ? "◫ Side-by-Side" : "⬓ Stacked View"
+    );
+    layoutBtn.addEventListener("click", () => {
+      assetsLayoutMode = assetsLayoutMode === "stack" ? "split" : "stack";
+      render();
+    });
+    viewCtrls.append(chartsVisBtn, assetsVisBtn, layoutBtn);
+    topBar.appendChild(viewCtrls);
+    container.appendChild(topBar);
+
+    const shell = h("div", { cls: "tpt-cc-obj-shell tpt-cc-assets-shell" });
+    const railStack = h("div", { cls: "tpt-cc-dual-drawer-stack" });
+
+    const chartsRail = h("div", {
+      cls: `tpt-cc-drawer-rail is-charts-rail${analyticsOpen ? " is-expanded" : " is-collapsed"}`,
+      title: analyticsOpen ? "Collapse 8-Chart Analytics Gallery" : "Expand 8-Chart Analytics Gallery",
+    });
+    const chartsRailBtn = h(
+      "button",
+      {
+        type: "button",
+        cls: "tpt-cc-drawer-expand-btn",
+        title: analyticsOpen ? "Collapse 8-Chart Analytics Gallery" : "Expand 8-Chart Analytics Gallery",
+      },
+      analyticsOpen ? "◀" : "▶"
+    );
+    chartsRailBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      toggleCharts();
+    });
+    chartsRail.append(chartsRailBtn, h("span", { cls: "tpt-cc-drawer-vlabel" }, "Charts (8)"));
+    chartsRail.addEventListener("click", toggleCharts);
+
+    const assetsRail = h("div", {
+      cls: `tpt-cc-drawer-rail is-assets-rail${assetsTableOpen ? " is-expanded" : " is-collapsed"}`,
+      title: assetsTableOpen ? "Collapse Research Assets table" : "Expand Research Assets table",
+    });
+    const assetsRailBtn = h(
+      "button",
+      {
+        type: "button",
+        cls: "tpt-cc-drawer-expand-btn",
+        title: assetsTableOpen ? "Collapse Research Assets table" : "Expand Research Assets table",
+      },
+      assetsTableOpen ? "◀" : "▶"
+    );
+    assetsRailBtn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      toggleAssets();
+    });
+    assetsRail.append(assetsRailBtn, h("span", { cls: "tpt-cc-drawer-vlabel" }, `Assets (${allAssets.length})`));
+    assetsRail.addEventListener("click", toggleAssets);
+
+    railStack.append(chartsRail, assetsRail);
+
+    const bothOpen = analyticsOpen && assetsTableOpen;
+    const assetsSplitCls = [
+      "tpt-cc-assets-split",
+      assetsLayoutMode === "stack" || !bothOpen ? "is-stacked" : "is-side-by-side",
+      !bothOpen ? "is-single-pane" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const assetsSplit = h("div", { cls: assetsSplitCls });
+    if (bothOpen && assetsLayoutMode === "split") {
+      assetsSplit.style.setProperty("--tpt-cc-assets-left", `${Math.max(30, Math.min(70, assetsSplitPct || 50))}%`);
+    }
+    shell.append(railStack, assetsSplit);
+    container.appendChild(shell);
+
+    // 1. 8-Chart Pure-Vector SVG Analytics Gallery & Executive Poster (Pillar 4)
+    if (analyticsOpen) {
+      const analyticsPane = h("div", { cls: "tpt-cc-analytics-pane" });
+      const deck = h("div", { cls: "tpt-cc-analytics-deck" });
+
+      const sum = h("div", { cls: "tpt-cc-analytics-summary" });
+      const sumLeft = h("div", { cls: "tpt-cc-title-line" });
+      sumLeft.appendChild(h("span", { cls: "tpt-cc-item-name" }, "📊 8-Chart Pure-Vector Analytics Gallery & Executive Poster"));
       sumLeft.appendChild(
         h(
           "span",
-          { cls: "tpt-cc-badge tpt-cc-badge-warn", title: "Author Concentration N_eff < 5.0 — inspect Chart 6" },
-          `N_eff ${ac.nEff.toFixed(1)} (<5)`
+          { cls: "tpt-cc-badge" },
+          `${stats.totalPapers} paper${stats.totalPapers === 1 ? "" : "s"} · ${stats.totalPassages} passages · ${stats.totalAssets} assets (${stats.totalAssetSizeLabel})`
         )
       );
-    }
-    if (stats.blindSpots && stats.blindSpots.length > 0 && stats.totalSlotCoded > 0) {
-      sumLeft.appendChild(
-        h(
-          "span",
+      if (ac.totalAttributed > 0 && ac.echoChamberRisk) {
+        sumLeft.appendChild(
+          h(
+            "span",
+            { cls: "tpt-cc-badge tpt-cc-badge-warn", title: "Author Concentration N_eff < 5.0 — inspect Chart 6" },
+            `N_eff ${ac.nEff.toFixed(1)} (<5)`
+          )
+        );
+      }
+      if (stats.blindSpots && stats.blindSpots.length > 0 && stats.totalSlotCoded > 0) {
+        sumLeft.appendChild(
+          h(
+            "span",
           { cls: "tpt-cc-badge tpt-cc-badge-warn", title: `Low-coverage slots: ${stats.blindSpots.join(", ")}` },
           `${stats.blindSpots.length} thin slot${stats.blindSpots.length === 1 ? "" : "s"}`
         )
@@ -3781,7 +3895,38 @@ window.TaxonomyTriageCommandCenter = (function () {
     appendSvgNodeSafely(svgStage, svgRes.svg);
     deckBody.appendChild(svgStage);
     deck.appendChild(deckBody);
-    container.appendChild(deck);
+    analyticsPane.appendChild(deck);
+    assetsSplit.appendChild(analyticsPane);
+    }
+
+    if (bothOpen && assetsLayoutMode === "split") {
+      const resizer = h("div", { cls: "tpt-cc-resizer", title: "Drag to resize Analytics Gallery vs. Assets table (double-click to reset 50/50)" });
+      resizer.addEventListener("dblclick", () => {
+        assetsSplitPct = 50;
+        assetsSplit.style.setProperty("--tpt-cc-assets-left", "50%");
+      });
+      resizer.addEventListener("mousedown", (ev) => {
+        ev.preventDefault();
+        const sr = assetsSplit.getBoundingClientRect();
+        if (!sr || sr.width < 240) return;
+        resizer.classList.add("is-dragging");
+        const onMove = (mEv) => {
+          assetsSplitPct = Math.max(30, Math.min(70, Math.round(((mEv.clientX - sr.left) / sr.width) * 100)));
+          assetsSplit.style.setProperty("--tpt-cc-assets-left", `${assetsSplitPct}%`);
+        };
+        const onUp = () => {
+          resizer.classList.remove("is-dragging");
+          document.removeEventListener("mousemove", onMove);
+          document.removeEventListener("mouseup", onUp);
+        };
+        document.addEventListener("mousemove", onMove);
+        document.addEventListener("mouseup", onUp);
+      });
+      assetsSplit.appendChild(resizer);
+    }
+
+    if (!assetsTableOpen) return;
+    const assetsPane = h("div", { cls: "tpt-cc-assets-pane" });
 
     // 2. Search, View Toggle, Cleanup & Sort Toolbar
     const bar = h("div", { cls: "tpt-cc-filter-bar" });
@@ -3862,7 +4007,7 @@ window.TaxonomyTriageCommandCenter = (function () {
     const rescanBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "🔄 Rescan");
     rescanBtn.addEventListener("click", () => refreshData({ rescanLibrary: true }));
     bar.appendChild(rescanBtn);
-    container.appendChild(bar);
+    assetsPane.appendChild(bar);
 
     // Category filter pills
     const catRow = h("div", { cls: "tpt-cc-pill-group" });
@@ -3895,7 +4040,7 @@ window.TaxonomyTriageCommandCenter = (function () {
       });
       catRow.appendChild(b);
     }
-    container.appendChild(catRow);
+    assetsPane.appendChild(catRow);
 
     // 3. Multi-Select Bulk Action Bar
     const selectedAssets = allAssets.filter((a) => selectedAssetIds.has(a.id));
@@ -3953,15 +4098,16 @@ window.TaxonomyTriageCommandCenter = (function () {
 
       right.append(bunBtn, trashBtn);
       bulk.append(left, right);
-      container.appendChild(bulk);
+      assetsPane.appendChild(bulk);
     }
 
     if (runHistoryTarget) {
-      renderRunHistoryDrawer(container);
+      renderRunHistoryDrawer(assetsPane);
     }
 
     renderAssetsTable(matrixHost, allAssets);
-    container.appendChild(matrixHost);
+    assetsPane.appendChild(matrixHost);
+    assetsSplit.appendChild(assetsPane);
   }
 
   async function openRunHistoryDrawer(itemID, title) {
@@ -4195,6 +4341,10 @@ window.TaxonomyTriageCommandCenter = (function () {
     if (!asset) return { label: "FILE", cls: "is-type-other" };
     if (asset.itemKind === "note") return { label: "NOTE", cls: "is-type-md" };
     const rawExt = String(asset.ext || "").replace(/^\./, "").trim().toLowerCase();
+    const nameLow = String(asset.fileName || asset.title || "").toLowerCase();
+    if (rawExt.includes("excalidraw") || nameLow.includes("excalidraw")) {
+      return { label: "EXCAL", cls: "is-type-excal" };
+    }
     if (!rawExt) return { label: "FILE", cls: "is-type-other" };
     if (rawExt === "pdf") return { label: "PDF", cls: "is-type-pdf" };
     if (rawExt === "svg") return { label: "SVG", cls: "is-type-svg" };

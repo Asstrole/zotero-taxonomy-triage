@@ -2331,4 +2331,105 @@ window#tpt-command-center-window,
   .tpt-cc-type-pill.is-type-md { color: #6d28d9; background: rgba(139, 92, 246, 0.1); }
   .tpt-cc-type-pill.is-type-csv { color: #b45309; background: rgba(245, 158, 11, 0.12); }
   .tpt-cc-type-pill.is-type-archive { color: #4338ca; background: rgba(99, 102, 241, 0.1); }
+  .tpt-cc-type-pill.is-type-excal { color: #a21caf; background: rgba(217, 70, 239, 0.1); }
+}
+
+/* ── v1.21.1 Tab 6 Dual Left Drawer Rail (Charts & Assets) & EXCAL Type Badge ── */
+
+.tpt-cc-type-pill.is-type-excal {
+  color: #f0abfc;
+  border-color: rgba(232, 121, 249, 0.55);
+  background: rgba(217, 70, 239, 0.14);
+}
+
+.tpt-cc-assets-viewbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.tpt-cc-assets-shell {
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.tpt-cc-dual-drawer-stack {
+  flex: 0 0 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-self: stretch;
+}
+
+.tpt-cc-dual-drawer-stack > .tpt-cc-drawer-rail {
+  flex: 1 1 0;
+  min-height: 126px;
+}
+
+.tpt-cc-drawer-rail.is-charts-rail.is-collapsed {
+  border-color: rgba(244, 114, 182, 0.62);
+  background: rgba(236, 72, 153, 0.1);
+}
+
+.tpt-cc-drawer-rail.is-assets-rail.is-collapsed {
+  border-color: rgba(56, 189, 248, 0.62);
+  background: rgba(14, 165, 233, 0.1);
+}
+
+.tpt-cc-assets-split {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: 12px;
+}
+
+.tpt-cc-assets-split.is-stacked {
+  flex-direction: column;
+}
+
+.tpt-cc-assets-split.is-side-by-side {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.tpt-cc-assets-split.is-side-by-side > .tpt-cc-analytics-pane {
+  flex: 0 0 var(--tpt-cc-assets-left, 50%);
+  max-width: 72%;
+  min-width: 300px;
+}
+
+.tpt-cc-assets-split.is-side-by-side > .tpt-cc-assets-pane {
+  flex: 1 1 0;
+  min-width: 280px;
+}
+
+.tpt-cc-analytics-pane,
+.tpt-cc-assets-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tpt-cc-assets-split.is-stacked > .tpt-cc-analytics-pane,
+.tpt-cc-assets-split.is-stacked > .tpt-cc-assets-pane {
+  width: 100%;
+}
+
+.tpt-cc-assets-pane .tpt-cc-meta-cell {
+  min-width: 175px;
+  max-width: 320px;
+  overflow: hidden;
+}
+
+.tpt-cc-assets-pane .tpt-cc-item-name,
+.tpt-cc-assets-pane .tpt-cc-sub-item-name,
+.tpt-cc-assets-pane .tpt-cc-item-desc {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
