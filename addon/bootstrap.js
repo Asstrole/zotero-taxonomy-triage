@@ -69,12 +69,20 @@ async function shutdown({ id, version, rootURI }, reason) {
   if (reason === APP_SHUTDOWN) {
     return;
   }
-  await Zotero.TaxonomyTriage?.hooks?.onShutdown();
-  delete Zotero.TaxonomyTriage;
-
-  if (chromeHandle) {
-    chromeHandle.destruct();
-    chromeHandle = null;
+  try {
+    await Zotero.TaxonomyTriage?.hooks?.onShutdown();
+  } catch (e) {
+    try {
+      Zotero.logError(e);
+    } catch (_) {}
+  } finally {
+    delete Zotero.TaxonomyTriage;
+    if (chromeHandle) {
+      try {
+        chromeHandle.destruct();
+      } catch (_) {}
+      chromeHandle = null;
+    }
   }
 }
 

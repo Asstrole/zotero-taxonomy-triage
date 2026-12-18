@@ -724,23 +724,70 @@
     return res;
   }
 
+  function isConstellationChromeReachable() {
+    const con = Zotero.TaxonomyConstellation;
+    if (!con) return false;
+    const hasLauncher =
+      (con.api && typeof con.api.openConstellationWindow === "function") ||
+      typeof con.openConstellationWindow === "function";
+    if (!hasLauncher) return false;
+    if (con.api && typeof con.api.isWindowReachable === "function") {
+      try {
+        if (!con.api.isWindowReachable()) return false;
+      } catch (_) {
+        return false;
+      }
+    }
+    try {
+      const reg = Components.classes["@mozilla.org/chrome/chrome-registry;1"].getService(
+        Components.interfaces.nsIChromeRegistry
+      );
+      const resolved = reg.convertChromeURL(
+        Services.io.newURI("chrome://taxonomy-constellation/content/constellation.xhtml")
+      );
+      if (!resolved || !resolved.spec) return false;
+      const spec = String(resolved.spec);
+      if (spec.startsWith("jar:")) {
+        const innerSpec = spec.slice(4).split("!/")[0];
+        if (innerSpec.startsWith("file://")) {
+          const fUri = Services.io.newURI(innerSpec).QueryInterface(Components.interfaces.nsIFileURL);
+          if (!fUri.file || !fUri.file.exists()) return false;
+        }
+      } else if (spec.startsWith("file://")) {
+        const fUri = resolved.QueryInterface(Components.interfaces.nsIFileURL);
+        if (!fUri.file || !fUri.file.exists()) return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function isConstellationInstalled() {
-    return Boolean(Zotero.TaxonomyConstellation);
+    return isConstellationChromeReachable();
   }
 
   function openConstellationWorkspace(parentWin = null) {
+    const hostWin = Zotero.getMainWindow?.() || parentWin;
+    if (!isConstellationChromeReachable()) {
+      try {
+        Services.prompt.alert(
+          hostWin,
+          "Taxonomy Constellation Unavailable",
+          "Taxonomy Constellation is not currently installed, or its plugin package was removed or replaced on disk while Zotero was running. Install zotero-taxonomy-constellation.xpi via Tools → Plugins and restart Zotero."
+        );
+      } catch (_) {}
+      return false;
+    }
     const con = Zotero.TaxonomyConstellation;
-    if (!con) return false;
-    const opts = { parentWin: parentWin || Zotero.getMainWindow?.() };
+    const opts = { parentWin: hostWin };
+    let opened = null;
     if (con.api && typeof con.api.openConstellationWindow === "function") {
-      con.api.openConstellationWindow(opts);
-      return true;
+      opened = con.api.openConstellationWindow(opts);
+    } else if (typeof con.openConstellationWindow === "function") {
+      opened = con.openConstellationWindow(opts);
     }
-    if (typeof con.openConstellationWindow === "function") {
-      con.openConstellationWindow(opts);
-      return true;
-    }
-    return false;
+    return Boolean(opened);
   }
 
   function restoreWorkspaceSnapshotById(snapshotId = "") {
@@ -771,12 +818,13 @@
     });
     seen.add("zotero-taxonomy-triage");
 
-    const conObj = Zotero.TaxonomyConstellation || null;
+    const conInstalled = isConstellationInstalled();
+    const conObj = conInstalled ? Zotero.TaxonomyConstellation || null : null;
     peers.push({
       id: "zotero-taxonomy-constellation",
       name: "Constellation",
       version: conObj?.version || "",
-      installed: Boolean(conObj),
+      installed: conInstalled,
       slots: conObj && typeof conObj.api?.resolveTaxonomy === "function" ? conObj.api.resolveTaxonomy()?.slots : null,
     });
     seen.add("zotero-taxonomy-constellation");
@@ -835,10 +883,25 @@
 
   function getDetectedSuitePlugins() {
     const ntActive = Boolean(Zotero.TaxonomyNotetaker);
-    const conActive = Boolean(Zotero.TaxonomyConstellation);
+    const conActive = isConstellationInstalled();
     const vaultName = getObsidianVaultName();
     const reg = getSuiteRegistry();
     const regMap = new Map((reg ? reg.listPlugins() : []).map((p) => [p.id, p]));
+    let conActions = [];
+    if (conActive) {
+      const regEntry = regMap.get("zotero-taxonomy-constellation");
+      if (regEntry && typeof regEntry.getActions === "function") {
+        try {
+          conActions = regEntry.getActions() || [];
+        } catch (_) {}
+      }
+      if (!conActions.length) {
+        conActions = [
+          { label: "🌌 Open Synthesis Canvas", run: (w) => openConstellationWorkspace(w) },
+          { label: "⚙️ Preferences", run: () => Zotero.TaxonomyConstellation?.api?.openPreferencesPane?.() },
+        ];
+      }
+    }
 
     const rows = [
       {
@@ -877,10 +940,10 @@
         name: "Zotero Taxonomy Constellation",
         layer: 3,
         installed: conActive,
-        version: Zotero.TaxonomyConstellation?.version || "",
-        registered: regMap.has("zotero-taxonomy-constellation"),
-        description: "Cross-corpus synthesis & Swanson A-B-C bridge discovery (future Zotero companion)",
-        actions: [],
+        version: conActive ? Zotero.TaxonomyConstellation?.version || "" : "",
+        registered: conActive && regMap.has("zotero-taxonomy-constellation"),
+        description: "Cross-corpus epistemic synthesis, Swanson A-B-C bridges, Reviewer #2 & panoramic murals",
+        actions: conActions,
       },
       {
         id: "obsidian-bridge",

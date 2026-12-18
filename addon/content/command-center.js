@@ -398,8 +398,9 @@ window.TaxonomyTriageCommandCenter = (function () {
 
     const acts = h("div", { cls: "tpt-cc-btn-row" });
     const hasConstellation =
-      (typeof api.isConstellationInstalled === "function" && api.isConstellationInstalled()) ||
-      Boolean(io && io.Zotero && io.Zotero.TaxonomyConstellation);
+      typeof api.isConstellationInstalled === "function"
+        ? api.isConstellationInstalled()
+        : Boolean(io && io.Zotero && io.Zotero.TaxonomyConstellation);
     if (hasConstellation) {
       const conBtn = h(
         "button",
@@ -408,9 +409,12 @@ window.TaxonomyTriageCommandCenter = (function () {
       );
       conBtn.addEventListener("click", () => {
         if (typeof api.openConstellationWorkspace === "function") {
-          api.openConstellationWorkspace(window);
+          const ok = api.openConstellationWorkspace(window);
+          if (!ok) render();
         } else {
-          io?.Zotero?.TaxonomyConstellation?.api?.openConstellationWindow?.({ parentWin: window });
+          io?.Zotero?.TaxonomyConstellation?.api?.openConstellationWindow?.({
+            parentWin: io?.Zotero?.getMainWindow?.() || window,
+          });
         }
       });
       acts.appendChild(conBtn);

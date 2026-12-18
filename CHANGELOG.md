@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.20.1 · 2026-12-18
+
+- **🐛 Hardened Constellation Launch, Uninstall Lifecycle & Tab 5 Cockpit Parity (`bootstrap.js`, `taxonomy-triage.js`, `command-center.js`):**
+  - Wrapped `bootstrap.js` `shutdown()` in `try / catch / finally` so uninstall/disable/upgrade always removes `Zotero.TaxonomyTriage` and destroys `chromeHandle`.
+  - Upgraded `isConstellationInstalled()` and `openConstellationWorkspace()` to verify `chrome://taxonomy-constellation/content/constellation.xhtml` resolves in `nsIChromeRegistry` and its backing `.xpi` exists on disk before launching, preventing ghost references from opening a blank `"Zotero"` `about:blank` dialog and showing a clear reinstall/restart prompt instead.
+  - Anchored Constellation launches from Command Center to `Zotero.getMainWindow()` and made the header **`🌌 Constellation`** button strictly follow `api.isConstellationInstalled()` (auto-refreshing if unreachable).
+  - Updated Tab 5 Suite Cockpit's **Zotero Taxonomy Constellation** row to remove the stale `"(future Zotero companion)"` label and expose live **`🌌 Open Synthesis Canvas`**, **`🧪 60s Demo Corpus`**, and **`⚙️ Preferences`** quick actions when installed.
+
 ## v1.20.0 · 2026-12-18
 
 - **🐛 Fixed Zotero Startup Bytecode Cache Blank Pages & Constellation Launch (`bootstrap.js`, `taxonomy-triage.js`, `command-center.js`):**
