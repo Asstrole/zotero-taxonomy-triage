@@ -379,6 +379,15 @@ window.TaxonomyTriageCommandCenter = (function () {
     // ── Header ───────────────────────────────────────────────────────────────
     const header = h("div", { cls: "tpt-cc-header" });
     const titleBlock = h("div", { cls: "tpt-cc-title-block" });
+    titleBlock.appendChild(
+      h("img", {
+        src: "chrome://taxonomy-triage/content/icons/logo-bento.svg",
+        width: "61",
+        height: "37",
+        alt: "",
+        cls: "tpt-logo-graphic",
+      })
+    );
     titleBlock.appendChild(h("h2", {}, "Researcher Suite Command Center"));
     titleBlock.appendChild(
       h(

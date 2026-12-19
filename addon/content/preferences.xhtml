@@ -44,7 +44,15 @@
       100% { box-shadow: none; }
     }
     #tpt-prefpane .is-prismatic-shimmer { animation: tptPrefPrismatic 1.5s ease-out; }
+    #tpt-prefpane .tpt-brand-row { display: flex; align-items: center; gap: 10px; margin-block: 0 10px; }
+    #tpt-prefpane .tpt-brand-row h2 { margin: 0; font-size: 1.25em; }
+    #tpt-prefpane .tpt-logo-graphic { width: 61px; height: 37px; flex: 0 0 auto; display: block; }
   </html:style>
+
+  <html:div class="tpt-brand-row">
+    <html:img src="chrome://taxonomy-triage/content/icons/logo-bento.svg" width="61" height="37" alt="" class="tpt-logo-graphic"/>
+    <html:h2>Taxonomy PDF Triage</html:h2>
+  </html:div>
 
   <html:div id="tpt-suite-strip" class="tpt-suite-strip">
     <html:div class="tpt-suite-top">

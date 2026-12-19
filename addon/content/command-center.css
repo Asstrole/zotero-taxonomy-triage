@@ -88,6 +88,13 @@ window#tpt-command-center-window,
   gap: 10px;
 }
 
+.tpt-logo-graphic {
+  width: 61px;
+  height: 37px;
+  flex: 0 0 auto;
+  display: block;
+}
+
 .tpt-cc-title-block h2 {
   margin: 0;
   font-size: 1.25rem;
