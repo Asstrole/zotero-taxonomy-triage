@@ -984,6 +984,29 @@
         description: "1-click Excalidraw Visual Book handoff via obsidian:// URI",
         actions: [{ label: "⚙️ Configure Vault", run: () => openPreferencesPane() }],
       },
+      {
+        id: "vault-fleet-sync",
+        name: "Vault Fleet Sync (Obsidian)",
+        layer: 5,
+        layerLabel: "Multi-Vault",
+        installed: false,
+        statusLabel: "○ Obsidian Companion",
+        version: "",
+        registered: false,
+        description:
+          "Optional Obsidian desktop plugin to sync Researcher Suite plugins, CSS snippets, hotkeys & API keys across multiple Obsidian vaults",
+        actions: [
+          {
+            label: "↗ GitHub",
+            tooltip: "View Vault Fleet Sync for Obsidian on GitHub",
+            run: () => {
+              if (typeof Zotero.launchURL === "function") {
+                Zotero.launchURL("https://github.com/Asstrole/obsidian-vault-fleet-sync");
+              }
+            },
+          },
+        ],
+      },
     ];
 
     const knownIds = new Set(rows.map((r) => r.id));

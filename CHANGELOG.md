@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.24.2 · 2026-12-19
+
+- **Suite Cockpit — Vault Fleet Sync Companion Row (`taxonomy-triage.js`, `command-center.js`, synced with Obsidian `1.24.2`):**
+  - Added **Vault Fleet Sync (Obsidian)** (`Multi-Vault`, `○ Obsidian Companion`) to the Command Center **Cockpit** plugin table with a direct **`↗ GitHub`** quick action so multi-vault Obsidian + Zotero researchers can discover and sync their Researcher Suite setup across vaults.
+
 ## v1.24.1 · 2026-12-19
 
 - **Snapshot Time-Machine Header Naming, Grid Scroll Parity & Archived Diff Clarity (`command-center.{js,css}`, synced with Obsidian `1.24.1`):**

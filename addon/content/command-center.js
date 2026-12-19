@@ -3920,7 +3920,7 @@ window.TaxonomyTriageCommandCenter = (function () {
       const mTd = h("td", { cls: "tpt-cc-meta-cell" });
       const tl = h("div", { cls: "tpt-cc-title-line" });
       tl.appendChild(h("span", { cls: "tpt-cc-item-name" }, p.name));
-      tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, `Layer ${p.layer}`));
+      tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, p.layerLabel || `Layer ${p.layer}`));
       if (p.registered) tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, "registry"));
       mTd.appendChild(tl);
       if (p.description) mTd.appendChild(h("div", { cls: "tpt-cc-item-desc" }, p.description));
@@ -3928,7 +3928,9 @@ window.TaxonomyTriageCommandCenter = (function () {
 
       const stTd = h("td", { cls: "tpt-cc-status-cell" });
       const verStr = String(p.version || "").trim();
-      const statusLabel = !p.installed
+      const statusLabel = p.statusLabel
+        ? p.statusLabel
+        : !p.installed
         ? "○ Optional"
         : !verStr
         ? "✓ Active"
@@ -3959,7 +3961,11 @@ window.TaxonomyTriageCommandCenter = (function () {
       const aTd = h("td", { cls: "tpt-cc-actions-cell" });
       const aRow = h("div", { cls: "tpt-cc-btn-row" });
       for (const act of p.actions || []) {
-        const btn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, act.label);
+        const btn = h(
+          "button",
+          { type: "button", cls: "tpt-cc-mini-btn", title: act.tooltip || "" },
+          act.label
+        );
         btn.addEventListener("click", () => act.run(window));
         aRow.appendChild(btn);
       }
