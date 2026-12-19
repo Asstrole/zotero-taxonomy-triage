@@ -29,12 +29,17 @@ window, html, body {
   gap: 8px;
   padding: 12px 15px;
   height: 100vh;
+  overflow-y: auto;
   box-sizing: border-box;
   color: var(--sp-text);
   background:
     radial-gradient(ellipse 65% 42% at 88% -8%, rgba(56, 189, 248, 0.11), transparent 62%),
     radial-gradient(ellipse 55% 40% at 8% 106%, rgba(16, 185, 129, 0.08), transparent 58%),
     var(--sp-bg);
+}
+
+#tpt-batch-root > :not(.tpt-queue-dropzone) {
+  flex-shrink: 0;
 }
 
 .tpt-batch-header {
@@ -631,6 +636,7 @@ window, html, body {
 }
 
 .tpt-queue-bar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -689,8 +695,9 @@ window, html, body {
 
 .tpt-queue-dropzone {
   position: relative;
+  box-sizing: border-box;
   flex: 1 1 auto;
-  min-height: 120px;
+  min-height: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -705,6 +712,7 @@ window, html, body {
 }
 
 .tpt-queue-kicker {
+  flex-shrink: 0;
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
@@ -794,8 +802,9 @@ window, html, body {
 }
 
 #tpt-batch-rows {
-  flex: 1 1 auto;
-  min-height: 110px;
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-height: 76px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
