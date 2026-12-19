@@ -10,6 +10,7 @@ window.TaxonomyTriageCommandCenter = (function () {
   let TriageCore = null;
   let CommandCenterCore = null;
   let activeTab = "objectives"; // "objectives" | "packs" | "palettes" | "share" | "cockpit" | "assets" | "notebooklm"
+  let lastRenderedTab = null;
   let contextCollection = null;
   let searchQuery = "";
   let objFilter = "all"; // "all" | "batch" | "constellation" | "drifted" | "archived"
@@ -360,6 +361,22 @@ window.TaxonomyTriageCommandCenter = (function () {
   function render() {
     const root = document.getElementById("tpt-cc-root");
     if (!root || !api || !CommandCenterCore) return;
+    const preserveScroll = lastRenderedTab === activeTab;
+    const scrollSelectors = [
+      ".tpt-cc-body-scroll",
+      ".tpt-cc-table-wrap",
+      ".tpt-cc-matrix-pane",
+      ".tpt-cc-studio-body",
+      ".tpt-cc-share-asset-list",
+    ];
+    const savedScrolls = preserveScroll
+      ? scrollSelectors.map((sel) =>
+          Array.from(root.querySelectorAll(sel)).map((el) => ({
+            top: el.scrollTop,
+            left: el.scrollLeft,
+          }))
+        )
+      : null;
     while (root.firstChild) root.removeChild(root.firstChild);
 
     const profiles = CommandCenterCore.normalizeCommandCenterObjectives(api.getResearchProfiles());
@@ -613,6 +630,27 @@ window.TaxonomyTriageCommandCenter = (function () {
     const tabGuides = CommandCenterCore && CommandCenterCore.COMMAND_CENTER_TAB_GUIDES;
     if (activeGuideTabId && tabGuides && tabGuides[activeGuideTabId]) {
       renderTabGuideOverlay(root, activeGuideTabId);
+    }
+
+    lastRenderedTab = activeTab;
+    if (savedScrolls) {
+      const restoreScrolls = (onlyIfReset = false) => {
+        scrollSelectors.forEach((sel, sIdx) => {
+          const entries = savedScrolls[sIdx];
+          if (!entries || !entries.length) return;
+          const nextEls = root.querySelectorAll(sel);
+          nextEls.forEach((el, idx) => {
+            const saved = entries[idx];
+            if (!saved || !el.isConnected) return;
+            if (saved.top > 0 && (!onlyIfReset || el.scrollTop === 0)) el.scrollTop = saved.top;
+            if (saved.left > 0 && (!onlyIfReset || el.scrollLeft === 0)) el.scrollLeft = saved.left;
+          });
+        });
+      };
+      restoreScrolls(false);
+      if (typeof window.requestAnimationFrame === "function") {
+        window.requestAnimationFrame(() => restoreScrolls(true));
+      }
     }
   }
 
@@ -4592,7 +4630,15 @@ window.TaxonomyTriageCommandCenter = (function () {
     return { label: rawExt.toUpperCase().slice(0, 6), cls: "is-type-other" };
   }
 
-  function renderAssetsTable(host, allAssets) {
+  function renderAssetsTable(host, allAssets, opts = {}) {
+    const scrollBody = host && typeof host.closest === "function" ? host.closest(".tpt-cc-body-scroll") : null;
+    const prevWrap = host && typeof host.querySelector === "function" ? host.querySelector(".tpt-cc-table-wrap") : null;
+    const savedBodyTop = scrollBody ? scrollBody.scrollTop : 0;
+    const savedWrapTop = prevWrap ? prevWrap.scrollTop : 0;
+    const savedWrapLeft = prevWrap ? prevWrap.scrollLeft : 0;
+    const focusRunId = opts && opts.focusRunId ? String(opts.focusRunId) : "";
+    let focusTargetBtn = null;
+
     while (host.firstChild) host.removeChild(host.firstChild);
     const filtered = CommandCenterCore.filterAndSortResearchAssets(allAssets, {
       query: assetSearchQuery,
@@ -4677,11 +4723,15 @@ window.TaxonomyTriageCommandCenter = (function () {
           },
           isExpanded ? "▾" : "▸"
         );
-        expBtn.addEventListener("click", () => {
+        expBtn.addEventListener("click", (ev) => {
+          ev.preventDefault();
           if (expandedStudyRuns.has(run.id)) expandedStudyRuns.delete(run.id);
           else expandedStudyRuns.add(run.id);
-          render();
+          renderAssetsTable(host, allAssets, { focusRunId: run.id });
         });
+        if (focusRunId && run.id === focusRunId) {
+          focusTargetBtn = expBtn;
+        }
         const leadBody = h("div", { cls: "tpt-cc-row-lead-body" });
         const tl = h("div", { cls: "tpt-cc-title-line" });
         tl.append(h("span", { cls: "tpt-cc-item-name" }, run.scopeName), h("span", { cls: "tpt-cc-badge" }, `${run.assetCount} linked`));
@@ -4786,6 +4836,26 @@ window.TaxonomyTriageCommandCenter = (function () {
     table.appendChild(tbody);
     wrap.appendChild(table);
     host.appendChild(wrap);
+
+    const restoreTableScroll = (onlyIfReset = false) => {
+      if (wrap.isConnected) {
+        if (savedWrapTop > 0 && (!onlyIfReset || wrap.scrollTop === 0)) wrap.scrollTop = savedWrapTop;
+        if (savedWrapLeft > 0 && (!onlyIfReset || wrap.scrollLeft === 0)) wrap.scrollLeft = savedWrapLeft;
+      }
+      if (scrollBody && scrollBody.isConnected) {
+        if (savedBodyTop > 0 && (!onlyIfReset || scrollBody.scrollTop === 0)) scrollBody.scrollTop = savedBodyTop;
+      }
+    };
+    restoreTableScroll(false);
+    if (focusTargetBtn && typeof focusTargetBtn.focus === "function") {
+      try {
+        focusTargetBtn.focus({ preventScroll: true });
+      } catch (_) {}
+      restoreTableScroll(false);
+    }
+    if (typeof window.requestAnimationFrame === "function") {
+      window.requestAnimationFrame(() => restoreTableScroll(true));
+    }
   }
 
   function appendFlatAssetRow(tbody, asset, { isSubrow = false, preferStudyName = false, studyRun = null } = {}) {
