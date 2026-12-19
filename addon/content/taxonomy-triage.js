@@ -790,9 +790,38 @@
     return Boolean(opened);
   }
 
-  function restoreWorkspaceSnapshotById(snapshotId = "") {
-    const res = CommandCenterCore.restoreWorkspaceSnapshot(getWorkspaceSnapshots(), snapshotId);
+  function restoreWorkspaceSnapshotById(snapshotId = "", { saveSafetySnapshot = true } = {}) {
+    const existing = getWorkspaceSnapshots();
+    let res;
+    if (saveSafetySnapshot) {
+      res = CommandCenterCore.restoreWorkspaceSnapshotWithSafety(
+        getCommandCenterWorkspaceState(),
+        existing,
+        snapshotId
+      );
+      setWorkspaceSnapshots(res.snapshots);
+    } else {
+      res = CommandCenterCore.restoreWorkspaceSnapshot(existing, snapshotId);
+    }
     applyCommandCenterWorkspaceState(res, { syncSuite: true, reason: "restore-snapshot" });
+    return res;
+  }
+
+  function saveManualWorkspaceSnapshot(label = "") {
+    const res = CommandCenterCore.pushWorkspaceSnapshot(
+      getWorkspaceSnapshots(),
+      getCommandCenterWorkspaceState(),
+      { reason: "manual checkpoint", label: String(label || "").trim() }
+    );
+    setWorkspaceSnapshots(res.snapshots);
+    notifyCommandCenterChanged("snapshot-saved");
+    return res;
+  }
+
+  function deleteWorkspaceSnapshotById(snapshotId = "") {
+    const res = CommandCenterCore.deleteWorkspaceSnapshot(getWorkspaceSnapshots(), snapshotId);
+    setWorkspaceSnapshots(res.snapshots);
+    notifyCommandCenterChanged("snapshot-deleted");
     return res;
   }
 
@@ -9026,6 +9055,8 @@
       isConstellationInstalled,
       openConstellationWorkspace,
       restoreWorkspaceSnapshotById,
+      saveManualWorkspaceSnapshot,
+      deleteWorkspaceSnapshotById,
       getSuitePalettePeers,
       broadcastPaletteToSuite,
       getDetectedSuitePlugins,

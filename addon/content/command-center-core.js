@@ -819,7 +819,7 @@
     const batchDefaults = normalizeBatchDefaults(src.batchDefaults);
     const activeStudyPackId = String(src.activeStudyPackId || "").trim();
     const cleanReason = String(reason || "manual").trim();
-    const snapId = id || `snap_${stamp.replace(/[^0-9]/g, "").slice(0, 14)}_${fnv1aHash(stamp + cleanReason + objectives.length).slice(0, 6)}`;
+    const snapId = id || `snap_${stamp.replace(/[^0-9]/g, "").slice(0, 14)}_${fnv1aHash(stamp + cleanReason + String(label || "") + objectives.length).slice(0, 6)}`;
     const autoLabel =
       String(label || "").trim() ||
       `Before ${cleanReason} (${objectives.filter((o) => !o.archived).length} obj · ${stamp.slice(0, 16).replace("T", " ")})`;
@@ -855,6 +855,256 @@
       batchDefaults: normalizeBatchDefaults(cloneDeep(target.batchDefaults)),
       activeStudyPackId: String(target.activeStudyPackId || ""),
       restoredSnapshot: cloneDeep(target),
+    };
+  }
+
+  function deleteWorkspaceSnapshot(snapshots, snapshotId) {
+    const list = Array.isArray(snapshots) ? snapshots.filter((s) => s && typeof s === "object" && s.id) : [];
+    const targetId = String(snapshotId || "");
+    const found = targetId ? list.find((s) => String(s.id) === targetId) || null : null;
+    const nextList = found ? list.filter((s) => String(s.id) !== targetId) : list.slice();
+    return {
+      snapshots: nextList,
+      removed: found ? cloneDeep(found) : null,
+    };
+  }
+
+  function restoreWorkspaceSnapshotWithSafety(currentState, snapshots, snapshotId = "", { nowISO = "" } = {}) {
+    const restored = restoreWorkspaceSnapshot(snapshots, snapshotId);
+    const target = restored.restoredSnapshot;
+    const targetLabel = String((target && (target.label || target.id)) || "snapshot");
+    const safetyOpts = {
+      reason: `restore "${targetLabel}"`,
+      label: `Before restore: ${targetLabel}`,
+      nowISO,
+    };
+    const previewSafety = createWorkspaceSnapshot(currentState, safetyOpts);
+    if (String(previewSafety.id) === String(target.id)) {
+      safetyOpts.id = `${previewSafety.id}_safe`;
+    }
+    const { snapshots: nextSnapshots, snapshot: safetySnapshot } = pushWorkspaceSnapshot(
+      snapshots,
+      currentState,
+      safetyOpts
+    );
+    return {
+      palette: restored.palette,
+      objectives: restored.objectives,
+      batchDefaults: restored.batchDefaults,
+      activeStudyPackId: restored.activeStudyPackId,
+      restoredSnapshot: target,
+      snapshots: nextSnapshots,
+      safetySnapshot,
+    };
+  }
+
+  function computeSnapshotRollbackDiff(currentState, targetSnapshot, { packs = [] } = {}) {
+    const cur = currentState && typeof currentState === "object" ? currentState : {};
+    const tgt = targetSnapshot && typeof targetSnapshot === "object" ? targetSnapshot : {};
+    const curSlots = normalizePaletteSlots(cur.palette || cur.slots);
+    const tgtSlots = normalizePaletteSlots(tgt.palette || tgt.slots);
+    const curRawObjs = Array.isArray(cur.objectives || cur.researchProfiles) ? (cur.objectives || cur.researchProfiles) : [];
+    const tgtRawObjs = Array.isArray(tgt.objectives || tgt.researchProfiles) ? (tgt.objectives || tgt.researchProfiles) : [];
+    const curObjs = normalizeCommandCenterObjectives(curRawObjs);
+    const tgtObjs = normalizeCommandCenterObjectives(tgtRawObjs);
+    const curBatch = normalizeBatchDefaults(cur.batchDefaults);
+    const tgtBatch = normalizeBatchDefaults(tgt.batchDefaults);
+
+    const packMap = new Map();
+    if (Array.isArray(packs)) {
+      for (const p of packs) {
+        if (p && p.id) packMap.set(String(p.id), String(p.name || p.id));
+      }
+    }
+
+    const paletteSlotsChanged = [];
+    for (let i = 0; i < 9; i++) {
+      const c = curSlots[i];
+      const t = tgtSlots[i];
+      const num = String(i + 1);
+      const cHex = validHex(c && c.hex, DEFAULT_SLOTS[i].hex);
+      const tHex = validHex(t && t.hex, DEFAULT_SLOTS[i].hex);
+      const cName = String((c && c.name) || DEFAULT_SLOTS[i].name);
+      const tName = String((t && t.name) || DEFAULT_SLOTS[i].name);
+      const cLabel = String((c && c.label) || "");
+      const tLabel = String((t && t.label) || "");
+      const cEnabled = c ? c.enabled !== false : true;
+      const tEnabled = t ? t.enabled !== false : true;
+      const hexChanged = cHex !== tHex;
+      const nameChanged = cName !== tName;
+      const labelChanged = cLabel !== tLabel;
+      const enabledChanged = cEnabled !== tEnabled;
+      if (hexChanged || nameChanged || labelChanged || enabledChanged) {
+        paletteSlotsChanged.push({
+          num,
+          before: { num, hex: cHex, name: cName, label: cLabel, enabled: cEnabled },
+          after: { num, hex: tHex, name: tName, label: tLabel, enabled: tEnabled },
+          hexChanged,
+          nameChanged,
+          labelChanged,
+          enabledChanged,
+        });
+      }
+    }
+
+    const curById = new Map();
+    const curByName = new Map();
+    curObjs.forEach((o, idx) => {
+      const idKey = String(o.id || "");
+      const rawHasId = Boolean(curRawObjs[idx] && String(curRawObjs[idx].id || "").trim());
+      if (idKey) curById.set(idKey, o);
+      if (!rawHasId && o.name) curByName.set(String(o.name).trim().toLowerCase(), o);
+    });
+    const matchedCurIds = new Set();
+
+    const objectivesAdded = [];
+    const objectivesRemoved = [];
+    const objectivesChanged = [];
+    const objectivesUnchanged = [];
+
+    tgtObjs.forEach((tgtObj, idx) => {
+      const idKey = String(tgtObj.id || "");
+      const rawHasId = Boolean(tgtRawObjs[idx] && String(tgtRawObjs[idx].id || "").trim());
+      let curObj = idKey && curById.has(idKey) ? curById.get(idKey) : null;
+      if (!curObj && !rawHasId && tgtObj.name) {
+        const byName = curByName.get(String(tgtObj.name).trim().toLowerCase());
+        if (byName && !matchedCurIds.has(byName.id)) curObj = byName;
+      }
+      if (!curObj) {
+        objectivesAdded.push({
+          id: tgtObj.id,
+          name: tgtObj.name,
+          color: tgtObj.color,
+          archived: Boolean(tgtObj.archived),
+          enabledInBatch: tgtObj.enabledInBatch !== false,
+          enabledInPreview: tgtObj.enabledInPreview !== false,
+          enabledInConstellation: tgtObj.enabledInConstellation !== false,
+          objective: cloneDeep(tgtObj),
+        });
+        return;
+      }
+      matchedCurIds.add(curObj.id);
+      const archivedChanged = Boolean(curObj.archived) !== Boolean(tgtObj.archived);
+      const armingChanged =
+        Boolean(curObj.enabled) !== Boolean(tgtObj.enabled) ||
+        Boolean(curObj.enabledInBatch) !== Boolean(tgtObj.enabledInBatch) ||
+        Boolean(curObj.enabledInPreview) !== Boolean(tgtObj.enabledInPreview) ||
+        Boolean(curObj.enabledInConstellation) !== Boolean(tgtObj.enabledInConstellation);
+      const nameChanged = String(curObj.name || "") !== String(tgtObj.name || "");
+      const colorChanged =
+        validHex(curObj.color, DEFAULT_OBJECTIVE_COLOR) !== validHex(tgtObj.color, DEFAULT_OBJECTIVE_COLOR);
+      const lensChanged = JSON.stringify(curObj.lensEntries || []) !== JSON.stringify(tgtObj.lensEntries || []);
+      const contentChanged =
+        computeObjectiveContentHash(curObj) !== computeObjectiveContentHash(tgtObj) ||
+        String(curObj.objective || "") !== String(tgtObj.objective || "") ||
+        String(curObj.contextBrief || "") !== String(tgtObj.contextBrief || "");
+
+      const changes = [];
+      if (archivedChanged) changes.push("archived");
+      if (armingChanged) changes.push("arming");
+      if (nameChanged) changes.push("name");
+      if (colorChanged) changes.push("color");
+      if (lensChanged) changes.push("lenses");
+      if (contentChanged) changes.push("content");
+
+      if (changes.length > 0) {
+        objectivesChanged.push({
+          id: tgtObj.id,
+          nameBefore: curObj.name,
+          nameAfter: tgtObj.name,
+          colorBefore: curObj.color,
+          colorAfter: tgtObj.color,
+          archivedBefore: Boolean(curObj.archived),
+          archivedAfter: Boolean(tgtObj.archived),
+          armingBefore: {
+            enabled: curObj.enabled !== false,
+            batch: curObj.enabledInBatch !== false,
+            preview: curObj.enabledInPreview !== false,
+            constellation: curObj.enabledInConstellation !== false,
+          },
+          armingAfter: {
+            enabled: tgtObj.enabled !== false,
+            batch: tgtObj.enabledInBatch !== false,
+            preview: tgtObj.enabledInPreview !== false,
+            constellation: tgtObj.enabledInConstellation !== false,
+          },
+          changes,
+          kind:
+            (archivedChanged || armingChanged) && !(nameChanged || colorChanged || lensChanged || contentChanged)
+              ? "arming"
+              : "modified",
+          before: cloneDeep(curObj),
+          after: cloneDeep(tgtObj),
+        });
+      } else {
+        objectivesUnchanged.push({
+          id: tgtObj.id,
+          name: tgtObj.name,
+          color: tgtObj.color,
+          archived: Boolean(tgtObj.archived),
+        });
+      }
+    });
+
+    for (const curObj of curObjs) {
+      if (!matchedCurIds.has(curObj.id)) {
+        objectivesRemoved.push({
+          id: curObj.id,
+          name: curObj.name,
+          color: curObj.color,
+          archived: Boolean(curObj.archived),
+          enabledInBatch: curObj.enabledInBatch !== false,
+          enabledInPreview: curObj.enabledInPreview !== false,
+          enabledInConstellation: curObj.enabledInConstellation !== false,
+          objective: cloneDeep(curObj),
+        });
+      }
+    }
+
+    const activePackBefore = String(cur.activeStudyPackId || "").trim();
+    const activePackAfter = String(tgt.activeStudyPackId || "").trim();
+    const packChanged = activePackBefore !== activePackAfter;
+    const activePackBeforeName = packMap.get(activePackBefore) || activePackBefore || "Custom / None";
+    const activePackAfterName = packMap.get(activePackAfter) || activePackAfter || "Custom / None";
+    const batchDefaultsChanged = JSON.stringify(curBatch) !== JSON.stringify(tgtBatch);
+
+    const hasAnyChange = Boolean(
+      objectivesAdded.length ||
+        objectivesRemoved.length ||
+        objectivesChanged.length ||
+        paletteSlotsChanged.length ||
+        packChanged ||
+        batchDefaultsChanged
+    );
+
+    let summaryLine = "No differences — current workspace matches this snapshot.";
+    if (hasAnyChange) {
+      const parts = [];
+      if (paletteSlotsChanged.length) {
+        parts.push(`${paletteSlotsChanged.length} palette slot${paletteSlotsChanged.length === 1 ? "" : "s"}`);
+      }
+      if (objectivesAdded.length) parts.push(`+${objectivesAdded.length} obj added`);
+      if (objectivesRemoved.length) parts.push(`-${objectivesRemoved.length} obj removed`);
+      if (objectivesChanged.length) parts.push(`${objectivesChanged.length} obj changed`);
+      if (packChanged) parts.push("pack changed");
+      if (batchDefaultsChanged) parts.push("batch defaults changed");
+      summaryLine = parts.join(" · ");
+    }
+
+    return {
+      objectivesAdded,
+      objectivesRemoved,
+      objectivesChanged,
+      objectivesUnchanged,
+      paletteSlotsChanged,
+      activePackBefore,
+      activePackAfter,
+      activePackBeforeName,
+      activePackAfterName,
+      packChanged,
+      batchDefaultsChanged,
+      hasAnyChange,
+      summaryLine,
     };
   }
 
@@ -1093,6 +1343,17 @@
   }
 
   // ── Command Center V2.1 Bespoke Bento Page Headers & Visual Tab Guides ─────
+
+  const COMMAND_CENTER_TAB_ORDER = [
+    "cockpit",
+    "palettes",
+    "objectives",
+    "packs",
+    "assets",
+    "notebooklm",
+    "share",
+    "analytics",
+  ];
 
   const COMMAND_CENTER_TAB_GUIDES = {
     objectives: {
@@ -3078,6 +3339,15 @@
     if (n < 1024 * 1024) return `${(n / 1024).toFixed(n >= 100 * 1024 ? 0 : 1)} KB`;
     if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`;
     return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function formatCompactAssetDate(dateISO) {
+    if (dateISO === null || dateISO === undefined) return "—";
+    const s = String(dateISO).trim();
+    if (!s || s === "—") return "—";
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/.exec(s);
+    if (m) return `${m[2]}-${m[3]}-${m[1].slice(2)}`;
+    return s;
   }
 
   function normalizeTagsList(rawTags, frontmatter = null) {
@@ -11784,6 +12054,7 @@
     escapeHtml,
     formatSlotDotHTML,
     formatBytesHuman,
+    formatCompactAssetDate,
     fnv1aHash,
     bumpSemverMinor,
     parseLensEntries,
@@ -11813,8 +12084,12 @@
     createWorkspaceSnapshot,
     pushWorkspaceSnapshot,
     restoreWorkspaceSnapshot,
+    deleteWorkspaceSnapshot,
+    restoreWorkspaceSnapshotWithSafety,
+    computeSnapshotRollbackDiff,
     installStudyPackWithSnapshot,
     deactivateStudyPackWithSnapshot,
+    COMMAND_CENTER_TAB_ORDER,
     COMMAND_CENTER_TAB_GUIDES,
     renderTabBentoBannerSVG,
     computeObjectiveSaturation,

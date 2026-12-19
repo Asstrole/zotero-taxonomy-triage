@@ -2851,4 +2851,122 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
     const analyticsSvg = cc.renderTabBentoBannerSVG("analytics", { theme: "dark", variant: "banner" });
     assert.notEqual(assetsSvg, analyticsSvg, "Research Assets and Analytics & Posters banners must be visually distinct");
   });
+
+  it("v1.24.0 exports COMMAND_CENTER_TAB_ORDER in workflow progression order", () => {
+    assert.deepEqual(cc.COMMAND_CENTER_TAB_ORDER, [
+      "cockpit",
+      "palettes",
+      "objectives",
+      "packs",
+      "assets",
+      "notebooklm",
+      "share",
+      "analytics",
+    ]);
+  });
+
+  it("v1.24.0 formatCompactAssetDate converts ISO dates cleanly and handles edge cases", () => {
+    assert.equal(cc.formatCompactAssetDate("2026-12-14"), "12-14-26");
+    assert.equal(cc.formatCompactAssetDate("2026-01-05T09:30:00Z"), "01-05-26");
+    assert.equal(cc.formatCompactAssetDate(""), "—");
+    assert.equal(cc.formatCompactAssetDate(null), "—");
+    assert.equal(cc.formatCompactAssetDate(undefined), "—");
+    assert.equal(cc.formatCompactAssetDate("12-14-26"), "12-14-26");
+    assert.equal(cc.formatCompactAssetDate("2026"), "2026");
+  });
+
+  it("v1.24.0 computeSnapshotRollbackDiff, safety restore & delete handle all diff classes accurately", () => {
+    const baseSlots = cc.DEFAULT_SLOTS.map((s) => Object.assign({ enabled: true }, s));
+    const snapSlots = baseSlots.map((s) =>
+      s.num === "2"
+        ? Object.assign({}, s, { hex: "#123456", name: "Ethics Alt", enabled: false })
+        : s.num === "5"
+        ? Object.assign({}, s, { label: "Updated framework terms" })
+        : s
+    );
+
+    const objStay = { id: "o_stay", name: "Unchanged Lens", color: "#FFD400", objective: "Same text", enabled: true, enabledInBatch: true, enabledInPreview: true, enabledInConstellation: true };
+    const objArmCur = { id: "o_arm", name: "Arming Lens", color: "#38BDF8", objective: "Same goal", enabled: true, enabledInBatch: true, enabledInPreview: true, enabledInConstellation: true };
+    const objArmSnap = { id: "o_arm", name: "Arming Lens", color: "#38BDF8", objective: "Same goal", enabled: true, enabledInBatch: false, enabledInPreview: true, enabledInConstellation: true };
+    const objModCur = { id: "o_mod", name: "Policy Lens", color: "#5FB236", objective: "Original inquiry", enabled: true, enabledInBatch: true, enabledInPreview: true, enabledInConstellation: true };
+    const objModSnap = { id: "o_mod", name: "Policy Lens v2", color: "#5FB236", objective: "Expanded inquiry", lensEntries: [{ name: "Trust", description: "Checks" }], enabled: true, enabledInBatch: true, enabledInPreview: true, enabledInConstellation: true };
+    const objRemovedCur = { id: "o_rem", name: "Current-Only Lens", color: "#FF6666", objective: "Extra current lens", enabled: true, enabledInBatch: true, enabledInPreview: true, enabledInConstellation: true };
+    const objAddedSnap = { id: "o_add", name: "Snapshot-Only Lens", color: "#E56EEE", objective: "Restored lens", enabled: true, enabledInBatch: true, enabledInPreview: true, enabledInConstellation: true };
+
+    const currentState = {
+      palette: baseSlots,
+      objectives: [objStay, objArmCur, objModCur, objRemovedCur],
+      batchDefaults: { layout: "bento", theme: "dark" },
+      activeStudyPackId: "pack_current",
+    };
+
+    const packs = [
+      { id: "pack_current", name: "Vance Urban Pack" },
+      { id: "pack_prev", name: "Alvarez Field Pack" },
+    ];
+
+    // Unchanged state returns zero diffs
+    const sameSnap = cc.createWorkspaceSnapshot(currentState, { id: "snap_same", label: "Identical", nowISO: "2026-12-19T12:00:00.000Z" });
+    const sameDiff = cc.computeSnapshotRollbackDiff(currentState, sameSnap, { packs });
+    assert.equal(sameDiff.hasAnyChange, false);
+    assert.equal(sameDiff.paletteSlotsChanged.length, 0);
+    assert.equal(sameDiff.objectivesAdded.length, 0);
+    assert.equal(sameDiff.objectivesRemoved.length, 0);
+    assert.equal(sameDiff.objectivesChanged.length, 0);
+    assert.equal(sameDiff.packChanged, false);
+    assert.match(sameDiff.summaryLine, /No differences/i);
+
+    // Rich diff detects added, removed, arming, modified, palette slots & pack change
+    const targetSnap = cc.createWorkspaceSnapshot(
+      {
+        palette: snapSlots,
+        objectives: [objStay, objArmSnap, objModSnap, objAddedSnap],
+        batchDefaults: { layout: "bento", theme: "dark" },
+        activeStudyPackId: "pack_prev",
+      },
+      { id: "snap_prev", label: "Before Vance Install", nowISO: "2026-12-19T10:00:00.000Z" }
+    );
+    const richDiff = cc.computeSnapshotRollbackDiff(currentState, targetSnap, { packs });
+    assert.equal(richDiff.hasAnyChange, true);
+    assert.equal(richDiff.packChanged, true);
+    assert.equal(richDiff.activePackBeforeName, "Vance Urban Pack");
+    assert.equal(richDiff.activePackAfterName, "Alvarez Field Pack");
+    assert.equal(richDiff.paletteSlotsChanged.length, 2);
+    assert.deepEqual(richDiff.paletteSlotsChanged.map((c) => c.num), ["2", "5"]);
+    assert.equal(richDiff.paletteSlotsChanged[0].hexChanged, true);
+    assert.equal(richDiff.paletteSlotsChanged[0].nameChanged, true);
+    assert.equal(richDiff.paletteSlotsChanged[0].enabledChanged, true);
+    assert.equal(richDiff.paletteSlotsChanged[1].labelChanged, true);
+    assert.equal(richDiff.objectivesAdded.length, 1);
+    assert.equal(richDiff.objectivesAdded[0].id, "o_add");
+    assert.equal(richDiff.objectivesRemoved.length, 1);
+    assert.equal(richDiff.objectivesRemoved[0].id, "o_rem");
+    assert.equal(richDiff.objectivesChanged.length, 2);
+    const armDiff = richDiff.objectivesChanged.find((o) => o.id === "o_arm");
+    const modDiff = richDiff.objectivesChanged.find((o) => o.id === "o_mod");
+    assert.equal(armDiff.kind, "arming");
+    assert.equal(modDiff.kind, "modified");
+    assert.equal(richDiff.objectivesUnchanged.length, 1);
+    assert.equal(richDiff.objectivesUnchanged[0].id, "o_stay");
+    assert.ok(richDiff.summaryLine.includes("2 palette slots"));
+    assert.ok(richDiff.summaryLine.includes("+1 obj added"));
+    assert.ok(richDiff.summaryLine.includes("-1 obj removed"));
+    assert.ok(richDiff.summaryLine.includes("pack changed"));
+
+    // restoreWorkspaceSnapshotWithSafety preserves pre-restore state with distinct id
+    const restored = cc.restoreWorkspaceSnapshotWithSafety(currentState, [targetSnap], targetSnap.id, {
+      nowISO: "2026-12-19T10:00:00.000Z",
+    });
+    assert.equal(restored.activeStudyPackId, "pack_prev");
+    assert.equal(restored.snapshots.length, 2);
+    assert.ok(restored.safetySnapshot.label.startsWith("Before restore:"));
+    assert.notEqual(restored.safetySnapshot.id, targetSnap.id);
+    assert.equal(restored.safetySnapshot.activeStudyPackId, "pack_current");
+
+    // deleteWorkspaceSnapshot removes only targeted snapshot
+    const deleted = cc.deleteWorkspaceSnapshot(restored.snapshots, targetSnap.id);
+    assert.equal(deleted.removed.id, targetSnap.id);
+    assert.equal(deleted.snapshots.length, 1);
+    assert.equal(deleted.snapshots[0].id, restored.safetySnapshot.id);
+  });
 });

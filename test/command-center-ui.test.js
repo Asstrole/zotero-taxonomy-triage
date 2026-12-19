@@ -239,4 +239,178 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
 
     ctrl.cleanup();
   });
+
+  it("v1.24.0 verifies 8-tab order, compact Assets table, Cart staged list, Share + Add class, Snapshot Time-Machine modal & dismissible banner", async () => {
+    const root = makeMockNode("div");
+    root.setAttribute("id", "tpt-cc-root");
+    const mockDoc = {
+      body: makeMockNode("body"),
+      createElementNS: (_ns, tag) => makeMockNode(tag),
+      getElementById: (id) => (id === "tpt-cc-root" ? root : null),
+      importNode: (n) => n,
+      addEventListener() {},
+      removeEventListener() {},
+    };
+
+    const sampleAssets = [
+      cc.classifyResearchAsset({
+        id: "z1",
+        itemID: 101,
+        parentItemID: 1,
+        fileName: "Vance 2024 AI Taxonomy Summary.md",
+        title: "Vance 2024 AI Taxonomy Summary",
+        ext: ".md",
+        frontmatter: { citekey: "vance2024", year: "2024" },
+        sizeBytes: 4096,
+        mtime: Date.parse("2026-12-18T10:00:00Z"),
+      }),
+      cc.classifyResearchAsset({
+        id: "z2",
+        itemID: 102,
+        parentItemID: 1,
+        fileName: "VS — Vance 2024 (vance2024).svg",
+        title: "VS — Vance 2024",
+        ext: ".svg",
+        frontmatter: { citekey: "vance2024", year: "2024" },
+        sizeBytes: 8192,
+        mtime: Date.parse("2026-12-18T11:00:00Z"),
+      }),
+    ];
+
+    const state = {
+      palette: cc.DEFAULT_SLOTS.map((s) => Object.assign({ enabled: true }, s)),
+      objectives: [{ id: "o1", name: "Trust Lens", color: "#38BDF8", enabled: true, objective: "Explore trust.", lensEntries: [] }],
+      batchDefaults: { layout: "bento", theme: "dark" },
+      activeStudyPackId: "pack_current",
+    };
+    const prevSnap = cc.createWorkspaceSnapshot(
+      {
+        palette: cc.DEFAULT_SLOTS.map((s) => (s.num === "1" ? Object.assign({}, s, { hex: "#112233", enabled: true }) : Object.assign({ enabled: true }, s))),
+        objectives: [{ id: "o1", name: "Trust Lens", color: "#38BDF8", enabled: true, objective: "Explore trust.", lensEntries: [] }],
+        batchDefaults: { layout: "bento", theme: "dark" },
+        activeStudyPackId: "pack_prev",
+      },
+      { id: "snap_prev_1", label: "Before Vance Pack", nowISO: "2026-12-19T10:00:00.000Z" }
+    );
+    let snapshots = [prevSnap];
+
+    const mockApi = {
+      _lastCorpusItems: [],
+      getResearchProfiles: () => state.objectives,
+      getSavedPacks: () => [{ id: "pack_current", name: "Vance Urban Pack", version: "1.0", palette: state.palette, objectives: state.objectives }],
+      getWorkspaceSnapshots: () => snapshots,
+      getSavedPalettes: () => [],
+      getActiveStudyPackId: () => state.activeStudyPackId,
+      getCurrentBatchDefaults: () => state.batchDefaults,
+      getCommandCenterWorkspaceState: () => JSON.parse(JSON.stringify(state)),
+      restoreWorkspaceSnapshotById(snapshotId, { saveSafetySnapshot = true } = {}) {
+        const res = saveSafetySnapshot
+          ? cc.restoreWorkspaceSnapshotWithSafety(state, snapshots, snapshotId)
+          : Object.assign(cc.restoreWorkspaceSnapshot(snapshots, snapshotId), { snapshots });
+        state.palette = res.palette;
+        state.objectives = res.objectives;
+        state.batchDefaults = res.batchDefaults;
+        state.activeStudyPackId = res.activeStudyPackId;
+        snapshots = res.snapshots;
+        return res;
+      },
+      saveManualWorkspaceSnapshot(label) {
+        const res = cc.pushWorkspaceSnapshot(snapshots, state, { reason: "manual checkpoint", label });
+        snapshots = res.snapshots;
+        return res;
+      },
+      deleteWorkspaceSnapshotById(snapshotId) {
+        const res = cc.deleteWorkspaceSnapshot(snapshots, snapshotId);
+        snapshots = res.snapshots;
+        return res;
+      },
+      resolveTaxonomy: () => ({ slots: state.palette }),
+      getSuitePalettePeers: () => [],
+      getSelectedLibraryID: () => 1,
+      getCoderId: () => "aa",
+      inspectZoteroLibraryCapabilities: () => ({ mode: "personal_rw", isGroup: false, canAttachFiles: true, canWriteNotes: true, libraryName: "My Library" }),
+      getDetectedSuitePlugins: () => [],
+      getActiveAnalyticsChartId: () => "coding_balance",
+      getAnalyticsVelocityBucket: () => "auto",
+      scanLibraryCorpusForSaturation: async () => ({ saturation: [], corpusStats: { paperCount: 0, passageCount: 0, tier1Count: 0 } }),
+      listSavedMethodologyNotes: async () => [],
+      scanZoteroResearchAssets: async () => sampleAssets,
+      onCommandCenterChange: () => () => {},
+      getActiveNotebookLMLedger: () => ({ id: "default", label: "Default", syncedHashes: {} }),
+      getNotebookLMLedgers: () => ({ activeNotebookId: "default", notebooks: { default: { id: "default", label: "Default", syncedHashes: {} } } }),
+      resolveZoteroNotebookLMScopeSync: () => ({ scopeName: "My Library", items: [], slot2Limitations: [], slot7Gaps: [], citekeyMap: {} }),
+      getLiveConstellationContext: () => ({ installed: false, available: false, clashes: [], bridges: [], clusters: [] }),
+      openZoteroAsset() {},
+      selectZoteroAsset() {},
+      revealZoteroAssetFile() {},
+    };
+
+    const mockWin = {
+      arguments: [{ api: mockApi, TriageCore: triageCore, CommandCenterCore: cc, initialTab: "assets", Zotero: {} }],
+      document: mockDoc,
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: null,
+    };
+
+    const src = fs.readFileSync(path.join(__dirname, "../addon/content/command-center.js"), "utf8");
+    vm.runInNewContext(src, {
+      window: mockWin,
+      document: mockDoc,
+      DOMParser: function () {
+        this.parseFromString = () => ({ documentElement: Object.assign(makeMockNode("svg"), { nodeName: "svg" }) });
+      },
+      Set, Map, Array, Object, Number, String, Boolean, JSON, Date, Math, RegExp, Error, Promise,
+      encodeURIComponent, decodeURIComponent, parseInt, parseFloat, isFinite,
+    });
+
+    const ctrl = mockWin.TaxonomyTriageCommandCenter;
+    ctrl.init();
+    await new Promise((r) => setTimeout(r, 30));
+
+    // Exact 8-tab order
+    const tabIds = root.querySelectorAll(".tpt-cc-tab-btn").map((b) => b.getAttribute("data-tab-id"));
+    assert.deepEqual(tabIds, cc.COMMAND_CENTER_TAB_ORDER);
+
+    // Compact Research Assets headers, date tooltip, stacked Visual Book pill & Cart staged list
+    assert.ok(root.querySelectorAll("th").some((th) => th.textContent === "Yr."));
+    assert.equal(root.querySelectorAll(".tpt-cc-th-stack").length, 1);
+    assert.ok(root.querySelectorAll(".is-stacked-chip").length >= 1);
+    const dateTd = root.querySelectorAll("td").find((td) => td.textContent === "12-18-26");
+    assert.ok(dateTd, "Compact MM-DD-YY date must render");
+    assert.equal(dateTd.getAttribute("title"), "2026-12-18");
+
+    const latestBtn = root.querySelectorAll("button").find((b) => b.textContent.includes("Select Latest Only"));
+    latestBtn.click();
+    assert.equal(root.querySelectorAll(".tpt-cc-cart-staged-list").length, 1);
+
+    // Share Builder + Add class
+    ctrl.selectTab("share");
+    const clrBtn = root.querySelectorAll("button").find((b) => b.textContent === "Clear All");
+    if (clrBtn) clrBtn.click();
+    assert.ok(root.querySelectorAll(".tpt-cc-transfer-add-btn").length >= 1);
+
+    // Clicking Restore Snapshot opens modal WITHOUT mutating workspace state
+    const restHdr = root.querySelectorAll("button").find((b) => b.textContent.includes("Restore Snapshot"));
+    assert.ok(restHdr);
+    restHdr.click();
+    assert.equal(state.activeStudyPackId, "pack_current", "Must NOT silently restore");
+    assert.equal(root.querySelectorAll(".is-snapshot-modal").length, 1);
+    assert.equal(root.querySelectorAll(".tpt-cc-snapshot-safety").length, 1);
+
+    // Confirming restores state, saves safety snapshot, shows dismissible top status banner
+    const confirmBtn = root.querySelectorAll("button").find((b) => b.textContent.includes("Restore Selected Snapshot"));
+    assert.ok(confirmBtn);
+    confirmBtn.click();
+    assert.equal(state.activeStudyPackId, "pack_prev");
+    assert.equal(snapshots.length, 2);
+    assert.ok(snapshots[0].label.startsWith("Before restore:"));
+    assert.equal(root.querySelectorAll(".is-snapshot-modal").length, 0);
+    assert.equal(root.querySelectorAll(".tpt-cc-status-banner").length, 1);
+    const dismissBtn = root.querySelector(".tpt-cc-status-dismiss");
+    assert.ok(dismissBtn, "Status banner must expose × dismiss button");
+    dismissBtn.click();
+    assert.equal(root.querySelectorAll(".tpt-cc-status-banner").length, 0);
+
+    ctrl.cleanup();
+  });
 });

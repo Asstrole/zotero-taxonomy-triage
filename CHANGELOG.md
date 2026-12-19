@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.24.0 · 2026-12-19
+
+- **🕰️ Snapshot Time-Machine Modal, Tab Hierarchy Reorder, Compact Assets Table, Cart Polish & Visual Audit Fixes (`command-center-core.js`, `command-center.{js,css}`, `taxonomy-triage.js`, synced `cmp -s` with Obsidian `1.24.0`):**
+  - **Snapshot Time-Machine & Before/After Rollback Inspector Modal + Dismissible Banner:** Clicking `↩ Restore Snapshot (N)` (header or Study Packs tab) or `🔍 Inspect / Restore` in the rollback tray now opens a modal overlay instead of restoring silently. Displays the explicit Safety Guarantee callout, chronological timeline with 9-dot palette ribbons, live before/after diff preview (`computeSnapshotRollbackDiff`: palette slots, `+ Added` / `- Removed` / `↻ Armed/Disarmed` / `✎ Modified` / `✓ Unchanged` objectives, Active Study Pack diff), **`📸 Save Manual Snapshot Now`**, **`🗑️ Delete Snapshot`**, and automatic `"Before restore: <label>"` pre-restore safety snapshots (`restoreWorkspaceSnapshotWithSafety`). Added a crisp right-aligned **`×` Dismiss** button on the top status banner so notifications never stay pinned across tabs.
+  - **Workflow Progression Tab Order:** Reordered the 8 Command Center tabs (`COMMAND_CENTER_TAB_ORDER`) to `Cockpit · Team & IRR` → `Palettes` → `Objectives` → `Study Packs` → `Research Assets` → `NotebookLM Studio` → `Share & Diff` → `Analytics & Posters` while keeping `objectives` as the default opening tab.
+  - **Compact Research Assets Table & Visual De-Weighting:** Shortened `Published` column header to `Yr.` (tooltip `"Publication Year"`), stacked `Linked / Outputs` onto two tight lines, stacked `Visual Book` output pills onto two lines, added `formatCompactAssetDate` (`YYYY-MM-DD` → `MM-DD-YY` with full ISO tooltip/`aria-label`), and relaxed bold weights across parent paper titles, row action buttons, `Collapse Cart`, and `Stacked` / `Side-by-Side` controls.
+  - **Share Kit Cart Drawer Polish & Overflow Fixes:** Bounded `.tpt-cc-cart-staged-list` so staging many items never pushes `WORKSPACE INGREDIENTS` off-screen, unbolded staged titles and ingredient pills, and expanded vertical breathing room in the ingredient grid and footer actions.
+  - **Share Builder & Palette Studio Visual Audit Fixes:** Prevented `+ Add` button wrapping (`white-space: nowrap; flex-shrink: 0; min-width: 58px`), eliminated blank void below `Available Library` via flex column stretching, aligned `Top/Bottom` inline with `Source` / `Format` controls, and fixed 1-line clamp overflow on Palette Studio card descriptions (`.tpt-cc-slot-card` / `.tpt-cc-editable-desc`).
+
 ## v1.23.0 · 2026-12-19
 
 - **🎛️ Command Center V2.5 — Assets Workbench, Live Share Kit Cart, Dedicated Analytics & Dual-Pane Share Studio (`command-center-core.js`, `command-center.{js,css}`, `taxonomy-triage.js`, synced `cmp -s` with Obsidian `1.23.0`):**

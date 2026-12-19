@@ -28,6 +28,7 @@ window.TaxonomyTriageCommandCenter = (function () {
   let assetsCartLayoutMode = "split"; // "split" | "stack"
   let assetsCartSplitPct = 68;
   let quickPeekRun = null;
+  let snapshotModalState = null; // null | { selectedId: string, manualLabel: string }
   let analyticsTheme =
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
@@ -116,6 +117,305 @@ window.TaxonomyTriageCommandCenter = (function () {
   function showStatus(msg, isWarn = false) {
     statusBanner = { msg: String(msg || ""), isWarn: Boolean(isWarn) };
     render();
+  }
+
+  function openSnapshotTimeMachine(initialSnapshotId = "") {
+    snapshotModalState = {
+      selectedId: String(initialSnapshotId || ""),
+      manualLabel: "",
+    };
+    render();
+  }
+
+  function renderSlotRibbonEl(slots, changedNums = null, { compact = false } = {}) {
+    const rib = h("span", { cls: compact ? "tpt-cc-dot-ribbon" : "tpt-cc-snapshot-ribbon" });
+    for (const s of CommandCenterCore.normalizePaletteSlots(slots)) {
+      const isChanged = Boolean(changedNums && changedNums.has(String(s.num)));
+      const isParked = s.enabled === false;
+      const dot = makeDotEl(s.hex);
+      if (isParked) dot.classList.add("is-parked-dot");
+      if (compact) {
+        dot.setAttribute("title", `Slot ${s.num}: ${s.name} (${s.hex})${isParked ? " [Parked]" : ""}`);
+        rib.appendChild(dot);
+      } else {
+        const chip = h("span", {
+          cls: `tpt-cc-snapshot-slot-chip${isChanged ? " is-changed-slot" : ""}${isParked ? " is-parked-dot" : ""}`,
+          title: `Slot ${s.num}: ${s.name} (${s.hex})${isParked ? " [Parked]" : ""}${isChanged ? " — Changed" : ""}`,
+        });
+        chip.append(dot, h("span", { cls: "tpt-cc-snapshot-slot-num" }, s.num));
+        rib.appendChild(chip);
+      }
+    }
+    return rib;
+  }
+
+  function renderSnapshotTimeMachineOverlay(root, snapshots, packs) {
+    if (!snapshotModalState) return;
+    const overlay = h("div", { cls: "tpt-cc-overlay" });
+    overlay.addEventListener("click", (ev) => {
+      if (ev.target === overlay) {
+        snapshotModalState = null;
+        render();
+      }
+    });
+    const modal = h("div", { cls: "tpt-cc-overlay-card is-snapshot-modal" });
+    const packMap = new Map();
+    for (const p of packs || []) {
+      if (p && p.id) packMap.set(String(p.id), String(p.name || p.id));
+    }
+    const currentState = api.getCommandCenterWorkspaceState();
+    const snapList = Array.isArray(snapshots) ? snapshots : [];
+
+    if (!snapList.some((s) => String(s.id) === snapshotModalState.selectedId)) {
+      snapshotModalState.selectedId = snapList[0] ? String(snapList[0].id) : "";
+    }
+    const selectedSnap = snapList.find((s) => String(s.id) === snapshotModalState.selectedId) || null;
+
+    // Header
+    const head = h("div", { cls: "tpt-cc-studio-head tpt-cc-snapshot-head" });
+    const hLeft = h("div", { cls: "tpt-cc-title-line" });
+    hLeft.append(
+      h("h3", {}, "🕰️ Snapshot Time-Machine & Rollback Inspector"),
+      h("span", { cls: "tpt-cc-badge" }, `${snapList.length}/${CommandCenterCore.MAX_SNAPSHOTS}`)
+    );
+    const xBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: "Close Snapshot Time-Machine" }, "Close");
+    xBtn.addEventListener("click", () => {
+      snapshotModalState = null;
+      render();
+    });
+    head.append(hLeft, xBtn);
+    modal.appendChild(head);
+
+    const mBody = h("div", { cls: "tpt-cc-snapshot-modal-body" });
+
+    // Safety Guarantee Callout
+    const safety = h("div", { cls: "tpt-cc-callout tpt-cc-snapshot-safety" });
+    safety.append(
+      h("strong", {}, "Safety Guarantee: "),
+      h("span", {}, "Restoring a snapshot ONLY changes workspace configuration (Objectives, 9-slot Palette & Active Pack). Your vault "),
+      h("code", {}, ".md"),
+      h("span", {}, " notes, Zotero PDFs, annotations, and Visual Books are NEVER modified or deleted. A safety snapshot of your current workspace is automatically saved right before restoring so you can always undo.")
+    );
+    mBody.appendChild(safety);
+
+    // Split Body: Left Timeline | Right Diff Preview
+    const split = h("div", { cls: "tpt-cc-snapshot-split" });
+    const timeline = h("div", { cls: "tpt-cc-snapshot-timeline" });
+    timeline.appendChild(h("div", { cls: "tpt-cc-chart-tabs-kicker" }, `SAVED SNAPSHOTS (${snapList.length})`));
+    if (!snapList.length) {
+      timeline.appendChild(h("div", { cls: "tpt-cc-muted tpt-cc-transfer-empty" }, "No saved snapshots yet. Create a manual checkpoint below anytime."));
+    } else {
+      for (const snap of snapList) {
+        const isSel = selectedSnap && String(snap.id) === String(selectedSnap.id);
+        const item = h("div", {
+          cls: `tpt-cc-snapshot-item${isSel ? " is-selected" : ""}`,
+          role: "button",
+          tabindex: "0",
+        });
+        item.appendChild(h("div", { cls: "tpt-cc-snapshot-item-title", title: snap.reason ? `Trigger: ${snap.reason}` : undefined }, snap.label || snap.reason || "Snapshot"));
+        const activeCount = (snap.objectives || []).filter((o) => o && !o.archived).length;
+        const ts = (snap.createdAt || "").slice(0, 16).replace("T", " ") || "Unknown time";
+        const packName = packMap.get(String(snap.activeStudyPackId || "")) || snap.activeStudyPackId || "Custom";
+        item.appendChild(h("div", { cls: "tpt-cc-muted tpt-cc-snapshot-item-meta" }, `${ts} · ${activeCount} obj · ${packName}`));
+        const ribRow = h("div", { cls: "tpt-cc-snapshot-item-rib" });
+        ribRow.appendChild(renderSlotRibbonEl(snap.palette, null, { compact: true }));
+        item.appendChild(ribRow);
+        const selectSnap = () => {
+          snapshotModalState.selectedId = String(snap.id);
+          render();
+        };
+        item.addEventListener("click", selectSnap);
+        item.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            selectSnap();
+          }
+        });
+        timeline.appendChild(item);
+      }
+    }
+    split.appendChild(timeline);
+
+    const diffPane = h("div", { cls: "tpt-cc-snapshot-diff-pane" });
+    let currentDiff = null;
+    if (!selectedSnap) {
+      diffPane.appendChild(h("div", { cls: "tpt-cc-empty" }, "Select a snapshot on the left to preview exact before/after configuration changes."));
+    } else {
+      currentDiff = CommandCenterCore.computeSnapshotRollbackDiff(currentState, selectedSnap, { packs });
+      const dHead = h("div", { cls: "tpt-cc-snapshot-diff-head" });
+      const dTitleWrap = h("div");
+      const snapTs = (selectedSnap.createdAt || "").slice(0, 19).replace("T", " ");
+      dTitleWrap.append(
+        h("div", { cls: "tpt-cc-snapshot-diff-title" }, selectedSnap.label || selectedSnap.reason || "Snapshot"),
+        h("div", { cls: "tpt-cc-muted" }, `${snapTs || "Unknown time"}${selectedSnap.reason ? ` · Trigger: ${selectedSnap.reason}` : ""}`)
+      );
+      dHead.append(
+        dTitleWrap,
+        h("span", { cls: `tpt-cc-badge ${currentDiff.hasAnyChange ? "tpt-cc-badge-warn" : "tpt-cc-badge-ok"}` }, currentDiff.summaryLine)
+      );
+      diffPane.appendChild(dHead);
+
+      // Active Pack Diff
+      const packSec = h("div", { cls: "tpt-cc-snapshot-section" });
+      packSec.appendChild(h("div", { cls: "tpt-cc-chart-tabs-kicker" }, "ACTIVE STUDY PACK"));
+      const packRow = h("div", { cls: "tpt-cc-snapshot-pack-row" });
+      if (currentDiff.packChanged) {
+        packRow.append(
+          h("span", { cls: "tpt-cc-snapshot-val" }, currentDiff.activePackBeforeName),
+          h("span", { cls: "tpt-cc-muted" }, " → "),
+          h("span", { cls: "tpt-cc-snapshot-val is-after" }, currentDiff.activePackAfterName),
+          h("span", { cls: "tpt-cc-diff-badge is-modified" }, "Changed")
+        );
+      } else {
+        packRow.append(
+          h("span", { cls: "tpt-cc-snapshot-val" }, currentDiff.activePackAfterName),
+          h("span", { cls: "tpt-cc-diff-badge is-unchanged" }, "✓ Unchanged")
+        );
+      }
+      packSec.appendChild(packRow);
+      diffPane.appendChild(packSec);
+
+      // Palette Ribbon Comparison
+      const palSec = h("div", { cls: "tpt-cc-snapshot-section" });
+      palSec.appendChild(h("div", { cls: "tpt-cc-chart-tabs-kicker" }, "9-SLOT PALETTE COMPARISON (CURRENT → SNAPSHOT)"));
+      const changedNums = new Set(currentDiff.paletteSlotsChanged.map((c) => String(c.num)));
+      const curRibRow = h("div", { cls: "tpt-cc-snapshot-ribbon-row" });
+      curRibRow.append(h("span", { cls: "tpt-cc-snapshot-rib-label" }, "Current"), renderSlotRibbonEl(currentState.palette, changedNums));
+      const snapRibRow = h("div", { cls: "tpt-cc-snapshot-ribbon-row" });
+      snapRibRow.append(h("span", { cls: "tpt-cc-snapshot-rib-label" }, "Snapshot"), renderSlotRibbonEl(selectedSnap.palette, changedNums));
+      palSec.append(curRibRow, snapRibRow);
+
+      if (!currentDiff.paletteSlotsChanged.length) {
+        palSec.appendChild(h("div", { cls: "tpt-cc-muted" }, "✓ All 9 palette slots identical."));
+      } else {
+        const palDiffList = h("div", { cls: "tpt-cc-snapshot-diff-list" });
+        for (const ch of currentDiff.paletteSlotsChanged) {
+          const r = h("div", { cls: "tpt-cc-snapshot-diff-row" });
+          const pair = h("span", { cls: "tpt-cc-snapshot-slot-pair" });
+          pair.append(
+            makeDotEl(ch.before.hex),
+            h("span", {}, `${ch.before.name} (${ch.before.hex})${ch.before.enabled ? "" : " [Parked]"}`),
+            h("span", { cls: "tpt-cc-muted" }, " → "),
+            makeDotEl(ch.after.hex),
+            h("span", {}, `${ch.after.name} (${ch.after.hex})${ch.after.enabled ? "" : " [Parked]"}`)
+          );
+          r.append(h("span", { cls: "tpt-cc-item-id" }, `Slot ${ch.num}`), pair);
+          palDiffList.appendChild(r);
+        }
+        palSec.appendChild(palDiffList);
+      }
+      diffPane.appendChild(palSec);
+
+      // Objectives Diff
+      const objSec = h("div", { cls: "tpt-cc-snapshot-section" });
+      objSec.appendChild(h("div", { cls: "tpt-cc-chart-tabs-kicker" }, "OBJECTIVES DIFF"));
+      const objList = h("div", { cls: "tpt-cc-snapshot-diff-list" });
+      for (const o of currentDiff.objectivesAdded) {
+        const r = h("div", { cls: "tpt-cc-snapshot-diff-row" });
+        r.append(h("span", { cls: "tpt-cc-diff-badge is-added" }, "+ Added"), makeDotEl(o.color), h("span", { cls: "tpt-cc-snapshot-obj-name" }, o.name));
+        objList.appendChild(r);
+      }
+      for (const o of currentDiff.objectivesRemoved) {
+        const r = h("div", { cls: "tpt-cc-snapshot-diff-row" });
+        r.append(h("span", { cls: "tpt-cc-diff-badge is-removed" }, "- Removed"), makeDotEl(o.color), h("span", { cls: "tpt-cc-snapshot-obj-name" }, o.name));
+        objList.appendChild(r);
+      }
+      for (const o of currentDiff.objectivesChanged) {
+        const r = h("div", { cls: "tpt-cc-snapshot-diff-row" });
+        const isArming = o.kind === "arming";
+        const nameTxt = o.nameBefore !== o.nameAfter ? `${o.nameBefore} → ${o.nameAfter}` : o.nameAfter;
+        const detail = [];
+        if (o.archivedBefore !== o.archivedAfter) detail.push(o.archivedAfter ? "Active → Archived" : "Archived → Active");
+        if (o.armingBefore.batch !== o.armingAfter.batch) detail.push(`Batch ${o.armingBefore.batch ? "On" : "Off"}→${o.armingAfter.batch ? "On" : "Off"}`);
+        if (o.armingBefore.preview !== o.armingAfter.preview) detail.push(`Preview ${o.armingBefore.preview ? "On" : "Off"}→${o.armingAfter.preview ? "On" : "Off"}`);
+        if (o.armingBefore.constellation !== o.armingAfter.constellation) detail.push(`Const. ${o.armingBefore.constellation ? "On" : "Off"}→${o.armingAfter.constellation ? "On" : "Off"}`);
+        const extra = detail.length ? detail.join(" · ") : (o.changes || []).join(", ");
+        r.append(
+          h("span", { cls: `tpt-cc-diff-badge ${isArming ? "is-arming" : "is-modified"}` }, isArming ? "↻ Armed/Disarmed" : "✎ Modified"),
+          makeDotEl(o.colorAfter),
+          h("span", { cls: "tpt-cc-snapshot-obj-name" }, nameTxt)
+        );
+        if (extra) r.appendChild(h("span", { cls: "tpt-cc-muted" }, extra));
+        objList.appendChild(r);
+      }
+      for (const o of currentDiff.objectivesUnchanged) {
+        const r = h("div", { cls: "tpt-cc-snapshot-diff-row is-muted-row" });
+        r.append(h("span", { cls: "tpt-cc-diff-badge is-unchanged" }, "✓ Unchanged"), makeDotEl(o.color), h("span", { cls: "tpt-cc-snapshot-obj-name" }, o.name));
+        objList.appendChild(r);
+      }
+      if (
+        !currentDiff.objectivesAdded.length &&
+        !currentDiff.objectivesRemoved.length &&
+        !currentDiff.objectivesChanged.length &&
+        !currentDiff.objectivesUnchanged.length
+      ) {
+        objList.appendChild(h("div", { cls: "tpt-cc-muted" }, "No objectives in either current state or snapshot."));
+      }
+      objSec.appendChild(objList);
+      diffPane.appendChild(objSec);
+    }
+    split.appendChild(diffPane);
+    mBody.appendChild(split);
+
+    // Footer Actions
+    const footer = h("div", { cls: "tpt-cc-snapshot-footer" });
+    const leftActs = h("div", { cls: "tpt-cc-snapshot-footer-left" });
+    const lblIn = h("input", {
+      type: "text",
+      cls: "tpt-cc-search-input tpt-cc-snapshot-label-input",
+      placeholder: "Checkpoint label (optional)…",
+      value: snapshotModalState.manualLabel,
+    });
+    lblIn.addEventListener("input", () => {
+      if (snapshotModalState) snapshotModalState.manualLabel = lblIn.value;
+    });
+    const saveBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "📸 Save Manual Snapshot Now");
+    saveBtn.addEventListener("click", () => {
+      const res = api.saveManualWorkspaceSnapshot(snapshotModalState ? snapshotModalState.manualLabel : "");
+      if (snapshotModalState) {
+        snapshotModalState.manualLabel = "";
+        snapshotModalState.selectedId = res && res.snapshot ? String(res.snapshot.id) : "";
+      }
+      showStatus(`📸 Saved manual snapshot: ${res.snapshot.label}`);
+    });
+    const delBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-danger" }, "🗑️ Delete Snapshot");
+    delBtn.disabled = !selectedSnap;
+    delBtn.addEventListener("click", () => {
+      if (!selectedSnap) return;
+      const delRes = api.deleteWorkspaceSnapshotById(selectedSnap.id);
+      if (snapshotModalState) {
+        snapshotModalState.selectedId = delRes.snapshots[0] ? String(delRes.snapshots[0].id) : "";
+      }
+      showStatus(`🗑️ Deleted snapshot: ${selectedSnap.label}`);
+    });
+    leftActs.append(lblIn, saveBtn, delBtn);
+
+    const rightActs = h("div", { cls: "tpt-cc-btn-row" });
+    const cancelBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Cancel");
+    cancelBtn.addEventListener("click", () => {
+      snapshotModalState = null;
+      render();
+    });
+    const restoreBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta" }, "↩ Restore Selected Snapshot");
+    restoreBtn.disabled = !selectedSnap;
+    restoreBtn.addEventListener("click", () => {
+      if (!selectedSnap) return;
+      const summary = currentDiff ? currentDiff.summaryLine : "configuration updated";
+      const res = api.restoreWorkspaceSnapshotById(selectedSnap.id, { saveSafetySnapshot: true });
+      snapshotModalState = null;
+      if (res) {
+        showStatus(`↩ Restored “${res.restoredSnapshot.label}” (${summary}) — pre-restore safety snapshot saved.`);
+      } else {
+        render();
+      }
+    });
+    rightActs.append(cancelBtn, restoreBtn);
+    footer.append(leftActs, rightActs);
+    mBody.appendChild(footer);
+
+    modal.appendChild(mBody);
+    overlay.appendChild(modal);
+    root.appendChild(overlay);
   }
 
   function makeDotEl(hex) {
@@ -601,6 +901,7 @@ window.TaxonomyTriageCommandCenter = (function () {
       ".tpt-cc-matrix-pane",
       ".tpt-cc-studio-body",
       ".tpt-cc-cart-body",
+      ".tpt-cc-cart-staged-list",
       ".tpt-cc-transfer-list",
     ];
     const savedScrolls = preserveScroll
@@ -707,12 +1008,11 @@ window.TaxonomyTriageCommandCenter = (function () {
     if (snapshots.length > 0) {
       const restBtn = h(
         "button",
-        { type: "button", cls: "tpt-cc-btn", title: `Restore: ${snapshots[0].label}` },
+        { type: "button", cls: "tpt-cc-btn", title: "Inspect & compare workspace snapshots before restoring (never modifies vault notes or PDFs)" },
         `↩ Restore Snapshot (${snapshots.length})`
       );
       restBtn.addEventListener("click", () => {
-        const res = api.restoreWorkspaceSnapshotById(snapshots[0].id);
-        if (res) showStatus(`↩ Restored workspace snapshot: ${res.restoredSnapshot.label}`);
+        openSnapshotTimeMachine(snapshots[0].id);
       });
       acts.appendChild(restBtn);
     }
@@ -742,28 +1042,48 @@ window.TaxonomyTriageCommandCenter = (function () {
     if (statusBanner && statusBanner.msg) {
       const sb = h(
         "div",
-        { cls: statusBanner.isWarn ? "tpt-cc-status-banner is-warn" : "tpt-cc-status-banner" },
-        statusBanner.msg
+        { cls: statusBanner.isWarn ? "tpt-cc-status-banner is-warn" : "tpt-cc-status-banner" }
       );
+      const dismissBtn = h(
+        "button",
+        {
+          type: "button",
+          cls: "tpt-cc-status-dismiss",
+          title: "Dismiss notification",
+          "aria-label": "Dismiss notification",
+        },
+        "×"
+      );
+      dismissBtn.addEventListener("click", () => {
+        statusBanner = null;
+        render();
+      });
+      sb.append(h("span", { cls: "tpt-cc-status-banner-msg" }, statusBanner.msg), dismissBtn);
       root.appendChild(sb);
     }
 
     // ── Segmented Tabs (8 Focused Pages) ─────────────────────────────────────
     const tabsBar = h("div", { cls: "tpt-cc-tabs" });
     const tabs = [
+      { id: "cockpit", label: "🛰️ Cockpit · 👥 Team & IRR" },
+      { id: "palettes", label: `🎨 Palettes (${savedPalettes.length + 1})` },
       { id: "objectives", label: `🎯 Objectives (${activeProfiles.length})` },
       { id: "packs", label: `📦 Study Packs (${packs.length})` },
-      { id: "palettes", label: `🎨 Palettes (${savedPalettes.length + 1})` },
-      { id: "share", label: "🎁 Share & Diff" },
-      { id: "cockpit", label: "🛰️ Cockpit · 👥 Team & IRR" },
       { id: "assets", label: `🗂️ Research Assets (${allAssets.length})` },
-      { id: "analytics", label: "📊 Analytics & Posters" },
       { id: "notebooklm", label: "📓 NotebookLM Studio" },
+      { id: "share", label: "🎁 Share & Diff" },
+      { id: "analytics", label: "📊 Analytics & Posters" },
     ];
     for (const tab of tabs) {
       const b = h(
         "button",
-        { type: "button", cls: `tpt-cc-tab-btn${activeTab === tab.id ? " is-active" : ""}` },
+        {
+          type: "button",
+          cls: `tpt-cc-tab-btn${activeTab === tab.id ? " is-active" : ""}`,
+          role: "tab",
+          "aria-selected": activeTab === tab.id ? "true" : "false",
+          "data-tab-id": tab.id,
+        },
         tab.label
       );
       b.addEventListener("click", () => {
@@ -950,6 +1270,11 @@ window.TaxonomyTriageCommandCenter = (function () {
       modal.appendChild(qBody);
       overlay.appendChild(modal);
       root.appendChild(overlay);
+    }
+
+    // Snapshot Time-Machine & Rollback Inspector Overlay
+    if (snapshotModalState) {
+      renderSnapshotTimeMachineOverlay(root, snapshots, packs);
     }
 
     // Visual Tab Guide Overlay
@@ -2380,12 +2705,11 @@ window.TaxonomyTriageCommandCenter = (function () {
     if (snapshots.length > 0) {
       const undoBtn = h(
         "button",
-        { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-undo-prominent", title: `1-click rollback: ${snapshots[0].label}` },
+        { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-undo-prominent", title: "Inspect & compare saved workspace snapshots before restoring" },
         `↩ Undo Last Install (${snapshots.length})`
       );
       undoBtn.addEventListener("click", () => {
-        const res = api.restoreWorkspaceSnapshotById(snapshots[0].id);
-        if (res) showStatus(`↩ Restored workspace snapshot: ${res.restoredSnapshot.label}`);
+        openSnapshotTimeMachine(snapshots[0].id);
       });
       bar.appendChild(undoBtn);
     }
@@ -2406,10 +2730,9 @@ window.TaxonomyTriageCommandCenter = (function () {
         const info = h("div");
         info.appendChild(h("span", { cls: "tpt-cc-item-name" }, snap.label));
         info.appendChild(h("span", { cls: "tpt-cc-muted" }, ` · ${(snap.objectives || []).filter((o) => !o.archived).length} obj`));
-        const btn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "↩ Restore");
+        const btn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "🔍 Inspect / Restore");
         btn.addEventListener("click", () => {
-          api.restoreWorkspaceSnapshotById(snap.id);
-          showStatus(`↩ Restored snapshot: ${snap.label}`);
+          openSnapshotTimeMachine(snap.id);
         });
         r.append(info, btn);
         list.appendChild(r);
@@ -3037,7 +3360,7 @@ window.TaxonomyTriageCommandCenter = (function () {
       recBar.appendChild(recPills);
       c1.appendChild(recBar);
 
-      const fRow = h("div", { cls: "tpt-cc-form-row tpt-cc-mt-8" });
+      const fRow = h("div", { cls: "tpt-cc-form-row tpt-cc-mt-8 tpt-cc-share-ctl-row" });
       fRow.appendChild(h("span", { cls: "tpt-cc-muted" }, "Source:"));
       const srcSel = h("select", { cls: "tpt-cc-select" });
       addOpt(srcSel, "workspace", "Active Workspace (All Active Objectives)", shareTargetKey === "workspace");
@@ -3157,7 +3480,7 @@ window.TaxonomyTriageCommandCenter = (function () {
                 h("div", { cls: "tpt-cc-transfer-title" }, run.scopeName),
                 h("div", { cls: "tpt-cc-muted tpt-cc-transfer-sub" }, `${run.assetCount} asset(s) · ${run.totalSizeLabel}`)
               );
-              const addBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent" }, "+ Add");
+              const addBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent tpt-cc-transfer-add-btn" }, "+ Add");
               addBtn.addEventListener("click", () => {
                 shareCart = Object.assign({}, ensureShareCart(), { activeRecipe: "custom_bundle" });
                 stageAssets(run.assets.map((a) => a.id));
@@ -3174,7 +3497,7 @@ window.TaxonomyTriageCommandCenter = (function () {
                 h("div", { cls: "tpt-cc-transfer-title" }, asset.scopeName || asset.title || asset.fileName),
                 h("div", { cls: "tpt-cc-muted tpt-cc-transfer-sub" }, `${asset.fileName || asset.title}${asset.sizeLabel ? ` · ${asset.sizeLabel}` : ""}`)
               );
-              const addBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent" }, "+ Add");
+              const addBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent tpt-cc-transfer-add-btn" }, "+ Add");
               addBtn.addEventListener("click", () => {
                 shareCart = Object.assign({}, ensureShareCart(), { activeRecipe: "custom_bundle" });
                 stageAssets([asset.id]);
@@ -4492,6 +4815,7 @@ window.TaxonomyTriageCommandCenter = (function () {
     if (!stagedAssets.length) {
       stSec.appendChild(h("div", { cls: "tpt-cc-muted tpt-cc-cart-empty" }, "Check any row or click + Kit to stage study outputs here."));
     } else {
+      const stagedList = h("div", { cls: "tpt-cc-cart-staged-list" });
       for (const asset of stagedAssets) {
         const item = h("div", { cls: "tpt-cc-cart-item-row" });
         const spec = getAssetTypeSpec(asset);
@@ -4503,12 +4827,13 @@ window.TaxonomyTriageCommandCenter = (function () {
         const rm = h("button", { type: "button", cls: "tpt-cc-slot-micro-btn is-park", title: `Remove ${asset.title || asset.fileName}` }, "×");
         rm.addEventListener("click", () => unstageAssets([asset.id]));
         item.append(h("span", { cls: `tpt-cc-type-pill ${spec.cls}` }, spec.label), meta, rm);
-        stSec.appendChild(item);
+        stagedList.appendChild(item);
       }
+      stSec.appendChild(stagedList);
     }
     body.appendChild(stSec);
 
-    const ingSec = h("div", { cls: "tpt-cc-cart-section" });
+    const ingSec = h("div", { cls: "tpt-cc-cart-section tpt-cc-cart-ing-section" });
     ingSec.appendChild(h("div", { cls: "tpt-cc-chart-tabs-kicker" }, "WORKSPACE INGREDIENTS"));
     const ingWrap = h("div", { cls: "tpt-cc-cart-ing-grid" });
     for (const [key, lbl] of [
@@ -5119,11 +5444,13 @@ window.TaxonomyTriageCommandCenter = (function () {
     if (assetViewMode === "grouped") {
       hr.appendChild(h("th", {}, "Study Run / Parent Paper"));
       hr.appendChild(h("th", { cls: "tpt-cc-type-col" }, "Type"));
-      const linkTh = h("th", { cls: "tpt-cc-linked-col" });
-      linkTh.append(h("div", {}, "Linked Outputs"), h("div", { cls: "tpt-cc-th-sub" }, "(Click to Open)"));
+      const linkTh = h("th", { cls: "tpt-cc-linked-col", title: "Linked Outputs (Click any pill to open)" });
+      const linkStack = h("div", { cls: "tpt-cc-th-stack" });
+      linkStack.append(h("span", {}, "Linked"), h("span", {}, "Outputs"));
+      linkTh.appendChild(linkStack);
       hr.appendChild(linkTh);
-      if (assetShowPublishedCol) hr.appendChild(h("th", { cls: "tpt-cc-pub-col" }, "Published"));
-      hr.appendChild(h("th", {}, "Date"));
+      if (assetShowPublishedCol) hr.appendChild(h("th", { cls: "tpt-cc-pub-col", title: "Publication Year" }, "Yr."));
+      hr.appendChild(h("th", { title: "Latest output date (hover cells for YYYY-MM-DD)" }, "Date"));
       hr.appendChild(h("th", {}, "Size"));
       hr.appendChild(h("th", {}, "Actions"));
       thead.appendChild(hr);
@@ -5203,16 +5530,23 @@ window.TaxonomyTriageCommandCenter = (function () {
         const chipsTd = h("td", { cls: "tpt-cc-chips-cell" });
         const chipRow = h("div", { cls: "tpt-cc-btn-row" });
         for (const chip of run.categoryChips) {
+          const isVB = chip.category === "visual_book";
           const cbBtn = h(
             "button",
             {
               type: "button",
-              cls: "tpt-cc-cat-chip",
+              cls: isVB ? "tpt-cc-cat-chip is-stacked-chip" : "tpt-cc-cat-chip",
               style: { borderColor: chip.badgeColor },
               title: `Open latest ${chip.label}: ${chip.primaryAsset.title}`,
             },
-            `${chip.icon} ${chip.shortLabel}${chip.count > 1 ? ` (${chip.count})` : ""}`
+            isVB ? "" : `${chip.icon} ${chip.shortLabel}${chip.count > 1 ? ` (${chip.count})` : ""}`
           );
+          if (isVB) {
+            cbBtn.append(
+              h("span", {}, `${chip.icon} Visual`),
+              h("span", {}, `Book${chip.count > 1 ? ` (${chip.count})` : ""}`)
+            );
+          }
           cbBtn.addEventListener("click", () => api.openZoteroAsset(chip.primaryAsset.itemID));
           chipRow.appendChild(cbBtn);
         }
@@ -5222,7 +5556,18 @@ window.TaxonomyTriageCommandCenter = (function () {
         if (assetShowPublishedCol) {
           tr.appendChild(h("td", { cls: "tpt-cc-status-cell tpt-cc-pub-col tpt-cc-muted" }, run.publishedYear || "—"));
         }
-        tr.appendChild(h("td", { cls: "tpt-cc-status-cell tpt-cc-muted" }, run.latestDateISO || "—"));
+        const runDateRaw = String(run.latestDateISO || "").trim();
+        tr.appendChild(
+          h(
+            "td",
+            {
+              cls: "tpt-cc-status-cell tpt-cc-muted",
+              title: runDateRaw || undefined,
+              "aria-label": runDateRaw || undefined,
+            },
+            CommandCenterCore.formatCompactAssetDate(runDateRaw)
+          )
+        );
         tr.appendChild(h("td", { cls: "tpt-cc-status-cell tpt-cc-muted" }, run.totalSizeLabel));
 
         const aTd = h("td", { cls: "tpt-cc-actions-cell" });
@@ -5282,8 +5627,8 @@ window.TaxonomyTriageCommandCenter = (function () {
       hr.appendChild(h("th", {}, "Research Asset"));
       hr.appendChild(h("th", { cls: "tpt-cc-type-col" }, "Type"));
       hr.appendChild(h("th", {}, "Category"));
-      if (assetShowPublishedCol) hr.appendChild(h("th", { cls: "tpt-cc-pub-col" }, "Published"));
-      hr.appendChild(h("th", {}, "Date"));
+      if (assetShowPublishedCol) hr.appendChild(h("th", { cls: "tpt-cc-pub-col", title: "Publication Year" }, "Yr."));
+      hr.appendChild(h("th", { title: "Output date (hover cells for YYYY-MM-DD)" }, "Date"));
       hr.appendChild(h("th", {}, "Size"));
       hr.appendChild(h("th", {}, "Actions"));
       thead.appendChild(hr);
@@ -5383,11 +5728,19 @@ window.TaxonomyTriageCommandCenter = (function () {
     tr.appendChild(typeTd);
 
     const cTd = h("td", { cls: "tpt-cc-status-cell" });
+    const isVBAsset = asset.category === "visual_book";
     const chip = h(
       "button",
-      { type: "button", cls: "tpt-cc-cat-chip", style: { borderColor: asset.badgeColor } },
-      `${asset.icon} ${asset.categoryLabel}`
+      {
+        type: "button",
+        cls: isVBAsset ? "tpt-cc-cat-chip is-stacked-chip" : "tpt-cc-cat-chip",
+        style: { borderColor: asset.badgeColor },
+      },
+      isVBAsset ? "" : `${asset.icon} ${asset.categoryLabel}`
     );
+    if (isVBAsset) {
+      chip.append(h("span", {}, `${asset.icon} Visual`), h("span", {}, "Book"));
+    }
     chip.addEventListener("click", () => api.openZoteroAsset(asset.itemID));
     cTd.appendChild(chip);
     tr.appendChild(cTd);
@@ -5395,7 +5748,18 @@ window.TaxonomyTriageCommandCenter = (function () {
     if (assetShowPublishedCol) {
       tr.appendChild(h("td", { cls: "tpt-cc-status-cell tpt-cc-pub-col tpt-cc-muted" }, (studyRun && studyRun.publishedYear) || asset.publishedYear || "—"));
     }
-    tr.appendChild(h("td", { cls: "tpt-cc-status-cell tpt-cc-muted" }, asset.dateISO || "—"));
+    const assetDateRaw = String(asset.dateISO || "").trim();
+    tr.appendChild(
+      h(
+        "td",
+        {
+          cls: "tpt-cc-status-cell tpt-cc-muted",
+          title: assetDateRaw || undefined,
+          "aria-label": assetDateRaw || undefined,
+        },
+        CommandCenterCore.formatCompactAssetDate(assetDateRaw)
+      )
+    );
     tr.appendChild(h("td", { cls: "tpt-cc-status-cell tpt-cc-muted" }, asset.sizeLabel));
 
     const aTd = h("td", { cls: "tpt-cc-actions-cell" });
