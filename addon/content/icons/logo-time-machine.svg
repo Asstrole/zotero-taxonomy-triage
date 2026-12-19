@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Snapshot Time-Machine logo">
+  <defs>
+    <linearGradient id="tpt-tm-logo-hub" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset="1" stop-color="#5b21b6"/>
+    </linearGradient>
+    <style>
+      .bg { fill: #0b101b; stroke: #24324a; }
+      .cell { fill: #111827; }
+      .muted { fill: #94a3b8; }
+      .edge { stroke: #94a3b8; }
+      .acc { stroke: #a78bfa; }
+      .acc-fill { fill: #a78bfa; }
+      .amber { stroke: #fbbf24; }
+      .amber-fill { fill: #fbbf24; }
+      .ok { stroke: #34d399; }
+      .ok-fill { fill: #34d399; }
+      @media (prefers-color-scheme: light) {
+        .bg { fill: #f8fafc; stroke: #cbd5e1; }
+        .cell { fill: #ffffff; }
+        .muted { fill: #64748b; }
+        .edge { stroke: #64748b; }
+        .acc { stroke: #7c3aed; }
+        .acc-fill { fill: #7c3aed; }
+        .amber { stroke: #d97706; }
+        .amber-fill { fill: #d97706; }
+        .ok { stroke: #059669; }
+        .ok-fill { fill: #059669; }
+      }
+    </style>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="75" height="45" rx="10" stroke-width="1"/>
+  <rect x="5" y="5" width="28" height="36" rx="7" fill="url(#tpt-tm-logo-hub)"/>
+  <path d="M12.3 20.5 A7.4 7.4 0 1 1 13.7 27.6" fill="none" stroke="#ffffff" stroke-width="1.65" stroke-linecap="round"/>
+  <path d="M10.1 19.6 L12.4 21.8 L14.4 19.1" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="19" y1="23" x2="19" y2="18.3" stroke="#fbbf24" stroke-width="1.75" stroke-linecap="round"/>
+  <line x1="19" y1="23" x2="22.8" y2="24.8" stroke="#fbbf24" stroke-width="1.55" stroke-linecap="round"/>
+  <circle cx="19" cy="23" r="1.45" fill="#ffffff"/>
+  <path class="acc" d="M33 17 C36.5 17 36.5 13.5 40 13.5 M33 29 C36.5 29 36.5 33 40 33" fill="none" stroke-width="1.25" stroke-linecap="round" opacity="0.82"/>
+  <circle class="amber-fill" cx="36.2" cy="23" r="1.4"/>
+  <rect class="cell acc" x="40" y="5" width="31" height="17" rx="4.5" stroke-opacity="0.58"/>
+  <line class="edge" x1="46.5" y1="11.5" x2="64.5" y2="11.5" stroke-width="1.2" stroke-dasharray="2 1.5" stroke-opacity="0.78"/>
+  <circle class="acc-fill" cx="46.5" cy="11.5" r="2.4"/>
+  <circle class="amber-fill" cx="55.5" cy="11.5" r="2.2"/>
+  <circle class="ok-fill" cx="64.5" cy="11.5" r="2.4"/>
+  <rect class="acc-fill" x="44" y="16.2" width="12" height="2.2" rx="1.1" opacity="0.8"/>
+  <rect class="muted" x="58" y="16.2" width="9" height="2.2" rx="1.1" opacity="0.55"/>
+  <rect class="cell ok" x="40" y="25" width="31" height="16" rx="4.5" stroke-opacity="0.52"/>
+  <rect class="amber-fill" x="44" y="29.4" width="14" height="2.6" rx="1.3" opacity="0.85"/>
+  <rect class="ok-fill" x="44" y="34.2" width="17" height="2.6" rx="1.3" opacity="0.88"/>
+  <circle class="ok-fill" cx="65.2" cy="35.5" r="2.3"/>
+  <circle class="muted" cx="65.2" cy="30.7" r="1.8" opacity="0.55"/>
+</svg>

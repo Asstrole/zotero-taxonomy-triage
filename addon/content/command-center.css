@@ -3267,6 +3267,10 @@ window#tpt-command-center-window,
   margin: 0;
 }
 
+.tpt-cc-snapshot-title-row {
+  gap: 10px;
+}
+
 .tpt-cc-snapshot-safety {
   border-color: rgba(16, 185, 129, 0.48);
   background: rgba(16, 185, 129, 0.1);

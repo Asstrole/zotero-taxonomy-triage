@@ -173,9 +173,16 @@ window.TaxonomyTriageCommandCenter = (function () {
 
     // Header
     const head = h("div", { cls: "tpt-cc-studio-head tpt-cc-snapshot-head" });
-    const hLeft = h("div", { cls: "tpt-cc-title-line" });
+    const hLeft = h("div", { cls: "tpt-cc-title-line tpt-cc-snapshot-title-row" });
     hLeft.append(
-      h("h3", {}, "🕰️ Snapshot Time-Machine & Rollback Inspector"),
+      h("img", {
+        src: "chrome://taxonomy-triage/content/icons/logo-time-machine.svg",
+        width: "61",
+        height: "37",
+        alt: "",
+        cls: "tpt-logo-graphic",
+      }),
+      h("h3", {}, "Snapshot Time-Machine & Rollback Inspector"),
       h("span", { cls: "tpt-cc-badge" }, `${snapList.length}/${CommandCenterCore.MAX_SNAPSHOTS}`)
     );
     const xBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: "Close Snapshot Time-Machine" }, "Close");
