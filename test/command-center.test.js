@@ -2628,4 +2628,227 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
     assert.ok(kit.files.some((f) => f.startsWith("NotebookLM_Prompts/")));
     assert.ok(kit.files.some((f) => f.startsWith("Research_Assets/")));
   });
+
+  it("v1.23.0 Share Kit Recipes preserve staged assets and switch exact deliverable presets", () => {
+    assert.equal(cc.SHARE_KIT_RECIPES.length, 4);
+    const ids = cc.SHARE_KIT_RECIPES.map((r) => r.id);
+    assert.deepEqual(ids, ["advisor_update", "co_coder_irr", "peer_review_supplement", "custom_bundle"]);
+
+    let cart = cc.createDefaultShareKitCart({ stagedAssetIds: ["a1", "a2"] });
+    cart = cc.applyShareKitRecipe(cart, "advisor_update");
+    assert.equal(cart.activeRecipe, "advisor_update");
+    assert.deepEqual(cart.stagedAssetIds, ["a1", "a2"]);
+    assert.equal(cart.ingredients.includeObjectives, true);
+    assert.equal(cart.ingredients.includeOledBrief, true);
+    assert.equal(cart.ingredients.includeExecutivePoster, true);
+    assert.equal(cart.ingredients.includeQdc, false);
+
+    cart = cc.applyShareKitRecipe(cart, "co_coder_irr");
+    assert.equal(cart.activeRecipe, "co_coder_irr");
+    assert.deepEqual(cart.stagedAssetIds, ["a1", "a2"]);
+    assert.equal(cart.ingredients.includeQdc, true);
+    assert.equal(cart.ingredients.includeJson, true);
+    assert.equal(cart.ingredients.includeHtml, true);
+    assert.equal(cart.ingredients.includeOledBrief, false);
+
+    cart = cc.applyShareKitRecipe(cart, "peer_review_supplement");
+    assert.equal(cart.activeRecipe, "peer_review_supplement");
+    assert.deepEqual(cart.stagedAssetIds, ["a1", "a2"]);
+    assert.equal(cart.ingredients.includeQdc, true);
+    assert.equal(cart.ingredients.includeMethodsBoilerplate, true);
+    assert.equal(cart.ingredients.includePrismaFunnel, true);
+    assert.equal(cart.ingredients.includeExecutivePoster, true);
+    assert.equal(cart.ingredients.includeNlmPrompts, true);
+    assert.equal(cart.ingredients.includeAssets, false);
+
+    // Custom Bundle preserves whatever toggles the user had set
+    cart = cc.applyShareKitRecipe(cart, "custom_bundle");
+    assert.equal(cart.activeRecipe, "custom_bundle");
+    assert.equal(cart.ingredients.includeMethodsBoilerplate, true);
+    assert.deepEqual(cart.stagedAssetIds, ["a1", "a2"]);
+  });
+
+  it("v1.23.0 builds accurate structured 5-folder .zip tree preview, round-trips cleanly & counts study packs accurately", () => {
+    const basePack = cc.normalizeStudyPack({
+      name: "Vance Urban Synthesis",
+      version: "1.2",
+      palette: cc.DEFAULT_SLOTS,
+      objectives: [{ id: "obj1", name: "Institutional Trust", objective: "Compare trust mechanisms." }],
+    });
+    const extraPack = cc.normalizeStudyPack({
+      name: "Alvarez Field Pack",
+      version: "1.0",
+      palette: cc.DEFAULT_SLOTS,
+      objectives: [{ id: "obj2", name: "Field Ethics", objective: "Examine reciprocity." }],
+    });
+
+    const preview = cc.buildShareKitZipPreviewTree(basePack, {
+      dateISO: "2026-12-19",
+      includeObjectives: true,
+      includeQdc: true,
+      includeHtml: true,
+      includeJson: true,
+      includeMethodsBoilerplate: true,
+      extraPacks: [extraPack],
+      includeNlmPrompts: true,
+      selectedAssets: [{ id: "s1", fileName: "Vance (2024) Summary.md", sizeBytes: 4096 }],
+      includeExecutivePoster: true,
+      includeOledBrief: true,
+      includePrismaFunnel: true,
+    });
+    assert.equal(preview.rootFile, "00_START_HERE.md");
+    assert.deepEqual(preview.folders.map((f) => f.path), [
+      "/01_Codebook/",
+      "/02_Objectives/",
+      "/03_Prompts/",
+      "/04_Triaged_Studies/",
+      "/05_Analytics/",
+    ]);
+    assert.ok(preview.allPaths.includes("01_Codebook/Methods_Coding_Protocol.md"));
+    assert.ok(preview.allPaths.includes("02_Objectives/Institutional Trust.md"));
+    assert.ok(preview.allPaths.includes("02_Objectives/Study_Packs/Alvarez Field Pack.md"));
+    assert.equal(preview.folders.find((f) => f.id === "prompts").files.length, 8);
+    assert.ok(preview.allPaths.includes("04_Triaged_Studies/Vance (2024) Summary.md"));
+    assert.equal(preview.folders.find((f) => f.id === "analytics").files.length, 3);
+
+    // Structured ZIP bundle matches tree paths 1-for-1 and round-trips into Diff engine
+    const prompts = cc.NOTEBOOKLM_TEMPLATES.map((t) => ({ id: t.id, label: t.label, text: "Grounded prompt body." }));
+    const analyticsFiles = [
+      { fileName: "Executive_Poster_2026-12-19.pdf", bytes: new Uint8Array([37, 80, 68, 70]) },
+      { fileName: "OLED_Progress_Brief_2026-12-19.html", textContent: "<html><body>Brief</body></html>" },
+      { fileName: "PRISMA_Funnel_2026-12-19.svg", textContent: "<svg></svg>" },
+    ];
+    const structuredKit = cc.buildColleagueShareBundle(basePack, {
+      triageCore,
+      dateISO: "2026-12-19",
+      structuredLayout: true,
+      includeQdc: true,
+      includeHtml: true,
+      includeJson: true,
+      includeObjectives: true,
+      includeMethodsBoilerplate: true,
+      extraPacks: [extraPack],
+      notebookLMPrompts: prompts,
+      extraAssets: [{ fileName: "Vance (2024) Summary.md", textContent: "Test summary from MyTestVault" }],
+      analyticsFiles,
+      vaultName: "MyTestVault",
+    });
+    assert.equal(structuredKit.structuredLayout, true);
+    assert.deepEqual(structuredKit.files, preview.allPaths);
+    const parsedBack = cc.parseColleagueImportPayload(structuredKit.zipBytes, { triageCore });
+    assert.equal(parsedBack.format, "colleague-zip-kit");
+    assert.equal(parsedBack.palette.length, 9);
+    assert.equal(parsedBack.objectives[0].name, "Institutional Trust");
+
+    // Accurate study pack counts (0 saved + 5 built-in = 5 total; 2 saved + 5 built-in = 7 total)
+    const builtins = triageCore.BUILTIN_DISCIPLINE_PACKS || [];
+    const sumZero = cc.summarizeAvailableStudyPacks({ savedPacks: [], builtinPacks: builtins });
+    assert.equal(sumZero.userCount, 0);
+    assert.equal(sumZero.builtinCount, builtins.length);
+    assert.equal(sumZero.totalCount, builtins.length);
+
+    const sumTwo = cc.summarizeAvailableStudyPacks({
+      savedPacks: [basePack, extraPack],
+      builtinPacks: builtins,
+      activeStudyPackId: basePack.id,
+    });
+    assert.equal(sumTwo.userCount, 2);
+    assert.equal(sumTwo.totalCount, builtins.length + 2);
+    assert.equal(sumTwo.activePack.id, basePack.id);
+  });
+
+  it("v1.23.0 computes VB/REP/NLM/CON coverage chips, cart counts & Select Latest Only cleanly", () => {
+    const aVB = cc.classifyResearchAsset({
+      id: "v1",
+      fileName: "VS — Vance 2024 (vance2024).excalidraw.md",
+      ext: ".excalidraw.md",
+      frontmatter: { citekey: "vance2024", year: "2024" },
+      sizeBytes: 2048,
+      mtime: Date.parse("2026-12-10T10:00:00Z"),
+    });
+    const aRepOld = cc.classifyResearchAsset({
+      id: "r1",
+      fileName: "Vance 2024 AI Taxonomy Summary.md",
+      ext: ".md",
+      frontmatter: { citekey: "vance2024", year: "2024" },
+      sizeBytes: 1024,
+      mtime: Date.parse("2026-12-09T10:00:00Z"),
+      isSuperseded: true,
+    });
+    const aRepNew = cc.classifyResearchAsset({
+      id: "r2",
+      fileName: "Vance 2024 AI Taxonomy Summary.md",
+      ext: ".md",
+      frontmatter: { citekey: "vance2024", year: "2024" },
+      sizeBytes: 1536,
+      mtime: Date.parse("2026-12-11T10:00:00Z"),
+    });
+    const aNlm = cc.classifyResearchAsset({
+      id: "n1",
+      fileName: "NotebookLM Synthesis — Alvarez (2025).md",
+      ext: ".md",
+      frontmatter: { citekey: "alvarez2025", year: "2025" },
+      sizeBytes: 512,
+      mtime: Date.parse("2026-12-12T10:00:00Z"),
+    });
+    const aArch = cc.classifyResearchAsset({
+      id: "x1",
+      path: "_Triage_Reports/_Archive/Old.md",
+      fileName: "Old.md",
+      ext: ".md",
+      sizeBytes: 300,
+      isArchived: true,
+    });
+
+    const runs = cc.groupAssetsByStudyRun([aVB, aRepOld, aRepNew, aNlm], { sortBy: "name" });
+    const vanceRun = runs.find((r) => r.citekey === "vance2024");
+    const alvarezRun = runs.find((r) => r.citekey === "alvarez2025");
+    assert.equal(vanceRun.coverage.VB.present, true);
+    assert.equal(vanceRun.coverage.REP.present, true);
+    assert.equal(vanceRun.coverage.REP.count, 2);
+    assert.equal(vanceRun.coverage.REP.currentCount, 1);
+    assert.equal(vanceRun.coverage.NLM.present, false);
+    assert.equal(vanceRun.coverage.CON.present, false);
+    assert.equal(vanceRun.coverage.presentCount, 2);
+    assert.equal(vanceRun.coverage.coveragePct, 50);
+    assert.equal(alvarezRun.coverage.NLM.present, true);
+    assert.equal(alvarezRun.coverage.VB.present, false);
+
+    // Select Latest Only excludes superseded & archived
+    const latest = cc.selectLatestOnlyAssets([aVB, aRepOld, aRepNew, aNlm, aArch]);
+    assert.deepEqual(latest.ids, ["v1", "r2", "n1"]);
+    assert.equal(latest.count, 3);
+    assert.equal(latest.totalSizeBytes, 2048 + 1536 + 512);
+
+    // Cart staging / unstaging / counting
+    let cart = cc.createDefaultShareKitCart();
+    cart = cc.stageAssetsInCart(cart, ["v1", "r2", "v1"]);
+    assert.deepEqual(cart.stagedAssetIds, ["v1", "r2"]);
+    const counts1 = cc.countShareKitCartItems(cart, { assets: [aVB, aRepNew, aNlm] });
+    assert.equal(counts1.stagedAssetsCount, 2);
+    assert.equal(counts1.stagedIngredientsCount, 3); // qdc + html + json by default
+    assert.equal(counts1.totalStagedCount, 5);
+    assert.equal(counts1.stagedAssetsBytes, 2048 + 1536);
+
+    cart = cc.unstageAssetsFromCart(cart, ["v1"]);
+    assert.deepEqual(cart.stagedAssetIds, ["r2"]);
+  });
+
+  it("v1.23.0 renders valid distinct pure-vector Bento SVG banners & guides for all 8 tabs (dark & light, zero NaN, zero flowers)", () => {
+    const tabIds = ["objectives", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"];
+    for (const tabId of tabIds) {
+      assert.ok(cc.COMMAND_CENTER_TAB_GUIDES[tabId], `Missing guide metadata for ${tabId}`);
+      for (const theme of ["dark", "light"]) {
+        for (const variant of ["banner", "guide"]) {
+          const svg = cc.renderTabBentoBannerSVG(tabId, { theme, variant });
+          assert.ok(svg.startsWith("<svg ") && svg.endsWith("</svg>"), `Invalid SVG wrapper for ${tabId}/${theme}/${variant}`);
+          assert.ok(!svg.includes("NaN"), `Found NaN in ${tabId}/${theme}/${variant}`);
+          assert.ok(!svg.includes("\u{1F338}"), `Found flower emoji in ${tabId}/${theme}/${variant}`);
+        }
+      }
+    }
+    const assetsSvg = cc.renderTabBentoBannerSVG("assets", { theme: "dark", variant: "banner" });
+    const analyticsSvg = cc.renderTabBentoBannerSVG("analytics", { theme: "dark", variant: "banner" });
+    assert.notEqual(assetsSvg, analyticsSvg, "Research Assets and Analytics & Posters banners must be visually distinct");
+  });
 });

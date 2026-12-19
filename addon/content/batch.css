@@ -1162,11 +1162,14 @@ window, html, body {
   height: 9px;
   border-radius: 50%;
   flex-shrink: 0;
+  background-color: var(--tpt-dot-color, transparent);
+  border: 1.5px solid var(--tpt-dot-color, currentColor);
+  box-shadow: 0 0 6px var(--tpt-dot-color, transparent);
 }
 
 .tpt-cat-pill.is-muted .tpt-cat-dot {
-  background-color: transparent !important;
-  box-shadow: none !important;
+  background-color: transparent;
+  box-shadow: none;
 }
 
 /* ── v1.10.0 Prismatic Unlock Shimmer, Milestone Constellation Shimmer & Chime Badge ── */

@@ -2142,9 +2142,14 @@
       includeQdc = true,
       includeHtml = true,
       includeJson = true,
+      includeObjectives = true,
+      includeMethodsBoilerplate = false,
+      methodsMarkdown = "",
       extraPacks = [],
       notebookLMPrompts = [],
       selectedAssets = [],
+      analyticsFiles = [],
+      structuredLayout = false,
     } = {}
   ) {
     const dateISO = new Date().toISOString().slice(0, 10);
@@ -2180,9 +2185,14 @@
         includeQdc,
         includeHtml,
         includeJson,
+        includeObjectives,
+        includeMethodsBoilerplate,
+        methodsMarkdown,
         extraPacks,
         notebookLMPrompts,
         extraAssets: preparedAssets,
+        analyticsFiles,
+        structuredLayout,
       });
       return saveBinaryFileViaPicker(win, bundle.fileName, bundle.zipBytes, {
         title: "Export Colleague Share Kit (.zip)",

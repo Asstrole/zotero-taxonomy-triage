@@ -1742,9 +1742,7 @@ window.TaxonomyTriageBatch = (function () {
         btn.title = `${s.name || `Slot ${num}`}${s.label ? ` — ${s.label}` : ""} (click to include/exclude)`;
         const dot = document.createElementNS(NS, "span");
         dot.className = "tpt-cat-dot";
-        dot.style.backgroundColor = hex;
-        dot.style.border = `1.5px solid ${hex}`;
-        dot.style.boxShadow = `0 0 6px ${hex}`;
+        dot.style.setProperty("--tpt-dot-color", hex);
         btn.appendChild(dot);
         const txt = document.createElementNS(NS, "span");
         txt.textContent = s.name || `Slot ${num}`;

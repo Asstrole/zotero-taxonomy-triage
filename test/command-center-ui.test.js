@@ -1,0 +1,242 @@
+"use strict";
+
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+
+const cc = require("../addon/content/command-center-core.js");
+const triageCore = require("../addon/content/triage-core.js");
+
+function makeMockNode(tag = "div") {
+  const classes = new Set();
+  const attrs = {};
+  const listeners = {};
+  const node = {
+    nodeName: String(tag).toUpperCase(),
+    tagName: String(tag).toUpperCase(),
+    children: [],
+    childNodes: [],
+    textContent: "",
+    value: "",
+    checked: false,
+    disabled: false,
+    selected: false,
+    isConnected: true,
+    scrollTop: 0,
+    scrollLeft: 0,
+    style: {
+      _vars: {},
+      setProperty(k, v) { this._vars[k] = String(v); },
+      removeProperty(k) { delete this._vars[k]; },
+    },
+    get firstChild() { return node.childNodes[0] || null; },
+    get className() { return [...classes].join(" "); },
+    set className(val) {
+      classes.clear();
+      String(val || "").split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+    },
+    classList: {
+      add(...cs) { cs.forEach((c) => classes.add(String(c))); },
+      remove(...cs) { cs.forEach((c) => classes.delete(String(c))); },
+      contains(c) { return classes.has(String(c)); },
+    },
+    setAttribute(k, v) {
+      attrs[k] = String(v);
+      if (k === "value") node.value = String(v);
+    },
+    getAttribute(k) { return attrs[k]; },
+    appendChild(child) {
+      node.children.push(child);
+      node.childNodes.push(child);
+      return child;
+    },
+    append(...xs) { xs.forEach((x) => node.appendChild(x)); },
+    removeChild(child) {
+      node.children = node.children.filter((c) => c !== child);
+      node.childNodes = node.childNodes.filter((c) => c !== child);
+    },
+    addEventListener(ev, fn) { (listeners[ev] ||= []).push(fn); },
+    removeEventListener() {},
+    click() { (listeners.click || []).forEach((fn) => fn({ preventDefault() {}, stopPropagation() {}, target: node })); },
+    closest() { return null; },
+    getBoundingClientRect() { return { left: 0, top: 0, width: 1200, height: 800 }; },
+    querySelector(sel) { return node.querySelectorAll(sel)[0] || null; },
+    querySelectorAll(sel) {
+      const out = [];
+      const matchOne = (el, s) => {
+        if (s.startsWith("#")) return el.getAttribute("id") === s.slice(1);
+        if (s.startsWith(".")) return el.classList.contains(s.slice(1));
+        return el.tagName === s.toUpperCase();
+      };
+      const parts = sel.split(/\s+/).filter(Boolean);
+      const walk = (cur) => {
+        for (const ch of cur.children || []) {
+          if (parts.length === 1 && matchOne(ch, parts[0])) out.push(ch);
+          else if (parts.length > 1 && matchOne(ch, parts[parts.length - 1])) out.push(ch);
+          walk(ch);
+        }
+      };
+      walk(node);
+      return out;
+    },
+  };
+  return node;
+}
+
+describe("Zotero Command Center V2.5 UI load & state parity", () => {
+  it("renders all 8 tabs, 3 Share sub-tabs, Dual-Pane Transfer Studio, Cart Drawer, Quick Peek & Analytics staging", async () => {
+    const root = makeMockNode("div");
+    root.setAttribute("id", "tpt-cc-root");
+    const mockDoc = {
+      body: makeMockNode("body"),
+      createElementNS: (_ns, tag) => makeMockNode(tag),
+      getElementById: (id) => (id === "tpt-cc-root" ? root : null),
+      importNode: (n) => n,
+      addEventListener() {},
+      removeEventListener() {},
+    };
+
+    const sampleAssets = [
+      cc.classifyResearchAsset({
+        id: "z1",
+        itemID: 101,
+        parentItemID: 1,
+        fileName: "Vance 2024 AI Taxonomy Summary.md",
+        title: "Vance 2024 AI Taxonomy Summary",
+        ext: ".md",
+        frontmatter: { citekey: "vance2024", year: "2024" },
+        sizeBytes: 4096,
+        mtime: Date.parse("2026-12-18T10:00:00Z"),
+      }),
+      cc.classifyResearchAsset({
+        id: "z2",
+        itemID: 102,
+        parentItemID: 1,
+        fileName: "VS — Vance 2024 (vance2024).svg",
+        title: "VS — Vance 2024",
+        ext: ".svg",
+        frontmatter: { citekey: "vance2024", year: "2024" },
+        sizeBytes: 8192,
+        mtime: Date.parse("2026-12-18T11:00:00Z"),
+      }),
+      cc.classifyResearchAsset({
+        id: "z3",
+        itemID: 103,
+        parentItemID: 2,
+        fileName: "Alvarez 2025 AI Taxonomy Summary.md",
+        title: "Alvarez 2025 AI Taxonomy Summary",
+        ext: ".md",
+        frontmatter: { citekey: "alvarez2025", year: "2025" },
+        sizeBytes: 2048,
+        mtime: Date.parse("2026-12-17T10:00:00Z"),
+        isSuperseded: true,
+      }),
+    ];
+
+    const mockApi = {
+      _lastCorpusItems: [],
+      getResearchProfiles: () => [{ id: "o1", name: "Trust Lens", color: "#38BDF8", enabled: true, objective: "Explore trust.", lensEntries: [] }],
+      getSavedPacks: () => [],
+      getWorkspaceSnapshots: () => [],
+      getSavedPalettes: () => [],
+      getActiveStudyPackId: () => "",
+      getCurrentBatchDefaults: () => ({}),
+      resolveTaxonomy: () => ({ slots: cc.DEFAULT_SLOTS }),
+      getSuitePalettePeers: () => [],
+      getSelectedLibraryID: () => 1,
+      getCoderId: () => "aa",
+      inspectZoteroLibraryCapabilities: () => ({ mode: "personal_rw", isGroup: false, canAttachFiles: true, canWriteNotes: true, libraryName: "My Library" }),
+      getDetectedSuitePlugins: () => [],
+      getActiveAnalyticsChartId: () => "coding_balance",
+      getAnalyticsVelocityBucket: () => "auto",
+      scanLibraryCorpusForSaturation: async () => ({ saturation: [], corpusStats: { paperCount: 0, passageCount: 0, tier1Count: 0 } }),
+      listSavedMethodologyNotes: async () => [],
+      scanZoteroResearchAssets: async () => sampleAssets,
+      onCommandCenterChange: () => () => {},
+      getActiveNotebookLMLedger: () => ({ id: "default", label: "Default", syncedHashes: {} }),
+      getNotebookLMLedgers: () => ({ activeNotebookId: "default", notebooks: { default: { id: "default", label: "Default", syncedHashes: {} } } }),
+      resolveZoteroNotebookLMScopeSync: () => ({ scopeName: "My Library", items: [], slot2Limitations: [], slot7Gaps: [], citekeyMap: {} }),
+      getLiveConstellationContext: () => ({ installed: false, available: false, clashes: [], bridges: [], clusters: [] }),
+      openZoteroAsset() {},
+      selectZoteroAsset() {},
+      revealZoteroAssetFile() {},
+    };
+
+    const mockWin = {
+      arguments: [{ api: mockApi, TriageCore: triageCore, CommandCenterCore: cc, initialTab: "objectives", Zotero: {} }],
+      document: mockDoc,
+      matchMedia: () => ({ matches: false }),
+      requestAnimationFrame: null,
+    };
+
+    const src = fs.readFileSync(path.join(__dirname, "../addon/content/command-center.js"), "utf8");
+    vm.runInNewContext(src, {
+      window: mockWin,
+      document: mockDoc,
+      DOMParser: function () {
+        this.parseFromString = () => ({ documentElement: Object.assign(makeMockNode("svg"), { nodeName: "svg" }) });
+      },
+      Set, Map, Array, Object, Number, String, Boolean, JSON, Date, Math, RegExp, Error, Promise,
+      encodeURIComponent, decodeURIComponent, parseInt, parseFloat, isFinite,
+    });
+
+    const ctrl = mockWin.TaxonomyTriageCommandCenter;
+    assert.ok(ctrl && typeof ctrl.init === "function");
+    ctrl.init();
+    await new Promise((r) => setTimeout(r, 30));
+
+    // All 8 tabs render without throwing
+    for (const tabId of ["objectives", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"]) {
+      ctrl.selectTab(tabId);
+      assert.equal(root.querySelectorAll(".tpt-cc-tab-btn").length, 8, `Expected 8 tabs on ${tabId}`);
+    }
+
+    // Dedicated Research Assets Workbench
+    ctrl.selectTab("assets");
+    assert.equal(root.querySelectorAll(".tpt-cc-cart-drawer").length, 1);
+    assert.equal(root.querySelectorAll(".tpt-cc-svg-stage").length, 0);
+    assert.ok(root.querySelectorAll(".tpt-cc-cov-chip").length >= 4);
+    const latestBtn = root.querySelectorAll("button").find((b) => b.textContent.includes("Select Latest Only"));
+    assert.ok(latestBtn);
+    latestBtn.click();
+    assert.ok(root.querySelector(".tpt-cc-bulk-bar-locked"), "Locked bulk bar must appear after selecting latest assets");
+
+    // Quick Peek overlay
+    const peekBtn = root.querySelectorAll("button").find((b) => b.textContent === "👁");
+    assert.ok(peekBtn);
+    peekBtn.click();
+    assert.ok(root.querySelector(".is-quick-peek"), "Quick Peek overlay must open");
+    const closeQp = root.querySelectorAll("button").find((b) => b.textContent === "Close");
+    closeQp.click();
+    assert.equal(root.querySelectorAll(".is-quick-peek").length, 0);
+
+    // Dedicated Analytics & Posters tab staging
+    ctrl.selectTab("analytics");
+    assert.equal(root.querySelectorAll(".tpt-cc-kpi-card").length, 5);
+    const stageBtn = root.querySelectorAll("button").find((b) => b.textContent.includes("Stage Poster / Brief"));
+    assert.ok(stageBtn);
+    stageBtn.click();
+    assert.ok(stageBtn.textContent.includes("Stage Poster") || root.querySelectorAll(".tpt-cc-share-cta").some((b) => b.textContent.includes("Share Kit (")));
+
+    // Share & Diff 3 sub-tabs + Dual-Pane Transfer Studio + Recipe switch
+    ctrl.selectTab("share");
+    assert.equal(root.querySelectorAll(".tpt-cc-transfer-pane").length, 2);
+    assert.equal(root.querySelectorAll(".tpt-cc-zip-tree").length, 1);
+    assert.equal(root.querySelectorAll(".tpt-cc-recipe-pill").length, 4);
+    const irrRec = root.querySelectorAll(".tpt-cc-recipe-pill").find((b) => b.textContent.includes("Co-Coder IRR"));
+    irrRec.click();
+    assert.ok(root.querySelectorAll(".tpt-cc-recipe-pill").some((b) => b.textContent.includes("Co-Coder IRR") && b.classList.contains("is-active")));
+
+    const diffTab = root.querySelectorAll(".tpt-cc-chart-tab").find((b) => b.textContent.includes("Co-Author Diff"));
+    diffTab.click();
+    assert.equal(root.querySelectorAll(".tpt-cc-transfer-pane").length, 0);
+
+    const methTab = root.querySelectorAll(".tpt-cc-chart-tab").find((b) => b.textContent.includes("Methods Boilerplate"));
+    methTab.click();
+    assert.equal(root.querySelectorAll(".tpt-cc-rubric-pre").length, 1);
+
+    ctrl.cleanup();
+  });
+});

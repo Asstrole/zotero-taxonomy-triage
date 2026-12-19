@@ -1142,14 +1142,14 @@
       title: "Colleague Share Kit, Diff & Methods",
       kicker: "PRIVACY-SCRUBBED COLLABORATION",
       accent: "#f59e0b",
-      summary: "Bundle privacy-scrubbed .zip / .md / REFI-QDA (.qdc) colleague kits, cherry-pick co-author changes side-by-side, and copy publication-ready Methods prose.",
+      summary: "Compose Share Kits via 1-click Recipes and a Dual-Pane Transfer Studio, cherry-pick co-author diffs side-by-side, and copy publication-ready Methods prose.",
       guideHeadline: "Transparent Reproducibility & Team Handoff",
       guideCards: [
-        { title: "Zero-PII Colleague Bundles", desc: "Automatically strips local vault paths, user directories, and API keys before generating shareable .zip or OLED HTML handouts." },
-        { title: "Interactive Co-Author Diff", desc: "Drop or paste any colleague .md, .qdc, or JSON pack to compare slot-by-slot and merge only what you want." },
-        { title: "APA / PRISMA Methods Generator", desc: "Copy reproducible coding methodology & codebook transparency boilerplate straight into manuscripts." },
+        { title: "Recipes & Dual-Pane Studio", desc: "Pick Advisor Update, Co-Coder IRR, or Peer-Review Supplement presets, transfer studies between panes, and inspect the live .zip tree." },
+        { title: "Interactive Co-Author Diff", desc: "Drop or paste any colleague .zip, .md, .qdc, or JSON pack to compare slot-by-slot and merge only what you select." },
+        { title: "APA / PRISMA Methods Generator", desc: "Copy reproducible coding methodology & codebook transparency boilerplate straight into manuscripts or stage it in your Share Kit." },
       ],
-      quickTip: "All Share Kits include a self-contained START_HERE guide and dark-first OLED HTML codebook handout.",
+      quickTip: "All Share Kits include a privacy-scrubbed 00_START_HERE guide and verify zero local paths, vault names, or API secrets before export.",
     },
     cockpit: {
       id: "cockpit",
@@ -1167,17 +1167,31 @@
     },
     assets: {
       id: "assets",
-      title: "Research Assets & 8-Chart Analytics",
-      kicker: "PURE-VECTOR TELEMETRY & OUTPUT HUB",
-      accent: "#f472b6",
-      summary: "Explore 8 publication-grade pure-vector SVG/PDF analytics charts, compare versioned Triage runs, and bundle, archive, or clean superseded outputs.",
-      guideHeadline: "Analytics Gallery & Asset Lifecycle",
+      title: "Research Assets Workbench",
+      kicker: "STUDY-GROUPED OUTPUT HUB & SHARE CART",
+      accent: "#14b8a6",
+      summary: "Inspect study-grouped outputs with VB/REP/NLM/CON coverage indicators, Quick Peek previews, locked sticky headers, and a live resizable Share Kit Cart drawer.",
+      guideHeadline: "Full-Viewport Output Workbench & Live Cart",
       guideCards: [
-        { title: "8 Pure-Vector Charts & Posters", desc: "Switch seamlessly between Taxonomy Balance, PRISMA Funnel, Objective Saturation, Temporal Heatmap, Velocity, Author N_eff, IRR, and Executive One-Pager." },
-        { title: "SVG, PDF 1.4 & OLED Brief Export", desc: "Export crisp vector charts for slides or papers with dark OLED (#05070a) and print-ready Light themes." },
-        { title: "Run History & Superseded Cleanup", desc: "Group outputs by Study Run, re-synthesize with upgraded models, diff runs, and archive or bundle deliverables." },
+        { title: "Study-Grouped Workbench", desc: "Browse parent studies with compact VB · REP · NLM · CON coverage badges, toggleable Published year, and locked sticky headers while scrolling." },
+        { title: "Live Share Kit Cart", desc: "Check rows or click + Kit to stage studies directly into the collapsible right Cart Drawer, then export .zip or draft email without losing scroll position." },
+        { title: "1-Click Cleanup & Selection", desc: "Use Select Latest Only for non-superseded deliverables, or Select Older Duplicates to archive or trash superseded files safely." },
       ],
-      quickTip: "Use the Chart View Bar directly below the 5 KPI cards to switch chart modes without losing your filter state.",
+      quickTip: "Click the Quick Peek eye button on any study row to inspect linked outputs, sizes, dates, and coverage without leaving your place.",
+    },
+    analytics: {
+      id: "analytics",
+      title: "Analytics & Publication Posters",
+      kicker: "PURE-VECTOR TELEMETRY STUDIO",
+      accent: "#f472b6",
+      summary: "Explore 8 publication-grade pure-vector SVG/PDF analytics charts, monitor corpus diversity & saturation, export OLED briefs, or stage posters directly into your Share Kit Cart.",
+      guideHeadline: "Telemetry Studio & Deliverable Staging",
+      guideCards: [
+        { title: "8 Pure-Vector Charts", desc: "Switch seamlessly between Taxonomy Balance, PRISMA Funnel, Objective Saturation, Temporal Heatmap, Velocity, Author N_eff, IRR, and Executive One-Pager." },
+        { title: "SVG, PDF 1.4 & OLED Brief Export", desc: "Export crisp vector charts for slides or papers with dark OLED (#05070a) and print-ready Light themes." },
+        { title: "1-Click Share Kit Staging", desc: "Stage the Executive Poster (.pdf), OLED Progress Brief (.html), or PRISMA Funnel (.svg) straight into your global Share Kit Cart." },
+      ],
+      quickTip: "Click + Stage Poster / Brief in Share Kit to bundle live analytics alongside your triaged studies in /05_Analytics/.",
     },
     notebooklm: {
       id: "notebooklm",
@@ -1285,6 +1299,29 @@
         parts.push(`<rect x="82" y="33" width="56" height="23" rx="6" fill="${cell}" stroke="${stroke}"/>`);
         parts.push(`<rect x="88" y="40" width="44" height="5" rx="2.5" fill="${cell2}"/><rect x="88" y="40" width="34" height="5" rx="2.5" fill="${acc}"/><rect x="88" y="48" width="26" height="3" rx="1.5" fill="${muted}" opacity="0.6"/>`);
       } else if (id === "assets") {
+        // Workbench Bento SVG: left study rows + VB/REP/NLM/CON dots, vertical teal splitter, right Share Kit Cart drawer
+        parts.push(`<rect x="6" y="6" width="84" height="50" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<rect x="11" y="10" width="74" height="6" rx="2" fill="${cell2}"/>`);
+        const rows = [
+          { y: 21, dots: ["#a855f7", "#38bdf8", "#6366f1", "#8b5cf6"] },
+          { y: 33, dots: ["#a855f7", "#38bdf8", muted, "#8b5cf6"] },
+          { y: 45, dots: [muted, "#38bdf8", "#6366f1", muted] },
+        ];
+        rows.forEach((rw, ri) => {
+          parts.push(`<rect x="12" y="${rw.y}" width="32" height="3.5" rx="1.75" fill="${ri === 0 ? fg : muted}" opacity="${ri === 0 ? "0.85" : "0.65"}"/>`);
+          rw.dots.forEach((dc, di) => {
+            parts.push(`<circle cx="${52 + di * 7}" cy="${rw.y + 1.8}" r="2.2" fill="${dc}" opacity="${dc === muted ? "0.3" : "0.95"}"/>`);
+          });
+          parts.push(`<rect x="78" y="${rw.y - 0.5}" width="7" height="4.5" rx="2" fill="${acc}" opacity="${ri === 0 ? "0.65" : "0.25"}"/>`);
+        });
+        parts.push(`<line x1="94" y1="10" x2="94" y2="52" stroke="${acc}" stroke-width="1.5" stroke-linecap="round" opacity="0.75"/>`);
+        parts.push(`<rect x="98" y="6" width="40" height="50" rx="6" fill="${cell2}" stroke="${acc}" stroke-opacity="0.65"/>`);
+        parts.push(`<rect x="104" y="12" width="22" height="4" rx="2" fill="${acc}"/>`);
+        parts.push(`<circle cx="131" cy="14" r="3" fill="#a78bfa"/>`);
+        parts.push(`<rect x="104" y="21" width="28" height="6" rx="3" fill="${cell}" stroke="#a78bfa" stroke-opacity="0.6"/>`);
+        parts.push(`<rect x="104" y="30" width="28" height="6" rx="3" fill="${cell}" stroke="${acc}" stroke-opacity="0.5"/>`);
+        parts.push(`<rect x="104" y="42" width="28" height="8" rx="4" fill="#8b5cf6" opacity="0.35" stroke="#a78bfa" stroke-width="0.8"/>`);
+      } else if (id === "analytics") {
         parts.push(`<rect x="6" y="6" width="54" height="50" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.55"/>`);
         const bars = [
           { x: 13, h: 20, c: "#FFD400" },
@@ -2277,6 +2314,378 @@
       .join("\n");
   }
 
+  // ── Share Kit Recipes, Global Cart State & .zip Contents Tree Preview ──────
+
+  const SHARE_KIT_RECIPES = [
+    {
+      id: "advisor_update",
+      icon: "🎓",
+      label: "Advisor Update",
+      description: "Active Objectives + OLED Progress Brief + Executive Poster + staged studies.",
+      ingredients: {
+        includeObjectives: true,
+        includeQdc: false,
+        includeHtml: false,
+        includeJson: false,
+        includeSavedPacks: false,
+        includeNlmPrompts: false,
+        includeMethodsBoilerplate: false,
+        includeExecutivePoster: true,
+        includeOledBrief: true,
+        includePrismaFunnel: false,
+        includeAssets: true,
+      },
+    },
+    {
+      id: "co_coder_irr",
+      icon: "🤝",
+      label: "Co-Coder IRR Onboarding",
+      description: "Codebook .qdc + Palette .json + Active Objectives + OLED Handout + staged studies for blind #coder-* coding.",
+      ingredients: {
+        includeObjectives: true,
+        includeQdc: true,
+        includeHtml: true,
+        includeJson: true,
+        includeSavedPacks: false,
+        includeNlmPrompts: false,
+        includeMethodsBoilerplate: false,
+        includeExecutivePoster: false,
+        includeOledBrief: false,
+        includePrismaFunnel: false,
+        includeAssets: true,
+      },
+    },
+    {
+      id: "peer_review_supplement",
+      icon: "📚",
+      label: "Peer-Review Methods Supplement",
+      description: "Codebook .qdc + Methods Transparency Boilerplate + PRISMA Funnel + Executive Poster + All 8 NotebookLM Prompts.",
+      ingredients: {
+        includeObjectives: true,
+        includeQdc: true,
+        includeHtml: false,
+        includeJson: false,
+        includeSavedPacks: false,
+        includeNlmPrompts: true,
+        includeMethodsBoilerplate: true,
+        includeExecutivePoster: true,
+        includeOledBrief: false,
+        includePrismaFunnel: true,
+        includeAssets: false,
+      },
+    },
+    {
+      id: "custom_bundle",
+      icon: "🗂️",
+      label: "Custom Bundle",
+      description: "Manual selection of workspace ingredients, study packs, prompts, analytics, and staged studies.",
+      ingredients: null,
+    },
+  ];
+
+  function createDefaultShareKitCart(overrides = {}) {
+    const ov = overrides && typeof overrides === "object" ? overrides : {};
+    const ovIng = ov.ingredients && typeof ov.ingredients === "object" ? ov.ingredients : {};
+    const validRecipe = SHARE_KIT_RECIPES.some((r) => r.id === ov.activeRecipe) ? ov.activeRecipe : "custom_bundle";
+    const packScope = ["all", "user", "active"].includes(ov.packScope) ? ov.packScope : "all";
+    return {
+      activeRecipe: validRecipe,
+      stagedAssetIds: [...new Set((Array.isArray(ov.stagedAssetIds) ? ov.stagedAssetIds : []).map((x) => String(x || "").trim()).filter(Boolean))],
+      selectedPackIds: [...new Set((Array.isArray(ov.selectedPackIds) ? ov.selectedPackIds : []).map((x) => String(x || "").trim()).filter(Boolean))],
+      packScope,
+      ingredients: {
+        includeObjectives: ovIng.includeObjectives !== undefined ? Boolean(ovIng.includeObjectives) : true,
+        includeQdc: ovIng.includeQdc !== undefined ? Boolean(ovIng.includeQdc) : true,
+        includeHtml: ovIng.includeHtml !== undefined ? Boolean(ovIng.includeHtml) : true,
+        includeJson: ovIng.includeJson !== undefined ? Boolean(ovIng.includeJson) : true,
+        includeSavedPacks: Boolean(ovIng.includeSavedPacks),
+        includeNlmPrompts: Boolean(ovIng.includeNlmPrompts),
+        includeMethodsBoilerplate: Boolean(ovIng.includeMethodsBoilerplate),
+        includeExecutivePoster: Boolean(ovIng.includeExecutivePoster),
+        includeOledBrief: Boolean(ovIng.includeOledBrief),
+        includePrismaFunnel: Boolean(ovIng.includePrismaFunnel),
+        includeAssets: ovIng.includeAssets !== undefined ? Boolean(ovIng.includeAssets) : true,
+      },
+    };
+  }
+
+  function applyShareKitRecipe(cartState, recipeId) {
+    const base = createDefaultShareKitCart(cartState);
+    const recipe = SHARE_KIT_RECIPES.find((r) => r.id === recipeId) || SHARE_KIT_RECIPES[SHARE_KIT_RECIPES.length - 1];
+    const nextIngredients = recipe.ingredients
+      ? Object.assign({}, base.ingredients, recipe.ingredients)
+      : Object.assign({}, base.ingredients);
+    return {
+      activeRecipe: recipe.id,
+      stagedAssetIds: base.stagedAssetIds.slice(),
+      selectedPackIds: base.selectedPackIds.slice(),
+      packScope: base.packScope,
+      ingredients: nextIngredients,
+    };
+  }
+
+  function stageAssetsInCart(cartState, assetIds) {
+    const base = createDefaultShareKitCart(cartState);
+    const toAdd = (Array.isArray(assetIds) ? assetIds : [assetIds])
+      .map((x) => String(x || "").trim())
+      .filter(Boolean);
+    const nextIds = [...new Set([...base.stagedAssetIds, ...toAdd])];
+    return {
+      activeRecipe: base.activeRecipe,
+      stagedAssetIds: nextIds,
+      selectedPackIds: base.selectedPackIds.slice(),
+      packScope: base.packScope,
+      ingredients: Object.assign({}, base.ingredients, toAdd.length > 0 ? { includeAssets: true } : {}),
+    };
+  }
+
+  function unstageAssetsFromCart(cartState, assetIds) {
+    const base = createDefaultShareKitCart(cartState);
+    const removeSet = new Set(
+      (Array.isArray(assetIds) ? assetIds : [assetIds]).map((x) => String(x || "").trim()).filter(Boolean)
+    );
+    return {
+      activeRecipe: base.activeRecipe,
+      stagedAssetIds: base.stagedAssetIds.filter((id) => !removeSet.has(id)),
+      selectedPackIds: base.selectedPackIds.slice(),
+      packScope: base.packScope,
+      ingredients: Object.assign({}, base.ingredients),
+    };
+  }
+
+  function selectLatestOnlyAssets(assets) {
+    const latest = (Array.isArray(assets) ? assets : []).filter(
+      (a) => a && typeof a === "object" && !a.isSuperseded && !a.isArchived
+    );
+    const totalSizeBytes = latest.reduce((acc, a) => acc + Math.max(0, Number(a.sizeBytes || 0)), 0);
+    return {
+      assets: latest,
+      ids: latest.map((a) => String(a.id || "")).filter(Boolean),
+      count: latest.length,
+      totalSizeBytes,
+      totalSizeLabel: formatBytesHuman(totalSizeBytes),
+    };
+  }
+
+  function summarizeAvailableStudyPacks({ savedPacks = [], vaultPacks = [], builtinPacks = [], activeStudyPackId = "" } = {}) {
+    const allPacks = listUnifiedPacks({ savedPacks, vaultPacks, builtinPacks });
+    const userPacks = allPacks.filter((p) => !p.builtIn);
+    const builtInList = allPacks.filter((p) => p.builtIn);
+    const actId = String(activeStudyPackId || "").trim();
+    const activePack = actId ? allPacks.find((p) => p.id === actId) || null : null;
+    return {
+      allPacks,
+      userPacks,
+      builtinPacks: builtInList,
+      activePack,
+      totalCount: allPacks.length,
+      userCount: userPacks.length,
+      builtinCount: builtInList.length,
+    };
+  }
+
+  function countShareKitCartItems(cartState, { assets = [] } = {}) {
+    const base = createDefaultShareKitCart(cartState);
+    const ing = base.ingredients;
+    const stagedSet = new Set(base.stagedAssetIds);
+    const matchedAssets = (Array.isArray(assets) ? assets : []).filter((a) => a && stagedSet.has(String(a.id || "")));
+    const stagedAssetsBytes = matchedAssets.reduce((acc, a) => acc + Math.max(0, Number(a.sizeBytes || 0)), 0);
+    const stagedAssetsCount = matchedAssets.length || base.stagedAssetIds.length;
+    const ingFlags = [
+      ing.includeQdc,
+      ing.includeHtml,
+      ing.includeJson,
+      ing.includeSavedPacks,
+      ing.includeNlmPrompts,
+      ing.includeMethodsBoilerplate,
+      ing.includeExecutivePoster,
+      ing.includeOledBrief,
+      ing.includePrismaFunnel,
+    ];
+    const stagedIngredientsCount = ingFlags.filter(Boolean).length;
+    return {
+      stagedAssetsCount,
+      matchedAssetsCount: matchedAssets.length,
+      stagedAssetsBytes,
+      stagedAssetsSizeLabel: formatBytesHuman(stagedAssetsBytes),
+      stagedIngredientsCount,
+      totalStagedCount: stagedAssetsCount + stagedIngredientsCount,
+    };
+  }
+
+  function allocateUniqueZipPath(seenLower, folderPrefix, rawFileName, fallback = "item.txt") {
+    const safeLeaf = sanitizeArchiveEntryName(rawFileName, fallback);
+    const base = folderPrefix ? `${folderPrefix}/${safeLeaf}` : safeLeaf;
+    let candidate = base;
+    let seq = 2;
+    while (seenLower.has(candidate.toLowerCase())) {
+      const dot = base.lastIndexOf(".");
+      candidate = dot > (folderPrefix ? folderPrefix.length + 1 : 0)
+        ? `${base.slice(0, dot)}_${seq}${base.slice(dot)}`
+        : `${base}_${seq}`;
+      seq++;
+    }
+    seenLower.add(candidate.toLowerCase());
+    return candidate;
+  }
+
+  function formatObjectiveStandaloneMD(obj, dateStr) {
+    const norm = normalizeCommandCenterObjective(obj, 0);
+    if (!norm) return "";
+    const lines = [
+      "---",
+      `objective_id: "${norm.id.replace(/"/g, '\\"')}"`,
+      `name: "${norm.name.replace(/"/g, '\\"')}"`,
+      `version: "${norm.version.replace(/"/g, '\\"')}"`,
+      `color: "${norm.color}"`,
+      `updated: "${dateStr}"`,
+      "---",
+      "",
+      `# ${norm.name} (v${norm.version})`,
+      "",
+    ];
+    if (norm.studyTag) lines.push(`**Study Tag:** ${norm.studyTag}`, "");
+    if (norm.objective) lines.push(`## Overarching Goal`, "", norm.objective, "");
+    if (norm.lensEntries.length) {
+      lines.push("## Analytical Lenses", "");
+      for (const l of norm.lensEntries) {
+        lines.push(l.description ? `- **${l.name}:** ${l.description}` : `- **${l.name}**`);
+      }
+      lines.push("");
+    }
+    if (norm.contextBrief) lines.push("## Primed Framework Brief", "", norm.contextBrief, "");
+    if (norm.boundaryCriteria) lines.push("## Boundary & Scope Criteria", "", norm.boundaryCriteria, "");
+    return lines.join("\n");
+  }
+
+  function buildShareKitZipPreviewTree(
+    pack,
+    {
+      dateISO = "",
+      includeObjectives = true,
+      includeQdc = true,
+      includeHtml = true,
+      includeJson = true,
+      includeMethodsBoilerplate = false,
+      extraPacks = [],
+      includeNlmPrompts = false,
+      notebookLMPrompts = [],
+      selectedAssets = [],
+      extraAssets = [],
+      includeExecutivePoster = false,
+      includeOledBrief = false,
+      includePrismaFunnel = false,
+      analyticsFiles = [],
+    } = {}
+  ) {
+    const norm = normalizeStudyPack(pack) || createStudyPackFromWorkspace({});
+    const dateStr = dateISO || nowIsoString().slice(0, 10);
+    const seen = new Set(["00_start_here.md"]);
+
+    const folders = [
+      { id: "codebook", path: "/01_Codebook/", label: "01_Codebook", files: [] },
+      { id: "objectives", path: "/02_Objectives/", label: "02_Objectives", files: [] },
+      { id: "prompts", path: "/03_Prompts/", label: "03_Prompts", files: [] },
+      { id: "studies", path: "/04_Triaged_Studies/", label: "04_Triaged_Studies", files: [] },
+      { id: "analytics", path: "/05_Analytics/", label: "05_Analytics", files: [] },
+    ];
+    const byId = Object.fromEntries(folders.map((f) => [f.id, f]));
+    let estimatedBytes = 1200; // 00_START_HERE.md
+
+    const pushFile = (folderKey, subFolder, rawName, sizeBytes = 0, fallback = "item.txt") => {
+      const fObj = byId[folderKey];
+      const prefix = subFolder ? `${fObj.label}/${subFolder}` : fObj.label;
+      const fullPath = allocateUniqueZipPath(seen, prefix, rawName, fallback);
+      const sz = Math.max(0, Number(sizeBytes || 0));
+      estimatedBytes += sz;
+      fObj.files.push({
+        name: fullPath.slice(fObj.label.length + 1),
+        fullPath,
+        sizeBytes: sz,
+        sizeLabel: sz > 0 ? formatBytesHuman(sz) : "",
+      });
+    };
+
+    // 01_Codebook
+    pushFile("codebook", "", "Methodology_Pack.md", 4200);
+    if (includeQdc) pushFile("codebook", "", "Codebook_CAQDAS.qdc", 3600);
+    if (includeHtml) pushFile("codebook", "", "Methodology_Handout.html", 18500);
+    if (includeJson) pushFile("codebook", "", "Palette_Only.json", 1400);
+    if (includeMethodsBoilerplate) pushFile("codebook", "", "Methods_Coding_Protocol.md", 5100);
+
+    // 02_Objectives
+    if (includeObjectives) {
+      for (const obj of (norm.objectives || []).filter((o) => o && !o.archived)) {
+        const stem = sanitizeArchiveEntryName(obj.name || obj.id || "Objective", "Objective").replace(/\.md$/i, "");
+        pushFile("objectives", "", `${stem}.md`, 2400);
+      }
+    }
+    for (const spRaw of Array.isArray(extraPacks) ? extraPacks : []) {
+      const spNorm = normalizeStudyPack(spRaw);
+      if (!spNorm) continue;
+      const spStem = sanitizeArchiveEntryName(spNorm.name || spNorm.id || "Study_Pack", "Study_Pack").replace(/\.md$/i, "");
+      pushFile("objectives", "Study_Packs", `${spStem}.md`, 4800);
+    }
+
+    // 03_Prompts
+    const promptList = Array.isArray(notebookLMPrompts) && notebookLMPrompts.length
+      ? notebookLMPrompts
+      : includeNlmPrompts
+      ? NOTEBOOKLM_TEMPLATES.map((t) => ({ id: t.id, label: t.label, sizeBytes: 2200 }))
+      : [];
+    for (const prm of promptList) {
+      if (!prm) continue;
+      const pid = sanitizeArchiveEntryName(prm.id || prm.label || "prompt", "prompt").replace(/\.md$/i, "");
+      const sz = prm.text ? encodeUtf8Bytes(String(prm.text)).length + 120 : Number(prm.sizeBytes || 2200);
+      pushFile("prompts", "", `${pid}.md`, sz);
+    }
+
+    // 04_Triaged_Studies
+    const assetList = Array.isArray(selectedAssets) && selectedAssets.length ? selectedAssets : Array.isArray(extraAssets) ? extraAssets : [];
+    for (const asset of assetList) {
+      if (!asset) continue;
+      const fname = String(asset.fileName || asset.title || "asset.txt");
+      const sz = asset.bytes instanceof Uint8Array
+        ? asset.bytes.length
+        : typeof asset.textContent === "string"
+        ? encodeUtf8Bytes(asset.textContent).length
+        : Number(asset.sizeBytes || 0);
+      pushFile("studies", "", fname, sz);
+    }
+
+    // 05_Analytics
+    if (Array.isArray(analyticsFiles) && analyticsFiles.length > 0) {
+      for (const af of analyticsFiles) {
+        if (!af) continue;
+        const sz = af.bytes instanceof Uint8Array
+          ? af.bytes.length
+          : typeof af.textContent === "string"
+          ? encodeUtf8Bytes(af.textContent).length
+          : Number(af.sizeBytes || 0);
+        pushFile("analytics", "", af.fileName || "chart.svg", sz);
+      }
+    } else {
+      if (includeExecutivePoster) pushFile("analytics", "", `Executive_Poster_${dateStr}.pdf`, 28000);
+      if (includeOledBrief) pushFile("analytics", "", `OLED_Progress_Brief_${dateStr}.html`, 42000);
+      if (includePrismaFunnel) pushFile("analytics", "", `PRISMA_Funnel_${dateStr}.svg`, 9500);
+    }
+
+    const allPaths = ["00_START_HERE.md"];
+    for (const f of folders) {
+      for (const fi of f.files) allPaths.push(fi.fullPath);
+    }
+    const nonEmptyFolders = folders.filter((f) => f.files.length > 0);
+    return {
+      rootFile: "00_START_HERE.md",
+      folders,
+      nonEmptyFolders,
+      allPaths,
+      totalFiles: allPaths.length,
+      estimatedBytes,
+      estimatedSizeLabel: formatBytesHuman(estimatedBytes),
+    };
+  }
+
   // ── Colleague Share Kit ZIP Packager ───────────────────────────────────────
 
   function buildColleagueStartHereMD(pack, { dateISO = "", files = [] } = {}) {
@@ -2321,9 +2730,14 @@
       includeQdc = true,
       includeHtml = true,
       includeJson = true,
+      includeObjectives = true,
+      includeMethodsBoilerplate = false,
+      methodsMarkdown = "",
       extraPacks = [],
       notebookLMPrompts = [],
       extraAssets = [],
+      analyticsFiles = [],
+      structuredLayout = false,
       vaultName = "",
     } = {}
   ) {
@@ -2335,33 +2749,25 @@
     if (!scrubbedPack) throw new Error("Invalid study pack");
     const dateStr = dateISO || nowIsoString().slice(0, 10);
 
-    const fileList = ["00_START_HERE.md", "Methodology_Pack.md"];
-    if (includeQdc) fileList.push("Codebook_CAQDAS.qdc");
-    if (includeHtml) fileList.push("Methodology_Handout.html");
-    if (includeJson) fileList.push("Palette_Only.json");
+    const codebookPrefix = structuredLayout ? "01_Codebook" : "";
+    const objPrefix = structuredLayout ? "02_Objectives" : "";
+    const packSubPrefix = structuredLayout ? "02_Objectives/Study_Packs" : "Study_Packs";
+    const promptPrefix = structuredLayout ? "03_Prompts" : "NotebookLM_Prompts";
+    const assetPrefix = structuredLayout ? "04_Triaged_Studies" : "Research_Assets";
+    const analyticsPrefix = structuredLayout ? "05_Analytics" : "Analytics";
 
+    const fileList = ["00_START_HERE.md"];
     const entries = [];
     const seenZipNames = new Set(fileList.map((n) => n.toLowerCase()));
     const addUniqueEntry = (folderPrefix, rawFileName, dataBytes) => {
-      const safeLeaf = sanitizeArchiveEntryName(rawFileName, "item.txt");
-      const base = folderPrefix ? `${folderPrefix}/${safeLeaf}` : safeLeaf;
-      let candidate = base;
-      let seq = 2;
-      while (seenZipNames.has(candidate.toLowerCase())) {
-        const dot = base.lastIndexOf(".");
-        candidate = dot > (folderPrefix ? folderPrefix.length + 1 : 0)
-          ? `${base.slice(0, dot)}_${seq}${base.slice(dot)}`
-          : `${base}_${seq}`;
-        seq++;
-      }
-      seenZipNames.add(candidate.toLowerCase());
+      const candidate = allocateUniqueZipPath(seenZipNames, folderPrefix, rawFileName, "item.txt");
       fileList.push(candidate);
       entries.push({ name: candidate, data: dataBytes });
       return candidate;
     };
 
     const packMd = formatStudyPackMD(scrubbedPack, { triageCore, dateISO: dateStr });
-    entries.push({ name: "Methodology_Pack.md", data: encodeUtf8Bytes(packMd) });
+    addUniqueEntry(codebookPrefix, "Methodology_Pack.md", encodeUtf8Bytes(packMd));
 
     if (includeQdc) {
       let qdcXml = "";
@@ -2383,12 +2789,12 @@
           .join("\n");
         qdcXml = `<?xml version="1.0" encoding="utf-8"?>\n<CodeBook xmlns="urn:QDA-XML:codebook:1.0">\n  <Codes>\n${codes}\n  </Codes>\n</CodeBook>\n`;
       }
-      entries.push({ name: "Codebook_CAQDAS.qdc", data: encodeUtf8Bytes(qdcXml) });
+      addUniqueEntry(codebookPrefix, "Codebook_CAQDAS.qdc", encodeUtf8Bytes(qdcXml));
     }
 
     if (includeHtml) {
       const handoutHtml = renderColleagueHandoutHTML(scrubbedPack, { dateISO: dateStr });
-      entries.push({ name: "Methodology_Handout.html", data: encodeUtf8Bytes(handoutHtml) });
+      addUniqueEntry(codebookPrefix, "Methodology_Handout.html", encodeUtf8Bytes(handoutHtml));
     }
 
     if (includeJson) {
@@ -2403,7 +2809,25 @@
                 return acc;
               }, {}),
             };
-      entries.push({ name: "Palette_Only.json", data: encodeUtf8Bytes(JSON.stringify(palJson, null, 2) + "\n") });
+      addUniqueEntry(codebookPrefix, "Palette_Only.json", encodeUtf8Bytes(JSON.stringify(palJson, null, 2) + "\n"));
+    }
+
+    let bundledMethodsCount = 0;
+    if (includeMethodsBoilerplate) {
+      const rawMeth = methodsMarkdown || buildMethodsTransparencyMD(scrubbedPack, { dateISO: dateStr });
+      const cleanedMeth = scrubForColleagueShare(String(rawMeth || ""), { vaultName });
+      addUniqueEntry(codebookPrefix, "Methods_Coding_Protocol.md", encodeUtf8Bytes(String(cleanedMeth.scrubbed || "")));
+      bundledMethodsCount = 1;
+    }
+
+    let bundledObjectivesCount = 0;
+    if (structuredLayout && includeObjectives) {
+      for (const obj of scrubbedPack.objectives.filter((o) => o && !o.archived)) {
+        const objStem = sanitizeArchiveEntryName(obj.name || obj.id || "Objective", "Objective").replace(/\.md$/i, "");
+        const objMd = formatObjectiveStandaloneMD(obj, dateStr);
+        addUniqueEntry(objPrefix, `${objStem}.md`, encodeUtf8Bytes(objMd));
+        bundledObjectivesCount++;
+      }
     }
 
     let bundledStudyPacksCount = 0;
@@ -2413,7 +2837,7 @@
       const scrubbedSp = scrubForColleagueShare(spNorm, { vaultName });
       const spMd = formatStudyPackMD(scrubbedSp.scrubbed, { triageCore, dateISO: dateStr });
       const spStem = sanitizeArchiveEntryName(spNorm.name || spNorm.id || "Study_Pack", "Study_Pack").replace(/\.md$/i, "");
-      addUniqueEntry("Study_Packs", `${spStem}.md`, encodeUtf8Bytes(spMd));
+      addUniqueEntry(packSubPrefix, `${spStem}.md`, encodeUtf8Bytes(spMd));
       bundledStudyPacksCount++;
     }
 
@@ -2422,7 +2846,7 @@
       if (!prm || !prm.text) continue;
       const pid = sanitizeArchiveEntryName(prm.id || prm.label || "prompt", "prompt").replace(/\.md$/i, "");
       const body = `# 📓 ${prm.label || pid}\n\n\`\`\`text\n${String(prm.text).trim()}\n\`\`\`\n`;
-      addUniqueEntry("NotebookLM_Prompts", `${pid}.md`, encodeUtf8Bytes(body));
+      addUniqueEntry(promptPrefix, `${pid}.md`, encodeUtf8Bytes(body));
       bundledPromptsCount++;
     }
 
@@ -2438,8 +2862,24 @@
         bytes = encodeUtf8Bytes(String(cleaned.scrubbed || ""));
       }
       if (!bytes) continue;
-      addUniqueEntry("Research_Assets", fname, bytes);
+      addUniqueEntry(assetPrefix, fname, bytes);
       bundledAssetsCount++;
+    }
+
+    let bundledAnalyticsCount = 0;
+    for (const af of Array.isArray(analyticsFiles) ? analyticsFiles : []) {
+      if (!af) continue;
+      const fname = String(af.fileName || "chart.svg");
+      let bytes = null;
+      if (af.bytes instanceof Uint8Array) {
+        bytes = af.bytes;
+      } else if (typeof af.textContent === "string") {
+        const cleaned = scrubForColleagueShare(af.textContent, { vaultName });
+        bytes = encodeUtf8Bytes(String(cleaned.scrubbed || ""));
+      }
+      if (!bytes) continue;
+      addUniqueEntry(analyticsPrefix, fname, bytes);
+      bundledAnalyticsCount++;
     }
 
     const startHereMd = buildColleagueStartHereMD(scrubbedPack, { dateISO: dateStr, files: fileList });
@@ -2453,10 +2893,14 @@
       files: entries.map((e) => e.name),
       privacyReport,
       scrubbedPack,
+      structuredLayout: Boolean(structuredLayout),
       includedCounts: {
+        objectives: bundledObjectivesCount,
+        methodsBoilerplate: bundledMethodsCount,
         studyPacks: bundledStudyPacksCount,
         notebookLMPrompts: bundledPromptsCount,
         researchAssets: bundledAssetsCount,
+        analyticsFiles: bundledAnalyticsCount,
       },
     };
   }
@@ -3068,6 +3512,54 @@
     return list;
   }
 
+  const STUDY_COVERAGE_SPECS = [
+    { key: "VB", category: "visual_book", label: "Visual Book", color: "#A855F7" },
+    { key: "REP", category: "triage_report", label: "Triage Report / Summary", color: "#38BDF8" },
+    { key: "NLM", category: "notebooklm", label: "NotebookLM Packet / Synthesis", color: "#6366F1" },
+    { key: "CON", category: "constellation", label: "Constellation Synthesis", color: "#8B5CF6" },
+  ];
+
+  function computeStudyRunCoverage(assetsOrRun) {
+    const rawList = Array.isArray(assetsOrRun)
+      ? assetsOrRun
+      : assetsOrRun && Array.isArray(assetsOrRun.assets)
+      ? assetsOrRun.assets
+      : [];
+    const list = rawList.filter((a) => a && typeof a === "object");
+    const chips = STUDY_COVERAGE_SPECS.map((spec) => {
+      const matching = list.filter((a) => a.category === spec.category);
+      const current = matching.filter((a) => !a.isSuperseded && !a.isArchived);
+      const latest = current[0] || matching[0] || null;
+      const present = matching.length > 0;
+      const tooltip = present
+        ? `${spec.label}: ${matching.length} linked (${current.length} current)${latest && latest.dateISO ? ` · latest ${latest.dateISO}` : ""}`
+        : `${spec.label}: Missing`;
+      return {
+        key: spec.key,
+        category: spec.category,
+        label: spec.label,
+        color: spec.color,
+        present,
+        count: matching.length,
+        currentCount: current.length,
+        latestAssetId: latest ? String(latest.id || "") : "",
+        tooltip,
+      };
+    });
+    const byKey = Object.fromEntries(chips.map((c) => [c.key, c]));
+    const presentCount = chips.filter((c) => c.present).length;
+    return {
+      chips,
+      VB: byKey.VB,
+      REP: byKey.REP,
+      NLM: byKey.NLM,
+      CON: byKey.CON,
+      presentCount,
+      totalSlots: chips.length,
+      coveragePct: Math.round((presentCount / chips.length) * 100),
+    };
+  }
+
   function groupAssetsByStudyRun(assets, { groupByDate = false, sortBy = "newest" } = {}) {
     const list = (Array.isArray(assets) ? assets : []).map((raw) =>
       raw && raw.category && raw.normalizedScope !== undefined ? raw : classifyResearchAsset(raw)
@@ -3162,6 +3654,7 @@
         isBundle: assetCount >= 2,
         categories: categoryChips.map((c) => c.category),
         categoryChips,
+        coverage: computeStudyRunCoverage(sorted),
         summaryLine,
         assets: sorted,
       });
@@ -11333,7 +11826,18 @@
     renderColleagueHandoutHTML,
     buildColleagueStartHereMD,
     buildColleagueShareBundle,
+    SHARE_KIT_RECIPES,
+    createDefaultShareKitCart,
+    applyShareKitRecipe,
+    stageAssetsInCart,
+    unstageAssetsFromCart,
+    selectLatestOnlyAssets,
+    summarizeAvailableStudyPacks,
+    countShareKitCartItems,
+    buildShareKitZipPreviewTree,
     buildMethodsTransparencyMD,
+    STUDY_COVERAGE_SPECS,
+    computeStudyRunCoverage,
     classifyResearchAsset,
     detectSupersededAssets,
     groupAssetsByStudyRun,

@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.23.0 · 2026-12-19
+
+- **🎛️ Command Center V2.5 — Assets Workbench, Live Share Kit Cart, Dedicated Analytics & Dual-Pane Share Studio (`command-center-core.js`, `command-center.{js,css}`, `taxonomy-triage.js`, synced `cmp -s` with Obsidian `1.23.0`):**
+  - **Clean 8-Tab Split (`Research Assets` & `Analytics & Posters`):** Separated `Assets & Stats` into a dedicated full-viewport **`🗂️ Research Assets`** workbench (locked bulk selection action bar, sticky `<thead>`, vertically stacked 2-row row actions, **`✓ Select Latest Only`**, zero charts stacked above the table) and a dedicated **`📊 Analytics & Posters`** telemetry studio (5 KPI cards, recessed `CHART VIEWS` tray, 8 vector SVG/PDF charts, exports, and **`+ Stage Poster / Brief in Share Kit`**), each with bespoke dark/light Bento SVG banners.
+  - **Global Live `🎁 Share Kit Cart` & Collapsible Resizable Right Drawer:** Added a persistent cross-tab cart with a glowing header counter badge (`🎁 Share Kit (N)`), plus a collapsible, resizable right Cart Drawer in `Research Assets` (draggable splitter with double-click reset, slim collapse rail, `⬓ Stacked` / `◫ Side-by-Side` toggle, live staged asset chips, workspace ingredient pills, Privacy Pre-Flight status, **`📦 Export .zip`**, **`✉️ Export & Draft Email`**, and **`Open Full Share Studio →`**).
+  - **3-Sub-Tab `🎁 Share & Diff` & Dual-Pane Transfer Studio:** Split `Share & Diff` into recessed sub-tabs (`📦 Package Builder`, `🔀 Co-Author Diff & Merge`, `📝 Methods Boilerplate`). `Package Builder` features an always-visible resizable Dual-Pane Transfer Studio (Left/Right ↔ Top/Bottom toggle), fixed saved-pack counting (replaced broken `getSavedStudyPacks` call with `getSavedPacks()`), individual `×` / `Clear All`, and a collapsible live `.zip` Contents Tree Preview (`/01_Codebook/` through `/05_Analytics/`).
+  - **One-Click Share Kit Recipes:** Added `🎓 Advisor Update`, `🤝 Co-Coder IRR Onboarding`, `📚 Peer-Review Methods Supplement`, and `🗂️ Custom Bundle` presets (`SHARE_KIT_RECIPES` / `applyShareKitRecipe`).
+  - **Study Coverage Micro-Indicators & Quick Peek:** Added deterministic 4-chip coverage indicators (`VB · REP · NLM · CON`) with tooltips on grouped study rows plus a lightweight **`👁` Quick Peek** overlay showing study metadata, linked assets, and instant open/stage actions.
+
 ## v1.22.0 · 2026-12-18
 
 - **🎛️ Command Center V2.4 — Study-Grouped Assets, Recessed Sub-Tab Trays, Comprehensive Share Kits & Save ALL Prompts (`command-center-core.js`, `command-center.{js,css}`, `taxonomy-triage.js`, synced `cmp -s` with Obsidian `1.22.0`):**
