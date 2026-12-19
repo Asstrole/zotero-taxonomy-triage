@@ -3278,15 +3278,19 @@ window#tpt-command-center-window,
 .tpt-cc-snapshot-split {
   display: grid;
   grid-template-columns: minmax(240px, 310px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 12px;
-  min-height: 300px;
-  max-height: 52vh;
+  height: min(56vh, 520px);
+  min-height: 280px;
+  max-height: 60vh;
   overflow: hidden;
 }
 
 @media (max-width: 720px) {
   .tpt-cc-snapshot-split {
     grid-template-columns: 1fr;
+    grid-template-rows: auto;
+    height: auto;
     max-height: 60vh;
     overflow-y: auto;
   }
@@ -3298,7 +3302,10 @@ window#tpt-command-center-window,
   flex-direction: column;
   gap: 8px;
   min-height: 0;
+  height: 100%;
+  max-height: 100%;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 10px;
   border-radius: 9px;
   border: 1px solid var(--cc-border);
@@ -3308,6 +3315,7 @@ window#tpt-command-center-window,
 .tpt-cc-snapshot-item {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 4px;
   padding: 8px 10px;
   border-radius: 8px;
@@ -3345,6 +3353,7 @@ window#tpt-command-center-window,
 .tpt-cc-snapshot-diff-head {
   display: flex;
   flex-wrap: wrap;
+  flex-shrink: 0;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
@@ -3361,6 +3370,7 @@ window#tpt-command-center-window,
 .tpt-cc-snapshot-section {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
   gap: 6px;
   padding: 8px 10px;
   border-radius: 8px;
@@ -3504,6 +3514,14 @@ window#tpt-command-center-window,
   color: var(--cc-muted);
   background: transparent;
   border-color: var(--cc-border);
+}
+
+.tpt-cc-diff-badge.is-archived {
+  color: var(--cc-muted);
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.34);
+  font-weight: 500;
+  font-style: italic;
 }
 
 .tpt-cc-snapshot-footer {

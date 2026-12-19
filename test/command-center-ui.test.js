@@ -389,8 +389,8 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     if (clrBtn) clrBtn.click();
     assert.ok(root.querySelectorAll(".tpt-cc-transfer-add-btn").length >= 1);
 
-    // Clicking Restore Snapshot opens modal WITHOUT mutating workspace state
-    const restHdr = root.querySelectorAll("button").find((b) => b.textContent.includes("Restore Snapshot"));
+    // Clicking Time-Machine… opens modal WITHOUT mutating workspace state
+    const restHdr = root.querySelectorAll("button").find((b) => b.textContent.includes("Time-Machine…"));
     assert.ok(restHdr);
     restHdr.click();
     assert.equal(state.activeStudyPackId, "pack_current", "Must NOT silently restore");

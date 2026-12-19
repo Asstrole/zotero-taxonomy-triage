@@ -313,11 +313,13 @@ window.TaxonomyTriageCommandCenter = (function () {
       for (const o of currentDiff.objectivesAdded) {
         const r = h("div", { cls: "tpt-cc-snapshot-diff-row" });
         r.append(h("span", { cls: "tpt-cc-diff-badge is-added" }, "+ Added"), makeDotEl(o.color), h("span", { cls: "tpt-cc-snapshot-obj-name" }, o.name));
+        if (o.archived) r.appendChild(h("span", { cls: "tpt-cc-diff-badge is-archived" }, "archived"));
         objList.appendChild(r);
       }
       for (const o of currentDiff.objectivesRemoved) {
         const r = h("div", { cls: "tpt-cc-snapshot-diff-row" });
         r.append(h("span", { cls: "tpt-cc-diff-badge is-removed" }, "- Removed"), makeDotEl(o.color), h("span", { cls: "tpt-cc-snapshot-obj-name" }, o.name));
+        if (o.archived) r.appendChild(h("span", { cls: "tpt-cc-diff-badge is-archived" }, "archived"));
         objList.appendChild(r);
       }
       for (const o of currentDiff.objectivesChanged) {
@@ -335,12 +337,14 @@ window.TaxonomyTriageCommandCenter = (function () {
           makeDotEl(o.colorAfter),
           h("span", { cls: "tpt-cc-snapshot-obj-name" }, nameTxt)
         );
+        if (o.archivedBefore && o.archivedAfter) r.appendChild(h("span", { cls: "tpt-cc-diff-badge is-archived" }, "archived"));
         if (extra) r.appendChild(h("span", { cls: "tpt-cc-muted" }, extra));
         objList.appendChild(r);
       }
       for (const o of currentDiff.objectivesUnchanged) {
         const r = h("div", { cls: "tpt-cc-snapshot-diff-row is-muted-row" });
         r.append(h("span", { cls: "tpt-cc-diff-badge is-unchanged" }, "✓ Unchanged"), makeDotEl(o.color), h("span", { cls: "tpt-cc-snapshot-obj-name" }, o.name));
+        if (o.archived) r.appendChild(h("span", { cls: "tpt-cc-diff-badge is-archived" }, "archived"));
         objList.appendChild(r);
       }
       if (
@@ -1008,8 +1012,8 @@ window.TaxonomyTriageCommandCenter = (function () {
     if (snapshots.length > 0) {
       const restBtn = h(
         "button",
-        { type: "button", cls: "tpt-cc-btn", title: "Inspect & compare workspace snapshots before restoring (never modifies vault notes or PDFs)" },
-        `↩ Restore Snapshot (${snapshots.length})`
+        { type: "button", cls: "tpt-cc-btn", title: "Open Snapshot Time-Machine to inspect & compare saved workspace states before restoring (never modifies vault notes or PDFs)" },
+        `↩ Time-Machine… (${snapshots.length})`
       );
       restBtn.addEventListener("click", () => {
         openSnapshotTimeMachine(snapshots[0].id);

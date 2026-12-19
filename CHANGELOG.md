@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.24.1 · 2026-12-19
+
+- **Snapshot Time-Machine Header Naming, Grid Scroll Parity & Archived Diff Clarity (`command-center.{js,css}`, synced with Obsidian `1.24.1`):**
+  - **Clearer Non-Destructive Header Button Label:** Renamed `↩ Restore Snapshot (N)` → **`↩ Time-Machine… (N)`** so the `…` ellipsis clearly indicates opening the inspection dialog rather than executing an immediate rollback.
+  - **Archived Pill in Objectives Diff:** Added a subtle muted `archived` badge on archived objective rows inside `OBJECTIVES DIFF`.
+  - **Explicit Grid Row Sizing Parity:** Added explicit `grid-template-rows: minmax(0, 1fr)`, `flex-shrink: 0`, and `overscroll-behavior: contain` on Snapshot Time-Machine panes for rock-solid scrolling across all window heights.
+
 ## v1.24.0 · 2026-12-19
 
 - **🕰️ Snapshot Time-Machine Modal, Tab Hierarchy Reorder, Compact Assets Table, Cart Polish & Visual Audit Fixes (`command-center-core.js`, `command-center.{js,css}`, `taxonomy-triage.js`, synced `cmp -s` with Obsidian `1.24.0`):**
