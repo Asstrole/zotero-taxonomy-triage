@@ -1224,6 +1224,7 @@
             id: p.id,
             key: p.key,
             title: String(p.getField?.("title") || p.key || "").trim(),
+            date: String(p.getField?.("year") || p.getField?.("date") || "").trim(),
             tags: (p.getTags?.() || []).map((t) => String(t.tag || "")),
           };
         }
@@ -1296,6 +1297,7 @@
           filePath,
           parentItemID: item.parentItemID || null,
           parentTitle: parentInfo ? parentInfo.title : "",
+          parentDate: parentInfo ? parentInfo.date : "",
           collection: colName,
           title,
           fileName,
@@ -1862,6 +1864,37 @@
     });
   }
 
+  async function exportAllNotebookLMPromptsViaPicker(win, prompts = [], { scopeName = "Study Corpus" } = {}) {
+    const dateISO = new Date().toISOString().slice(0, 10);
+    const valid = (Array.isArray(prompts) ? prompts : []).filter((p) => p && p.text);
+    const sections = valid.map((p, idx) =>
+      [
+        `## ${idx + 1}. ${p.label || p.id}`,
+        p.description ? `> ${p.description}` : "",
+        "",
+        "```text",
+        String(p.text || "").trim(),
+        "```",
+        "",
+      ]
+        .filter((ln, i, arr) => !(ln === "" && arr[i - 1] === ""))
+        .join("\n")
+    );
+    const md = [
+      `# 📚 NotebookLM All ${valid.length} Grounded Prompts — ${scopeName}`,
+      "",
+      `Generated ${dateISO} by Researcher Suite Command Center.`,
+      "",
+      ...sections,
+    ].join("\n");
+    const fname = `NotebookLM All ${valid.length} Prompts — ${TriageCore.sanitizeFileName(scopeName)} (${dateISO}).md`;
+    return saveTextFileViaPicker(win, fname, md, {
+      title: `Save All ${valid.length} Grounded NotebookLM Prompts (.md)`,
+      filterLabel: "Markdown Prompts (*.md)",
+      filterMask: "*.md",
+    });
+  }
+
   async function saveNotebookLMSynthesisAsZoteroNote(
     rawText,
     {
@@ -2088,19 +2121,68 @@
     return { noteID: note.id, noteKey: note.key };
   }
 
+  function revealLocalFilePath(filePath) {
+    const clean = String(filePath || "").trim();
+    if (!clean) return false;
+    try {
+      const f = Zotero.File.pathToFile(clean);
+      if (f && f.exists()) {
+        f.reveal();
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
   async function exportColleagueShareKitViaPicker(
     win,
     pack,
-    { format = "zip", includeQdc = true, includeHtml = true, includeJson = true } = {}
+    {
+      format = "zip",
+      includeQdc = true,
+      includeHtml = true,
+      includeJson = true,
+      extraPacks = [],
+      notebookLMPrompts = [],
+      selectedAssets = [],
+    } = {}
   ) {
     const dateISO = new Date().toISOString().slice(0, 10);
     if (format === "zip") {
+      const preparedAssets = [];
+      for (const a of Array.isArray(selectedAssets) ? selectedAssets : []) {
+        if (!a) continue;
+        try {
+          if (a.filePath) {
+            const extLow = String(a.ext || "").toLowerCase();
+            if ([".md", ".excalidraw.md", ".txt", ".csv", ".tsv", ".html", ".htm", ".svg", ".json", ".qdc"].includes(extLow)) {
+              const textContent = await IOUtils.readUTF8(a.filePath);
+              preparedAssets.push({ fileName: a.fileName || a.title || "asset.txt", textContent });
+            } else {
+              const bytes = await IOUtils.read(a.filePath);
+              preparedAssets.push({ fileName: a.fileName || a.title || "asset.bin", bytes });
+            }
+          } else if (a.itemKind === "note" && a.itemID) {
+            const it = await Zotero.Items.getAsync(a.itemID);
+            if (it && it.isNote && it.isNote()) {
+              preparedAssets.push({
+                fileName: a.fileName || `${a.title || a.itemKey || "note"}.html`,
+                textContent: String(it.getNote() || ""),
+              });
+            }
+          }
+        } catch (_) {}
+      }
+
       const bundle = CommandCenterCore.buildColleagueShareBundle(pack, {
         triageCore: TriageCore,
         dateISO,
         includeQdc,
         includeHtml,
         includeJson,
+        extraPacks,
+        notebookLMPrompts,
+        extraAssets: preparedAssets,
       });
       return saveBinaryFileViaPicker(win, bundle.fileName, bundle.zipBytes, {
         title: "Export Colleague Share Kit (.zip)",
@@ -8947,6 +9029,7 @@
       exportTriageAnalyticsViaPicker,
       saveMethodsTransparencyAsZoteroNote,
       exportColleagueShareKitViaPicker,
+      revealLocalFilePath,
       loadColleagueDiffFileViaPicker,
       inspectZoteroLibraryCapabilities,
       getSelectedLibraryID,
@@ -8981,6 +9064,7 @@
       resolveZoteroNotebookLMScopeSync,
       exportNotebookLMPacketViaPicker,
       exportNotebookLMPromptViaPicker,
+      exportAllNotebookLMPromptsViaPicker,
       saveNotebookLMSynthesisAsZoteroNote,
       getHandymanShowMottos,
       setHandymanShowMottos,

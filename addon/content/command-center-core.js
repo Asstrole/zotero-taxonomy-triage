@@ -2321,6 +2321,9 @@
       includeQdc = true,
       includeHtml = true,
       includeJson = true,
+      extraPacks = [],
+      notebookLMPrompts = [],
+      extraAssets = [],
       vaultName = "",
     } = {}
   ) {
@@ -2338,8 +2341,24 @@
     if (includeJson) fileList.push("Palette_Only.json");
 
     const entries = [];
-    const startHereMd = buildColleagueStartHereMD(scrubbedPack, { dateISO: dateStr, files: fileList });
-    entries.push({ name: "00_START_HERE.md", data: encodeUtf8Bytes(startHereMd) });
+    const seenZipNames = new Set(fileList.map((n) => n.toLowerCase()));
+    const addUniqueEntry = (folderPrefix, rawFileName, dataBytes) => {
+      const safeLeaf = sanitizeArchiveEntryName(rawFileName, "item.txt");
+      const base = folderPrefix ? `${folderPrefix}/${safeLeaf}` : safeLeaf;
+      let candidate = base;
+      let seq = 2;
+      while (seenZipNames.has(candidate.toLowerCase())) {
+        const dot = base.lastIndexOf(".");
+        candidate = dot > (folderPrefix ? folderPrefix.length + 1 : 0)
+          ? `${base.slice(0, dot)}_${seq}${base.slice(dot)}`
+          : `${base}_${seq}`;
+        seq++;
+      }
+      seenZipNames.add(candidate.toLowerCase());
+      fileList.push(candidate);
+      entries.push({ name: candidate, data: dataBytes });
+      return candidate;
+    };
 
     const packMd = formatStudyPackMD(scrubbedPack, { triageCore, dateISO: dateStr });
     entries.push({ name: "Methodology_Pack.md", data: encodeUtf8Bytes(packMd) });
@@ -2387,6 +2406,45 @@
       entries.push({ name: "Palette_Only.json", data: encodeUtf8Bytes(JSON.stringify(palJson, null, 2) + "\n") });
     }
 
+    let bundledStudyPacksCount = 0;
+    for (const spRaw of Array.isArray(extraPacks) ? extraPacks : []) {
+      const spNorm = normalizeStudyPack(spRaw);
+      if (!spNorm) continue;
+      const scrubbedSp = scrubForColleagueShare(spNorm, { vaultName });
+      const spMd = formatStudyPackMD(scrubbedSp.scrubbed, { triageCore, dateISO: dateStr });
+      const spStem = sanitizeArchiveEntryName(spNorm.name || spNorm.id || "Study_Pack", "Study_Pack").replace(/\.md$/i, "");
+      addUniqueEntry("Study_Packs", `${spStem}.md`, encodeUtf8Bytes(spMd));
+      bundledStudyPacksCount++;
+    }
+
+    let bundledPromptsCount = 0;
+    for (const prm of Array.isArray(notebookLMPrompts) ? notebookLMPrompts : []) {
+      if (!prm || !prm.text) continue;
+      const pid = sanitizeArchiveEntryName(prm.id || prm.label || "prompt", "prompt").replace(/\.md$/i, "");
+      const body = `# 📓 ${prm.label || pid}\n\n\`\`\`text\n${String(prm.text).trim()}\n\`\`\`\n`;
+      addUniqueEntry("NotebookLM_Prompts", `${pid}.md`, encodeUtf8Bytes(body));
+      bundledPromptsCount++;
+    }
+
+    let bundledAssetsCount = 0;
+    for (const asset of Array.isArray(extraAssets) ? extraAssets : []) {
+      if (!asset) continue;
+      const fname = String(asset.fileName || asset.title || "asset.txt");
+      let bytes = null;
+      if (asset.bytes instanceof Uint8Array) {
+        bytes = asset.bytes;
+      } else if (typeof asset.textContent === "string") {
+        const cleaned = scrubForColleagueShare(asset.textContent, { vaultName });
+        bytes = encodeUtf8Bytes(String(cleaned.scrubbed || ""));
+      }
+      if (!bytes) continue;
+      addUniqueEntry("Research_Assets", fname, bytes);
+      bundledAssetsCount++;
+    }
+
+    const startHereMd = buildColleagueStartHereMD(scrubbedPack, { dateISO: dateStr, files: fileList });
+    entries.unshift({ name: "00_START_HERE.md", data: encodeUtf8Bytes(startHereMd) });
+
     const zipBytes = triageCore.buildZipBytes(entries, { date: new Date(`${dateStr}T12:00:00Z`) });
     const fileName = `${sanitizeFileName(scrubbedPack.name, "Colleague_Share_Kit")}_Share_Kit_${dateStr}.zip`;
     return {
@@ -2395,6 +2453,11 @@
       files: entries.map((e) => e.name),
       privacyReport,
       scrubbedPack,
+      includedCounts: {
+        studyPacks: bundledStudyPacksCount,
+        notebookLMPrompts: bundledPromptsCount,
+        researchAssets: bundledAssetsCount,
+      },
     };
   }
 
@@ -2648,27 +2711,54 @@
       .trim();
   }
 
+  function extractAssetPublishedYear(meta, candidates = []) {
+    const m = meta && typeof meta === "object" ? meta : {};
+    const fm = m.frontmatter && typeof m.frontmatter === "object" ? m.frontmatter : null;
+    const directCandidates = [
+      m.publishedYear,
+      m.parentYear,
+      m.parentDate,
+      fm && fm.year,
+      fm && fm.published,
+      fm && fm.issued,
+      fm && fm.pub_year,
+      fm && fm.short_cite,
+      m.citekey,
+      fm && fm.citekey,
+      ...candidates,
+    ];
+    for (const raw of directCandidates) {
+      if (raw === undefined || raw === null) continue;
+      const str = String(raw).trim();
+      if (!str) continue;
+      const scrubbed = str.replace(/\b20\d{2}-\d{2}-\d{2}(?:[\sT_-]\d{2}:?\d{2})?\b/g, " ");
+      const mYr = /\b((?:18|19|20)\d{2})\b/.exec(scrubbed) || /((?:18|19|20)\d{2})(?!\d)/.exec(scrubbed);
+      if (mYr) {
+        const y = Number(mYr[1]);
+        if (y >= 1800 && y <= 2099) return String(y);
+      }
+    }
+    return "";
+  }
+
   function inferAssetScopeName(meta, fileName, title) {
-    const explicit = String((meta && (meta.scopeName || meta.parentTitle)) || "").trim();
+    const explicit = String((meta && (meta.parentTitle || meta.scopeName)) || "").trim();
     if (explicit) return explicit;
     const fm = meta && meta.frontmatter && typeof meta.frontmatter === "object" ? meta.frontmatter : null;
+    if (fm && typeof fm.title === "string" && fm.title.trim()) return fm.title.trim();
     if (fm && typeof fm.scope === "string" && fm.scope.trim()) return fm.scope.trim();
 
     let raw = String(title || fileName || "").trim();
-    // Strip known extensions
     raw = raw
       .replace(/\.excalidraw\.md$/i, "")
       .replace(/\.(?:md|pdf|svg|html|htm|csv|tsv|base|qdpx|qdc|zip|json|txt)$/i, "");
-
-    // Strip leading emoji/icon markers
     raw = raw.replace(/^[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\s]+/u, "").trim();
 
-    // Strip known suite output prefixes
     const prefixPatterns = [
       /^(?:batch\s+)?triage\s+report\s*(?:—|–|:|-|_)+\s*/i,
       /^(?:literature|evidence)\s+matrix\s*(?:—|–|:|-|_)+\s*/i,
       /^prisma(?:\s+(?:summary|flow))?\s*(?:—|–|:|-|_)+\s*/i,
-      /^notebooklm(?:\s+packet)?\s*(?:—|–|:|-|_)+\s*/i,
+      /^notebooklm(?:\s+(?:packet|synthesis|prompt|all\s+\d+\s+prompts))?\s*(?:—|–|:|-|_)+\s*/i,
       /^advisor\s+brief\s*(?:—|–|:|-|_)+\s*/i,
       /^defense\s*q&a(?:\s*anki)?\s*(?:—|–|:|-|_)+\s*/i,
       /^defense[_\s]qa(?:[_\s]anki)?\s*(?:—|–|:|-|_)+\s*/i,
@@ -2687,7 +2777,6 @@
       /^analytics\s+chart\s*(?:—|–|:|-|_)+\s*/i,
       /^executive\s+one[-_\s]?pager\s*(?:—|–|:|-|_)+\s*/i,
       /^oled\s+progress\s+brief\s*(?:—|–|:|-|_)+\s*/i,
-      /^notebooklm(?:\s+(?:packet|synthesis|prompt))?\s*(?:—|–|:|-|_)+\s*/i,
       /^methods[_\s]coding[_\s]protocol\s*(?:—|–|:|-|_)+\s*/i,
     ];
     for (const rx of prefixPatterns) {
@@ -2697,18 +2786,21 @@
       }
     }
 
-    // Strip known suffixes: AI Taxonomy Summary, Handout, dates, timestamps, version suffixes
     raw = raw
       .replace(/\s+ai\s+taxonomy\s+summary$/i, "")
       .replace(/\s*[_-]*(?:share[_\s-]?kit|handout|anki)$/i, "")
       .replace(/\s*\(\s*20\d{2}-\d{2}-\d{2}(?:[\sT_-]\d{2}:?\d{2})?\s*\)\s*$/i, "")
       .replace(/[\s_-]+20\d{2}-\d{2}-\d{2}(?:[\sT_-]\d{2}:?\d{2})?\s*$/i, "")
       .replace(/\s*\(v\d+(?:\.\d+)*\)\s*$/i, "")
+      .replace(/\s*\([a-z][a-zA-Z0-9_-]{6,}(?:19|20)\d{2}[a-z]?\)\s*$/, "")
       .replace(/[_]+/g, " ")
       .replace(/\s+/g, " ")
       .trim();
 
-    return raw || String(title || fileName || "Untitled Study").trim();
+    if (fm && typeof fm.short_cite === "string" && fm.short_cite.trim() && (!raw || raw.length < 3)) {
+      return fm.short_cite.trim();
+    }
+    return raw || (fm && fm.short_cite ? String(fm.short_cite).trim() : "") || String(title || fileName || "Untitled Study").trim();
   }
 
   function inferAssetSubtypeKey(category, ext, fileNameLower) {
@@ -2888,6 +2980,7 @@
     };
 
     const dateISO = extractAssetDateISO(m, [fileName, title, pathStr]);
+    const publishedYear = extractAssetPublishedYear(m, [title, fileName]);
     const scopeName = inferAssetScopeName(m, fileName, title);
     const normalizedScope = normalizeScopeKey(scopeName);
     const mtimeNum = Number.isFinite(Number(m.mtime))
@@ -2925,6 +3018,7 @@
       scopeName,
       normalizedScope,
       dateISO,
+      publishedYear,
       runStamp,
       mtime: mtimeNum,
       sizeBytes,
@@ -2974,14 +3068,15 @@
     return list;
   }
 
-  function groupAssetsByStudyRun(assets, { groupByDate = false } = {}) {
+  function groupAssetsByStudyRun(assets, { groupByDate = false, sortBy = "newest" } = {}) {
     const list = (Array.isArray(assets) ? assets : []).map((raw) =>
       raw && raw.category && raw.normalizedScope !== undefined ? raw : classifyResearchAsset(raw)
     );
 
     const groups = new Map();
     for (const asset of list) {
-      const baseScope = asset.normalizedScope || normalizeScopeKey(asset.title || asset.id);
+      const ck = String(asset.citekey || "").trim().toLowerCase();
+      const baseScope = ck ? `ck:${ck}` : asset.normalizedScope || normalizeScopeKey(asset.title || asset.id);
       const key = groupByDate && asset.dateISO ? `${baseScope}::${asset.dateISO}` : baseScope || asset.id;
       if (!groups.has(key)) {
         groups.set(key, {
@@ -3004,8 +3099,11 @@
       const newest = byTime[0];
       const totalSizeBytes = sorted.reduce((acc, a) => acc + Number(a.sizeBytes || 0), 0);
       const supersededCount = sorted.filter((a) => a.isSuperseded).length;
+      const publishedYear =
+        sorted.map((a) => String(a.publishedYear || "").trim()).find(Boolean) || "";
+      const citekey =
+        sorted.map((a) => String(a.citekey || "").trim()).find(Boolean) || "";
 
-      // Build clickable category pill chips (one per distinct category in canonical order)
       const chipMap = new Map();
       for (const a of sorted) {
         if (!chipMap.has(a.category)) {
@@ -3025,7 +3123,6 @@
       }
       const categoryChips = [...chipMap.values()].sort((a, b) => a.order - b.order);
 
-      // Summary line matching Study Run grammar (e.g., "6 linked assets: Report · Matrix · PRISMA · HTML Brief · Q&A · .qdpx")
       const chipLabels = [];
       for (const chip of categoryChips) {
         if (chip.category === "matrix_prisma") {
@@ -3040,7 +3137,11 @@
       }
 
       const assetCount = sorted.length;
-      const scopeName = newest.scopeName || newest.title || "Untitled Study";
+      const preferredScopeAsset =
+        sorted.find((a) => a.parentTitle) ||
+        sorted.find((a) => a.scopeName && !/^vs\s*(?:—|–|-)/i.test(a.scopeName)) ||
+        newest;
+      const scopeName = preferredScopeAsset.parentTitle || preferredScopeAsset.scopeName || newest.title || "Untitled Study";
       const summaryLine =
         assetCount >= 2
           ? `${assetCount} linked assets: ${chipLabels.join(" · ")}`
@@ -3050,6 +3151,8 @@
         id: `run_${fnv1aHash(g.key)}`,
         scopeName,
         normalizedScope: newest.normalizedScope || baseScopeFallback(scopeName),
+        citekey,
+        publishedYear,
         latestDateISO: newest.dateISO || "",
         latestMtime: Number(newest.mtime || 0),
         totalSizeBytes,
@@ -3064,12 +3167,38 @@
       });
     }
 
+    const mode = String(sortBy || "newest").trim().toLowerCase();
     out.sort((a, b) => {
+      if (mode === "oldest") {
+        const mt = Number(a.latestMtime || 0) - Number(b.latestMtime || 0);
+        if (mt !== 0) return mt;
+        return String(a.latestDateISO || "").localeCompare(String(b.latestDateISO || ""));
+      }
+      if (mode === "largest") {
+        const sz = Number(b.totalSizeBytes || 0) - Number(a.totalSizeBytes || 0);
+        if (sz !== 0) return sz;
+      }
+      if (mode === "name" || mode === "scope") {
+        const nm = String(a.scopeName || "").localeCompare(String(b.scopeName || ""), undefined, { sensitivity: "base" });
+        if (nm !== 0) return nm;
+      }
+      if (mode === "published_newest") {
+        const ya = Number(a.publishedYear || 0);
+        const yb = Number(b.publishedYear || 0);
+        if (yb !== ya) return yb - ya;
+        return String(a.scopeName || "").localeCompare(String(b.scopeName || ""), undefined, { sensitivity: "base" });
+      }
+      if (mode === "published_oldest") {
+        const ya = Number(a.publishedYear || 9999);
+        const yb = Number(b.publishedYear || 9999);
+        if (ya !== yb) return ya - yb;
+        return String(a.scopeName || "").localeCompare(String(b.scopeName || ""), undefined, { sensitivity: "base" });
+      }
       const mt = Number(b.latestMtime || 0) - Number(a.latestMtime || 0);
       if (mt !== 0) return mt;
       const dt = String(b.latestDateISO || "").localeCompare(String(a.latestDateISO || ""));
       if (dt !== 0) return dt;
-      return String(a.scopeName || "").localeCompare(String(b.scopeName || ""));
+      return String(a.scopeName || "").localeCompare(String(b.scopeName || ""), undefined, { sensitivity: "base" });
     });
 
     return out;
@@ -3102,10 +3231,12 @@
       if (q) {
         const hay = [
           a.title,
+          a.parentTitle,
           a.fileName,
           a.scopeName,
           a.path,
           a.citekey,
+          a.publishedYear,
           a.category,
           a.categoryLabel,
           a.ext,
@@ -3132,12 +3263,28 @@
         return compareAssetsNewestFirst(a, b);
       }
       if (mode === "name") {
-        return String(a.title || a.fileName || "").localeCompare(String(b.title || b.fileName || ""));
+        return String(a.scopeName || a.title || a.fileName || "").localeCompare(
+          String(b.scopeName || b.title || b.fileName || ""),
+          undefined,
+          { sensitivity: "base" }
+        );
       }
       if (mode === "scope") {
-        const sc = String(a.scopeName || "").localeCompare(String(b.scopeName || ""));
+        const sc = String(a.scopeName || "").localeCompare(String(b.scopeName || ""), undefined, { sensitivity: "base" });
         if (sc !== 0) return sc;
         return compareAssetsNewestFirst(a, b);
+      }
+      if (mode === "published_newest") {
+        const ya = Number(a.publishedYear || 0);
+        const yb = Number(b.publishedYear || 0);
+        if (yb !== ya) return yb - ya;
+        return String(a.scopeName || a.title || "").localeCompare(String(b.scopeName || b.title || ""), undefined, { sensitivity: "base" });
+      }
+      if (mode === "published_oldest") {
+        const ya = Number(a.publishedYear || 9999);
+        const yb = Number(b.publishedYear || 9999);
+        if (ya !== yb) return ya - yb;
+        return String(a.scopeName || a.title || "").localeCompare(String(b.scopeName || b.title || ""), undefined, { sensitivity: "base" });
       }
       return compareAssetsNewestFirst(a, b);
     });

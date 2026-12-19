@@ -2552,4 +2552,80 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
     assert.ok(svg.includes("2. Confounds &amp; Moderators"), "Full Slot 2 name preserved");
     assert.ok(svg.includes("3. Nulls &amp; Replication Risk"), "Full Slot 3 name preserved");
   });
+
+  it("v1.22.0 strips VS/citekey noise into clean Study Names, extracts publishedYear, groups by citekey & bundles extended Share Kits", () => {
+    const a1 = cc.classifyResearchAsset({
+      id: "_Visual_Summaries/VS — Vance 2023 (vanceSyntheticCorpus2023).excalidraw.md",
+      path: "_Visual_Summaries/VS — Vance 2023 (vanceSyntheticCorpus2023).excalidraw.md",
+      fileName: "VS — Vance 2023 (vanceSyntheticCorpus2023).excalidraw.md",
+      ext: ".excalidraw.md",
+      frontmatter: { citekey: "vanceSyntheticCorpus2023", short_cite: "Vance (2023)", year: "2023" },
+      mtime: Date.parse("2026-12-10T12:00:00Z"),
+      sizeBytes: 32000,
+    });
+    const a2 = cc.classifyResearchAsset({
+      id: "_Triage_Reports/Vance 2023 AI Taxonomy Summary.md",
+      path: "_Triage_Reports/Vance 2023 AI Taxonomy Summary.md",
+      fileName: "Vance 2023 AI Taxonomy Summary.md",
+      ext: ".md",
+      parentTitle: "Vance (2023) — Synthetic Corpus Study",
+      frontmatter: { citekey: "vanceSyntheticCorpus2023", year: "2023" },
+      mtime: Date.parse("2026-12-15T12:00:00Z"),
+      sizeBytes: 12000,
+    });
+    const a3 = cc.classifyResearchAsset({
+      id: "_Visual_Summaries/VS — Alvarez 2024 (alvarezGuideResearchers2024).excalidraw.md",
+      path: "_Visual_Summaries/VS — Alvarez 2024 (alvarezGuideResearchers2024).excalidraw.md",
+      fileName: "VS — Alvarez 2024 (alvarezGuideResearchers2024).excalidraw.md",
+      ext: ".excalidraw.md",
+      frontmatter: { citekey: "alvarezGuideResearchers2024", short_cite: "Alvarez (2024)", year: "2024" },
+      mtime: Date.parse("2026-12-17T12:00:00Z"),
+      sizeBytes: 34000,
+    });
+
+    assert.equal(a1.publishedYear, "2023");
+    assert.equal(a3.publishedYear, "2024");
+    assert.ok(!a1.scopeName.startsWith("VS"), `scopeName should not start with VS: ${a1.scopeName}`);
+    assert.ok(!a3.scopeName.includes("alvarezGuide"), `scopeName should strip citekey parens: ${a3.scopeName}`);
+
+    const runsByName = cc.groupAssetsByStudyRun([a3, a1, a2], { sortBy: "name" });
+    assert.equal(runsByName.length, 2, "Sibling assets sharing a citekey must group into 1 Study Run");
+    assert.equal(runsByName[0].scopeName, "Alvarez 2024");
+    assert.equal(runsByName[1].scopeName, "Vance (2023) — Synthetic Corpus Study");
+    assert.equal(runsByName[1].assetCount, 2);
+    assert.equal(runsByName[1].publishedYear, "2023");
+    assert.equal(runsByName[0].publishedYear, "2024");
+
+    const runsByPub = cc.groupAssetsByStudyRun([a1, a2, a3], { sortBy: "published_newest" });
+    assert.equal(runsByPub[0].publishedYear, "2024");
+    assert.equal(runsByPub[1].publishedYear, "2023");
+
+    // Extended Colleague Share Kit bundling packs + NotebookLM prompts + research assets
+    const basePack = cc.normalizeStudyPack({
+      name: "Pilot Study",
+      version: "1.0",
+      palette: cc.DEFAULT_SLOTS,
+      objectives: [{ id: "o1", name: "Obj 1", objective: "Test goal" }],
+    });
+    const extraPack = cc.normalizeStudyPack({
+      name: "Secondary Pack",
+      version: "1.0",
+      palette: cc.DEFAULT_SLOTS,
+      objectives: [{ id: "o2", name: "Obj 2", objective: "Second goal" }],
+    });
+    const kit = cc.buildColleagueShareBundle(basePack, {
+      triageCore,
+      dateISO: "2026-12-18",
+      extraPacks: [extraPack],
+      notebookLMPrompts: [{ id: "audio_debate", label: "Audio Debate", text: "Prompt body here" }],
+      extraAssets: [{ fileName: "Summary.md", textContent: "Findings from obsidian://open?vault=MySecretVault&file=note" }],
+      vaultName: "MySecretVault",
+    });
+    assert.equal(kit.includedCounts.studyPacks, 1);
+    assert.equal(kit.includedCounts.notebookLMPrompts, 1);
+    assert.equal(kit.includedCounts.researchAssets, 1);
+    assert.ok(kit.files.some((f) => f.startsWith("Study_Packs/")));
+    assert.ok(kit.files.some((f) => f.startsWith("NotebookLM_Prompts/")));
+    assert.ok(kit.files.some((f) => f.startsWith("Research_Assets/")));
+  });
 });

@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.22.0 · 2026-12-18
+
+- **🎛️ Command Center V2.4 — Study-Grouped Assets, Recessed Sub-Tab Trays, Comprehensive Share Kits & Save ALL Prompts (`command-center-core.js`, `command-center.{js,css}`, `taxonomy-triage.js`, synced `cmp -s` with Obsidian `1.22.0`):**
+  - **Restored Study-Name Grouping & Toggleable `Published` Year Column (Tab 6):** Extracts parent study publication years from Zotero parent items (`year`/`date`), displays clean parent study names in `Group by Study Run`, stacks `Linked Outputs` + `(Click to Open)` onto two tight header lines, adds a **`📅 Published Col`** toggle, and supports `Sort: Study Name (A–Z)` / `Published (Newest/Oldest)`.
+  - **Consistent Recessed Tab Trays (Tabs 6 & 7):** Restyled Tab 6 Asset Categories and Tab 7 NotebookLM 8-Template selectors into dark-gray recessed bottom-bordered tab trays matching `CHART VIEWS`.
+  - **1-Click `📚 Save ALL Prompts (8)` (Tab 7):** Exports all 8 live context-aware NotebookLM prompts into one Markdown file in a single click.
+  - **Comprehensive Share Kit Builder & Seamless Email Flow (Tab 4):** Added options to bundle **All Saved Study Packs**, **All 8 NotebookLM Prompts**, and **Selected Research Assets / Triaged Studies** (searchable picker synced with Tab 6 + **`📤 Add to Share Kit`**); **`✉️ Export Kit & Draft Email`** exports the `.zip`, highlights it in your file manager for 1-drag email attachment, and launches a pre-filled `mailto:` draft.
+  - **Hover Outline Parity:** Added matching purple accent hover outline on the header **`🌌 Constellation`** button.
+
 ## v1.21.1 · 2026-12-18
 
 - **🎛️ Tab 6 Dual Left Drawer Rail (Charts & Assets) + Layout Controls (`command-center.{js,css}`):**

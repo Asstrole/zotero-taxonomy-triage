@@ -1592,6 +1592,13 @@ window#tpt-command-center-window,
 .tpt-cc-btn-constellation {
   border-color: rgba(167, 139, 250, 0.55);
   background: rgba(139, 92, 246, 0.14);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+
+.tpt-cc-btn-constellation:hover {
+  border-color: var(--cc-accent, #a78bfa);
+  box-shadow: 0 0 0 1px var(--cc-accent, #a78bfa);
+  background: rgba(139, 92, 246, 0.22);
 }
 
 .tpt-cc-tabs {
@@ -2432,4 +2439,72 @@ window#tpt-command-center-window,
 .tpt-cc-assets-pane .tpt-cc-item-desc {
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+/* ── v1.22.0 Round 5: Recessed Sub-Tab Trays, Two-Line Linked Header, Published Col & Share Asset Picker ── */
+
+.tpt-cc-subtab-shell {
+  margin-top: 2px;
+}
+
+.tpt-cc-chart-tabs button.tpt-cc-chart-tab.is-zero {
+  opacity: 0.52;
+}
+
+.tpt-cc-th-sub {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--cc-muted);
+  line-height: 1.15;
+  margin-top: 1px;
+}
+
+.tpt-cc-linked-col {
+  min-width: 118px;
+}
+
+.tpt-cc-pub-col {
+  width: 68px;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.tpt-cc-share-asset-picker {
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-surface);
+}
+
+.tpt-cc-share-asset-list {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tpt-cc-share-asset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tpt-cc-share-asset-row:hover {
+  background: var(--cc-surface-2);
+}
+
+.tpt-cc-share-asset-name {
+  font-weight: 600;
+  color: var(--cc-text);
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
