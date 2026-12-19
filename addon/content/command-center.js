@@ -27,6 +27,7 @@ window.TaxonomyTriageCommandCenter = (function () {
   let assetsCartOpen = true;
   let assetsCartLayoutMode = "split"; // "split" | "stack"
   let assetsCartSplitPct = 68;
+  let assetsCartStackPct = 56;
   let quickPeekRun = null;
   let snapshotModalState = null; // null | { selectedId: string, manualLabel: string }
   let analyticsTheme =
@@ -55,6 +56,7 @@ window.TaxonomyTriageCommandCenter = (function () {
   let editingDraft = null;
   let editingIsNew = false;
   let objSplitPct = 50;
+  let objStackTopPx = 260;
   let objLayoutMode = "stack"; // "stack" | "split"
   let objTableCollapsed = false;
   let studioPopoutOpen = false;
@@ -83,6 +85,7 @@ window.TaxonomyTriageCommandCenter = (function () {
   let shareSubTab = "builder"; // "builder" | "diff" | "methods"
   let shareBuilderLayoutMode = "split"; // "split" | "stack"
   let shareBuilderSplitPct = 50;
+  let shareBuilderStackTopPx = 340;
   let shareAvailableCategory = "all";
   let shareAvailableGroupMode = "grouped"; // "grouped" | "flat"
   let shareZipTreeOpen = true;
@@ -1464,8 +1467,12 @@ window.TaxonomyTriageCommandCenter = (function () {
       .filter(Boolean)
       .join(" ");
     const split = h("div", { cls: splitCls });
-    if (hasInlineStudio && objLayoutMode !== "stack" && !objTableCollapsed) {
-      split.style.setProperty("--tpt-cc-split-left", `${Math.max(26, Math.min(72, objSplitPct || 50))}%`);
+    if (hasInlineStudio && !objTableCollapsed) {
+      if (objLayoutMode !== "stack") {
+        split.style.setProperty("--tpt-cc-split-left", `${Math.max(26, Math.min(72, objSplitPct || 50))}%`);
+      } else {
+        split.style.setProperty("--tpt-cc-split-top", `${Math.max(110, Math.min(680, objStackTopPx || 260))}px`);
+      }
     }
     const matrixPane = h("div", { cls: "tpt-cc-matrix-pane" });
 
@@ -1544,20 +1551,41 @@ window.TaxonomyTriageCommandCenter = (function () {
     }
 
     if (hasInlineStudio) {
-      if (objLayoutMode !== "stack" && !objTableCollapsed) {
-        const resizer = h("div", { cls: "tpt-cc-resizer", title: "Drag to resize Matrix vs. Studio (double-click to reset)" });
+      if (!objTableCollapsed) {
+        const isStacked = objLayoutMode === "stack";
+        const resizer = h("div", {
+          cls: isStacked ? "tpt-cc-resizer is-horizontal" : "tpt-cc-resizer",
+          title: isStacked
+            ? "Drag up or down to resize Objectives table vs. Studio (double-click to reset)"
+            : "Drag left or right to resize Matrix vs. Studio (double-click to reset 50/50)",
+        });
         resizer.addEventListener("dblclick", () => {
-          objSplitPct = 50;
-          split.style.setProperty("--tpt-cc-split-left", "50%");
+          if (isStacked) {
+            objStackTopPx = 260;
+            split.style.setProperty("--tpt-cc-split-top", "260px");
+          } else {
+            objSplitPct = 50;
+            split.style.setProperty("--tpt-cc-split-left", "50%");
+          }
         });
         resizer.addEventListener("mousedown", (ev) => {
           ev.preventDefault();
           const sr = split.getBoundingClientRect();
-          if (!sr || sr.width < 200) return;
+          if (!sr) return;
+          if (!isStacked && sr.width < 200) return;
+          if (isStacked && sr.height < 220) return;
+          const startY = ev.clientY;
+          const startH = matrixPane.getBoundingClientRect().height || objStackTopPx || 260;
           resizer.classList.add("is-dragging");
           const onMove = (mEv) => {
-            objSplitPct = Math.max(26, Math.min(72, Math.round(((mEv.clientX - sr.left) / sr.width) * 100)));
-            split.style.setProperty("--tpt-cc-split-left", `${objSplitPct}%`);
+            if (isStacked) {
+              const maxH = Math.max(220, Math.min(680, Math.round(sr.height - 160)));
+              objStackTopPx = Math.max(110, Math.min(maxH, Math.round(startH + (mEv.clientY - startY))));
+              split.style.setProperty("--tpt-cc-split-top", `${objStackTopPx}px`);
+            } else {
+              objSplitPct = Math.max(26, Math.min(72, Math.round(((mEv.clientX - sr.left) / sr.width) * 100)));
+              split.style.setProperty("--tpt-cc-split-left", `${objSplitPct}%`);
+            }
           };
           const onUp = () => {
             resizer.classList.remove("is-dragging");
@@ -3415,6 +3443,8 @@ window.TaxonomyTriageCommandCenter = (function () {
         });
         if (shareBuilderLayoutMode === "split") {
           studio.style.setProperty("--tpt-cc-transfer-left", `${Math.max(32, Math.min(68, shareBuilderSplitPct || 50))}%`);
+        } else {
+          studio.style.setProperty("--tpt-cc-transfer-top", `${Math.max(170, Math.min(760, shareBuilderStackTopPx || 340))}px`);
         }
 
         // Pane 1: Available Library
@@ -3527,31 +3557,48 @@ window.TaxonomyTriageCommandCenter = (function () {
         availPane.appendChild(availList);
         studio.appendChild(availPane);
 
-        if (shareBuilderLayoutMode === "split") {
-          const resizer = h("div", { cls: "tpt-cc-resizer", title: "Drag to resize Available Library vs. Share Kit (double-click to reset 50/50)" });
-          resizer.addEventListener("dblclick", () => {
+        const isShareStacked = shareBuilderLayoutMode !== "split";
+        const resizer = h("div", {
+          cls: isShareStacked ? "tpt-cc-resizer is-horizontal" : "tpt-cc-resizer",
+          title: isShareStacked
+            ? "Drag up or down to resize Available Library vs. Share Kit (double-click to reset)"
+            : "Drag left or right to resize Available Library vs. Share Kit (double-click to reset 50/50)",
+        });
+        resizer.addEventListener("dblclick", () => {
+          if (isShareStacked) {
+            shareBuilderStackTopPx = 340;
+            studio.style.setProperty("--tpt-cc-transfer-top", "340px");
+          } else {
             shareBuilderSplitPct = 50;
             studio.style.setProperty("--tpt-cc-transfer-left", "50%");
-          });
-          resizer.addEventListener("mousedown", (ev) => {
-            ev.preventDefault();
-            const sr = studio.getBoundingClientRect();
-            if (!sr || sr.width < 240) return;
-            resizer.classList.add("is-dragging");
-            const onMove = (mEv) => {
+          }
+        });
+        resizer.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          const sr = studio.getBoundingClientRect();
+          if (!sr) return;
+          if (!isShareStacked && sr.width < 240) return;
+          const startY = ev.clientY;
+          const startH = availPane.getBoundingClientRect().height || shareBuilderStackTopPx || 340;
+          resizer.classList.add("is-dragging");
+          const onMove = (mEv) => {
+            if (isShareStacked) {
+              shareBuilderStackTopPx = Math.max(170, Math.min(760, Math.round(startH + (mEv.clientY - startY))));
+              studio.style.setProperty("--tpt-cc-transfer-top", `${shareBuilderStackTopPx}px`);
+            } else {
               shareBuilderSplitPct = Math.max(32, Math.min(68, Math.round(((mEv.clientX - sr.left) / sr.width) * 100)));
               studio.style.setProperty("--tpt-cc-transfer-left", `${shareBuilderSplitPct}%`);
-            };
-            const onUp = () => {
-              resizer.classList.remove("is-dragging");
-              document.removeEventListener("mousemove", onMove);
-              document.removeEventListener("mouseup", onUp);
-            };
-            document.addEventListener("mousemove", onMove);
-            document.addEventListener("mouseup", onUp);
-          });
-          studio.appendChild(resizer);
-        }
+            }
+          };
+          const onUp = () => {
+            resizer.classList.remove("is-dragging");
+            document.removeEventListener("mousemove", onMove);
+            document.removeEventListener("mouseup", onUp);
+          };
+          document.addEventListener("mousemove", onMove);
+          document.addEventListener("mouseup", onUp);
+        });
+        studio.appendChild(resizer);
 
         // Pane 2: In This Share Kit (Always Visible!)
         const stagedPane = h("div", { cls: "tpt-cc-transfer-pane is-staged-pane" });
@@ -4963,8 +5010,12 @@ window.TaxonomyTriageCommandCenter = (function () {
       !assetsCartOpen ? "is-cart-collapsed" : "",
     ].filter(Boolean).join(" ");
     const split = h("div", { cls: splitCls });
-    if (assetsCartOpen && assetsCartLayoutMode === "split") {
-      split.style.setProperty("--tpt-cc-workbench-left", `${Math.max(48, Math.min(82, assetsCartSplitPct || 68))}%`);
+    if (assetsCartOpen) {
+      if (assetsCartLayoutMode === "split") {
+        split.style.setProperty("--tpt-cc-workbench-left", `${Math.max(48, Math.min(82, assetsCartSplitPct || 68))}%`);
+      } else {
+        split.style.setProperty("--tpt-cc-workbench-top", `${Math.max(25, Math.min(78, assetsCartStackPct || 56))}%`);
+      }
     }
 
     const assetsPane = h("div", { cls: "tpt-cc-assets-pane tpt-cc-workbench-main" });
@@ -5123,31 +5174,47 @@ window.TaxonomyTriageCommandCenter = (function () {
     split.appendChild(assetsPane);
 
     if (assetsCartOpen) {
-      if (assetsCartLayoutMode === "split") {
-        const resizer = h("div", { cls: "tpt-cc-resizer", title: "Drag to resize Assets table vs. Share Kit Cart (double-click to reset 68/32)" });
-        resizer.addEventListener("dblclick", () => {
+      const isCartStacked = assetsCartLayoutMode === "stack";
+      const resizer = h("div", {
+        cls: isCartStacked ? "tpt-cc-resizer is-horizontal" : "tpt-cc-resizer",
+        title: isCartStacked
+          ? "Drag up or down to resize Assets table vs. Share Kit Cart (double-click to reset 56/44)"
+          : "Drag left or right to resize Assets table vs. Share Kit Cart (double-click to reset 68/32)",
+      });
+      resizer.addEventListener("dblclick", () => {
+        if (isCartStacked) {
+          assetsCartStackPct = 56;
+          split.style.setProperty("--tpt-cc-workbench-top", "56%");
+        } else {
           assetsCartSplitPct = 68;
           split.style.setProperty("--tpt-cc-workbench-left", "68%");
-        });
-        resizer.addEventListener("mousedown", (ev) => {
-          ev.preventDefault();
-          const sr = split.getBoundingClientRect();
-          if (!sr || sr.width < 320) return;
-          resizer.classList.add("is-dragging");
-          const onMove = (mEv) => {
+        }
+      });
+      resizer.addEventListener("mousedown", (ev) => {
+        ev.preventDefault();
+        const sr = split.getBoundingClientRect();
+        if (!sr) return;
+        if (!isCartStacked && sr.width < 320) return;
+        if (isCartStacked && sr.height < 260) return;
+        resizer.classList.add("is-dragging");
+        const onMove = (mEv) => {
+          if (isCartStacked) {
+            assetsCartStackPct = Math.max(25, Math.min(78, Math.round(((mEv.clientY - sr.top) / sr.height) * 100)));
+            split.style.setProperty("--tpt-cc-workbench-top", `${assetsCartStackPct}%`);
+          } else {
             assetsCartSplitPct = Math.max(48, Math.min(82, Math.round(((mEv.clientX - sr.left) / sr.width) * 100)));
             split.style.setProperty("--tpt-cc-workbench-left", `${assetsCartSplitPct}%`);
-          };
-          const onUp = () => {
-            resizer.classList.remove("is-dragging");
-            document.removeEventListener("mousemove", onMove);
-            document.removeEventListener("mouseup", onUp);
-          };
-          document.addEventListener("mousemove", onMove);
-          document.addEventListener("mouseup", onUp);
-        });
-        split.appendChild(resizer);
-      }
+          }
+        };
+        const onUp = () => {
+          resizer.classList.remove("is-dragging");
+          document.removeEventListener("mousemove", onMove);
+          document.removeEventListener("mouseup", onUp);
+        };
+        document.addEventListener("mousemove", onMove);
+        document.addEventListener("mouseup", onUp);
+      });
+      split.appendChild(resizer);
       renderShareKitCartDrawer(split, allAssets, profiles, packs);
     }
 

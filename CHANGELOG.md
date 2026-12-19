@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.24.4 · 2026-12-19
+
+- **Draggable Horizontal Dividers in All Stacked Views (`command-center.{js,css}`, synced with Obsidian `1.24.4`):**
+  - Added draggable horizontal grab dividers (`.tpt-cc-resizer.is-horizontal`, `cursor: row-resize`, double-click to reset) across all three stacked (over/under) split-pane views: **Share & Diff → Package Builder** (`Available Library` ↔ `In This Share Kit`), **Research Assets** (`Assets Table` ↔ `Share Kit Cart`), and **Objectives** (`Objectives Matrix` ↔ `Authoring Studio`).
+
 ## v1.24.3 · 2026-12-19
 
 - **Suite Cockpit — Full-Height Plugin Table & Section Hierarchy (`command-center.{js,css}`, `taxonomy-triage.js`, synced with Obsidian `1.24.3`):**
