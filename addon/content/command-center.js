@@ -3900,7 +3900,6 @@ window.TaxonomyTriageCommandCenter = (function () {
   // ── TAB 5: SUITE COCKPIT & REGISTRY ────────────────────────────────────────
 
   function renderCockpitTab(container, driftInfo) {
-    renderTeamIrrPanel(container);
     const detected = api.getDetectedSuitePlugins();
     const driftById = new Map((driftInfo.peers || []).map((p) => [p.id, p]));
 
@@ -3976,6 +3975,9 @@ window.TaxonomyTriageCommandCenter = (function () {
     table.appendChild(tbody);
     wrap.appendChild(table);
     container.appendChild(wrap);
+
+    // Team & IRR panel positioned below the Researcher Suite Plugin matrix
+    renderTeamIrrPanel(container);
 
     // Suite-Wide Studio Controls
     const craft = h("div", { cls: "tpt-cc-card tpt-cc-mt-12" });

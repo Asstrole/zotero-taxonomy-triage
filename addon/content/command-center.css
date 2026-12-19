@@ -295,6 +295,17 @@ window#tpt-command-center-window,
 .tpt-cc-body-scroll {
   overflow-y: auto;
   padding-right: 4px;
+  padding-bottom: 14px;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+
+.tpt-cc-body-scroll > * {
+  flex-shrink: 0;
+}
+
+.tpt-cc-body-scroll > .tpt-cc-table-wrap {
+  flex: 0 0 auto;
 }
 
 .tpt-cc-split {

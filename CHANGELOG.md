@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.24.3 · 2026-12-19
+
+- **Suite Cockpit — Full-Height Plugin Table & Section Hierarchy (`command-center.{js,css}`, `taxonomy-triage.js`, synced with Obsidian `1.24.3`):**
+  - **Fixed Plugin Table Collapse on Shorter Windows:** Added `flex-shrink: 0` on `.tpt-cc-body-scroll > *` and `flex: 0 0 auto` on `.tpt-cc-body-scroll > .tpt-cc-table-wrap` (with `scrollbar-width: thin`, `overscroll-behavior: contain`, and bottom padding) so the Cockpit plugin matrix renders every plugin row at full height instead of squishing inside the flex column, scrolling cleanly when needed.
+  - **Promoted Plugin Matrix Above Team & IRR:** Moved the **Zotero Researcher Suite Plugin** table above **Team & IRR · Shared Zotero Group** so every suite plugin is immediately visible on open, and bumped the default Command Center dialog dimensions slightly (`1240×860`).
+
 ## v1.24.2 · 2026-12-19
 
 - **Suite Cockpit — Vault Fleet Sync Companion Row (`taxonomy-triage.js`, `command-center.js`, synced with Obsidian `1.24.2`):**

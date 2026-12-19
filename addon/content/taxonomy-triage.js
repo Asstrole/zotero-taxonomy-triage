@@ -2335,7 +2335,7 @@
       initialFilterQuery: String(filterQuery || ""),
       initialNotebookLMScopeKey: String(notebooklmScopeKey || ""),
     };
-    const features = "chrome,dialog=no,centerscreen,resizable,width=1220,height=800";
+    const features = "chrome,dialog=no,centerscreen,resizable,width=1240,height=860";
     const dlg = win.openDialog(
       "chrome://taxonomy-triage/content/command-center.xhtml",
       "tpt-command-center-window",
