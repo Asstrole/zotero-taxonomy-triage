@@ -4193,6 +4193,43 @@ window.TaxonomyTriageCommandCenter = (function () {
     });
 
     const modal = h("div", { cls: "tpt-cc-overlay-card is-handyman-modal" });
+
+    // 0. Top Header Row (matches Snapshot Time-Machine modal grammar)
+    const head = h("div", { cls: "tpt-cc-studio-head tpt-cc-snapshot-head" });
+    const hLeft = h("div", { cls: "tpt-cc-title-line tpt-cc-snapshot-title-row" });
+    hLeft.append(
+      h("img", {
+        src: "chrome://taxonomy-triage/content/icons/logo-handyman.svg",
+        width: "61",
+        height: "37",
+        alt: "",
+        cls: "tpt-logo-graphic",
+      }),
+      h("h3", {}, guide.title)
+    );
+    if (audit) {
+      hLeft.appendChild(
+        h(
+          "span",
+          { cls: audit.repairCount > 0 ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok" },
+          audit.repairCount > 0 ? `⚠️ ${audit.repairCount} repair${audit.repairCount === 1 ? "" : "s"}` : "✓ 0 repairs"
+        )
+      );
+      if (audit.cleanupCount > 0) {
+        hLeft.appendChild(h("span", { cls: "tpt-cc-badge" }, `🧹 ${audit.cleanupCount} superseded (${audit.reclaimLabel})`));
+      }
+      if (audit.infoCount > 0) {
+        hLeft.appendChild(h("span", { cls: "tpt-cc-badge" }, `🛡️ ${audit.infoCount} protected`));
+      }
+    }
+    const xBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: "Close Handyman's Workbench" }, "Close");
+    xBtn.addEventListener("click", () => {
+      handymanModalState = null;
+      render();
+    });
+    head.append(hLeft, xBtn);
+    modal.appendChild(head);
+
     const mBody = h("div", { cls: "tpt-cc-handyman-modal-body" });
 
     // 1. Warm Amber Handyman Bento Header Banner
@@ -4207,25 +4244,7 @@ window.TaxonomyTriageCommandCenter = (function () {
 
     const copy = h("div", { cls: "tpt-cc-page-banner-copy" });
     const topRow = h("div", { cls: "tpt-cc-title-line" });
-    topRow.append(
-      h("span", { cls: "tpt-cc-page-banner-kicker" }, guide.kicker),
-      h("h3", { cls: "tpt-cc-page-banner-title" }, guide.title)
-    );
-    if (audit) {
-      topRow.appendChild(
-        h(
-          "span",
-          { cls: audit.repairCount > 0 ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok" },
-          audit.repairCount > 0 ? `⚠️ ${audit.repairCount} repair${audit.repairCount === 1 ? "" : "s"}` : "✓ 0 repairs"
-        )
-      );
-      if (audit.cleanupCount > 0) {
-        topRow.appendChild(h("span", { cls: "tpt-cc-badge" }, `🧹 ${audit.cleanupCount} superseded (${audit.reclaimLabel})`));
-      }
-      if (audit.infoCount > 0) {
-        topRow.appendChild(h("span", { cls: "tpt-cc-badge" }, `🛡️ ${audit.infoCount} protected`));
-      }
-    }
+    topRow.appendChild(h("span", { cls: "tpt-cc-page-banner-kicker" }, guide.kicker));
     copy.appendChild(topRow);
 
     if (showMottos) {
@@ -4260,12 +4279,7 @@ window.TaxonomyTriageCommandCenter = (function () {
       activeGuideTabId = "handyman";
       render();
     });
-    const xBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Close");
-    xBtn.addEventListener("click", () => {
-      handymanModalState = null;
-      render();
-    });
-    rightActs.append(sweepBtn, guideBtn, xBtn);
+    rightActs.append(sweepBtn, guideBtn);
     banner.appendChild(rightActs);
     mBody.appendChild(banner);
 
