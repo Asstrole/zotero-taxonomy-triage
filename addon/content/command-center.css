@@ -3412,7 +3412,7 @@ button.tpt-cc-btn-handyman.is-cleanup {
 
 .tpt-cc-handyman-split {
   display: grid;
-  grid-template-columns: minmax(250px, 300px) minmax(0, 1fr);
+  grid-template-columns: minmax(265px, 315px) minmax(0, 1fr);
   gap: 12px;
   flex: 1 1 auto;
   min-height: 0;
@@ -3424,6 +3424,7 @@ button.tpt-cc-btn-handyman.is-cleanup {
   flex-direction: column;
   gap: 5px;
   overflow-y: auto;
+  overflow-x: hidden;
   padding: 10px;
   border-radius: 10px;
   border: 1px solid var(--cc-border);
@@ -3445,6 +3446,7 @@ button.tpt-cc-btn-handyman.is-cleanup {
   align-items: stretch;
   gap: 3px;
   width: 100%;
+  min-width: 0;
   height: auto;
   padding: 8px 10px;
   border-radius: 8px;
@@ -3452,6 +3454,7 @@ button.tpt-cc-btn-handyman.is-cleanup {
   background: var(--cc-bg);
   color: var(--cc-text);
   text-align: left;
+  white-space: normal;
   cursor: pointer;
 }
 
@@ -3472,13 +3475,23 @@ button.tpt-cc-btn-handyman.is-cleanup {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.tpt-cc-handyman-cat-top > .tpt-cc-badge {
+  flex-shrink: 0;
 }
 
 .tpt-cc-handyman-cat-label {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 12px;
   font-weight: 600;
   line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: break-word;
 }
 
 .tpt-cc-handyman-cat-sub {

@@ -11352,17 +11352,20 @@
       const reason = dObj.missingFile
         ? `Linked objective file missing (${dObj.filePath || dObj.notePath || "unknown path"})`
         : "Saved settings differ from linked objective note on disk";
+      const fileHint = String(dObj.filePath || dObj.notePath || "").trim();
       addIssue({
         id: `obj_${fnv1aHash(oid)}`,
         category: "objective_drift",
         severity: "warn",
         targetId: oid,
         targetLabel: label,
-        path: String(dObj.filePath || dObj.notePath || ""),
+        path: fileHint,
         itemID: dObj.itemID || null,
         preview: {
           autoRepairable: false,
-          detail: reason,
+          detail: fileHint
+            ? `Linked note: ${fileHint} — open Drifted Objectives to sync or reload`
+            : "Open Drifted Objectives to save settings to note or reload from disk",
         },
         message: `${label}: ${reason}`,
         repairAction: "inspect_objective_drift",
@@ -11390,6 +11393,7 @@
     }
 
     const normScanMeta = {
+      filesCheckedCount: safeNum(scanMeta && scanMeta.filesCheckedCount, safeNum(scanMeta && scanMeta.scannedNotesCount, noteList.length)),
       scannedNotesCount: safeNum(scanMeta && scanMeta.scannedNotesCount, noteList.length),
       totalNotesCount: safeNum(scanMeta && scanMeta.totalNotesCount, noteList.length),
       scannedAssetsCount: assetList.length,

@@ -4537,11 +4537,15 @@ window.TaxonomyTriageCommandCenter = (function () {
           const detailMsg = String(item.message || "").startsWith(`${labelText}: `)
             ? String(item.message || "").slice(labelText.length + 2)
             : String(item.message || "");
-          if (detailMsg) {
+          const suppressDuplicateSub =
+            item.category === "superseded_clutter" && item.preview?.detail && String(item.preview.detail).startsWith("Superseded by ");
+          if (detailMsg && !suppressDuplicateSub) {
             row.appendChild(h("div", { cls: "tpt-cc-muted tpt-cc-handyman-row-msg" }, detailMsg));
           }
-          const diffEl = renderHandymanDryRunBox(item);
-          if (diffEl) row.appendChild(diffEl);
+          if (!(item.preview?.detail && item.preview.detail === detailMsg)) {
+            const diffEl = renderHandymanDryRunBox(item);
+            if (diffEl) row.appendChild(diffEl);
+          }
           listWrap.appendChild(row);
         }
       }
