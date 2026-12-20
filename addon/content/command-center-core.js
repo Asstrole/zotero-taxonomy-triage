@@ -11025,6 +11025,14 @@
     };
   }
 
+  function stripMarkdownCodeForDiagnostics(text) {
+    let s = String(text || "");
+    // Remove fenced code blocks (```...``` or ~~~...~~~) and inline backtick code spans (`...`)
+    s = s.replace(/(^|\n)[ \t]*(?:```+|~~~+)[^\n]*\n[\s\S]*?\n[ \t]*(?:```+|~~~+)[ \t]*(?=\n|$)/g, "\n");
+    s = s.replace(/`[^`\n]+`/g, "");
+    return s;
+  }
+
   function safeNonEmptyAssetLabel(obj, fallback = "Unnamed item") {
     if (!obj || typeof obj !== "object") return fallback;
     const pathBase = String(obj.path || "").split("/").filter(Boolean).pop() || "";
@@ -11091,21 +11099,25 @@
       const refId = String(note.id || note.path || note.itemKey || note.title || "note").trim();
       const label = safeNonEmptyAssetLabel(note, refId || "Untitled note");
       const content = String(note.content || note.text || note.html || "");
+      const isZoteroNoteKind = Boolean(note.isZoteroSummaryNote || note.kind === "zotero-note");
+      // For Markdown notes, ignore fenced code blocks & inline backtick spans so technical docs/specs
+      // documenting `http://127.0.0.1:23119` or callout syntax are never flagged as broken links.
+      const scanContent = isZoteroNoteKind ? content : stripMarkdownCodeForDiagnostics(content);
       const fm = note.frontmatter && typeof note.frontmatter === "object" ? note.frontmatter : {};
       const isGroup = note.isGroup !== undefined ? Boolean(note.isGroup) : Boolean(defaultIsGroup);
       const groupId = String(note.groupId || defaultGroupId || "").replace(/[^0-9]/g, "");
 
       // Check 1A: Broken zotero:// URIs or raw IPv4 loopback (:23119)
-      const badLoopback = /http:\/\/127\.0\.0\.1[:]23119\b/i.test(content);
-      const emptyItemUri = /\bzotero:\/\/(?:open-pdf|select)\/(?:library|groups\/\d*)\/items\/(?=[?#\s)"'>]|$)/i.test(content);
-      const emptyGroupUri = /\bzotero:\/\/(?:open-pdf|select)\/groups\/+\/items\//i.test(content);
+      const badLoopback = /http:\/\/127\.0\.0\.1[:]23119\b/i.test(scanContent);
+      const emptyItemUri = /\bzotero:\/\/(?:open-pdf|select)\/(?:library|groups\/\d*)\/items\/(?=[?#\s)"'>]|$)/i.test(scanContent);
+      const emptyGroupUri = /\bzotero:\/\/(?:open-pdf|select)\/groups\/+\/items\//i.test(scanContent);
       const personalInGroup =
-        isGroup && Boolean(groupId) && /\bzotero:\/\/(?:open-pdf|select)\/library\/items\/[A-Z0-9]{8}\b/i.test(content);
+        isGroup && Boolean(groupId) && /\bzotero:\/\/(?:open-pdf|select)\/library\/items\/[A-Z0-9]{8}\b/i.test(scanContent);
       const wrongGroupId =
         isGroup &&
         Boolean(groupId) &&
         (() => {
-          const gm = /\bzotero:\/\/(?:open-pdf|select)\/groups\/(\d+)\/items\/[A-Z0-9]{8}\b/i.exec(content);
+          const gm = /\bzotero:\/\/(?:open-pdf|select)\/groups\/(\d+)\/items\/[A-Z0-9]{8}\b/i.exec(scanContent);
           return Boolean(gm && gm[1] !== groupId);
         })();
 
@@ -11117,7 +11129,7 @@
           : badLoopback
           ? "Uses raw IPv4 loopback (:23119) instead of http://localhost:23119"
           : "Malformed zotero:// deep-link URI";
-        const uriPreview = extractZoteroUriRepairPreview(content, { isGroup, groupId });
+        const uriPreview = extractZoteroUriRepairPreview(scanContent, { isGroup, groupId });
         addIssue({
           id: `uri_${fnv1aHash(refId)}`,
           category: "broken_zotero_uri",
@@ -11136,10 +11148,13 @@
 
       // Check 1B: Missing legacy triage YAML frontmatter (Obsidian) or missing Run Ledger (Zotero #ai-summary)
       const hasObsSummary =
-        content.includes("<!-- TAXONOMY_TRIAGE_SUMMARY_START -->") ||
-        /^>\s*\[!tnt-[1-9]\]/m.test(content) ||
-        /AI Taxonomy Summary$/i.test(label);
-      const isZoteroAiSummary = Boolean(note.isZoteroSummaryNote || content.includes("📊 AI Taxonomy Summary"));
+        !isZoteroNoteKind &&
+        (scanContent.includes("<!-- TAXONOMY_TRIAGE_SUMMARY_START -->") ||
+          /^>\s*\[!tnt-[1-9]\]/m.test(scanContent) ||
+          /AI Taxonomy Summary$/i.test(label));
+      const isZoteroAiSummary = Boolean(
+        note.isZoteroSummaryNote || (note.kind === "zotero-note" && content.includes("📊 AI Taxonomy Summary"))
+      );
 
       if (isZoteroAiSummary) {
         const hasLedger = content.includes(RUN_LEDGER_MARKER_PREFIX) || Boolean(note.hasLedger);
@@ -11159,12 +11174,12 @@
             repairAction: "backfill_zotero_ledger",
           });
         }
-      } else if (hasObsSummary && note.kind !== "zotero-note") {
+      } else if (hasObsSummary) {
         const missingTier = !fm.tpt_reading_tier;
         const missingCount = fm.tpt_verified_count === undefined || fm.tpt_verified_count === null || fm.tpt_verified_count === "";
         if (missingTier || missingCount) {
           const missingFields = [missingTier ? "tpt_reading_tier" : "", missingCount ? "tpt_verified_count" : ""].filter(Boolean);
-          const derived = deriveBackfillTriageFrontmatter(content, fm, { taxonomy: canonicalSlots });
+          const derived = deriveBackfillTriageFrontmatter(scanContent, fm, { taxonomy: canonicalSlots });
           addIssue({
             id: `fm_${fnv1aHash(refId)}`,
             category: "missing_triage_frontmatter",
@@ -11184,8 +11199,8 @@
       }
 
       // Check 1C: Orphan or broken summary callout markers / missing source-pdf
-      const starts = (content.match(/<!--\s*TAXONOMY_TRIAGE_SUMMARY_START\s*-->/g) || []).length;
-      const ends = (content.match(/<!--\s*TAXONOMY_TRIAGE_SUMMARY_END\s*-->/g) || []).length;
+      const starts = (scanContent.match(/<!--\s*TAXONOMY_TRIAGE_SUMMARY_START\s*-->/g) || []).length;
+      const ends = (scanContent.match(/<!--\s*TAXONOMY_TRIAGE_SUMMARY_END\s*-->/g) || []).length;
       if (starts !== ends || starts > 1 || Boolean(note.missingSourcePdf)) {
         const why =
           starts !== ends

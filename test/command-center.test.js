@@ -3038,5 +3038,18 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
     assert.ok(reportMd.includes("Handyman's Workbench Diagnostic Report"));
     assert.ok(reportMd.includes("Group Paper"));
     assert.ok(reportMd.includes("DupOld.pdf"));
+
+    const specDoc = {
+      id: "specs/Blueprint.md",
+      path: "specs/Blueprint.md",
+      title: "Blueprint",
+      content: "Spec mentions `http://127.0.0.1:23119/api` in code and discusses 📊 AI Taxonomy Summary notes.\n```txt\nhttp://127.0.0.1:23119\n```\n",
+      isGroup: false,
+      groupId: "",
+    };
+    const specAudit = cc.runSuiteDiagnosticAudit({ notes: [specDoc] });
+    assert.equal(specAudit.byCategory.broken_zotero_uri.length, 0);
+    assert.equal(specAudit.byCategory.missing_triage_frontmatter.length, 0);
+    assert.equal(specAudit.repairCount, 0);
   });
 });
