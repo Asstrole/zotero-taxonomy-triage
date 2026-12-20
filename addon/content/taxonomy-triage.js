@@ -1,4 +1,4 @@
-/* Taxonomy PDF Triage for Zotero 7+ — core runtime */
+/* Taxonomy Triage for Zotero 7+ — core runtime */
 /* global Zotero, Services, Components, IOUtils, PathUtils, rootURI, addonID, addonVersion, TriageCore, VisualBookCore, CommandCenterCore */
 "use strict";
 
@@ -49,7 +49,7 @@
   let commandCenterWin = null;
 
   function log(msg) {
-    Zotero.debug(`[Taxonomy PDF Triage] ${msg}`);
+    Zotero.debug(`[Taxonomy Triage] ${msg}`);
   }
 
   function logError(e) {
@@ -362,7 +362,7 @@
           label: "PDF Triage",
           active: true,
           version: addonVersion,
-          tooltip: "Zotero Taxonomy PDF Triage active (verbatim PDF & note triage, PDF/SVG Visual Books)",
+          tooltip: "Zotero Taxonomy Triage active (verbatim PDF & note triage, PDF/SVG Visual Books)",
         },
         {
           id: "bridge",
@@ -518,7 +518,7 @@
     try {
       reg.registerPlugin({
         id: "zotero-taxonomy-triage",
-        name: "Taxonomy PDF Triage",
+        name: "Taxonomy Triage",
         layer: 2,
         version: addonVersion,
         getHealth: () => getSuiteHealthStatus(),
@@ -945,7 +945,7 @@
       },
       {
         id: "zotero-taxonomy-triage",
-        name: "Zotero Taxonomy PDF Triage",
+        name: "Zotero Taxonomy Triage",
         layer: 2,
         installed: true,
         version: addonVersion,
@@ -2729,7 +2729,7 @@
     const dateISO = new Date().toISOString().slice(0, 10);
     const xml = TriageCore.buildRefiQdaCodebookXML(tax, {
       activeProfiles: activeProfs,
-      origin: `Taxonomy PDF Triage for Zotero ${addonVersion}`,
+      origin: `Taxonomy Triage for Zotero ${addonVersion}`,
       dateISO,
     });
     return saveTextFileViaPicker(win, `Taxonomy Codebook (${dateISO}).qdc`, xml, {
@@ -2759,7 +2759,7 @@
         taxonomy: effTax,
         activeProfiles,
         dateISO,
-        origin: `Taxonomy PDF Triage for Zotero ${addonVersion}`,
+        origin: `Taxonomy Triage for Zotero ${addonVersion}`,
         coderId: hasExplicitCoderId() ? getCoderId() : "",
       });
       qdpxPath = await saveBinaryFileViaPicker(
@@ -6745,7 +6745,7 @@
       Services.prompt.BUTTON_POS_2 * Services.prompt.BUTTON_TITLE_IS_STRING;
     const choice = Services.prompt.confirmEx(
       win,
-      "Taxonomy PDF Triage — 60-Second Quick Start",
+      "Taxonomy Triage — 60-Second Quick Start",
       guide,
       flags,
       "Got It",
@@ -6788,7 +6788,7 @@
     const taxonomy = resolveTaxonomy();
     const defaultDelayMs = TriageCore.isLocalLLM(cfg) ? 0 : 2000;
     const io = {
-      title: title || `🧠 Batch Taxonomy PDF Triage (${targets.length} PDF${targets.length === 1 ? "" : "s"})`,
+      title: title || `🧠 Batch Taxonomy Triage (${targets.length} PDF${targets.length === 1 ? "" : "s"})`,
       subtitle,
       targets,
       taxonomy,
@@ -7022,7 +7022,7 @@
         return openContextSourcePicker({
           parentWin,
           existingKeys,
-          windowTitle: "Add PDFs & Notes to Triage Queue — Taxonomy PDF Triage",
+          windowTitle: "Add PDFs & Notes to Triage Queue — Taxonomy Triage",
           heading: "➕ Add PDFs & Notes to Triage Queue",
           targetBadgeText: "Triage Queue",
           attachedBadgeText: "✓ In Queue",
@@ -7090,7 +7090,7 @@
       },
       validateLlm: () => (llmOverride ? "" : validateLlmConfig()),
       onConfigError: (parentWin, msg) => {
-        Services.prompt.alert(parentWin || win, "Taxonomy PDF Triage", msg);
+        Services.prompt.alert(parentWin || win, "Taxonomy Triage", msg);
         if (prefPaneID && Zotero.Utilities?.Internal?.openPreferences) {
           Zotero.Utilities.Internal.openPreferences(prefPaneID);
         }
@@ -7350,7 +7350,7 @@
       }
     }
     if (!totalTagged) {
-      showProgressNote("Taxonomy PDF Triage", [`No ${tag} highlights found across ${list.length} selected PDF(s).`]);
+      showProgressNote("Taxonomy Triage", [`No ${tag} highlights found across ${list.length} selected PDF(s).`]);
       return;
     }
     const confirmed = Services.prompt.confirm(
@@ -7389,7 +7389,7 @@
     const win = Zotero.getMainWindow();
     const cfgErr = validateLlmConfig();
     if (cfgErr) {
-      Services.prompt.alert(win, "Taxonomy PDF Triage", cfgErr);
+      Services.prompt.alert(win, "Taxonomy Triage", cfgErr);
       if (prefPaneID && Zotero.Utilities?.Internal?.openPreferences) {
         Zotero.Utilities.Internal.openPreferences(prefPaneID);
       }
@@ -7397,7 +7397,7 @@
     }
 
     const pw = new Zotero.ProgressWindow({ closeOnClick: false });
-    pw.changeHeadline("Taxonomy PDF Triage");
+    pw.changeHeadline("Taxonomy Triage");
     const itemProg = new pw.ItemProgress(null, "Extracting PDF text layer…");
     pw.show();
 
@@ -7461,7 +7461,7 @@
       }
 
       pwApply = new Zotero.ProgressWindow({ closeOnClick: false });
-      pwApply.changeHeadline("Taxonomy PDF Triage — Applying");
+      pwApply.changeHeadline("Taxonomy Triage — Applying");
       const applyProg = new pwApply.ItemProgress(null, "Applying highlights, synthesizing & building visuals…");
       pwApply.show();
 
@@ -7544,7 +7544,7 @@
         lines.push(`✦ ${ms.aphorism}`);
       }
       playStudioFocusChime({ win });
-      showProgressNote("Taxonomy PDF Triage Complete", lines);
+      showProgressNote("Taxonomy Triage Complete", lines);
     } catch (e) {
       try {
         pw.close();
@@ -7557,7 +7557,7 @@
         } catch (_) {}
       }
       logError(e);
-      Services.prompt.alert(win, "Taxonomy PDF Triage Error", e.message || String(e));
+      Services.prompt.alert(win, "Taxonomy Triage Error", e.message || String(e));
     }
   }
 
@@ -7573,7 +7573,7 @@
     const mine = tagged.filter((a) => mayClearItem(a, cctx));
     const teammates = tagged.length - mine.length;
     if (!mine.length) {
-      showProgressNote("Taxonomy PDF Triage", [
+      showProgressNote("Taxonomy Triage", [
         `No ${tag} highlights from your pass found on this PDF.`,
         ...(teammates ? [`${teammates} teammate highlight(s) preserved.`] : []),
       ]);
@@ -7620,7 +7620,7 @@
       const mi = doc.createXULElement("menuitem");
       mi.id = TOOLS_ITEM_ID;
       mi.className = MENU_CLASS;
-      mi.setAttribute("label", "Taxonomy PDF Triage Settings…");
+      mi.setAttribute("label", "Taxonomy Triage Settings…");
       mi.addEventListener("command", () => {
         if (prefPaneID && Zotero.Utilities?.Internal?.openPreferences) {
           Zotero.Utilities.Internal.openPreferences(prefPaneID);
@@ -7694,7 +7694,7 @@
             miAnalyze = doc.createXULElement("menuitem");
             miAnalyze.id = ANALYZE_ID;
             miAnalyze.className = MENU_CLASS;
-            miAnalyze.setAttribute("label", "🧠 Taxonomy PDF Triage: Analyze PDF…");
+            miAnalyze.setAttribute("label", "🧠 Taxonomy Triage: Analyze PDF…");
             miAnalyze.addEventListener("command", async () => {
               const targets = await resolveTargetPDFs();
               if (targets.length > 1) {
@@ -7851,8 +7851,8 @@
           miAnalyze.setAttribute(
             "label",
             isBatch
-              ? `🧠 Taxonomy PDF Triage: Batch Analyze ${pdfCount} PDFs…`
-              : "🧠 Taxonomy PDF Triage: Analyze PDF…"
+              ? `🧠 Taxonomy Triage: Batch Analyze ${pdfCount} PDFs…`
+              : "🧠 Taxonomy Triage: Analyze PDF…"
           );
           miOffline.setAttribute(
             "label",
@@ -7971,13 +7971,13 @@
             cAnalyze = doc.createXULElement("menuitem");
             cAnalyze.id = COL_ANALYZE_ID;
             cAnalyze.className = MENU_CLASS;
-            cAnalyze.setAttribute("label", "🧠 Taxonomy PDF Triage: Batch Analyze Collection…");
+            cAnalyze.setAttribute("label", "🧠 Taxonomy Triage: Batch Analyze Collection…");
             cAnalyze.addEventListener("command", async () => {
               const col = getActiveSelectedCollection(win.ZoteroPane);
               if (!col) return;
               const { collectionName, targets } = await getCollectionPDFs(col);
               if (!targets.length) {
-                Services.prompt.alert(win, "Taxonomy PDF Triage", `No PDF attachments were found in collection “${collectionName}”.`);
+                Services.prompt.alert(win, "Taxonomy Triage", `No PDF attachments were found in collection “${collectionName}”.`);
                 return;
               }
               openBatchDialog({
@@ -7998,7 +7998,7 @@
               if (!col) return;
               const { collectionName, targets } = await getCollectionPDFs(col);
               if (!targets.length) {
-                Services.prompt.alert(win, "Taxonomy PDF Triage", `No PDF attachments were found in collection “${collectionName}”.`);
+                Services.prompt.alert(win, "Taxonomy Triage", `No PDF attachments were found in collection “${collectionName}”.`);
                 return;
               }
               openBatchDialog({
@@ -8020,7 +8020,7 @@
               if (!col) return;
               const { collectionName, targets } = await getCollectionPDFs(col);
               if (!targets.length) {
-                Services.prompt.alert(win, "Taxonomy PDF Triage", `No PDF attachments were found in collection “${collectionName}”.`);
+                Services.prompt.alert(win, "Taxonomy Triage", `No PDF attachments were found in collection “${collectionName}”.`);
                 return;
               }
               runInteractiveClearAllTriage(targets, {
@@ -8360,7 +8360,7 @@
       btnTriage.addEventListener("click", async () => {
         const att = await resolveRadarPdfAttachment(item);
         if (!att) {
-          Services.prompt.alert(win, "Taxonomy PDF Triage", "No PDF attachment found on this item.");
+          Services.prompt.alert(win, "Taxonomy Triage", "No PDF attachment found on this item.");
           return;
         }
         openSinglePdfWorkspace(att).catch(logError);
@@ -8819,7 +8819,7 @@
           const { reader, append } = event;
           if (!reader?.itemID) return;
           append({
-            label: "🧠 Taxonomy PDF Triage: Analyze PDF…",
+            label: "🧠 Taxonomy Triage: Analyze PDF…",
             onCommand: async () => {
               const att = await Zotero.Items.getAsync(reader.itemID);
               if (att) openSinglePdfWorkspace(att).catch(logError);
@@ -8877,7 +8877,7 @@
           const { reader, append } = event;
           if (!reader?.itemID) return;
           append({
-            label: "🧠 Taxonomy PDF Triage: Analyze PDF…",
+            label: "🧠 Taxonomy Triage: Analyze PDF…",
             onCommand: async () => {
               const att = await Zotero.Items.getAsync(reader.itemID);
               if (att) openSinglePdfWorkspace(att).catch(logError);
@@ -8939,7 +8939,7 @@
           btn.type = "button";
           btn.className = "toolbar-button tpt-reader-analyze-btn";
           btn.textContent = "🧠";
-          btn.title = "Taxonomy PDF Triage: Analyze PDF…";
+          btn.title = "Taxonomy Triage: Analyze PDF…";
           btn.setAttribute("aria-label", btn.title);
           btn.addEventListener("click", async (e) => {
             e.preventDefault();
@@ -8976,7 +8976,7 @@
         pluginID: addonID,
         src: rootURI + "content/preferences.xhtml",
         scripts: [rootURI + "content/preferences.js"],
-        label: "Taxonomy PDF Triage",
+        label: "Taxonomy Triage",
         image: rootURI + "content/icons/icon.svg",
       });
     } catch (e) {

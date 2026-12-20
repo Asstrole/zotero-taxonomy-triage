@@ -1,4 +1,4 @@
-/* Taxonomy PDF Triage for Zotero 7+ — bootstrap entry point */
+/* Taxonomy Triage for Zotero 7+ — bootstrap entry point */
 /* eslint-disable no-unused-vars */
 var chromeHandle;
 

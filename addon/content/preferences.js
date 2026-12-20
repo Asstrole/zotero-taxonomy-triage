@@ -1,4 +1,4 @@
-/* Taxonomy PDF Triage — Settings pane controller */
+/* Taxonomy Triage — Settings pane controller */
 /* global Zotero, Services, Components, window, document */
 "use strict";
 
@@ -485,7 +485,7 @@ window.TaxonomyTriagePrefs = {
     if (noteEl) {
       noteEl.textContent = isInherited
         ? "Inheriting live custom slots from Taxonomy Note-Taker (edit colors/names in Taxonomy Note-Taker settings, or toggle participation below)."
-        : "Using built-in / custom Taxonomy PDF Triage palette (editable below).";
+        : "Using built-in / custom Taxonomy Triage palette (editable below).";
     }
 
     while (tbody.firstChild) tbody.removeChild(tbody.firstChild);

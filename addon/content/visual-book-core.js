@@ -1,4 +1,4 @@
-/* Taxonomy PDF Triage — Pure-JS Deterministic Excalidraw Visual Book Engine (MIT).
+/* Taxonomy Triage — Pure-JS Deterministic Excalidraw Visual Book Engine (MIT).
  * Zero DOM, Node, fs, or network dependencies (Desktop, Mobile & Zotero 7+ compatible).
  */
 (function (factory) {
@@ -4105,7 +4105,7 @@
       customData: { tptFontWeight: "bold" },
     });
     const provLine = [
-      safeInput.modelLabel ? `Model: ${safeInput.modelLabel}` : "Taxonomy PDF Triage",
+      safeInput.modelLabel ? `Model: ${safeInput.modelLabel}` : "Taxonomy Triage",
       safeInput.dateISO ? `Generated: ${safeInput.dateISO}` : "",
       "Verify verbatim quotations and print page numbers before citing.",
     ]
@@ -5362,14 +5362,14 @@
     return { contentStream: ops.join("\n") + "\n", linkAnnots, pageW, pageH };
   }
 
-  function assembleMultiPagePdf(pageSpecs, { title = "Taxonomy Visual Book", subject = "Taxonomy PDF Triage" } = {}) {
+  function assembleMultiPagePdf(pageSpecs, { title = "Taxonomy Visual Book", subject = "Taxonomy Triage" } = {}) {
     const titleLiteral = encodePdfInfoUtf16Hex(cleanVectorLine(title));
     const subjectLiteral = encodePdfInfoUtf16Hex(cleanVectorLine(subject));
 
     // Reserve Obj 1..5: Catalog, Info, Pages (patched after building kids), Font F1, Font F2
     const objects = [
       "<< /Type /Catalog /Pages 3 0 R >>",
-      `<< /Title ${titleLiteral} /Subject ${subjectLiteral} /Creator (Taxonomy PDF Triage) /Producer (TaxonomyVisualBookCore PDF 1.4) >>`,
+      `<< /Title ${titleLiteral} /Subject ${subjectLiteral} /Creator (Taxonomy Triage) /Producer (TaxonomyVisualBookCore PDF 1.4) >>`,
       "", // placeholder for Obj 3 (/Pages)
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",
@@ -5471,7 +5471,7 @@
 
     const pdf = assembleMultiPagePdf(pageSpecs, {
       title: safeInput.title || "Seminar Slide Deck",
-      subject: `Seminar Slide Deck (16:9, ${themeName} theme) — Taxonomy PDF Triage`,
+      subject: `Seminar Slide Deck (16:9, ${themeName} theme) — Taxonomy Triage`,
     });
 
     return {
@@ -5502,7 +5502,7 @@
     const pageSpec = renderBuilderToPdfPage(builder, { pageW, pageH, scale, pad, opts });
     const pdf = assembleMultiPagePdf([pageSpec], {
       title: safeInput.title || "Taxonomy Visual Book",
-      subject: `${layout} layout (${themeName} theme) — Taxonomy PDF Triage`,
+      subject: `${layout} layout (${themeName} theme) — Taxonomy Triage`,
     });
 
     return {

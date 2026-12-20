@@ -2,7 +2,7 @@
   <rect width="760" height="360" rx="12" fill="#1f2128" stroke="#363945" stroke-width="1"/>
   <path d="M 12 0 H 748 A 12 12 0 0 1 760 12 V 40 H 0 V 12 A 12 12 0 0 1 12 0 Z" fill="#2a2d35"/>
   <line x1="0" y1="40" x2="760" y2="40" stroke="#383c48" stroke-width="1"/>
-  <text x="22" y="25" font-size="13" font-weight="600" fill="#e2e5ec">Taxonomy PDF Triage — Preview Before Writing Anything</text>
+  <text x="22" y="25" font-size="13" font-weight="600" fill="#e2e5ec">Taxonomy Triage — Preview Before Writing Anything</text>
 
   <!-- Stats bar -->
   <g transform="translate(22, 54)">

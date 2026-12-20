@@ -1,4 +1,4 @@
-/* Taxonomy PDF Triage — Preview Dialog */
+/* Taxonomy Triage — Preview Dialog */
 /* global window, document */
 "use strict";
 

@@ -1,4 +1,4 @@
-/* Taxonomy PDF Triage — Live Multi-Select Zotero Context Source Picker */
+/* Taxonomy Triage — Live Multi-Select Zotero Context Source Picker */
 /* global window, document */
 "use strict";
 

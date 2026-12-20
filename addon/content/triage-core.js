@@ -1,4 +1,4 @@
-/* Taxonomy PDF Triage shared core (MIT). Pure JS; host injects http. */
+/* Taxonomy Triage shared core (MIT). Pure JS; host injects http. */
 (function (factory) {
   const api = factory();
   if (typeof module === "object" && module && module.exports) module.exports = api;
@@ -40,7 +40,7 @@
     sections: [
       {
         heading: "1. Verbatim Quotes vs. Conceptual Connections (Two-Pass Grounding)",
-        body: "Taxonomy PDF Triage separates evidence extraction from interpretive synthesis so you get rich conceptual analysis without fabricated quotes:\n• Pass 1 (Verbatim Highlighting): Every highlighted passage in the PDF must appear character-for-character in the PDF text layer so coordinates stay accurate and zero quotes are invented. Active Research Objectives act as a soft reading-priority cue so relevant passages are captured.\n• Pass 2 (Conceptual Synthesis — Why It Matters): Your theoretical frameworks, research questions, and novel working constructs do NOT need to appear verbatim in the target article. The AI bridges the article's verified findings, mechanisms, and gaps to each of your lenses, anchoring every insight to real verified highlight page links.",
+        body: "Taxonomy Triage separates evidence extraction from interpretive synthesis so you get rich conceptual analysis without fabricated quotes:\n• Pass 1 (Verbatim Highlighting): Every highlighted passage in the PDF must appear character-for-character in the PDF text layer so coordinates stay accurate and zero quotes are invented. Active Research Objectives act as a soft reading-priority cue so relevant passages are captured.\n• Pass 2 (Conceptual Synthesis — Why It Matters): Your theoretical frameworks, research questions, and novel working constructs do NOT need to appear verbatim in the target article. The AI bridges the article's verified findings, mechanisms, and gaps to each of your lenses, anchoring every insight to real verified highlight page links.",
       },
       {
         heading: "2. Priming With Reference Articles, Notes & Novel Working Constructs",
@@ -3013,7 +3013,7 @@
       "",
       `# 🎨 ${title}`,
       "",
-      `> Shareable semantic color palette exported on ${dateStr}. Import directly into **Taxonomy Note-Taker** or **Taxonomy PDF Triage** (Obsidian or Zotero).`,
+      `> Shareable semantic color palette exported on ${dateStr}. Import directly into **Taxonomy Note-Taker** or **Taxonomy Triage** (Obsidian or Zotero).`,
       "",
       "| Slot | Color | Hex | Meaning / Semantic Role | Active |",
       "| :---: | :--- | :---: | :--- | :---: |",
@@ -3263,7 +3263,7 @@
       parts.push(`<h2>Context Sources</h2><ul>${slis.join("")}</ul>`);
     }
     parts.push(
-      `<hr/><p><em>Machine-Readable Objective (research-objective-v1 — reloadable via Taxonomy PDF Triage Import):</em></p>`,
+      `<hr/><p><em>Machine-Readable Objective (research-objective-v1 — reloadable via Taxonomy Triage Import):</em></p>`,
       `<pre><code>${escapeHtml(JSON.stringify(machine, null, 2))}</code></pre>`,
       `</div>`
     );
@@ -3333,7 +3333,7 @@
       "",
       `# 📦 ${title}`,
       "",
-      `> Exported ${dateStr} · **${normSlots.filter((s) => s.enabled !== false).length}** active taxonomy categories · **${normProfs.length}** research objective${normProfs.length === 1 ? "" : "s"}. Re-import into **Taxonomy PDF Triage** (Full Pack, Objectives Only, or Taxonomy Only) or **Taxonomy Note-Taker** (Taxonomy Only).`,
+      `> Exported ${dateStr} · **${normSlots.filter((s) => s.enabled !== false).length}** active taxonomy categories · **${normProfs.length}** research objective${normProfs.length === 1 ? "" : "s"}. Re-import into **Taxonomy Triage** (Full Pack, Objectives Only, or Taxonomy Only) or **Taxonomy Note-Taker** (Taxonomy Only).`,
       "",
       "## 1. Color Taxonomy Codebook",
       "",
@@ -3750,7 +3750,7 @@
       "| Parameter | Value |",
       "| :--- | :--- |",
       `| **Timestamp** | ${timeStr} |`,
-      `| **Host / Version** | ${report.host || "Taxonomy PDF Triage"} ${report.pluginVersion || ""} |`,
+      `| **Host / Version** | ${report.host || "Taxonomy Triage"} ${report.pluginVersion || ""} |`,
       `| **Provider & Model** | \`${report.provider || "unknown"} · ${report.model || "unknown"}\` |`,
       `| **Mode** | ${report.mode || "highlights+summary"} |`,
       `| **Visual Layout / Theme** | ${report.layout || "bento"} / ${report.theme || "dark"} |`,
@@ -3914,7 +3914,7 @@
     const packObj = extractTaggedJsonBlock(md, ["tpt-methodology-pack-v1"]);
     if (packObj) {
       parts.push(
-        `<hr/><p><em>Machine-Readable Research Methodology Pack (tpt-methodology-pack-v1 — reloadable via Taxonomy PDF Triage &amp; Taxonomy Note-Taker Import):</em></p>`,
+        `<hr/><p><em>Machine-Readable Research Methodology Pack (tpt-methodology-pack-v1 — reloadable via Taxonomy Triage &amp; Taxonomy Note-Taker Import):</em></p>`,
         `<pre><code>${escapeHtml(JSON.stringify(packObj, null, 2))}</code></pre>`
       );
     }
@@ -4236,7 +4236,7 @@
     }
 
     parts.push(
-      `<text x="34" y="422" font-family="${fontStack}" font-size="11.5" fill="${mutedCol}">Taxonomy PDF Triage · Objective-grounded PRISMA screening disposition</text>`,
+      `<text x="34" y="422" font-family="${fontStack}" font-size="11.5" fill="${mutedCol}">Taxonomy Triage · Objective-grounded PRISMA screening disposition</text>`,
       `</svg>`
     );
 
@@ -4388,7 +4388,7 @@
       filterLines.push(`    - 'file.inFolder("${cleanFolder.replace(/"/g, '\\"')}")'`);
     }
     return [
-      `# Taxonomy PDF Triage — Living Literature Matrix (${safeScope}${dateISO ? ` · ${dateISO}` : ""})`,
+      `# Taxonomy Triage — Living Literature Matrix (${safeScope}${dateISO ? ` · ${dateISO}` : ""})`,
       "filters:",
       "  and:",
       ...filterLines,
@@ -6195,7 +6195,7 @@
       "> [!tip]+ Try Every Feature Right Here in 60 Seconds (Zero Downloads Required)",
       "> 1. **10s — Manual Palette (`Alt+1..9`):** Highlight any sentence in **Paragraph 1** below to pop up the floating 9-color semantic palette (or press `Alt+6` for Methods, `Alt+4` for Findings, `Alt+7` for Gaps).",
       "> 2. **25s — AI Semantic Zing (`✨ Zing`):** Select **Paragraph 2** (60+ characters) and click **`✨ Zing`** below your selection (uses local Ollama or your BYOK key).",
-      "> 3. **40s — Summary Card & Offline Visual Book (Works Offline Right Now!):** Paragraph 3 is already pre-coded below. Run **`Taxonomy Note-Taker: Insert/update taxonomy summary card`** or **`Taxonomy PDF Triage: Build offline Excalidraw visual book from current note`** (or open **Taxonomy Constellation**) to generate a full visual synthesis immediately with **zero API key**!",
+      "> 3. **40s — Summary Card & Offline Visual Book (Works Offline Right Now!):** Paragraph 3 is already pre-coded below. Run **`Taxonomy Note-Taker: Insert/update taxonomy summary card`** or **`Taxonomy Triage: Build offline Excalidraw visual book from current note`** (or open **Taxonomy Constellation**) to generate a full visual synthesis immediately with **zero API key**!",
       "> 4. **55s — Collector Easter Egg (*Epoché!*):** Press **`Alt+Shift+E`** (or rapid-click the **`✨`** sparkle icon 5×) to unlock the 4 museum-grade **Atelier Visual Book Themes** (*1890s Cyanotype*, *Illuminated Parchment*, *Swiss Bauhaus*, and *Obsidian Synthwave*).",
       "",
       "## 1. Methods & Deployment Scope *(Select a sentence here to test `Alt+1..9`)*",
@@ -6230,7 +6230,7 @@
       "<p><strong>Try Every Feature Right Here in 60 Seconds (Zero Downloads Required):</strong></p>",
       "<ol>",
       "<li><p><strong>10s — Manual Palette (Alt+1..9):</strong> Select any sentence in <em>Section 1</em> below to pop up the floating 9-color palette (or press <code>Alt+6</code> for Methods, <code>Alt+4</code> for Findings, <code>Alt+7</code> for Gaps).</p></li>",
-      "<li><p><strong>25s — AI Semantic Zing (✨ Zing):</strong> Select <em>Section 2</em> (60+ chars) to surface the frosted-glass <strong>✨ Zing</strong> strip below your selection (when Taxonomy PDF Triage is installed).</p></li>",
+      "<li><p><strong>25s — AI Semantic Zing (✨ Zing):</strong> Select <em>Section 2</em> (60+ chars) to surface the frosted-glass <strong>✨ Zing</strong> strip below your selection (when Taxonomy Triage is installed).</p></li>",
       "<li><p><strong>40s — Summary Card:</strong> Click the <strong>📊 Card</strong> button on the floating palette to compile Section 3's pre-coded highlights into a structured summary block immediately!</p></li>",
       "<li><p><strong>55s — Atelier Easter Egg (Epoché!):</strong> Press <strong>Alt+Shift+E</strong> (or rapid-click the <strong>✨</strong> sparkle icon 5×) to shimmer-unlock the 4 museum-grade <strong>Atelier Visual Book Themes</strong>.</p></li>",
       "</ol>",
@@ -6362,7 +6362,7 @@
     }
 
     parts.push(
-      `<text x="28" y="${H - 12}" font-family="${fontStack}" font-size="11" fill="${mutedCol}">Taxonomy PDF Triage · Pure-Vector Offline Synthesis Map</text>`,
+      `<text x="28" y="${H - 12}" font-family="${fontStack}" font-size="11" fill="${mutedCol}">Taxonomy Triage · Pure-Vector Offline Synthesis Map</text>`,
       `</svg>`
     );
     return parts.filter(Boolean).join("\n");
@@ -7245,7 +7245,7 @@
       `</section>`,
       papersHtml,
       colorKeyHtml,
-      `<footer class="tpt-footer">100% offline self-contained research brief · Generated by Taxonomy PDF Triage (${escapeHtml(dateISO)}) · Every passage verified verbatim against source text layers.</footer>`,
+      `<footer class="tpt-footer">100% offline self-contained research brief · Generated by Taxonomy Triage (${escapeHtml(dateISO)}) · Every passage verified verbatim against source text layers.</footer>`,
       `</main>`,
       `<script>${script}</script>`,
       `</body>`,
@@ -8009,7 +8009,7 @@
     ];
 
     if (!cards.length) {
-      lines.push("*No verbatim-grounded Q&A cards available yet. Run Taxonomy PDF Triage with verified Pass 1 highlights first.*");
+      lines.push("*No verbatim-grounded Q&A cards available yet. Run Taxonomy Triage with verified Pass 1 highlights first.*");
       return lines.join("\n") + "\n";
     }
 
@@ -8974,7 +8974,7 @@
 
   function buildRefiQdaCodebookXML(
     taxonomy = null,
-    { activeProfiles = [], origin = "Taxonomy PDF Triage", dateISO = "" } = {}
+    { activeProfiles = [], origin = "Taxonomy Triage", dateISO = "" } = {}
   ) {
     const activeSlots = resolveRefiActiveSlots(taxonomy || resolveTaxonomy());
     const normProfs = normalizeResearchProfiles(activeProfiles || []);
@@ -9073,7 +9073,7 @@
     const options = opts && typeof opts === "object" ? opts : {};
     const { items, activeSlots, slotByNum, activeProfiles } = normalizeRefiInputItems(data, options);
     const creationDateTime = formatRefiIsoDateTime(options.dateTime || options.dateISO || (data && data.dateISO));
-    const origin = String(options.origin || "Taxonomy PDF Triage").trim();
+    const origin = String(options.origin || "Taxonomy Triage").trim();
     const projectName = stripFlowerGlyph(
       options.projectName ||
         options.scopeName ||
@@ -9082,12 +9082,12 @@
     ).trim() || "Taxonomy Triage QDA Project";
 
     // Optional coder identity (shared groups / multi-coder IRR exchange): users become
-    // "Taxonomy PDF Triage (AI · ML)" / "Coder ML" so merged projects keep coder attribution.
+    // "Taxonomy Triage (AI · ML)" / "Coder ML" so merged projects keep coder attribution.
     const coderId = String(options.coderId || "").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 12);
     const hasCoder = coderId.length >= 2;
     const aiUserId = hasCoder ? `tpt-ai-${coderId}` : "tpt-ai";
     const manualUserId = hasCoder ? `coder-${coderId}` : "tpt-manual";
-    const aiUserName = hasCoder ? `Taxonomy PDF Triage (AI · ${coderId.toUpperCase()})` : "Taxonomy PDF Triage (AI)";
+    const aiUserName = hasCoder ? `Taxonomy Triage (AI · ${coderId.toUpperCase()})` : "Taxonomy Triage (AI)";
     const manualUserName = hasCoder ? `Coder ${coderId.toUpperCase()}` : "Researcher (Manual)";
     const aiUserGuid = deterministicUuid(`refi-qda|user|${aiUserId}`);
     const manualUserGuid = deterministicUuid(`refi-qda|user|${manualUserId}`);

@@ -1,4 +1,4 @@
-/* Taxonomy PDF Triage for Zotero 7+ — Researcher Suite Command Center Window */
+/* Taxonomy Triage for Zotero 7+ — Researcher Suite Command Center Window */
 /* global window, document */
 "use strict";
 

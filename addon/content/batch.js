@@ -1,4 +1,4 @@
-/* Taxonomy PDF Triage — Stay-Open Batch Queue Window */
+/* Taxonomy Triage — Stay-Open Batch Queue Window */
 /* global window, document */
 "use strict";
 
@@ -979,7 +979,7 @@ window.TaxonomyTriageBatch = (function () {
 
   async function waitWhilePaused(completed, total) {
     if (!paused || cancelled) return;
-    setWinTitle(`[⏸ Paused · ${completed}/${total}] Taxonomy PDF Triage — Batch Queue`);
+    setWinTitle(`[⏸ Paused · ${completed}/${total}] Taxonomy Triage — Batch Queue`);
     const st = el("tpt-batch-status-line");
     if (st) st.textContent = `Paused at ${completed} of ${total} — click Resume to continue.`;
     while (paused && !cancelled) {
@@ -1107,7 +1107,7 @@ window.TaxonomyTriageBatch = (function () {
         const r = queue[i];
         const idxLabel = `${i + 1}/${queue.length}`;
         const basePct = Math.round((i / Math.max(1, queue.length)) * 100);
-        setWinTitle(`[${idxLabel} · ${basePct}%] Taxonomy PDF Triage — Batch Queue`);
+        setWinTitle(`[${idxLabel} · ${basePct}%] Taxonomy Triage — Batch Queue`);
         const stLine = el("tpt-batch-status-line");
         if (stLine) stLine.textContent = `Processing ${idxLabel}: ${r.target.title}`;
 
@@ -1178,7 +1178,7 @@ window.TaxonomyTriageBatch = (function () {
               setRowState(r, "running", statusTxt, detailTxt, pct);
               const overallPct = Math.min(99, Math.round(((i + pct / 100) / queue.length) * 100));
               setOverallProgress(overallPct);
-              setWinTitle(`[${idxLabel} · ${overallPct}%] Taxonomy PDF Triage — Batch Queue`);
+              setWinTitle(`[${idxLabel} · ${overallPct}%] Taxonomy Triage — Batch Queue`);
               if (stLine && phase) {
                 stLine.textContent = `Processing ${idxLabel}: ${r.target.title} — ${detailTxt || statusTxt}`;
               }
@@ -1442,8 +1442,8 @@ window.TaxonomyTriageBatch = (function () {
       }
 
       const finalTitle = cancelled
-        ? `[Stopped · ${totals.done}/${totals.total}] Taxonomy PDF Triage — Batch Queue`
-        : `[Done · ${totals.done}/${totals.total}] Taxonomy PDF Triage — Batch Queue`;
+        ? `[Stopped · ${totals.done}/${totals.total}] Taxonomy Triage — Batch Queue`
+        : `[Done · ${totals.done}/${totals.total}] Taxonomy Triage — Batch Queue`;
       setWinTitle(finalTitle);
       const stLine = el("tpt-batch-status-line");
       if (stLine) {
@@ -1494,11 +1494,11 @@ window.TaxonomyTriageBatch = (function () {
 
     const heading = el("tpt-batch-heading");
     const subtitle = el("tpt-batch-subtitle");
-    if (heading) heading.textContent = io.title || `🧠 Batch Taxonomy PDF Triage (${targets.length} PDFs)`;
+    if (heading) heading.textContent = io.title || `🧠 Batch Taxonomy Triage (${targets.length} PDFs)`;
     if (subtitle) {
       subtitle.textContent = io.subtitle || "Runs sequentially (1 PDF at a time) with verbatim verification, self-audit, retry backoff, and zero tab pileup.";
     }
-    setWinTitle(io.title ? `${io.title} — Taxonomy PDF Triage` : "Taxonomy PDF Triage — Batch Queue");
+    setWinTitle(io.title ? `${io.title} — Taxonomy Triage` : "Taxonomy Triage — Batch Queue");
 
     // Live Provider & Model Switcher (auto-fetches local Ollama models so only installed models appear)
     const selProv = el("tpt-batch-provider");
@@ -2185,7 +2185,7 @@ window.TaxonomyTriageBatch = (function () {
           // If the workspace was opened for 1 PDF and user dragged more, keep the title neutral & accurate
           const h = el("tpt-batch-heading");
           if (h && rows.length > 1 && /^🧠 Triage PDF:/i.test(h.textContent || "")) {
-            h.textContent = `🧠 Batch Taxonomy PDF Triage (${rows.length} PDFs)`;
+            h.textContent = `🧠 Batch Taxonomy Triage (${rows.length} PDFs)`;
           }
           const singlePrevBtn = el("tpt-batch-single-preview");
           if (singlePrevBtn && rows.length > 1) singlePrevBtn.hidden = true;

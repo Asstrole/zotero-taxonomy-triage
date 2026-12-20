@@ -1,4 +1,4 @@
-// Default preferences for Taxonomy PDF Triage (extensions.taxonomy-triage.*)
+// Default preferences for Taxonomy Triage (extensions.taxonomy-triage.*)
 
 // ── AI Provider (Bring Your Own Key) ────────────────────────────────────────
 // "gemini" | "anthropic" | "openai"

@@ -1681,7 +1681,7 @@ describe("Pillar 3: inter-rater reliability engine (exact κ)", () => {
 
     const xml = [
       '<Project xmlns="urn:QDA-XML:project:1.0" name="T">',
-      '<Users><User guid="U1" name="Coder ML" id="coder-ml"/><User guid="U2" name="Taxonomy PDF Triage (AI · SR)" id="tpt-ai-sr"/></Users>',
+      '<Users><User guid="U1" name="Coder ML" id="coder-ml"/><User guid="U2" name="Taxonomy Triage (AI · SR)" id="tpt-ai-sr"/></Users>',
       '<CodeBook><Codes><Code guid="C4" name="Green" isCodable="true" color="#5FB236"></Code><Code guid="C6" name="Deep Violet" isCodable="true" color="#9956BE"></Code></Codes></CodeBook>',
       '<Sources><PDFSource guid="S1" name="Paper A" path="x.pdf">',
       '<PDFSelection guid="P1" name="Shared finding text" page="2" creatingUser="U1"><Coding guid="G1" creatingUser="U1"><CodeRef targetGUID="C4"/></Coding></PDFSelection>',

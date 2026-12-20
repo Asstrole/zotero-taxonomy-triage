@@ -1,4 +1,4 @@
-/* Taxonomy PDF Triage — Research Objectives / Project Lenses Modal Dialog */
+/* Taxonomy Triage — Research Objectives / Project Lenses Modal Dialog */
 /* global Zotero, Services, Components, window, document */
 "use strict";
 
