@@ -1,11 +1,11 @@
-<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy Triage icon"> Taxonomy Triage for Zotero 7+ (<code>v1.26.1</code>)</h1>
+<h1><img src="docs/icon.svg" width="38" align="absmiddle" alt="Taxonomy Triage icon"> Taxonomy Triage for Zotero 7+ (<code>v1.27.0</code>)</h1>
 
 Optional, **verbatim-grounded AI first-pass PDF & Zotero Note highlighter**, **colored visual summary note builder**, **5-pack Curated Discipline Methodology gallery**, and **standalone pure-vector Visual Board (`.svg`) & Shareable PDF Visual Book + 16:9 Seminar Slide Deck (`.pdf`) generator** for Zotero 7+ (zero Obsidian required). Reads your live custom color taxonomy from **[Taxonomy Note-Taker](https://github.com/Asstrole/zotero-taxonomy-notetaker)** (or uses a built-in 9-slot scholarly palette), verifies every proposed quote word-for-word against PDF.js text-layer coordinates, supports opt-in **Research Objectives / Project Lenses**, attaches standalone `.pdf` and/or `.svg` Visual Books directly to your Zotero items, includes an **in-app 60-Second Zero-Download Live Playground (`🧪`)**, builds **100% Offline Visual Boards from existing PDF annotations**, and optionally launches **1-click Obsidian Excalidraw Visual Books**.
 
 > **Asstrole Researcher Suite (Local-First Modular Architecture):**
 > - **Layer 0 · [ZotLit + ZotFlow Bridge](https://github.com/Asstrole/obsidian-zotlit-zotflow-bridge) (`v3.0.1`):** Unified Zotero 7 ⇄ Obsidian split-pane PDF & note bridge.
 > - **Layer 1 · [Taxonomy Note-Taker for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-notetaker) & [for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-notetaker) (`v1.11.1`):** Keyboard-first semantic note palette (`Alt+1..9`), customizable swatches & tools, note fonts (`F`), 60-Second Playground, and colored summary cards.
-> - **Layer 2 · [Taxonomy Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage) (`v1.26.1`):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, and **Researcher Suite Command Center V2.6** (8-tab progression, Detached Research Assets & Live Share Kit Cart, Dual-Pane Share Studio, Snapshot Time-Machine, Handyman's Workbench V2 with dry-run diffs, Right-Sidebar `📡 Research Radar`, 8-Chart Analytics Gallery, NotebookLM Studio, Team IRR `κ`) (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) with native Excalidraw + Shareable PDF Visual Books.
+> - **Layer 2 · [Taxonomy Triage for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-triage) (`v1.27.0`):** Byte-identical verbatim-grounded AI triage, Visual Book, REFI-QDA `.qdpx`, and **Researcher Suite Command Center V2.6** (8-tab progression, Detached Research Assets & Live Share Kit Cart, Dual-Pane Share Studio, Snapshot Time-Machine, Handyman's Workbench V2 with dry-run diffs, Right-Sidebar `📡 Research Radar V2`, 8-Chart Analytics Gallery, NotebookLM Studio, Team IRR `κ`) (`triage-core.js` + `visual-book-core.js` + `command-center-core.js`) with native Excalidraw + Shareable PDF Visual Books.
 > - **Layer 3 · [Taxonomy Constellation for Zotero 7](https://github.com/Asstrole/zotero-taxonomy-constellation) (`v1.2.2`) & [for Obsidian](https://github.com/Asstrole/obsidian-taxonomy-constellation) (`v1.6.0`):** Cross-corpus Louvain clusters, Swanson A-B-C structural-hole bridges, Gap-to-Finding matchmaker, Track A Objective-Guided vs. Track B Epoché synthesis, live Radar `getEgoNeighbors`/`focusPaper` bridge, and 5-Zone Panoramic Murals, directly connected via `Zotero.ResearcherSuiteRegistry` and `http://localhost:23119`.
 > - **Layer 4 · [Citation Provenance Auditor](https://github.com/Asstrole/obsidian-citation-provenance) (`v1.1.1`):** Offline verbatim quote & paraphrase auditor for Obsidian manuscripts with opt-in Retraction Watch / CrossRef / OpenAlex integrity checks.
 > - **Multi-Vault · [Vault Fleet Sync](https://github.com/Asstrole/obsidian-vault-fleet-sync) (`v1.6.0`):** Synchronize Obsidian community plugins, CSS snippets, themes, core plugins, hotkeys, and local `SecretStorage` API keys across multiple research vaults with opt-in Autopilot.
@@ -27,15 +27,15 @@ Optional, **verbatim-grounded AI first-pass PDF & Zotero Note highlighter**, **c
 
 ---
 
-## 🎛️ Visual Tour: Researcher Suite Command Center V2.6 & Native Zotero 7 `📡 Taxonomy Radar` (`v1.24.4`)
+## 🎛️ Visual Tour: Researcher Suite Command Center V2.6 & Native Zotero 7 `📡 Taxonomy Radar V2` (`v1.27.0`)
 
-Both the stay-open **Researcher Suite Command Center V2.6** (**`Tools → 🎛️ Researcher Suite Command Center…`**, ordered along an 8-tab research workflow: `Cockpit · Team & IRR` → `Palettes` → `Objectives` → `Study Packs` → `Research Assets` → `NotebookLM Studio` → `Share & Diff` → `Analytics & Posters`, with draggable Left/Right and Top/Bottom splitters) and the collapsible native Zotero 7 Item Pane **`📡 Taxonomy Radar`** section ship built-in directly inside **Taxonomy Triage for Zotero 7+** (powered by byte-identical `command-center-core.js`):
+Both the stay-open **Researcher Suite Command Center V2.6** (**`Tools → 🎛️ Researcher Suite Command Center…`**, ordered along an 8-tab research workflow: `Cockpit · Team & IRR` → `Palettes` → `Objectives` → `Study Packs` → `Assets` → `NotebookLM` → `Share & Diff` → `Analytics & Posters`, with draggable Left/Right and Top/Bottom splitters) and the collapsible native Zotero 7 Item Pane **`📡 Taxonomy Radar V2`** section ship built-in directly inside **Taxonomy Triage for Zotero 7+** (powered by byte-identical `command-center-core.js`):
 
-### 1. Authoring Studio 2.0 & Native Zotero 7 Item Pane `📡 Taxonomy Radar`
+### 1. Authoring Studio 2.0 & Native Zotero 7 Item Pane `📡 Taxonomy Radar V2`
 ![Researcher Suite Command Center — Authoring Studio 2.0 & Live Taxonomy Radar](docs/command-center-authoring-radar.png)
 
 - **Authoring Studio 2.0 (4 Grounded Modes):** **`🧪 Distill`** a full Objective from 1–8 attached Zotero items/notes, refine wording interactively with **`🧩 Fill-in-the-Blank Scaffold`** (clickable `[CHIP ↻]` cycling, **`📌 Pin/Lock`**, **`✎` edit** & **`🎲 Re-roll Unlocked`**), audit gaps with **`🩺 Diagnostic Critique`** (`+ Apply`), or fork contrarian leads via **`⚡ Neoteric Spark`** (`#research-objective` Zotero note).
-- **Native Zotero 7 Item Pane `📡 Taxonomy Radar` (`Zotero.ItemPaneManager.registerSection`):** Collapsible right-hand Item Info section showing the selected paper's **9-color highlight bar**, PRISMA tier, immutable **Run History count**, Objective chips, interactive **Mini Ego-Constellation SVG** (hydrated live by `zotero-taxonomy-constellation v1.1.2+` with standalone per-library similarity fallback + **`↗ Select Neighbor`**), and 1-click launchers (`▶ Triage` / `🔄 Re-Synth`, `🌌 Constellation`, `🎛️ Command Center`).
+- **Native Zotero 7 Item Pane `📡 Taxonomy Radar V2` (`Zotero.ItemPaneManager.registerSection`):** Collapsible right-hand Item Info section featuring a bespoke **teal-cyan Bento logo (`logo-radar.svg`)**, child-note parent resolution, newest-first `#ai-summary` detection + fuzzy color-to-slot PDF annotation matching, **Pre-Triage Objective Screening**, Audit Health & Objective Drift badges, **`SUM · VB · NLM · CON` Coverage strip**, collapsible **Thesis / Methods / Gaps** peek, **clickable proportional 9-color ribbon + Quote Evidence Drawer** (1-click Copy Citation), interactive **Mini Ego-Constellation SVG** (Edge-Kind filter pills, **`Show All (N)`** up to 8 nodes, `‹ 1/N ›` / `←`/`→` stepping, Pivot, `📋 Copy Pair`, **`↗ Select Neighbor`**, and **`📄 Summary`** jump), and 1-click launchers (`▶ AI Triage` / `🔄 Re-Synth`, `🌌 Constellation`, `🎛️ Command Center`).
 - **Collection Context Menus & Targeted Batch Launch:** Right-click any Zotero Collection → **`▶ Open Collection in Command Center`** or **`📓 Compile Collection NotebookLM Packet`**, or click **`▶ Queue Targeted Batch`** on any Objective row!
 
 ### 2. Detached `Research Assets` Workbench & Collapsible Live Share Kit Cart (`V2.6`)
@@ -83,7 +83,15 @@ Both the stay-open **Researcher Suite Command Center V2.6** (**`Tools → 🎛�
 ---
 
 <details>
-<summary><strong>📜 Detailed Release Highlights Archive (<code>v1.10.0</code> → <code>v1.26.1</code> — click to expand full technical notes)</strong></summary>
+<summary><strong>📜 Detailed Release Highlights Archive (<code>v1.10.0</code> → <code>v1.27.0</code> — click to expand full technical notes)</strong></summary>
+
+## What's New in `v1.27.0` (Research Radar V2: Bento Logo Header, Fuzzy Signal Parity & Interactive Evidence Drawer)
+
+- **📡 Bespoke Radar Bento Logo (`logo-radar.svg`):** Added an adaptive dark/light teal-cyan `76×46` Radar Bento logo matching `logo-handyman.svg` and `logo-time-machine.svg` in the Zotero 7 Item Pane Radar header.
+- **🔎 Child-Note Resolution & Fuzzy Color Matching:** Selecting a child note now resolves automatically to its parent study item, sorts candidate `#ai-summary` notes newest-first, matches PDF/note highlight hexes fuzzily to active taxonomy slots (ignoring neutral dark-mode gray `#7E8386`), detects Visual Book attachments & NotebookLM sync state, and refreshes reactively via `Zotero.ResearcherSuiteRegistry.onChange`.
+- **🧭 Interactive Evidence Drawer & 8-Node Ego-Constellation:** Added **Pre-Triage Objective Screening**, Audit Health & Objective Drift badges, `SUM · VB · NLM · CON` Coverage strip, collapsible **Thesis / Methods / Gaps** peek, clickable proportional 9-color ribbon + **Quote Evidence Drawer** (`📋 Copy`), Edge-Kind filter pills + **`Show All (N)`** toggle (up to 8 nodes with clean halo clearance), `‹ 1/N ›` / `←`/`→` keyboard stepping, Pivot pill, `📋 Copy Pair`, and **`📄 Summary`** quick-select.
+
+---
 
 ## What's New in `v1.25.0` (Handyman's Workbench V2: Top-Bar Amber Launcher, Bento Modal & Dry-Run Diffs)
 

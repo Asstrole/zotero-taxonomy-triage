@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.27.0 · 2026-12-20
+
+- **Research Radar V2 — Bento Logo Header, Unified Core Parity & Interactive Item Pane (`command-center-core.js`, `taxonomy-triage.js`, `addon/content/icons/logo-radar.svg`, synced with Obsidian `1.27.0`):**
+  - **Bespoke 76×46 Bento Logo:** Added `addon/content/icons/logo-radar.svg` (teal-cyan radar scope hub beaming into mini Ego-Constellation and 9-color ribbon tiles with adaptive light/dark CSS) matching `logo-handyman.svg` and `logo-time-machine.svg`, rendered at the top of the Zotero Item Pane Research Radar section.
+  - **Signal & Metadata Fixes:** Enabled Radar when selecting child notes (`isNote() && parentID`), sorted candidate `#ai-summary` notes newest-first, switched summary blockquote and PDF annotation color mapping to fuzzy slot matching (`matchColorOrClassToSlot`) with `#7E8386` neutral-gray filtering, extracted `abstractNote`/authors/year/publication/DOI/Thesis/Methods/Open Gaps/audit health, detected linked Visual Book attachments, passed `notebookLMLedger` for sync status, and subscribed refreshes to `ResearcherSuiteRegistry.onChange`.
+  - **Interactive Item Pane Expansions:** Added pre-triage Objective Screening on untriaged items, Audit Health & Objective Drift badges, `SUM · VB · NLM · CON` Coverage strip, collapsible Thesis/Methods/Gaps peek, clickable proportional 9-color ribbon + inline Quote Evidence Drawer with 1-click Copy Citation, Edge-Kind filter pills + `Show All (N)` (up to 8 nodes with clean top/bottom selected halo clearance), `‹ 1/N ›` stepper + ArrowLeft/ArrowRight navigation, Pivot pill, Copy Pair, and `📄 Summary` selection button.
+  - **Post-Audit Hardening:** Preserved explicit Slot 9 white `data-tnt-ai="1"` inline marks in shared `extractRadarDocumentSignals`, added `Show All (N)` toggle parity to the Zotero Item Pane filter bar, and tuned `renderMiniEgoConstellationSVG` vertical clearance so selected top/bottom node halos never touch their label pills.
+
 ## v1.24.4 · 2026-12-19
 
 - **Draggable Horizontal Dividers in All Stacked Views (`command-center.{js,css}`, synced with Obsidian `1.24.4`):**

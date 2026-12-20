@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Research Radar logo">
+  <defs>
+    <linearGradient id="tpt-radar-logo-hub" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22d3ee"/>
+      <stop offset="1" stop-color="#0f766e"/>
+    </linearGradient>
+    <style>
+      .bg { fill: #0b101b; stroke: #24324a; }
+      .cell { fill: #111827; }
+      .acc { stroke: #22d3ee; }
+      .acc-fill { fill: #22d3ee; }
+      .sky { stroke: #38bdf8; }
+      .sky-fill { fill: #38bdf8; }
+      .rose { stroke: #fb7185; }
+      .rose-fill { fill: #fb7185; }
+      .amber-fill { fill: #fbbf24; }
+      .violet { stroke: #a78bfa; }
+      .violet-fill { fill: #a78bfa; }
+      .ok { stroke: #34d399; }
+      .ok-fill { fill: #34d399; }
+      .center-ring { stroke: #ffffff; }
+      @media (prefers-color-scheme: light) {
+        .bg { fill: #f8fafc; stroke: #cbd5e1; }
+        .cell { fill: #ffffff; }
+        .acc { stroke: #0891b2; }
+        .acc-fill { fill: #0891b2; }
+        .sky { stroke: #0284c7; }
+        .sky-fill { fill: #0284c7; }
+        .rose { stroke: #e11d48; }
+        .rose-fill { fill: #e11d48; }
+        .amber-fill { fill: #d97706; }
+        .violet { stroke: #7c3aed; }
+        .violet-fill { fill: #7c3aed; }
+        .ok { stroke: #059669; }
+        .ok-fill { fill: #059669; }
+        .center-ring { stroke: #0f172a; }
+      }
+    </style>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="75" height="45" rx="10" stroke-width="1"/>
+  <rect x="5" y="5" width="28" height="36" rx="7" fill="url(#tpt-radar-logo-hub)"/>
+  <circle cx="19" cy="23" r="9.5" fill="none" stroke="#ffffff" stroke-opacity="0.42" stroke-width="1.2"/>
+  <circle cx="19" cy="23" r="5.4" fill="none" stroke="#ffffff" stroke-opacity="0.72" stroke-width="1.1" stroke-dasharray="2 1.8"/>
+  <line x1="9.5" y1="23" x2="28.5" y2="23" stroke="#ffffff" stroke-opacity="0.24" stroke-width="0.9"/>
+  <line x1="19" y1="13.5" x2="19" y2="32.5" stroke="#ffffff" stroke-opacity="0.24" stroke-width="0.9"/>
+  <path d="M19 23 L19 13.8 A9.2 9.2 0 0 1 26.2 16.5 Z" fill="#ffffff" opacity="0.2"/>
+  <line x1="19" y1="23" x2="26.2" y2="16.5" stroke="#ffffff" stroke-width="1.65" stroke-linecap="round"/>
+  <circle cx="19" cy="23" r="1.6" fill="#ffffff"/>
+  <circle class="ok-fill" cx="24.5" cy="17.8" r="1.6" stroke="#ffffff" stroke-width="0.6"/>
+  <circle class="rose-fill" cx="13.8" cy="27.6" r="1.5" stroke="#ffffff" stroke-width="0.6"/>
+  <circle class="amber-fill" cx="23.8" cy="27.8" r="1.4" stroke="#ffffff" stroke-width="0.5"/>
+  <path class="acc" d="M33 17 C36.5 17 36.5 13.5 40 13.5 M33 29 C36.5 29 36.5 33 40 33" fill="none" stroke-width="1.25" stroke-linecap="round" opacity="0.85"/>
+  <circle class="ok-fill" cx="36.2" cy="23" r="1.4"/>
+  <rect class="cell acc" x="40" y="5" width="31" height="17" rx="4.5" stroke-opacity="0.58"/>
+  <line class="rose" x1="55.5" y1="13.5" x2="64.8" y2="9.6" stroke-width="1.2" stroke-dasharray="2 1.4"/>
+  <line class="sky" x1="55.5" y1="13.5" x2="46.2" y2="9.6" stroke-width="1.2"/>
+  <line class="ok" x1="55.5" y1="13.5" x2="47.2" y2="17.8" stroke-width="1.2"/>
+  <line class="violet" x1="55.5" y1="13.5" x2="63.8" y2="17.8" stroke-width="1.2"/>
+  <circle class="rose-fill" cx="64.8" cy="9.6" r="1.9"/>
+  <circle class="sky-fill" cx="46.2" cy="9.6" r="1.9"/>
+  <circle class="ok-fill" cx="47.2" cy="17.8" r="1.9"/>
+  <circle class="violet-fill" cx="63.8" cy="17.8" r="1.9"/>
+  <circle class="acc-fill center-ring" cx="55.5" cy="13.5" r="2.2" stroke-width="0.7"/>
+  <rect class="cell ok" x="40" y="25" width="31" height="16" rx="4.5" stroke-opacity="0.52"/>
+  <rect x="44" y="28.8" width="4.4" height="3.2" rx="1" fill="#ffd400"/>
+  <rect x="49" y="28.8" width="3.8" height="3.2" rx="1" fill="#f19837"/>
+  <rect class="ok-fill" x="53.4" y="28.8" width="3.8" height="3.2" rx="1"/>
+  <rect class="sky-fill" x="57.8" y="28.8" width="3.4" height="3.2" rx="1"/>
+  <rect class="violet-fill" x="61.8" y="28.8" width="2.8" height="3.2" rx="1"/>
+  <rect class="rose-fill" x="65.1" y="28.8" width="1.9" height="3.2" rx="0.9"/>
+  <rect class="acc-fill" x="44" y="34.6" width="15" height="2.4" rx="1.2" opacity="0.82"/>
+  <circle class="ok-fill" cx="65.2" cy="35.8" r="2.2"/>
+</svg>

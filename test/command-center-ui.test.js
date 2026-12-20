@@ -413,4 +413,20 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
 
     ctrl.cleanup();
   });
+
+  it("v1.27.0 verifies Zotero logo-radar.svg bento icon XML validity and light/dark CSS parity", () => {
+    const svgPath = path.join(__dirname, "..", "addon", "content", "icons", "logo-radar.svg");
+    const svg = fs.readFileSync(svgPath, "utf8");
+    assert.ok(svg.includes('viewBox="0 0 76 46"'));
+    assert.ok(svg.includes('aria-label="Research Radar logo"'));
+    assert.ok(svg.includes("tpt-radar-logo-hub"));
+    assert.ok(svg.includes("prefers-color-scheme: light"));
+    assert.ok(!/onclick\s*=/i.test(svg));
+    assert.ok(!/NaN|undefined/.test(svg));
+
+    const zoteroSrc = fs.readFileSync(path.join(__dirname, "..", "addon", "content", "taxonomy-triage.js"), "utf8");
+    assert.ok(zoteroSrc.includes("chrome://taxonomy-triage/content/icons/logo-radar.svg"));
+    assert.ok(zoteroSrc.includes("matchZoteroColorToSlot"));
+    assert.ok(zoteroSrc.includes("tpt-zradar-drawer"));
+  });
 });

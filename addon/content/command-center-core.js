@@ -11523,6 +11523,476 @@
 
   // ── Pillar 5: Live Research Radar Snapshot & Mini Ego-Constellation SVG ──
 
+  /**
+   * Pure-vector 76x46 "logo" bento for Research Radar:
+   * a teal-cyan radar scope hub beaming into a mini Ego-Constellation tile and a 9-color coding ribbon card.
+   */
+  function renderResearchRadarLogoBentoSVG(theme = "dark") {
+    const isLight = String(theme || "dark").toLowerCase() === "light";
+    const bg = isLight ? "#f8fafc" : "#0b101b";
+    const cell = isLight ? "#ffffff" : "#111827";
+    const stroke = isLight ? "#cbd5e1" : "#24324a";
+    const acc = isLight ? "#0891b2" : "#22d3ee";
+    const sky = isLight ? "#0284c7" : "#38bdf8";
+    const rose = isLight ? "#e11d48" : "#fb7185";
+    const amber = isLight ? "#d97706" : "#fbbf24";
+    const violet = isLight ? "#7c3aed" : "#a78bfa";
+    const ok = isLight ? "#059669" : "#34d399";
+    const gradId = `tpt-radar-logo-hub-${isLight ? "light" : "dark"}`;
+    const hubTop = isLight ? "#06b6d4" : "#22d3ee";
+    const hubBottom = isLight ? "#115e59" : "#0f766e";
+
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 76 46" width="76" height="46" role="img" aria-label="Research Radar logo">`,
+      `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1">`,
+      `<stop offset="0" stop-color="${hubTop}"/><stop offset="1" stop-color="${hubBottom}"/>`,
+      `</linearGradient></defs>`,
+      `<rect x="0.5" y="0.5" width="75" height="45" rx="10" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+      `<rect x="5" y="5" width="28" height="36" rx="7" fill="url(#${gradId})"/>`,
+      // Radar scope rings & crosshairs
+      `<circle cx="19" cy="23" r="9.5" fill="none" stroke="#ffffff" stroke-opacity="0.42" stroke-width="1.2"/>`,
+      `<circle cx="19" cy="23" r="5.4" fill="none" stroke="#ffffff" stroke-opacity="0.72" stroke-width="1.1" stroke-dasharray="2 1.8"/>`,
+      `<line x1="9.5" y1="23" x2="28.5" y2="23" stroke="#ffffff" stroke-opacity="0.24" stroke-width="0.9"/>`,
+      `<line x1="19" y1="13.5" x2="19" y2="32.5" stroke="#ffffff" stroke-opacity="0.24" stroke-width="0.9"/>`,
+      // Sweep wedge & beam
+      `<path d="M19 23 L19 13.8 A9.2 9.2 0 0 1 26.2 16.5 Z" fill="#ffffff" opacity="0.2"/>`,
+      `<line x1="19" y1="23" x2="26.2" y2="16.5" stroke="#ffffff" stroke-width="1.65" stroke-linecap="round"/>`,
+      `<circle cx="19" cy="23" r="1.6" fill="#ffffff"/>`,
+      // Radar blips
+      `<circle cx="24.5" cy="17.8" r="1.6" fill="${ok}" stroke="#ffffff" stroke-width="0.6"/>`,
+      `<circle cx="13.8" cy="27.6" r="1.5" fill="${rose}" stroke="#ffffff" stroke-width="0.6"/>`,
+      `<circle cx="23.8" cy="27.8" r="1.4" fill="${amber}" stroke="#ffffff" stroke-width="0.5"/>`,
+      // Connector beams into right bento tiles
+      `<path d="M33 17 C36.5 17 36.5 13.5 40 13.5 M33 29 C36.5 29 36.5 33 40 33" fill="none" stroke="${acc}" stroke-width="1.25" stroke-linecap="round" opacity="0.85"/>`,
+      `<circle cx="36.2" cy="23" r="1.4" fill="${ok}"/>`,
+      // Right top tile: mini Ego-Constellation
+      `<rect x="40" y="5" width="31" height="17" rx="4.5" fill="${cell}" stroke="${acc}" stroke-opacity="0.58"/>`,
+      `<line x1="55.5" y1="13.5" x2="64.8" y2="9.6" stroke="${rose}" stroke-width="1.2" stroke-dasharray="2 1.4"/>`,
+      `<line x1="55.5" y1="13.5" x2="46.2" y2="9.6" stroke="${sky}" stroke-width="1.2"/>`,
+      `<line x1="55.5" y1="13.5" x2="47.2" y2="17.8" stroke="${ok}" stroke-width="1.2"/>`,
+      `<line x1="55.5" y1="13.5" x2="63.8" y2="17.8" stroke="${violet}" stroke-width="1.2"/>`,
+      `<circle cx="64.8" cy="9.6" r="1.9" fill="${rose}"/>`,
+      `<circle cx="46.2" cy="9.6" r="1.9" fill="${sky}"/>`,
+      `<circle cx="47.2" cy="17.8" r="1.9" fill="${ok}"/>`,
+      `<circle cx="63.8" cy="17.8" r="1.9" fill="${violet}"/>`,
+      `<circle cx="55.5" cy="13.5" r="2.2" fill="${acc}" stroke="${isLight ? "#0f172a" : "#ffffff"}" stroke-width="0.7"/>`,
+      // Right bottom tile: 9-color ribbon + objective bar + verified dot
+      `<rect x="40" y="25" width="31" height="16" rx="4.5" fill="${cell}" stroke="${ok}" stroke-opacity="0.52"/>`,
+      `<rect x="44" y="28.8" width="4.4" height="3.2" rx="1" fill="#ffd400"/>`,
+      `<rect x="49" y="28.8" width="3.8" height="3.2" rx="1" fill="#f19837"/>`,
+      `<rect x="53.4" y="28.8" width="3.8" height="3.2" rx="1" fill="${ok}"/>`,
+      `<rect x="57.8" y="28.8" width="3.4" height="3.2" rx="1" fill="${sky}"/>`,
+      `<rect x="61.8" y="28.8" width="2.8" height="3.2" rx="1" fill="${violet}"/>`,
+      `<rect x="65.1" y="28.8" width="1.9" height="3.2" rx="0.9" fill="${rose}"/>`,
+      `<rect x="44" y="34.6" width="15" height="2.4" rx="1.2" fill="${acc}" opacity="0.82"/>`,
+      `<circle cx="65.2" cy="35.8" r="2.2" fill="${ok}"/>`,
+      `</svg>`,
+    ].join("");
+  }
+
+  function parseLooseColorToHex(raw) {
+    const s = String(raw || "").trim();
+    if (!s) return "";
+    const hexM = /^#?([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(s);
+    if (hexM) {
+      let h = hexM[1].toUpperCase();
+      if (h.length === 3) {
+        h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+      } else if (h.length === 8) {
+        h = h.slice(0, 6);
+      }
+      return `#${h}`;
+    }
+    const rgbM = /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(s);
+    if (rgbM) {
+      const a = rgbM[4] !== undefined ? Number(rgbM[4]) : 1;
+      if (!Number.isFinite(a) || a <= 0.05) return "";
+      const toHex = (v) => Math.max(0, Math.min(255, Math.round(Number(v) || 0))).toString(16).padStart(2, "0").toUpperCase();
+      return `#${toHex(rgbM[1])}${toHex(rgbM[2])}${toHex(rgbM[3])}`;
+    }
+    return "";
+  }
+
+  function isNeutralIgnoredColor(hex, { forBackground = false, forInlineText = false } = {}) {
+    const norm = parseLooseColorToHex(hex);
+    if (!norm) return true;
+    const [r, g, b] = hexToRgb(norm);
+    // Reject Zotero dark-mode neutral readable text gray (#7E8386) and near matches
+    if (Math.hypot(r - 0x7e, g - 0x83, b - 0x86) <= 6) return true;
+    if (forBackground || forInlineText) {
+      // Reject pure/opaque white and pure/opaque black copy-paste wrappers
+      if (r >= 240 && g >= 240 && b >= 240) return true;
+      if (r <= 24 && g <= 24 && b <= 24) return true;
+    }
+    return false;
+  }
+
+  function matchColorOrClassToSlot(hex, markClass, slotsArr, { allowFuzzy = true } = {}) {
+    const list = Array.isArray(slotsArr) ? slotsArr : [];
+    const mc = String(markClass || "").trim();
+    if (mc) {
+      const slotNumM = /^hl-slot-([1-9])$/i.exec(mc);
+      if (slotNumM) {
+        const hit = list.find((s) => String(s.num) === slotNumM[1]);
+        if (hit) return hit;
+      }
+      const m = /^hl-([a-z0-9-]+)$/i.exec(mc);
+      if (m) {
+        const key = m[1].toLowerCase();
+        const byMark = list.find(
+          (s) =>
+            String(s.mark || "").toLowerCase() === `hl-${key}` ||
+            String(s.id || "").toLowerCase() === key ||
+            String(s.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").includes(key)
+        );
+        if (byMark) return byMark;
+      }
+    }
+    const norm = parseLooseColorToHex(hex);
+    if (!norm) return null;
+    const exact = list.find((s) => validHex(s.hex, "").toUpperCase() === norm);
+    if (exact) return exact;
+    if (!allowFuzzy) return null;
+    const [r1, g1, b1] = hexToRgb(norm);
+    let best = null;
+    let bestD = Infinity;
+    for (const s of list) {
+      const [r2, g2, b2] = hexToRgb(validHex(s.hex, "#FFD400"));
+      const d = Math.hypot(r1 - r2, g1 - g2, b1 - b2);
+      if (d <= 85 && d < bestD) {
+        bestD = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
+  function stripRadarHtmlTags(str) {
+    return String(str || "")
+      .replace(/<[^>]+>/g, "")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&#x26;|&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function extractRadarInlineLinkAndPage(str, fallbackLink = "") {
+    const s = String(str || "");
+    const md = /\[([^\]]+)\]\(((?:zotero:\/\/|obsidian:\/\/|https?:\/\/)[^)\s]+)\)/i.exec(s);
+    if (md) {
+      const pm = /(?:pp?\.?\s*|page[= ])([0-9ivxlcdm\-–]+)/i.exec(`${md[1]} ${md[2]}`);
+      return { linkUrl: md[2], pageLabel: pm ? pm[1].trim() : "" };
+    }
+    const wiki = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/.exec(s);
+    if (wiki) {
+      const pm = /(?:#page=|pp?\.?\s*)([0-9ivxlcdm\-–]+)/i.exec(`${wiki[1]} ${wiki[2] || ""}`);
+      return { linkUrl: `[[${wiki[1]}]]`, pageLabel: pm ? pm[1].trim() : "" };
+    }
+    const bare = /((?:zotero:\/\/open-pdf\/|zotero:\/\/select\/|obsidian:\/\/zotflow\?)[^\s)\]<>"']+)/i.exec(s);
+    if (bare) {
+      const pm = /[?&]page=([0-9ivxlcdm]+)/i.exec(bare[1]);
+      return { linkUrl: bare[1], pageLabel: pm ? pm[1].trim() : "" };
+    }
+    const plainPg = /(?:\bpp?\.?\s*([0-9ivxlcdm]+(?:[–-][0-9ivxlcdm]+)?)\b)/i.exec(s);
+    return { linkUrl: fallbackLink || "", pageLabel: plainPg ? plainPg[1].trim() : "" };
+  }
+
+  /**
+   * Unified cross-plugin signal extractor for Research Radar.
+   * Recognizes [!tnt-1..9] summary callouts, ZotFlow callouts, legacy data-tnt-slot spans,
+   * and Taxonomy Triage / Note-Taker inline <mark>, <span style="background-color/color">, and <u> marks.
+   * Filters Zotero dark-mode neutral readable text gray (#7E8386) and opaque white/black paste wrappers.
+   */
+  function extractRadarDocumentSignals(markdownText, taxonomy = null) {
+    const slotsArr = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy || DEFAULT_SLOTS);
+    const slotByNum = new Map(slotsArr.map((s) => [String(s.num), s]));
+    const src = String(markdownText || "").replace(/\r\n?/g, "\n");
+    const slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
+    const highlights = [];
+    const seenBySlot = new Map();
+    let aiSpanCount = 0;
+    let manualSpanCount = 0;
+
+    const recordHighlight = (slotNum, text, { pageLabel = "", linkUrl = "", origin = "manual", reason = "", countSlot = true } = {}) => {
+      const sn = String(slotNum || "");
+      if (!/^[1-9]$/.test(sn)) return false;
+      const clean = stripRadarHtmlTags(text);
+      if (!clean || clean.length < 4) return false;
+      const dedupeKey = `${sn}|${clean.toLowerCase().slice(0, 120)}`;
+      if (seenBySlot.has(dedupeKey)) return false;
+      seenBySlot.set(dedupeKey, true);
+      if (countSlot) {
+        slotCounts[sn] += 1;
+        if (origin === "ai") aiSpanCount += 1;
+        else manualSpanCount += 1;
+      }
+      if (highlights.length < 120) {
+        highlights.push({
+          slot: sn,
+          text: clean.slice(0, 420),
+          pageLabel: String(pageLabel || "").trim(),
+          linkUrl: String(linkUrl || "").trim(),
+          origin: origin === "ai" ? "ai" : "manual",
+          reason: String(reason || "").trim(),
+        });
+      }
+      return true;
+    };
+
+    const lines = src.split("\n");
+    const handledLineIdx = new Set();
+
+    // 1. [!tnt-1..9] AI summary callouts
+    for (let i = 0; i < lines.length; i++) {
+      const tntM = /^>\s*\[!tnt-([1-9])\][+-]?\s*(.*)$/i.exec(lines[i]);
+      if (!tntM) continue;
+      const sn = tntM[1];
+      handledLineIdx.add(i);
+      let j = i + 1;
+      let addedQuotes = 0;
+      let inTakeaways = false;
+      while (j < lines.length && /^>/.test(lines[j])) {
+        handledLineIdx.add(j);
+        const body = lines[j].replace(/^>\s?/, "").trim();
+        if (/^\*\*Takeaways\*\*/i.test(body)) {
+          inTakeaways = true;
+          j++;
+          continue;
+        }
+        if (/^\*\*Verified passages\*\*/i.test(body)) {
+          inTakeaways = false;
+          j++;
+          continue;
+        }
+        if (!inTakeaways && /^-\s+/.test(body)) {
+          const rawItem = body.replace(/^-\s+/, "").trim();
+          const qLine = /^[“"]([^”"\n]{8,480})[”"](.*)$/.exec(rawItem);
+          if (qLine) {
+            const li = extractRadarInlineLinkAndPage(qLine[2] || "");
+            let reason = "";
+            if (j + 1 < lines.length && /^>\s+-\s+\*(?:\[AI\]|Note:)/i.test(lines[j + 1])) {
+              handledLineIdx.add(j + 1);
+              reason = lines[j + 1].replace(/^>\s+-\s+\*(?:\[AI\]|Note:)?\s*/i, "").replace(/\*$/, "").trim();
+              j++;
+            }
+            if (recordHighlight(sn, qLine[1], { pageLabel: li.pageLabel, linkUrl: li.linkUrl, origin: "ai", reason })) {
+              addedQuotes += 1;
+            }
+          } else if (!/^\*\[AI\]/i.test(rawItem)) {
+            const li = extractRadarInlineLinkAndPage(rawItem);
+            const stripped = rawItem
+              .replace(/\s*—\s*(?:\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)|pp?\.\s*\S+)\s*$/i, "")
+              .replace(/\s*\((?:\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)|pp?\.\s*\S+(?:,\s*[^)]+)?)\)\s*$/i, "")
+              .replace(/^[“"]|[”"]$/g, "")
+              .trim();
+            if (stripped.length >= 10 && recordHighlight(sn, stripped, { pageLabel: li.pageLabel, linkUrl: li.linkUrl, origin: "ai" })) {
+              addedQuotes += 1;
+            }
+          }
+        }
+        j++;
+      }
+      if (addedQuotes === 0 && slotByNum.has(sn)) {
+        slotCounts[sn] += 1;
+        aiSpanCount += 1;
+      }
+      i = j - 1;
+    }
+
+    // 2. ZotFlow literature-note callouts (> [!zotflow-highlight-#hex] ...)
+    for (let i = 0; i < lines.length; i++) {
+      if (handledLineIdx.has(i)) continue;
+      const zfM = /^>\s*\[!zotflow-(highlight|underline|note)-(#?[0-9a-f]{6})\]\s*(.*)$/i.exec(lines[i]);
+      if (!zfM) continue;
+      handledLineIdx.add(i);
+      const rawHex = parseLooseColorToHex(zfM[2]);
+      const headLink = extractRadarInlineLinkAndPage(zfM[3]);
+      const qParts = [];
+      const cParts = [];
+      let j = i + 1;
+      while (j < lines.length && /^>/.test(lines[j])) {
+        handledLineIdx.add(j);
+        const body = lines[j].replace(/^>\s?/, "");
+        if (/^<!--\s*ZF_ANNO_/.test(body.trim()) || /^\^?[A-Z0-9]{8}$/.test(body.trim())) {
+          j++;
+          continue;
+        }
+        if (/^>\s*/.test(body)) {
+          const q = body.replace(/^>\s?/, "").trim();
+          if (q) qParts.push(q);
+        } else if (body.trim() && !/^#[A-Za-z0-9_/-]+(?:\s+#[A-Za-z0-9_/-]+)*$/.test(body.trim())) {
+          cParts.push(body.trim());
+        }
+        j++;
+      }
+      if (rawHex && !isNeutralIgnoredColor(rawHex)) {
+        const slot = matchColorOrClassToSlot(rawHex, "", slotsArr);
+        if (slot) {
+          const text = stripRadarHtmlTags(qParts.join(" ") || cParts.join(" "));
+          const reason = qParts.length ? stripRadarHtmlTags(cParts.join(" ")) : "";
+          if (text) {
+            recordHighlight(slot.num, text, { pageLabel: headLink.pageLabel, linkUrl: headLink.linkUrl, origin: "manual", reason });
+          }
+        }
+      }
+      i = j - 1;
+    }
+
+    // 3. Legacy data-tnt-slot="1..9" elements
+    const legacySlotRe = /<([a-z0-9]+)\b([^>]*\bdata-tnt-slot=["']([1-9])["'][^>]*)>([\s\S]*?)<\/\1>/gi;
+    let lm;
+    while ((lm = legacySlotRe.exec(src)) !== null) {
+      const attrs = lm[2] || "";
+      const sn = lm[3];
+      const inner = lm[4] || "";
+      const origin = /data-tnt-ai=["']1["']/i.test(attrs) ? "ai" : "manual";
+      const text = stripRadarHtmlTags(inner);
+      if (text) {
+        const li = extractRadarInlineLinkAndPage(inner);
+        recordHighlight(sn, text, { pageLabel: li.pageLabel, linkUrl: li.linkUrl, origin });
+      }
+    }
+
+    // 4. Inline Taxonomy Triage / Note-Taker marks, colored spans, and underlines
+    const inlinePatterns = [
+      { re: /<mark\b([^>]*\bclass=["']([^"']+)["'][^>]*)>([\s\S]*?)<\/mark>/gi, kind: "mark" },
+      { re: /<span\b([^>]*\bstyle=["'](?:[^"']*;)?\s*background-color:\s*([^"';]+)[^"']*["'][^>]*)>([\s\S]*?)<\/span>/gi, kind: "bg" },
+      { re: /<span\b([^>]*\bstyle=["'](?:[^"']*;)?\s*color:\s*([^"';]+)[^"']*["'][^>]*)>([\s\S]*?)<\/span>/gi, kind: "text" },
+      { re: /<u\b([^>]*\bstyle=["'](?:[^"']*;)?\s*text-decoration-color:\s*([^"';]+)[^"']*["'][^>]*)>([\s\S]*?)<\/u>/gi, kind: "underline" },
+    ];
+    for (let i = 0; i < lines.length; i++) {
+      if (handledLineIdx.has(i)) continue;
+      const line = lines[i];
+      if (!line || (!line.includes("<span") && !line.includes("<mark") && !line.includes("<u "))) continue;
+      for (const pat of inlinePatterns) {
+        pat.re.lastIndex = 0;
+        let m;
+        while ((m = pat.re.exec(line)) !== null) {
+          const fullAttrs = m[1] || "";
+          if (/\bdata-tnt-slot=["']?[1-9]/.test(fullAttrs)) continue; // already counted above
+          const token = m[2] || "";
+          const inner = m[3] || "";
+          const text = stripRadarHtmlTags(inner);
+          if (!text || text.length < 4) continue;
+          const isAiInline = /\bdata-tnt-ai=["']1["']/i.test(fullAttrs);
+          let slot = null;
+          if (pat.kind === "mark") {
+            const markCls = token.split(/\s+/).find((c) => /^hl-/i.test(c)) || "";
+            if (!markCls) continue;
+            slot = matchColorOrClassToSlot("", markCls, slotsArr);
+          } else {
+            const hex = parseLooseColorToHex(token);
+            if (!hex) continue;
+            if (!isAiInline) {
+              if (pat.kind === "bg" && isNeutralIgnoredColor(hex, { forBackground: true })) continue;
+              if (pat.kind === "text" && isNeutralIgnoredColor(hex, { forInlineText: true })) continue;
+              if (pat.kind === "underline" && isNeutralIgnoredColor(hex)) continue;
+            }
+            slot = matchColorOrClassToSlot(hex, "", slotsArr);
+          }
+          if (!slot) continue;
+          const origin = isAiInline ? "ai" : "manual";
+          const trailing = line.slice(m.index + m[0].length, m.index + m[0].length + 240);
+          const li = extractRadarInlineLinkAndPage(`${inner} ${trailing}`);
+          recordHighlight(slot.num, text, { pageLabel: li.pageLabel, linkUrl: li.linkUrl, origin });
+        }
+      }
+    }
+
+    const slotTotal = Object.values(slotCounts).reduce((a, b) => a + b, 0);
+    const hasAiMarkers = Boolean(
+      src.includes("TAXONOMY_TRIAGE_SUMMARY_START") ||
+        src.includes("TPT_RUN_LEDGER_V1") ||
+        />\s*\[!tnt-[1-9]\]/i.test(src) ||
+        /\bdata-tnt-ai=["']1["']/i.test(src)
+    );
+    const hasSummaryMarkers = Boolean(hasAiMarkers || slotTotal > 0);
+    const triageOrigin =
+      aiSpanCount > 0 && manualSpanCount > 0
+        ? "hybrid"
+        : hasAiMarkers || aiSpanCount > 0
+        ? "ai"
+        : manualSpanCount > 0 || slotTotal > 0
+        ? "highlights"
+        : "none";
+
+    return {
+      slotCounts,
+      slotTotal,
+      highlights,
+      aiSpanCount,
+      manualSpanCount,
+      hasSummaryMarkers,
+      hasAiMarkers,
+      triageOrigin,
+    };
+  }
+
+  /**
+   * Formats a single Radar quote into a clean Markdown blockquote with citation & page anchor.
+   */
+  function formatRadarQuoteCitation(quoteObj, snapshot = null) {
+    const q = quoteObj && typeof quoteObj === "object" ? quoteObj : { text: String(quoteObj || "") };
+    const text = stripRadarHtmlTags(q.text || q.quote || "").replace(/^[“"]|[”"]$/g, "");
+    if (!text) return "";
+    const ck = String((snapshot && snapshot.citekey) || "").replace(/^@+/, "").trim();
+    const title = String((snapshot && snapshot.title) || "").trim();
+    const page = String(q.pageLabel || q.page || "").replace(/^pp?\.?\s*/i, "").trim();
+    const refParts = [];
+    if (ck) refParts.push(`@${ck}`);
+    else if (title) refParts.push(title);
+    if (page) refParts.push(`p. ${page}`);
+    return refParts.length ? `> "${text}" (${refParts.join(", ")})` : `> "${text}"`;
+  }
+
+  /**
+   * Formats an active↔neighbor Radar edge into a synthesis-ready Markdown comparison block.
+   */
+  function formatRadarNeighborComparisonMD(snapshot, neighbor) {
+    if (!neighbor || typeof neighbor !== "object") return "";
+    const aLabel = String((snapshot && snapshot.displayLabel) || (snapshot && snapshot.citekey ? `@${snapshot.citekey}` : "Active Paper")).trim();
+    const bLabel = String(neighbor.label || (neighbor.citekey ? `@${neighbor.citekey}` : neighbor.title || "Neighbor")).trim();
+    const edgeType = String(neighbor.edgeType || "Related").trim();
+    const lines = [`**${edgeType}:** ${aLabel} ↔ ${bLabel}`];
+    if (neighbor.pivot) lines.push(`- **Pivot:** ${neighbor.pivot}`);
+    if (neighbor.quoteActive) lines.push(`- **${aLabel}:** ${stripRadarHtmlTags(neighbor.quoteActive)}`);
+    if (neighbor.quoteNeighbor) lines.push(`- **${bLabel}:** ${stripRadarHtmlTags(neighbor.quoteNeighbor)}`);
+    return lines.join("\n");
+  }
+
+  function formatCompactAuthorByline(authors = [], year = "", publication = "") {
+    const list = (Array.isArray(authors) ? authors : []).map((a) => String(a || "").trim()).filter(Boolean);
+    let authStr = "";
+    if (list.length === 1) {
+      authStr = list[0].includes(",") ? list[0].split(",")[0].trim() : list[0].split(/\s+/).pop();
+    } else if (list.length === 2) {
+      const last = (s) => (s.includes(",") ? s.split(",")[0].trim() : s.split(/\s+/).pop());
+      authStr = `${last(list[0])} & ${last(list[1])}`;
+    } else if (list.length >= 3) {
+      const first = list[0].includes(",") ? list[0].split(",")[0].trim() : list[0].split(/\s+/).pop();
+      authStr = `${first} et al.`;
+    }
+    const parts = [];
+    if (authStr) parts.push(authStr);
+    const yr = String(year || "").trim();
+    if (yr) parts.push(yr);
+    const pub = String(publication || "").trim();
+    if (pub) parts.push(clipSvgLabel(pub, 28));
+    return parts.join(" · ");
+  }
+
+  function normalizeAuditHealthState(raw) {
+    const s = String(raw || "").trim().toLowerCase();
+    if (!s) return "unknown";
+    if (/healthy|pass|passed|clean|ok|verified|100%/.test(s)) return "healthy";
+    if (/warn|warning|review|issue|flag|drift|fail|mismatch|unverified/.test(s)) return "warn";
+    return "unknown";
+  }
+
   const RADAR_EDGE_STYLES = {
     "swanson-abc": { edgeType: "Swanson Bridge", kind: "swanson-abc", color: "#38BDF8", dashed: false, priority: 5 },
     contradicts: { edgeType: "Dialectical Clash", kind: "contradicts", color: "#FB7185", dashed: true, priority: 6 },
@@ -11721,14 +12191,17 @@
       taxonomy = null,
       runHistory = null,
       maxNeighbors = 5,
+      notebookLMLedger = null,
     } = {}
   ) {
     const slotsArr = normalizePaletteSlots(taxonomy && taxonomy.slots ? taxonomy.slots : taxonomy || DEFAULT_SLOTS);
-    const limit = Math.max(1, Math.min(5, Math.round(safeNum(maxNeighbors, 5))));
+    const limit = Math.max(1, Math.min(8, Math.round(safeNum(maxNeighbors, 5))));
+    const catalogLimit = Math.max(limit, 12);
 
     if (!activeDoc || typeof activeDoc !== "object") {
       return {
         isTriaged: false,
+        triageOrigin: "none",
         id: "",
         key: "",
         itemKey: "",
@@ -11737,6 +12210,16 @@
         citekey: "",
         displayLabel: "No Active Paper",
         fileKind: "",
+        authors: [],
+        authorByline: "",
+        year: "",
+        publication: "",
+        doi: "",
+        thesis: "",
+        methods: "",
+        openGaps: "",
+        auditHealth: "",
+        auditHealthState: "unknown",
         readingTier: "",
         tierKey: "",
         latestRunVersion: "",
@@ -11756,8 +12239,22 @@
           pct: 0,
         })),
         dominantSlot: null,
+        highlights: [],
         objectiveAlignments: [],
+        objectiveDriftWarning: { drifted: false, driftedObjectiveNames: [], reason: "" },
+        notebookLMStatus: "unknown",
+        coverage: {
+          summary: false,
+          visualBook: false,
+          notebookLM: false,
+          notebookLMStale: false,
+          constellation: false,
+          sourcePdf: false,
+        },
         egoNeighbors: [],
+        allEgoNeighbors: [],
+        totalNeighborCount: 0,
+        edgeKindCounts: {},
         neighborSource: "none",
         constellationEdgeCount: 0,
         zoteroUri: "",
@@ -11801,13 +12298,34 @@
         ? `${latestRunVersion} · ${compactDate}`
         : latestRunVersion || (compactDate ? `v1 · ${compactDate}` : "");
 
+    const rawHighlights = Array.isArray(activeDoc.highlights) ? activeDoc.highlights : [];
+    const normalizedHighlights = rawHighlights
+      .map((h) => {
+        if (!h) return null;
+        if (typeof h === "string") {
+          const txt = h.trim();
+          return txt ? { slot: "", text: txt, pageLabel: "", linkUrl: "", origin: "manual", reason: "" } : null;
+        }
+        const txt = String(h.text || h.quote || h.verbatimQuote || "").trim();
+        if (!txt) return null;
+        return {
+          slot: String(h.slot || h.slotNum || h.categorySlot || "").trim(),
+          text: txt,
+          pageLabel: String(h.pageLabel || h.page || "").trim(),
+          linkUrl: String(h.linkUrl || h.url || "").trim(),
+          origin: h.origin === "ai" ? "ai" : "manual",
+          reason: String(h.reason || "").trim(),
+        };
+      })
+      .filter(Boolean);
+
     const explicitVerified = safeNum(activeDoc.verifiedCount, NaN);
     const runVerified = latestRun ? safeNum(latestRun.pass1Verified, NaN) : NaN;
     const verifiedCount = Number.isFinite(explicitVerified) && explicitVerified > 0
       ? Math.round(explicitVerified)
       : Number.isFinite(runVerified) && runVerified > 0
       ? Math.round(runVerified)
-      : slotTotal;
+      : Math.max(slotTotal, normalizedHighlights.length);
 
     const runCount = Math.max(
       runs.length,
@@ -11822,6 +12340,22 @@
         slotTotal > 0 ||
         runCount > 0
     );
+
+    const triageOrigin = (() => {
+      const explicit = String(activeDoc.triageOrigin || "").trim().toLowerCase();
+      if (["ai", "hybrid", "highlights", "none"].includes(explicit)) return explicit;
+      if (!isTriaged) return "none";
+      const hasAi = Boolean(
+        runCount > 0 ||
+          tierInfo.readingTier ||
+          activeDoc.hasAiMarkers ||
+          normalizedHighlights.some((h) => h.origin === "ai")
+      );
+      const hasManual = normalizedHighlights.some((h) => h.origin === "manual");
+      if (hasAi && hasManual) return "hybrid";
+      if (hasAi) return "ai";
+      return slotTotal > 0 || normalizedHighlights.length > 0 ? "highlights" : "ai";
+    })();
 
     const slotBreakdown = slotsArr.map((s, idx) => {
       const count = slotCounts[idx] || 0;
@@ -11842,7 +12376,7 @@
       }
     }
 
-    // Objective Alignments
+    // Objective Alignments (also uses abstract/thesis/methods/openGaps for pre-triage screening)
     const normObjectives = normalizeCommandCenterObjectives(activeObjectives).filter((o) => !o.archived);
     const docExplicitLenses = new Set(
       [
@@ -11855,8 +12389,17 @@
         .filter(Boolean)
     );
     const docQuotes = extractDocQuoteStrings(activeDoc);
+    const thesis = clipSvgLabel(String(activeDoc.thesis || "").replace(/\s+/g, " ").trim(), 320);
+    const methods = clipSvgLabel(String(activeDoc.methods || "").replace(/\s+/g, " ").trim(), 320);
+    const openGaps = clipSvgLabel(String(activeDoc.openGaps || "").replace(/\s+/g, " ").trim(), 320);
+    const abstractText = String(activeDoc.abstract || "").trim();
+
     const docCorpusBlob = [
       String(activeDoc.title || ""),
+      abstractText,
+      thesis,
+      methods,
+      openGaps,
       String(activeDoc.text || ""),
       String(activeDoc.summary || ""),
       ...(Array.isArray(activeDoc.tags) ? activeDoc.tags.map((t) => String(t || "")) : []),
@@ -11940,7 +12483,46 @@
         a.name.localeCompare(b.name)
     );
 
-    // Ego-Constellation Neighbors
+    // Objective Drift Detection (checks aligned objectives for saved hash drift or newer updatedAt)
+    const objById = new Map(normObjectives.map((o) => [o.id, o]));
+    const latestRunTs = latestRunDate ? Date.parse(latestRunDate) : NaN;
+    const driftedObjectiveNames = [];
+    if (isTriaged) {
+      for (const oa of objectiveAlignments) {
+        const obj = objById.get(oa.id);
+        if (!obj) continue;
+        const hashDrifted = Boolean(obj.lastSavedHash && isObjectiveDrifted(obj));
+        const objUpdatedTs = obj.updatedAt ? Date.parse(obj.updatedAt) : NaN;
+        const newerThanRun = Number.isFinite(latestRunTs) && Number.isFinite(objUpdatedTs) && objUpdatedTs > latestRunTs;
+        if (hashDrifted || newerThanRun) {
+          driftedObjectiveNames.push(obj.name);
+        }
+      }
+    }
+    const objectiveDriftWarning = {
+      drifted: driftedObjectiveNames.length > 0,
+      driftedObjectiveNames,
+      reason: driftedObjectiveNames.length
+        ? `Aligned objective${driftedObjectiveNames.length === 1 ? "" : "s"} updated: ${driftedObjectiveNames.join(", ")}`
+        : "",
+    };
+
+    // Group-aware Zotero URI builder helper
+    const resolveUri = (itemKeyVal, groupIDVal, explicitUri = "") => {
+      const exp = String(explicitUri || "").trim();
+      if (exp) return exp;
+      const ik = String(itemKeyVal || "").trim();
+      if (!ik || ik.startsWith("@") || ik.includes("/") || ik.includes(".")) return "";
+      const gid = groupIDVal != null && String(groupIDVal).trim() !== "" ? String(groupIDVal).trim() : "";
+      const prefix = gid ? `groups/${gid}` : "library";
+      return buildZoteroItemUri(prefix, ik, { action: "select" });
+    };
+
+    const docZoteroKey = String(activeDoc.zoteroItemKey || activeDoc.itemKey || "").trim();
+    const docGroupID = activeDoc.zoteroGroupID != null ? activeDoc.zoteroGroupID : null;
+    const docZoteroUri = resolveUri(docZoteroKey, docGroupID, activeDoc.zoteroUri);
+
+    // Ego-Constellation Neighbors with identity-token deduplication
     const selfTokens = normalizeRadarIdentityTokens(activeDoc);
     const matchesSelf = (candObj) => {
       if (!candObj) return false;
@@ -11955,28 +12537,43 @@
       return false;
     };
 
-    const neighborByKey = new Map();
+    const neighborEntries = [];
     const putNeighbor = (nb) => {
       if (!nb) return;
-      const dedupeKey = String(
-        nb.itemKey ||
-          nb.path ||
-          (nb.citekey ? nb.citekey.toLowerCase().replace(/^@+/, "") : "") ||
-          nb.id ||
-          nb.title ||
-          nb.label
-      )
-        .trim()
-        .toLowerCase();
-      if (!dedupeKey) return;
-      const prev = neighborByKey.get(dedupeKey);
-      if (
-        !prev ||
-        (nb.source === "constellation" && prev.source !== "constellation") ||
-        (nb.source === prev.source && (nb._priority > prev._priority || (nb._priority === prev._priority && nb.score > prev.score)))
-      ) {
-        neighborByKey.set(dedupeKey, nb);
+      const nbTokens = normalizeRadarIdentityTokens(nb);
+      if (!nbTokens.size) return;
+      let existingIdx = -1;
+      for (let i = 0; i < neighborEntries.length; i++) {
+        const eToks = neighborEntries[i].tokens;
+        for (const t of nbTokens) {
+          if (eToks.has(t)) {
+            existingIdx = i;
+            break;
+          }
+        }
+        if (existingIdx !== -1) break;
       }
+      if (existingIdx === -1) {
+        neighborEntries.push({ nb, tokens: nbTokens });
+        return;
+      }
+      const prev = neighborEntries[existingIdx].nb;
+      const replace =
+        (nb.source === "constellation" && prev.source !== "constellation") ||
+        (nb.source === prev.source && (nb._priority > prev._priority || (nb._priority === prev._priority && nb.score > prev.score)));
+      const winner = replace ? nb : prev;
+      const loser = replace ? prev : nb;
+      // Preserve missing identifiers/metadata from the secondary match
+      const merged = Object.assign({}, winner, {
+        itemKey: winner.itemKey || loser.itemKey || "",
+        path: winner.path || loser.path || "",
+        citekey: winner.citekey || loser.citekey || "",
+        zoteroUri: winner.zoteroUri || loser.zoteroUri || "",
+        zoteroGroupID: winner.zoteroGroupID != null ? winner.zoteroGroupID : loser.zoteroGroupID != null ? loser.zoteroGroupID : null,
+        sharedLenses: winner.sharedLenses && winner.sharedLenses.length ? winner.sharedLenses : loser.sharedLenses || [],
+      });
+      const mergedTokens = new Set([...neighborEntries[existingIdx].tokens, ...nbTokens]);
+      neighborEntries[existingIdx] = { nb: merged, tokens: mergedTokens };
     };
 
     // Priority 1: Live Constellation edges (pre-oriented OR raw discoveryEdges)
@@ -12006,6 +12603,7 @@
         const pageB = String(e.pageNeighbor || e.pageB || "").trim();
         const qA = formatRadarQuoteSnippet(e.quoteActive || e.quoteA || e.summary || "", pageA);
         const qB = formatRadarQuoteSnippet(e.quoteNeighbor || e.quoteB || e.summary || "", pageB);
+        const nbGroupID = e.zoteroGroupID != null ? e.zoteroGroupID : docGroupID;
         putNeighbor({
           id: cand.id || label,
           key: cand.key || cand.citekey || cand.path,
@@ -12027,6 +12625,8 @@
           summary: String(e.summary || "").trim(),
           pivot: String(e.pivot || e.pivotB || "").trim(),
           sharedLenses: Array.isArray(e.sharedLenses) ? e.sharedLenses.slice() : [],
+          zoteroGroupID: nbGroupID,
+          zoteroUri: resolveUri(cand.itemKey, nbGroupID, e.zoteroUri),
           _priority: style.priority,
         });
         continue;
@@ -12059,6 +12659,7 @@
       const rawQB = aIsSelf ? e.quoteB || e.quoteNeighbor || "" : e.quoteA || e.quoteNeighbor || "";
       const ck = String(other.citekey || "").replace(/^@+/, "").trim();
       const label = formatCompactRadarLabel(ck, other.title, other.path);
+      const nbGroupID = e.zoteroGroupID != null ? e.zoteroGroupID : docGroupID;
       putNeighbor({
         id: String(other.id || other.itemKey || other.path || ck || label).trim(),
         key: String(other.itemKey || ck || other.path || other.id || "").trim(),
@@ -12080,14 +12681,17 @@
         summary: String(e.summary || "").trim(),
         pivot: String(e.pivotB || e.pivot || "").trim(),
         sharedLenses: [],
+        zoteroGroupID: nbGroupID,
+        zoteroUri: resolveUri(other.itemKey, nbGroupID, ""),
         _priority: style.priority,
       });
     }
 
-    const constellationCount = neighborByKey.size;
+    const constellationCount = neighborEntries.length;
 
     // Priority 2: Graceful Standalone Fallback across corpusItems
-    if (neighborByKey.size < limit && Array.isArray(corpusItems) && corpusItems.length) {
+    const fallbackTarget = Math.max(limit, 8);
+    if (neighborEntries.length < fallbackTarget && Array.isArray(corpusItems) && corpusItems.length) {
       const activeTags = new Set(
         (Array.isArray(activeDoc.tags) ? activeDoc.tags : [])
           .map((t) => String(t || "").replace(/^#/, "").trim().toLowerCase())
@@ -12151,10 +12755,9 @@
           continue;
         }
 
-        const hasGapFinding =
-          ((slotCounts[6] > 0 && (itemSlots[3] > 0 || itemSlots[0] > 0)) ||
-            (itemSlots[6] > 0 && (slotCounts[3] > 0 || slotCounts[0] > 0))) &&
-          (sharedLenses.length > 0 || sharedTokCount >= 2);
+        const activeHasGap = slotCounts[6] > 0 && (itemSlots[3] > 0 || itemSlots[0] > 0);
+        const neighborHasGap = itemSlots[6] > 0 && (slotCounts[3] > 0 || slotCounts[0] > 0);
+        const hasGapFinding = (activeHasGap || neighborHasGap) && (sharedLenses.length > 0 || sharedTokCount >= 2);
         const hasMethodTwin =
           slotCounts[5] > 0 && itemSlots[5] > 0 && (slotCounts[5] >= 2 || itemSlots[5] >= 2) && (sharedLenses.length > 0 || slotCos >= 0.45);
         const style = hasGapFinding
@@ -12182,6 +12785,21 @@
           ? `Shared terms: ${sharedToks.join(", ")}`
           : `Taxonomy coding cosine ${(slotCos * 100).toFixed(0)}%`;
 
+        const activePreferredSlots = hasGapFinding
+          ? activeHasGap
+            ? ["7", "4", "1"]
+            : ["4", "1", "7"]
+          : hasMethodTwin
+          ? ["6", "3"]
+          : ["4", "1"];
+        const neighborPreferredSlots = hasGapFinding
+          ? activeHasGap
+            ? ["4", "1", "7"]
+            : ["7", "4", "1"]
+          : hasMethodTwin
+          ? ["6", "3"]
+          : ["4", "1"];
+
         const ck = String(item.citekey || "").replace(/^@+/, "").trim();
         const rawItemKey = String(item.itemKey || "").trim();
         const resolvedZotKey = String(
@@ -12189,6 +12807,7 @@
             item.parentKey ||
             (rawItemKey && !rawItemKey.startsWith("@") ? rawItemKey : "")
         ).trim();
+        const nbGroupID = item.zoteroGroupID != null ? item.zoteroGroupID : docGroupID;
         const label = formatCompactRadarLabel(ck, item.title, item.path);
         fallbackCandidates.push({
           id: String(item.id || resolvedZotKey || item.path || ck || label).trim(),
@@ -12204,25 +12823,28 @@
           dashed: style.dashed,
           score: Math.round(combined * 1000) / 1000,
           source: "fallback",
-          quoteActive: pickQuote(docQuotes, hasGapFinding ? ["7", "4", "1"] : hasMethodTwin ? ["6", "3"] : ["4", "1"], overlapSummary),
-          quoteNeighbor: pickQuote(itemQuotes, hasGapFinding ? ["4", "1", "7"] : hasMethodTwin ? ["6", "3"] : ["4", "1"], overlapSummary),
+          quoteActive: pickQuote(docQuotes, activePreferredSlots, overlapSummary),
+          quoteNeighbor: pickQuote(itemQuotes, neighborPreferredSlots, overlapSummary),
           pageActive: "",
           pageNeighbor: "",
           summary: overlapSummary,
           pivot: sharedLenses[0] || sharedTags[0] || sharedToks[0] || "",
           sharedLenses,
+          zoteroGroupID: nbGroupID,
+          zoteroUri: resolveUri(resolvedZotKey, nbGroupID, item.zoteroUri),
           _priority: style.priority,
         });
       }
 
       fallbackCandidates.sort((a, b) => b.score - a.score || b._priority - a._priority || a.label.localeCompare(b.label));
       for (const fc of fallbackCandidates) {
-        if (neighborByKey.size >= limit) break;
+        if (neighborEntries.length >= fallbackTarget) break;
         putNeighbor(fc);
       }
     }
 
-    const egoNeighbors = [...neighborByKey.values()]
+    const allEgoNeighbors = neighborEntries
+      .map((entry) => entry.nb)
       .sort((a, b) => {
         const srcA = a.source === "constellation" ? 1 : 0;
         const srcB = b.source === "constellation" ? 1 : 0;
@@ -12231,8 +12853,14 @@
         if (b.score !== a.score) return b.score - a.score;
         return a.label.localeCompare(b.label);
       })
-      .slice(0, limit)
+      .slice(0, catalogLimit)
       .map(({ _priority, ...clean }) => clean);
+
+    const egoNeighbors = allEgoNeighbors.slice(0, limit);
+    const edgeKindCounts = {};
+    for (const nb of allEgoNeighbors) {
+      edgeKindCounts[nb.kind] = (edgeKindCounts[nb.kind] || 0) + 1;
+    }
 
     const hasConst = egoNeighbors.some((n) => n.source === "constellation");
     const hasFall = egoNeighbors.some((n) => n.source === "fallback");
@@ -12241,9 +12869,73 @@
 
     const cleanCitekey = String(activeDoc.citekey || "").replace(/^@+/, "").trim();
     const title = String(activeDoc.title || cleanCitekey || activeDoc.path || "Untitled Paper").trim();
+    const authors = (Array.isArray(activeDoc.authors) ? activeDoc.authors : [])
+      .map((a) => String(a || "").trim())
+      .filter(Boolean);
+    const rawYear = String(activeDoc.year || "").trim();
+    const yearMatch = /\b(1[89]\d{2}|20\d{2})\b/.exec(rawYear) || /\b(1[89]\d{2}|20\d{2})\b/.exec(cleanCitekey);
+    const year = yearMatch ? yearMatch[1] : "";
+    const publication = String(activeDoc.publication || "").trim();
+    const doi = String(activeDoc.doi || "").trim();
+    const authorByline = formatCompactAuthorByline(authors, year, publication);
+    const auditHealth = String(activeDoc.auditHealth || "").trim();
+    const auditHealthState = normalizeAuditHealthState(auditHealth);
+
+    // NotebookLM sync status against optional ledger
+    let notebookLMStatus = "unknown";
+    if (notebookLMLedger && typeof notebookLMLedger === "object") {
+      const normLedger = normalizeNotebookLMLedger(notebookLMLedger);
+      const hashes = normLedger.syncedHashes || {};
+      const candidateKeys = [
+        getNotebookLMItemKey(activeDoc),
+        cleanCitekey ? `@${cleanCitekey}` : "",
+        cleanCitekey,
+        String(activeDoc.path || "").trim(),
+        docZoteroKey,
+      ].filter(Boolean);
+      let prevHash = "";
+      for (const ck of candidateKeys) {
+        if (hashes[ck]) {
+          prevHash = hashes[ck];
+          break;
+        }
+      }
+      if (prevHash) {
+        if (normalizedHighlights.length || activeDoc.text || activeDoc.contentHash) {
+          const curHash = computeNotebookLMItemHash({
+            contentHash: activeDoc.contentHash,
+            title,
+            citekey: cleanCitekey,
+            readingTier: tierInfo.readingTier,
+            thesis,
+            slotCounts,
+            passageCount: verifiedCount,
+            highlights: normalizedHighlights,
+            text: activeDoc.text || "",
+          });
+          notebookLMStatus = curHash === prevHash ? "synced" : "stale";
+        } else {
+          notebookLMStatus = "synced";
+        }
+      } else {
+        notebookLMStatus = "unsynced";
+      }
+    }
+
+    const visualBookPath = String(activeDoc.visualBookPath || "").trim();
+    const sourcePdfPath = String(activeDoc.sourcePdfPath || "").trim();
+    const coverage = {
+      summary: Boolean(isTriaged && triageOrigin !== "highlights"),
+      visualBook: Boolean(visualBookPath),
+      notebookLM: notebookLMStatus === "synced",
+      notebookLMStale: notebookLMStatus === "stale",
+      constellation: constellationCount > 0,
+      sourcePdf: Boolean(sourcePdfPath),
+    };
 
     return {
       isTriaged,
+      triageOrigin,
       id: String(activeDoc.id || activeDoc.itemKey || activeDoc.path || cleanCitekey || "").trim(),
       key: String(activeDoc.key || activeDoc.itemKey || cleanCitekey || activeDoc.path || "").trim(),
       itemKey: String(activeDoc.itemKey || activeDoc.zoteroItemKey || "").trim(),
@@ -12252,6 +12944,16 @@
       citekey: cleanCitekey,
       displayLabel: formatCompactRadarLabel(cleanCitekey, title, activeDoc.path),
       fileKind: String(activeDoc.fileKind || "").trim(),
+      authors,
+      authorByline,
+      year,
+      publication,
+      doi,
+      thesis,
+      methods,
+      openGaps,
+      auditHealth,
+      auditHealthState,
       readingTier: tierInfo.readingTier,
       tierKey: tierInfo.tierKey,
       latestRunVersion,
@@ -12264,21 +12966,28 @@
       slotTotal,
       slotBreakdown,
       dominantSlot,
+      highlights: normalizedHighlights,
       objectiveAlignments,
+      objectiveDriftWarning,
+      notebookLMStatus,
+      coverage,
       egoNeighbors,
+      allEgoNeighbors,
+      totalNeighborCount: allEgoNeighbors.length,
+      edgeKindCounts,
       neighborSource,
       constellationEdgeCount: constellationCount,
-      zoteroUri: String(activeDoc.zoteroUri || "").trim(),
-      zoteroItemKey: String(activeDoc.zoteroItemKey || activeDoc.itemKey || "").trim(),
-      zoteroGroupID: activeDoc.zoteroGroupID != null ? activeDoc.zoteroGroupID : null,
-      visualBookPath: String(activeDoc.visualBookPath || "").trim(),
-      sourcePdfPath: String(activeDoc.sourcePdfPath || "").trim(),
+      zoteroUri: docZoteroUri,
+      zoteroItemKey: docZoteroKey,
+      zoteroGroupID: docGroupID,
+      visualBookPath,
+      sourcePdfPath,
     };
   }
 
   function renderMiniEgoConstellationSVG(
     snapshot,
-    { width = 288, height = 186, selectedIndex = 0, theme = "dark" } = {}
+    { width = 288, height = 186, selectedIndex = 0, theme = "dark", neighborsOverride = null, maxVisible = 5 } = {}
   ) {
     const W = Math.max(220, Math.round(safeNum(width, 288)));
     const H = Math.max(148, Math.round(safeNum(height, 186)));
@@ -12308,52 +13017,70 @@
         };
 
     const snap = snapshot && typeof snapshot === "object" ? snapshot : computePaperRadarSnapshot(null);
-    const neighbors = Array.isArray(snap.egoNeighbors) ? snap.egoNeighbors.slice(0, 5) : [];
+    const cap = Math.max(1, Math.min(8, Math.round(safeNum(maxVisible, 5))));
+    const rawPool = Array.isArray(neighborsOverride)
+      ? neighborsOverride
+      : Array.isArray(snap.egoNeighbors)
+      ? snap.egoNeighbors
+      : [];
+    const neighbors = rawPool.slice(0, cap);
     const n = neighbors.length;
     const selIdx = n > 0 ? Math.max(0, Math.min(n - 1, Math.round(safeNum(selectedIndex, 0)))) : -1;
 
     const cx = Math.round(W / 2);
-    const cy = n === 5 ? Math.round(H * 0.515) : Math.round(H * 0.495);
+    const cy = n >= 5 ? Math.round(H * 0.535) : Math.round(H * 0.505);
     const rawCenterColor = (snap.dominantSlot && validHex(snap.dominantSlot.hex, pal.centerAccent)) || pal.centerAccent;
     const centerColor = isLight && isNearWhiteHex(rawCenterColor) ? pal.centerAccent : rawCenterColor;
     const centerLabel = clipSvgLabel(snap.displayLabel || "Active Paper", 16);
     const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
     const sans = "Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif";
 
-    const rx = Math.min(Math.round(W * 0.32), Math.max(58, cx - 50));
-    const ry = Math.min(Math.round(H * 0.30), Math.max(40, cy - 30));
-    const clampX = (x) => Math.max(48, Math.min(W - 48, Math.round(x)));
-    const clampY = (y) => Math.max(24, Math.min(H - 30, Math.round(y)));
+    const rx = Math.min(Math.round(W * 0.34), Math.max(60, cx - 44));
+    const ry = Math.min(Math.round(H * 0.30), Math.max(40, cy - 38));
+    const clampX = (x) => Math.max(46, Math.min(W - 46, Math.round(x)));
+    const clampY = (y, above = false) => Math.max(above ? 38 : 26, Math.min(H - 34, Math.round(y)));
 
     let positions = [];
     if (n === 1) {
-      positions = [{ x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.32)) }];
+      positions = [{ x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.32)), labelAbove: false }];
     } else if (n === 2) {
       positions = [
-        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.35)) },
-        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.35)) },
+        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.35)), labelAbove: false },
+        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.35)), labelAbove: false },
       ];
     } else if (n === 3) {
       positions = [
-        { x: clampX(cx), y: clampY(cy - Math.round(ry * 1.08)) },
-        { x: clampX(cx - rx), y: clampY(cy + Math.round(ry * 0.78)) },
-        { x: clampX(cx + rx), y: clampY(cy + Math.round(ry * 0.78)) },
+        { x: clampX(cx), y: clampY(cy - Math.round(ry * 1.08), true), labelAbove: true },
+        { x: clampX(cx - rx), y: clampY(cy + Math.round(ry * 0.78)), labelAbove: false },
+        { x: clampX(cx + rx), y: clampY(cy + Math.round(ry * 0.78)), labelAbove: false },
       ];
     } else if (n === 4) {
       positions = [
-        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.86)) },
-        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.86)) },
-        { x: clampX(cx - Math.round(rx * 0.94)), y: clampY(cy + Math.round(ry * 0.84)) },
-        { x: clampX(cx + Math.round(rx * 0.94)), y: clampY(cy + Math.round(ry * 0.84)) },
+        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.86)), labelAbove: false },
+        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.86)), labelAbove: false },
+        { x: clampX(cx - Math.round(rx * 0.94)), y: clampY(cy + Math.round(ry * 0.84)), labelAbove: false },
+        { x: clampX(cx + Math.round(rx * 0.94)), y: clampY(cy + Math.round(ry * 0.84)), labelAbove: false },
       ];
-    } else if (n >= 5) {
+    } else if (n === 5) {
       positions = [
-        { x: clampX(cx), y: clampY(cy - Math.round(ry * 1.15)) },
-        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.56)) },
-        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.56)) },
-        { x: clampX(cx - Math.round(rx * 0.88)), y: clampY(cy + Math.round(ry * 0.86)) },
-        { x: clampX(cx + Math.round(rx * 0.88)), y: clampY(cy + Math.round(ry * 0.86)) },
+        { x: clampX(cx), y: clampY(cy - Math.round(ry * 1.12), true), labelAbove: true },
+        { x: clampX(cx - rx), y: clampY(cy - Math.round(ry * 0.56)), labelAbove: false },
+        { x: clampX(cx + rx), y: clampY(cy - Math.round(ry * 0.56)), labelAbove: false },
+        { x: clampX(cx - Math.round(rx * 0.88)), y: clampY(cy + Math.round(ry * 0.84)), labelAbove: false },
+        { x: clampX(cx + Math.round(rx * 0.88)), y: clampY(cy + Math.round(ry * 0.84)), labelAbove: false },
       ];
+    } else if (n >= 6) {
+      const startAngle = -Math.PI / 2;
+      const ringRx = Math.min(Math.round(W * 0.35), Math.max(62, cx - 44));
+      const ringRy = Math.min(Math.round(H * 0.34), Math.max(44, cy - 38));
+      positions = [];
+      for (let i = 0; i < n; i++) {
+        const ang = startAngle + (i * 2 * Math.PI) / n;
+        const above = Math.sin(ang) < -0.55;
+        const px = clampX(cx + Math.cos(ang) * ringRx);
+        const py = clampY(cy + Math.sin(ang) * ringRy, above);
+        positions.push({ x: px, y: py, labelAbove: above });
+      }
     }
 
     const parts = [
@@ -12391,19 +13118,24 @@
       const pos = positions[i];
       const isSel = i === selIdx;
       const col = validHex(nb.color, "#38BDF8");
-      const lbl = clipSvgLabel(nb.label || nb.citekey || nb.title || `Neighbor ${i + 1}`, 16);
-      const pillW = Math.min(104, Math.max(46, Math.round(lbl.length * 5.6 + 12)));
+      const maxChars = n >= 6 ? 12 : 16;
+      const lbl = clipSvgLabel(nb.label || nb.citekey || nb.title || `Neighbor ${i + 1}`, maxChars);
+      const pillW = Math.min(n >= 6 ? 82 : 96, Math.max(44, Math.round(lbl.length * 5.5 + 11)));
       const pillX = Math.max(4, Math.min(W - pillW - 4, Math.round(pos.x - pillW / 2)));
-      const pillY = Math.min(H - 18, pos.y + (isSel ? 13 : 11));
+      const rawPillY = pos.labelAbove ? pos.y - (isSel ? 33 : 29) : pos.y + (isSel ? 17 : 12);
+      const pillY = Math.max(3, Math.min(H - 17, rawPillY));
       const aria = `${lbl} — ${nb.edgeType || "Neighbor"}`;
 
       parts.push(
         `  <g class="tpt-ego-node${isSel ? " is-selected" : ""}" data-neighbor-index="${i}" data-edge-kind="${escapeXmlAttr(nb.kind || "shared-lens")}" role="button" tabindex="0" aria-label="${escapeXmlAttr(aria)}">`,
         `    <circle cx="${pos.x}" cy="${pos.y}" r="17" fill="transparent" data-neighbor-index="${i}"/>`,
+        isSel
+          ? `    <circle cx="${pos.x}" cy="${pos.y}" r="15" fill="none" stroke="${col}" stroke-opacity="0.28" stroke-width="1.4" data-neighbor-index="${i}"/>`
+          : "",
         `    <circle cx="${pos.x}" cy="${pos.y}" r="${isSel ? "12" : "9.5"}" fill="${col}" fill-opacity="${isSel ? "0.32" : "0.18"}" stroke="${col}" stroke-width="${isSel ? "2.1" : "1.3"}" data-neighbor-index="${i}"/>`,
         `    <circle cx="${pos.x}" cy="${pos.y}" r="4.5" fill="${col}" stroke="${pal.dotStroke}" stroke-width="1.3" data-neighbor-index="${i}"/>`,
         `    <rect x="${pillX}" y="${pillY}" width="${pillW}" height="14" rx="4" fill="${pal.pillBg}" fill-opacity="0.92" stroke="${isSel ? col : pal.pillStroke}" stroke-width="${isSel ? "1.1" : "0.7"}" data-neighbor-index="${i}"/>`,
-        `    <text x="${Math.round(pillX + pillW / 2)}" y="${pillY + 10.2}" text-anchor="middle" fill="${pal.text}" font-size="8.9" font-weight="${isSel ? "700" : "500"}" font-family="${mono}" data-neighbor-index="${i}">${escapeHtml(lbl)}</text>`,
+        `    <text x="${Math.round(pillX + pillW / 2)}" y="${pillY + 10.2}" text-anchor="middle" fill="${pal.text}" font-size="${n >= 6 ? "8.2" : "8.9"}" font-weight="${isSel ? "700" : "500"}" font-family="${mono}" data-neighbor-index="${i}">${escapeHtml(lbl)}</text>`,
         `  </g>`
       );
     }
@@ -12416,7 +13148,7 @@
 
     parts.push(`</svg>`);
     return {
-      svg: parts.join("\n"),
+      svg: parts.filter(Boolean).join("\n"),
       width: W,
       height: H,
       neighborCount: n,
@@ -12594,6 +13326,13 @@
     RADAR_EDGE_STYLES,
     normalizeRadarEdgeKind,
     normalizeRadarSlotCounts,
+    renderResearchRadarLogoBentoSVG,
+    extractRadarDocumentSignals,
+    formatRadarQuoteCitation,
+    formatRadarNeighborComparisonMD,
+    parseLooseColorToHex,
+    isNeutralIgnoredColor,
+    matchColorOrClassToSlot,
     computePaperRadarSnapshot,
     renderMiniEgoConstellationSVG,
   };

@@ -3053,3 +3053,125 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
     assert.equal(specAudit.repairCount, 0);
   });
 });
+
+describe("Research Radar V2 (v1.27.0): Bento Logo, Unified Signal Extraction, Dedup, Drift & Quote Formatting", () => {
+  it("renders valid dark & light 76x46 Research Radar bento logo SVGs with zero unsafe handlers", () => {
+    const dark = cc.renderResearchRadarLogoBentoSVG("dark");
+    const light = cc.renderResearchRadarLogoBentoSVG("light");
+    assert.ok(dark.includes('viewBox="0 0 76 46"'));
+    assert.ok(dark.includes('aria-label="Research Radar logo"'));
+    assert.ok(dark.includes("tpt-radar-logo-hub-dark"));
+    assert.ok(dark.includes("#0b101b"));
+    assert.ok(dark.includes("#22d3ee"));
+    assert.ok(!/onclick\s*=/i.test(dark));
+    assert.ok(!/NaN|undefined/.test(dark));
+
+    assert.ok(light.includes("tpt-radar-logo-hub-light"));
+    assert.ok(light.includes("#f8fafc"));
+    assert.ok(light.includes("#0891b2"));
+    assert.ok(!/onclick\s*=/i.test(light));
+    assert.ok(!/NaN|undefined/.test(light));
+  });
+
+  it("extractRadarDocumentSignals parses [!tnt-], ZotFlow callouts, inline marks, legacy data-tnt-slot & ignores #7E8386 neutral gray", () => {
+    const zfMd = [
+      "> [!zotflow-highlight-#ffd400] [Chen et al., p.142](obsidian://zotflow?type=open-annotation&libraryID=1234567&key=AAAA1111)",
+      "> > Municipal cooling investments yielded stronger gains when residents co-designed maintenance schedules.",
+      ">",
+      "> <!-- ZF_ANNO_BEG_AAAA1111 -->",
+      "> Governance note",
+      "> <!-- ZF_ANNO_END_AAAA1111 -->",
+      "^AAAA1111",
+      "",
+      "> [!zotflow-highlight-#5fb236] [Chen et al., p.159](obsidian://zotflow?type=open-annotation&libraryID=1234567&key=BBBB2222)",
+      "> > Both pilot districts reported measurable surface-temperature reductions over three summers.",
+      "",
+      '<span style="color: rgb(126, 131, 134);">Neutral dark-mode readable text must never be counted as Slot 9.</span>',
+      '<span style="background-color: #ffffff;">Opaque white paste wrapper must be ignored.</span>',
+    ].join("\n");
+    const zfSig = cc.extractRadarDocumentSignals(zfMd, cc.DEFAULT_SLOTS);
+    assert.equal(zfSig.triageOrigin, "highlights");
+    assert.equal(zfSig.hasAiMarkers, false);
+    assert.equal(zfSig.hasSummaryMarkers, true);
+    assert.equal(zfSig.slotTotal, 2);
+    assert.ok(!zfSig.highlights.some((h) => h.text.includes("Neutral dark-mode")));
+
+    const inlineAiMd = [
+      '<mark class="hl-slot-4" data-tnt-ai="1" title="[AI] Findings">Empirical effect held across three replication samples.</mark> (p. 14)',
+      '<u style="text-decoration-color: #ff6666" data-tnt-ai="1">Longitudinal tracking remains missing from current benchmarks.</u> (p. 29)',
+      '<span style="background-color: #ffffff" data-tnt-ai="1">Slot 9 white inline AI definition must remain preserved.</span> (p. 31)',
+    ].join("\n");
+    const aiSig = cc.extractRadarDocumentSignals(inlineAiMd, cc.DEFAULT_SLOTS);
+    assert.equal(aiSig.triageOrigin, "ai");
+    assert.equal(aiSig.hasAiMarkers, true);
+    assert.equal(aiSig.slotTotal, 3);
+    assert.equal(aiSig.slotCounts["4"], 1);
+    assert.equal(aiSig.slotCounts["9"], 1, "Explicit data-tnt-ai=1 white Slot 9 highlight preserved");
+  });
+
+  it("handles identity-token dedup, directional Gap->Finding pairing, pre-triage abstract match, drift warning, NotebookLM status, group URIs & 7-node SVG", () => {
+    const obj = cc.normalizeCommandCenterObjective({
+      id: "obj_gov",
+      name: "Civic Trust",
+      color: "#38BDF8",
+      lenses: ["Participatory Governance", "Canopy Equity"],
+      updatedAt: "2026-12-19T12:00:00Z",
+    });
+    obj.lastSavedHash = cc.computeObjectiveContentHash(obj);
+
+    const activeDoc = {
+      id: "Notes/@active2024.md",
+      path: "Notes/@active2024.md",
+      citekey: "active2024",
+      title: "Cooling Equity Findings",
+      authors: ["Maria Chen", "David Okafor", "Priya Patel"],
+      year: "2024",
+      publication: "Urban Studies Quarterly",
+      zoteroItemKey: "ACTV9999",
+      zoteroGroupID: "54321",
+      readingTier: "Tier 1",
+      auditHealth: "Healthy",
+      slotCounts: [4, 0, 0, 5, 0, 0, 0, 0, 0],
+      lenses: ["Participatory Governance", "Canopy Equity"],
+      highlights: [{ slot: "4", pageLabel: "112", text: "Binding tenant boards tripled 5-year tree survival rates." }],
+      runHistory: [{ runId: "r1", version: "v1", timestampISO: "2026-12-10T10:00:00Z", pass1Verified: 9 }],
+      visualBookPath: "Visual Books/active2024.excalidraw.md",
+    };
+
+    const ledger = cc.normalizeNotebookLMLedger({
+      notebookId: "nb1",
+      label: "Main Notebook",
+      syncedHashes: { "@active2024": "stale_old_hash" },
+    });
+
+    const snap = cc.computePaperRadarSnapshot(activeDoc, {
+      activeObjectives: [obj],
+      notebookLMLedger: ledger,
+      constellationEdges: [
+        { citekey: "smith2023gap", title: "Unmeasured Canopy Budgets", path: "Notes/@smith2023gap.md", itemKey: "SMTH1111", kind: "contradicts", score: 0.92, quoteActive: "A", quoteNeighbor: "B" },
+      ],
+      corpusItems: [
+        { id: "dup_smith", itemKey: "SMTH1111", citekey: "smith2023gap_alt", title: "Unmeasured Canopy Budgets", path: "Notes/@smith2023gap.md", slotCounts: [0, 0, 0, 0, 0, 0, 3, 0, 0], lenses: ["Canopy Equity"] },
+        { id: "Notes/@gapper2025.md", path: "Notes/@gapper2025.md", citekey: "gapper2025", title: "Canopy Gap Review", slotCounts: [0, 0, 0, 0, 0, 0, 4, 0, 0], lenses: ["Canopy Equity", "Participatory Governance"], highlights: [{ slot: "7", pageLabel: "44", text: "Whether binding boards improve 5-year tree survival remains unknown." }] },
+        ...Array.from({ length: 6 }, (_, i) => ({ id: `Notes/@peer${i}.md`, path: `Notes/@peer${i}.md`, citekey: `peer${i}2025`, title: `Urban Peer ${i}`, slotCounts: [2, 1, 0, 3, 0, 0, 0, 0, 0], lenses: ["Canopy Equity"] })),
+      ],
+    });
+
+    assert.equal(snap.authorByline, "Chen et al. · 2024 · Urban Studies Quarterly");
+    assert.equal(snap.notebookLMStatus, "stale");
+    assert.equal(snap.objectiveDriftWarning.drifted, true);
+    assert.ok(snap.zoteroUri.startsWith("zotero://select/groups/54321/items/ACTV9999"));
+    assert.equal(snap.allEgoNeighbors.filter((n) => n.itemKey === "SMTH1111").length, 1);
+
+    const svg7 = cc.renderMiniEgoConstellationSVG(snap, {
+      width: 288,
+      height: 204,
+      selectedIndex: 0,
+      theme: "dark",
+      neighborsOverride: snap.allEgoNeighbors.slice(0, 7),
+      maxVisible: 7,
+    });
+    assert.equal(svg7.neighborCount, 7);
+    assert.ok(!/NaN|undefined/.test(svg7.svg));
+  });
+});
