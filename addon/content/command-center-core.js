@@ -1468,6 +1468,20 @@
       ],
       quickTip: "Mark your packet synced in the ledger only after uploading or pasting it into Google NotebookLM.",
     },
+    handyman: {
+      id: "handyman",
+      title: "Handyman's Workbench",
+      kicker: "SUITE DIAGNOSTICS & SAFE REPAIRS",
+      accent: "#f59e0b",
+      summary: "Dry-run diagnostic sweep with exact before/after previews and non-destructive 1-click repairs across triaged notes, zotero:// links, YAML metadata, Visual Books, Objectives, and superseded duplicates.",
+      guideHeadline: "Plumb & Square Workspace Maintenance",
+      guideCards: [
+        { title: "Repairs vs. Cleanup Split", desc: "Separates real structural issues (broken links, palette drift, missing metadata) from reclaimable duplicates and protected hand-edited Visual Books." },
+        { title: "Dry-Run Before/After Diffs", desc: "Inspect exact link rewrites, YAML patches, and 9-slot palette diffs with per-item checkboxes before writing a single byte." },
+        { title: "Non-Destructive Guardrails", desc: "Never deletes parent PDFs, manual annotations, or prose — archiving moves superseded outputs to _Archive/ while preserving wiki-links." },
+      ],
+      quickTip: "Click 🔧 Handyman in the Command Center top bar from any tab to run a live workspace sweep, or copy a clean Markdown diagnostic report from the footer.",
+    },
   };
 
   function renderTabBentoBannerSVG(tabId, { theme = "dark", variant = "banner" } = {}) {
@@ -1598,6 +1612,33 @@
         parts.push(`<circle cx="121.5" cy="17.5" r="7.5" fill="none" stroke="#38bdf8" stroke-width="3"/><circle cx="121.5" cy="17.5" r="7.5" fill="none" stroke="#f472b6" stroke-width="3" stroke-dasharray="16 32"/>`);
         parts.push(`<rect x="65" y="33" width="73" height="23" rx="6" fill="${cell}" stroke="${stroke}"/>`);
         parts.push(`<path d="M72 49 L85 41 L98 45 L112 38 L130 40" fill="none" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>`);
+      } else if (id === "handyman") {
+        // Handyman Bento SVG: left pegboard + warm amber wrench & square ticks, vertical amber accent bar, top-right emerald bubble spirit level, bottom-right diagnostic checklist
+        parts.push(`<rect x="6" y="6" width="60" height="50" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.65"/>`);
+        // Subtle pegboard holes
+        for (let py = 13; py <= 49; py += 12) {
+          for (let px = 14; px <= 58; px += 11) {
+            parts.push(`<circle cx="${px}" cy="${py}" r="1.15" fill="${muted}" opacity="0.28"/>`);
+          }
+        }
+        // Corner carpenter's square mark
+        parts.push(`<path d="M12 49 L12 37 M12 49 L26 49" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" opacity="0.85"/>`);
+        // Stylized amber wrench silhouette (box-end ring + open jaw aligned cleanly at 45°)
+        parts.push(`<path d="M23.5 41.5 L42 23" stroke="${acc}" stroke-width="4.2" stroke-linecap="round"/>`);
+        parts.push(`<circle cx="22" cy="43" r="4.2" fill="${acc}"/><circle cx="22" cy="43" r="1.8" fill="${cell}"/>`);
+        parts.push(`<circle cx="45" cy="20" r="6.6" fill="${acc}"/>`);
+        parts.push(`<rect x="44" y="17.2" width="7.5" height="5.4" rx="1" transform="rotate(-45 45 20)" fill="${cell}"/>`);
+        // Vertical amber accent rule
+        parts.push(`<line x1="70" y1="10" x2="70" y2="52" stroke="${acc}" stroke-width="1.6" stroke-linecap="round" opacity="0.8"/>`);
+        // Top-right tile: Glowing emerald spirit-level vial ("plumb & square")
+        parts.push(`<rect x="74" y="6" width="64" height="23" rx="6" fill="${cell2}" stroke="#34d399" stroke-opacity="0.6"/>`);
+        parts.push(`<rect x="81" y="13" width="50" height="9" rx="4.5" fill="#10b981" opacity="0.2" stroke="#34d399" stroke-width="1"/>`);
+        parts.push(`<line x1="99" y1="13.5" x2="99" y2="21.5" stroke="${acc}" stroke-width="1" opacity="0.85"/><line x1="113" y1="13.5" x2="113" y2="21.5" stroke="${acc}" stroke-width="1" opacity="0.85"/>`);
+        parts.push(`<rect x="101.5" y="15" width="9" height="5" rx="2.5" fill="#34d399"/>`);
+        // Bottom-right tile: Diagnostic checklist with emerald ticks & amber indicator
+        parts.push(`<rect x="74" y="33" width="64" height="23" rx="6" fill="${cell}" stroke="${stroke}"/>`);
+        parts.push(`<circle cx="83" cy="40.5" r="2.4" fill="#34d399"/><rect x="89" y="38.8" width="28" height="3.4" rx="1.7" fill="${fg}" opacity="0.8"/><rect x="121" y="38.8" width="11" height="3.4" rx="1.7" fill="#34d399" opacity="0.5"/>`);
+        parts.push(`<circle cx="83" cy="48.5" r="2.4" fill="${acc}"/><rect x="89" y="46.8" width="23" height="3.4" rx="1.7" fill="${muted}" opacity="0.75"/><rect x="116" y="46.8" width="16" height="3.4" rx="1.7" fill="${acc}" opacity="0.45"/>`);
       } else {
         parts.push(`<rect x="6" y="6" width="46" height="50" rx="6" fill="${cell}" stroke="${acc}" stroke-opacity="0.6"/>`);
         parts.push(`<rect x="12" y="13" width="26" height="4" rx="2" fill="${acc}"/><rect x="12" y="21" width="34" height="3.5" rx="1.75" fill="${muted}" opacity="0.65"/><rect x="12" y="28" width="28" height="3.5" rx="1.75" fill="${muted}" opacity="0.65"/><rect x="12" y="39" width="32" height="9" rx="4" fill="#fbbf24" opacity="0.2" stroke="${acc}" stroke-width="0.8"/>`);
@@ -10881,15 +10922,131 @@
     };
   }
 
+  const HANDYMAN_CATEGORIES = [
+    {
+      id: "broken_zotero_uri",
+      tier: "repair",
+      icon: "🔗",
+      obsidianTitle: "Malformed zotero:// & Loopback URIs",
+      zoteroTitle: "Group / Personal zotero:// URI Mismatches",
+      desc: "Detects raw IPv4 loopback (:23119), empty item/group paths, or Group-scoped notes still pointing at personal library URIs.",
+    },
+    {
+      id: "palette_drift",
+      tier: "repair",
+      icon: "🎨",
+      obsidianTitle: "Cross-Suite 9-Color Palette Drift",
+      zoteroTitle: "Cross-Suite 9-Color Palette Drift",
+      desc: "Detects installed Researcher Suite companion plugins whose 9-slot color taxonomy differs from your active canonical palette.",
+    },
+    {
+      id: "missing_triage_frontmatter",
+      tier: "repair",
+      icon: "📋",
+      obsidianTitle: "Missing Legacy Triage YAML Frontmatter",
+      zoteroTitle: "Legacy #ai-summary Missing Run Ledger",
+      desc: "Safely backfills missing tpt_reading_tier / tpt_verified_count frontmatter (Obsidian) or tpt-run-v1 ledger blocks (Zotero) without touching prose.",
+    },
+    {
+      id: "orphan_summary_callout",
+      tier: "repair",
+      icon: "📄",
+      obsidianTitle: "Missing Source PDFs & Summary Markers",
+      zoteroTitle: "Malformed Summary Blocks",
+      desc: "Flags triaged notes whose linked source-pdf target moved/missing, or whose summary callout markers are unbalanced or duplicated.",
+    },
+    {
+      id: "objective_drift",
+      tier: "repair",
+      icon: "🎯",
+      obsidianTitle: "Drifted / Unsynced Objective Notes",
+      zoteroTitle: "Drifted / Unsynced Objective Notes",
+      desc: "Surfaces active Research Objectives whose linked Markdown/Zotero note drifted from saved settings or was moved/renamed.",
+    },
+    {
+      id: "stale_visual_book_hash",
+      tier: "repair",
+      icon: "🖼️",
+      obsidianTitle: "Outdated Visual Books (Objective Version)",
+      zoteroTitle: "Outdated Visual Boards (Objective Version)",
+      desc: "Visual outputs generated under an older Research Objective version or lagging source hash.",
+    },
+    {
+      id: "superseded_clutter",
+      tier: "cleanup",
+      icon: "🧹",
+      obsidianTitle: "Superseded Duplicate Assets",
+      zoteroTitle: "Superseded Duplicate Outputs",
+      desc: "Older iterations superseded by a newer output for the same parent study. Safely archive to _Archive/ or move to Trash to reclaim space.",
+    },
+    {
+      id: "protected_edited_visual",
+      tier: "info",
+      icon: "🛡️",
+      obsidianTitle: "Hand-Edited Visual Books (Protected)",
+      zoteroTitle: "Hand-Edited Visual Boards (Protected)",
+      desc: "Excalidraw Visual Books you intentionally edited by hand — protected by the tpt_generated_hash guard so future runs will never overwrite them.",
+    },
+  ];
+
+  function extractZoteroUriRepairPreview(text, { isGroup = false, groupId = "", maxSamples = 4 } = {}) {
+    const s = String(text || "");
+    const gid = String(groupId || "").replace(/[^0-9]/g, "");
+    const samples = [];
+    const seen = new Set();
+    const pushSample = (before, after) => {
+      const key = `${before}=>${after}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      if (samples.length < maxSamples) samples.push({ before, after });
+    };
+
+    let m;
+    const reLoop = /http:\/\/127\.0\.0\.1[:]23119\b/gi;
+    while ((m = reLoop.exec(s)) !== null) {
+      pushSample(m[0], "http://localhost:23119");
+    }
+    if (isGroup && gid) {
+      const rePers = /\bzotero:\/\/(open-pdf|select)\/library\/items\/([A-Z0-9]{8})\b/gi;
+      while ((m = rePers.exec(s)) !== null) {
+        pushSample(m[0], `zotero://${m[1].toLowerCase()}/groups/${gid}/items/${m[2].toUpperCase()}`);
+      }
+    } else if (!isGroup) {
+      const reEmpty = /\bzotero:\/\/(open-pdf|select)\/groups\/+\/items\/([A-Z0-9]{8})\b/gi;
+      while ((m = reEmpty.exec(s)) !== null) {
+        pushSample(m[0], `zotero://${m[1].toLowerCase()}/library/items/${m[2].toUpperCase()}`);
+      }
+    }
+    const res = repairBrokenZoteroUrisInText(s, { isGroup, groupId: gid });
+    return {
+      samples,
+      fixableCount: res.fixedCount,
+      autoRepairable: res.changed,
+    };
+  }
+
+  function safeNonEmptyAssetLabel(obj, fallback = "Unnamed item") {
+    if (!obj || typeof obj !== "object") return fallback;
+    const pathBase = String(obj.path || "").split("/").filter(Boolean).pop() || "";
+    const candidates = [obj.fileName, obj.title, pathBase, obj.name, obj.id, obj.itemKey];
+    for (const c of candidates) {
+      const cleaned = String(c || "").trim();
+      if (cleaned) return cleaned;
+    }
+    return fallback;
+  }
+
   /**
-   * Pure-JS Handyman's Workbench Diagnostic Auditor.
+   * Pure-JS Handyman's Workbench Diagnostic Auditor (V2).
    * Categorizes actionable issues across:
-   * - `broken_zotero_uri`
-   * - `stale_visual_book_hash`
-   * - `missing_triage_frontmatter`
-   * - `palette_drift`
-   * - `superseded_clutter`
-   * - `orphan_summary_callout`
+   * - `broken_zotero_uri` (tier: repair)
+   * - `palette_drift` (tier: repair)
+   * - `missing_triage_frontmatter` (tier: repair)
+   * - `orphan_summary_callout` (tier: repair)
+   * - `objective_drift` (tier: repair)
+   * - `stale_visual_book_hash` (tier: repair)
+   * - `superseded_clutter` (tier: cleanup)
+   * - `protected_edited_visual` (tier: info)
    */
   function runSuiteDiagnosticAudit({
     notes = [],
@@ -10897,9 +11054,11 @@
     canonicalSlots = null,
     peerPalettes = [],
     currentObjectives = [],
+    driftedObjectives = [],
     registryPlugins = [],
     defaultIsGroup = false,
     defaultGroupId = "",
+    scanMeta = null,
   } = {}) {
     const byCategory = {
       broken_zotero_uri: [],
@@ -10908,25 +11067,29 @@
       palette_drift: [],
       superseded_clutter: [],
       orphan_summary_callout: [],
+      objective_drift: [],
+      protected_edited_visual: [],
     };
+    const tierByCategory = {};
+    for (const c of HANDYMAN_CATEGORIES) tierByCategory[c.id] = c.tier;
+
     const issues = [];
     const addIssue = (issue) => {
-      if (!byCategory[issue.category]) byCategory[issue.category] = [];
-      byCategory[issue.category].push(issue);
-      issues.push(issue);
+      const cat = issue.category;
+      const enriched = Object.assign({ tier: tierByCategory[cat] || "repair" }, issue);
+      if (!byCategory[cat]) byCategory[cat] = [];
+      byCategory[cat].push(enriched);
+      issues.push(enriched);
     };
 
-    const activeObjById = new Map(
-      normalizeCommandCenterObjectives(currentObjectives)
-        .filter((o) => !o.archived)
-        .map((o) => [o.id, o])
-    );
+    const normObjectives = normalizeCommandCenterObjectives(currentObjectives);
+    const activeObjById = new Map(normObjectives.filter((o) => !o.archived).map((o) => [o.id, o]));
 
     // 1. Scan notes for broken zotero:// URIs, missing frontmatter/ledger, and orphan summary callouts
     const noteList = Array.isArray(notes) ? notes.filter((n) => n && typeof n === "object") : [];
     for (const note of noteList) {
       const refId = String(note.id || note.path || note.itemKey || note.title || "note").trim();
-      const label = String(note.title || note.path || note.fileName || refId).trim();
+      const label = safeNonEmptyAssetLabel(note, refId || "Untitled note");
       const content = String(note.content || note.text || note.html || "");
       const fm = note.frontmatter && typeof note.frontmatter === "object" ? note.frontmatter : {};
       const isGroup = note.isGroup !== undefined ? Boolean(note.isGroup) : Boolean(defaultIsGroup);
@@ -10954,6 +11117,7 @@
           : badLoopback
           ? "Uses raw IPv4 loopback (:23119) instead of http://localhost:23119"
           : "Malformed zotero:// deep-link URI";
+        const uriPreview = extractZoteroUriRepairPreview(content, { isGroup, groupId });
         addIssue({
           id: `uri_${fnv1aHash(refId)}`,
           category: "broken_zotero_uri",
@@ -10962,6 +11126,9 @@
           targetLabel: label,
           path: String(note.path || ""),
           itemID: note.itemID || null,
+          isGroup,
+          groupId,
+          preview: uriPreview,
           message: `${label}: ${reason}`,
           repairAction: "repair_zotero_uri",
         });
@@ -10980,10 +11147,14 @@
           addIssue({
             id: `fm_${fnv1aHash(refId)}`,
             category: "missing_triage_frontmatter",
-            severity: "info",
+            severity: "warn",
             targetId: refId,
             targetLabel: label,
             itemID: note.itemID || null,
+            preview: {
+              autoRepairable: true,
+              addSummary: "Appends non-destructive <!-- TPT_RUN_LEDGER_V1 --> metadata block",
+            },
             message: `${label}: Legacy #ai-summary note missing tpt-run-v1 provenance ledger block`,
             repairAction: "backfill_zotero_ledger",
           });
@@ -10993,21 +11164,26 @@
         const missingCount = fm.tpt_verified_count === undefined || fm.tpt_verified_count === null || fm.tpt_verified_count === "";
         if (missingTier || missingCount) {
           const missingFields = [missingTier ? "tpt_reading_tier" : "", missingCount ? "tpt_verified_count" : ""].filter(Boolean);
+          const derived = deriveBackfillTriageFrontmatter(content, fm, { taxonomy: canonicalSlots });
           addIssue({
             id: `fm_${fnv1aHash(refId)}`,
             category: "missing_triage_frontmatter",
-            severity: "info",
+            severity: "warn",
             targetId: refId,
             targetLabel: label,
             path: String(note.path || ""),
             missingFields,
+            preview: {
+              autoRepairable: derived.needsBackfill,
+              patch: derived.patch,
+            },
             message: `${label}: Legacy triaged note missing YAML ${missingFields.join(" & ")}`,
             repairAction: "backfill_frontmatter",
           });
         }
       }
 
-      // Check 1C: Orphan or broken summary callout markers
+      // Check 1C: Orphan or broken summary callout markers / missing source-pdf
       const starts = (content.match(/<!--\s*TAXONOMY_TRIAGE_SUMMARY_START\s*-->/g) || []).length;
       const ends = (content.match(/<!--\s*TAXONOMY_TRIAGE_SUMMARY_END\s*-->/g) || []).length;
       if (starts !== ends || starts > 1 || Boolean(note.missingSourcePdf)) {
@@ -11016,7 +11192,7 @@
             ? `Unbalanced summary markers (${starts} start vs ${ends} end)`
             : starts > 1
             ? `Duplicate summary blocks (${starts} blocks)`
-            : "Summary note references a missing source-pdf target";
+            : `Missing source-pdf target${note.missingSourcePdfTarget ? ` (${note.missingSourcePdfTarget})` : ""}`;
         addIssue({
           id: `orph_${fnv1aHash(refId)}`,
           category: "orphan_summary_callout",
@@ -11025,23 +11201,51 @@
           targetLabel: label,
           path: String(note.path || ""),
           itemID: note.itemID || null,
+          preview: {
+            autoRepairable: false,
+            detail: why,
+          },
           message: `${label}: ${why}`,
           repairAction: "inspect_orphan_summary",
         });
       }
     }
 
-    // 2. Stale Visual Book / Visual Board hashes + Superseded Clutter
+    // 2. Stale Visual Book / Visual Board hashes + Protected Hand-Edited Visual Books + Superseded Clutter
     const assetList = Array.isArray(assets) ? assets.filter((a) => a && typeof a === "object") : [];
+    const assetById = new Map();
+    for (const a of assetList) {
+      if (a && a.id) assetById.set(String(a.id), a);
+    }
+
     for (const asset of assetList) {
       const refId = String(asset.id || asset.path || asset.itemKey || asset.title || "asset").trim();
-      const label = String(asset.fileName || asset.title || asset.path || refId).trim();
+      const label = safeNonEmptyAssetLabel(asset, refId || "Visual output");
       const fm = asset.frontmatter && typeof asset.frontmatter === "object" ? asset.frontmatter : {};
       const genHash = String(asset.generatedHash || asset.tpt_generated_hash || fm.tpt_generated_hash || "").trim();
       const expHash = String(asset.expectedHash || "").trim();
+
+      if (Boolean(asset.isHandEdited)) {
+        addIssue({
+          id: `edit_${fnv1aHash(refId)}`,
+          category: "protected_edited_visual",
+          severity: "info",
+          targetId: refId,
+          targetLabel: label,
+          path: String(asset.path || ""),
+          itemID: asset.itemID || null,
+          preview: {
+            autoRepairable: false,
+            detail: String(asset.staleReason || "Manually edited — overwrite guard active (future runs will not clobber your edits)"),
+          },
+          message: `${label}: Hand-edited Visual Book protected by hash guard`,
+          repairAction: "inspect_protected_visual",
+        });
+        continue;
+      }
+
       let objStale = false;
       let staleDetail = "";
-
       if (genHash && expHash && genHash !== expHash) {
         objStale = true;
         staleDetail = `tpt_generated_hash (${genHash.slice(0, 8)}) lags source/objective hash (${expHash.slice(0, 8)})`;
@@ -11060,11 +11264,15 @@
         addIssue({
           id: `hash_${fnv1aHash(refId)}`,
           category: "stale_visual_book_hash",
-          severity: "info",
+          severity: "warn",
           targetId: refId,
           targetLabel: label,
           path: String(asset.path || ""),
           itemID: asset.itemID || null,
+          preview: {
+            autoRepairable: false,
+            detail: staleDetail,
+          },
           message: `${label}: ${staleDetail}`,
           repairAction: "inspect_stale_visual",
         });
@@ -11073,23 +11281,36 @@
 
     const enrichedAssets = detectSupersededAssets(assetList);
     const superseded = enrichedAssets.filter((a) => a.isSuperseded);
+    let reclaimBytes = 0;
     if (superseded.length > 0) {
-      const reclaimBytes = superseded.reduce((acc, a) => acc + safeNum(a.sizeBytes, 0), 0);
+      reclaimBytes = superseded.reduce((acc, a) => acc + safeNum(a.sizeBytes, 0), 0);
       for (const sup of superseded) {
         const refId = String(sup.id || sup.path || sup.title || "sup").trim();
-        const label = String(sup.fileName || sup.title || refId).trim();
+        const label = safeNonEmptyAssetLabel(sup, refId || "Superseded output");
+        const newer = sup.supersededById ? assetById.get(String(sup.supersededById)) : null;
+        const newerLabel = newer ? safeNonEmptyAssetLabel(newer, "") : "";
+        const sizeLabel = formatBytesHuman(sup.sizeBytes);
         addIssue({
           id: `sup_${fnv1aHash(refId)}`,
           category: "superseded_clutter",
           severity: "info",
           targetId: refId,
+          assetId: String(sup.id || ""),
           targetLabel: label,
           path: String(sup.path || ""),
           itemID: sup.itemID || null,
           sizeBytes: safeNum(sup.sizeBytes, 0),
+          sizeLabel,
           reclaimBytesTotal: reclaimBytes,
           supersededById: sup.supersededById || "",
-          message: `${label}: Superseded duplicate (${formatBytesHuman(sup.sizeBytes)})`,
+          supersededByLabel: newerLabel,
+          preview: {
+            autoRepairable: true,
+            detail: newerLabel
+              ? `Superseded by ${newerLabel} (${sizeLabel})`
+              : `Older duplicate (${sizeLabel})`,
+          },
+          message: `${label}: Superseded duplicate (${sizeLabel})`,
           repairAction: "archive_superseded",
         });
       }
@@ -11107,6 +11328,11 @@
             targetId: peer.id,
             targetLabel: peer.name,
             driftedSlots: peer.driftedSlots,
+            preview: {
+              autoRepairable: true,
+              driftedSlots: peer.driftedSlots,
+              peerName: peer.name,
+            },
             message: `${peer.name}: Differs from canonical 9-slot palette on slot(s) ${peer.driftedSlots.join(", ")}`,
             repairAction: "broadcast_palette",
           });
@@ -11114,23 +11340,166 @@
       }
     }
 
+    // 4. Drifted / Missing Objective Note Links
+    const rawDriftedObjs = Array.isArray(driftedObjectives) ? driftedObjectives : [];
+    const seenObjDrift = new Set();
+    for (const dObj of rawDriftedObjs) {
+      if (!dObj || typeof dObj !== "object") continue;
+      const oid = String(dObj.id || dObj.name || "").trim();
+      if (!oid || seenObjDrift.has(oid)) continue;
+      seenObjDrift.add(oid);
+      const label = String(dObj.name || oid).trim();
+      const reason = dObj.missingFile
+        ? `Linked objective file missing (${dObj.filePath || dObj.notePath || "unknown path"})`
+        : "Saved settings differ from linked objective note on disk";
+      addIssue({
+        id: `obj_${fnv1aHash(oid)}`,
+        category: "objective_drift",
+        severity: "warn",
+        targetId: oid,
+        targetLabel: label,
+        path: String(dObj.filePath || dObj.notePath || ""),
+        itemID: dObj.itemID || null,
+        preview: {
+          autoRepairable: false,
+          detail: reason,
+        },
+        message: `${label}: ${reason}`,
+        repairAction: "inspect_objective_drift",
+      });
+    }
+
     const regList = Array.isArray(registryPlugins) ? registryPlugins : [];
     const installedCount = regList.filter((p) => p && p.installed !== false).length;
 
+    const repairCount = issues.filter((i) => i.tier === "repair").length;
+    const cleanupCount = issues.filter((i) => i.tier === "cleanup").length;
+    const infoCount = issues.filter((i) => i.tier === "info").length;
+    const reclaimLabel = formatBytesHuman(reclaimBytes);
+    const plumbAndSquare = repairCount === 0;
+
+    let summaryLabel = "Suite 100% square — 0 diagnostic issues detected.";
+    if (repairCount > 0 && cleanupCount > 0) {
+      summaryLabel = `${repairCount} repair${repairCount === 1 ? "" : "s"} needed · ${cleanupCount} superseded duplicate${cleanupCount === 1 ? "" : "s"} (${reclaimLabel} reclaimable).`;
+    } else if (repairCount > 0) {
+      summaryLabel = `${repairCount} repair${repairCount === 1 ? "" : "s"} needed across workspace.`;
+    } else if (cleanupCount > 0) {
+      summaryLabel = `Plumb & square (0 repairs) · ${cleanupCount} superseded duplicate${cleanupCount === 1 ? "" : "s"} (${reclaimLabel} reclaimable).`;
+    } else if (infoCount > 0) {
+      summaryLabel = `Plumb & square (0 repairs) · ${infoCount} hand-edited Visual Book${infoCount === 1 ? "" : "s"} protected.`;
+    }
+
+    const normScanMeta = {
+      scannedNotesCount: safeNum(scanMeta && scanMeta.scannedNotesCount, noteList.length),
+      totalNotesCount: safeNum(scanMeta && scanMeta.totalNotesCount, noteList.length),
+      scannedAssetsCount: assetList.length,
+      truncated: Boolean(scanMeta && scanMeta.truncated),
+    };
+
     return {
       totalIssues: issues.length,
+      repairCount,
+      cleanupCount,
+      infoCount,
+      reclaimBytes,
+      reclaimLabel,
+      plumbAndSquare,
       healthy: issues.length === 0,
       byCategory,
       issues,
-      summaryLabel:
-        issues.length === 0
-          ? "Suite 100% square — 0 diagnostic issues detected."
-          : `${issues.length} actionable diagnostic item${issues.length === 1 ? "" : "s"} found across workspace.`,
+      summaryLabel,
+      scanMeta: normScanMeta,
       registrySummary: {
         totalPlugins: regList.length,
         installedCount,
       },
     };
+  }
+
+  function computeHandymanPassiveBadge({ audit = null, driftInfo = null, assets = [], objectiveDriftCount = 0 } = {}) {
+    if (audit && typeof audit === "object") {
+      const repairs = safeNum(audit.repairCount, 0);
+      const cleanup = safeNum(audit.cleanupCount, 0);
+      if (repairs > 0) {
+        return {
+          tone: "warn",
+          label: `🔧 Handyman (${repairs})`,
+          shortStatus: `${repairs} repair${repairs === 1 ? "" : "s"}${cleanup > 0 ? ` · ${cleanup} cleanup` : ""}`,
+          tooltip: `Handyman's Workbench — ${audit.summaryLabel}`,
+        };
+      }
+      if (cleanup > 0) {
+        return {
+          tone: "cleanup",
+          label: `🔧 Handyman · ${cleanup} old`,
+          shortStatus: `✓ 0 repairs · ${cleanup} superseded (${audit.reclaimLabel || "0 B"})`,
+          tooltip: `Handyman's Workbench — ${audit.summaryLabel}`,
+        };
+      }
+      return {
+        tone: "ok",
+        label: "🔧 Handyman ✓",
+        shortStatus: "✓ Plumb & square — 0 repairs",
+        tooltip: `Handyman's Workbench — ${audit.summaryLabel}`,
+      };
+    }
+    const drifted = safeNum(driftInfo && driftInfo.driftedCount, 0) + safeNum(objectiveDriftCount, 0);
+    const superseded = (Array.isArray(assets) ? assets : []).filter((a) => a && a.isSuperseded).length;
+    if (drifted > 0) {
+      return {
+        tone: "warn",
+        label: `🔧 Handyman (${drifted})`,
+        shortStatus: `${drifted} drift item${drifted === 1 ? "" : "s"} detected (run sweep for full audit)`,
+        tooltip: "Open Handyman's Workbench to inspect palette/objective drift and run a full workspace sweep",
+      };
+    }
+    if (superseded > 0) {
+      return {
+        tone: "cleanup",
+        label: `🔧 Handyman · ${superseded} old`,
+        shortStatus: `${superseded} superseded duplicate${superseded === 1 ? "" : "s"} ready to review`,
+        tooltip: "Open Handyman's Workbench to sweep workspace diagnostics and clean superseded duplicates",
+      };
+    }
+    return {
+      tone: "idle",
+      label: "🔧 Handyman",
+      shortStatus: "Click to run a full workspace diagnostic sweep",
+      tooltip: "Open Handyman's Workbench — dry-run diagnostics, safe 1-click repairs & duplicate cleanup",
+    };
+  }
+
+  function buildHandymanDiagnosticReportMD(audit, { workspaceName = "Workspace", platform = "Obsidian", dateISO = "" } = {}) {
+    const dt = String(dateISO || new Date().toISOString().slice(0, 10));
+    if (!audit || typeof audit !== "object") {
+      return `# 🔧 Handyman's Workbench Diagnostic Report\n\n- **Workspace:** ${workspaceName} (${platform})\n- **Date:** ${dt}\n- **Status:** No diagnostic sweep recorded yet.\n`;
+    }
+    const lines = [
+      `# 🔧 Handyman's Workbench Diagnostic Report`,
+      ``,
+      `- **Workspace:** ${workspaceName} (${platform})`,
+      `- **Date:** ${dt}`,
+      `- **Summary:** ${audit.summaryLabel}`,
+      `- **Repairs Needed:** ${safeNum(audit.repairCount, 0)}`,
+      `- **Superseded Duplicates:** ${safeNum(audit.cleanupCount, 0)} (${audit.reclaimLabel || "0 B"} reclaimable)`,
+      `- **Protected Hand-Edited Visual Books:** ${safeNum(audit.infoCount, 0)}`,
+      `- **Scan Scope:** ${audit.scanMeta?.scannedNotesCount || 0} notes · ${audit.scanMeta?.scannedAssetsCount || 0} assets${audit.scanMeta?.truncated ? " (capped)" : ""}`,
+      ``,
+    ];
+    for (const cat of HANDYMAN_CATEGORIES) {
+      const list = audit.byCategory?.[cat.id] || [];
+      if (!list.length) continue;
+      const title = platform === "Zotero" ? cat.zoteroTitle : cat.obsidianTitle;
+      lines.push(`## ${cat.icon} ${title} (${list.length})`);
+      for (const item of list.slice(0, 100)) {
+        lines.push(`- **${item.targetLabel || item.targetId}:** ${item.message.replace(`${item.targetLabel}: `, "")}`);
+      }
+      if (list.length > 100) {
+        lines.push(`- *…and ${list.length - 100} additional item(s).*`);
+      }
+      lines.push(``);
+    }
+    return lines.join("\n");
   }
 
   // ── Pillar 5: Live Research Radar Snapshot & Mini Ego-Constellation SVG ──
@@ -12141,10 +12510,14 @@
     compileNotebookLMStudioPacket,
     resolveNotebookLMSynthesisMarkdown,
     HANDYMAN_MOTTOS,
+    HANDYMAN_CATEGORIES,
     getHandymanMotto,
     repairBrokenZoteroUrisInText,
+    extractZoteroUriRepairPreview,
     deriveBackfillTriageFrontmatter,
     runSuiteDiagnosticAudit,
+    computeHandymanPassiveBadge,
+    buildHandymanDiagnosticReportMD,
     createSuiteRegistryAdapter,
     createRunLedgerEntry,
     appendRunLedgerEntry,

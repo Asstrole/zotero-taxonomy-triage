@@ -2048,6 +2048,9 @@
     const assets = Array.isArray(cachedAssets) ? cachedAssets : await scanZoteroResearchAssets(libID);
     const ledgerMap = getRunLedgerIndex();
     const scannedNotes = [];
+    let totalFoundNotes = 0;
+    let truncated = false;
+    const MAX_ZOT_NOTES_PER_TAG = 1000;
 
     for (const tag of ["#ai-summary", "#notebooklm-synthesis"]) {
       try {
@@ -2055,14 +2058,16 @@
         s.libraryID = libID;
         s.addCondition("itemType", "is", "note");
         s.addCondition("tag", "is", tag);
-        const ids = await s.search();
-        for (const id of (ids || []).slice(0, 250)) {
+        const ids = (await s.search()) || [];
+        totalFoundNotes += ids.length;
+        if (ids.length > MAX_ZOT_NOTES_PER_TAG) truncated = true;
+        for (const id of ids.slice(0, MAX_ZOT_NOTES_PER_TAG)) {
           const note = await Zotero.Items.getAsync(id);
           if (!note || note.deleted) continue;
           const html = note.getNote() || "";
           const parent = note.parentItemID ? await Zotero.Items.getAsync(note.parentItemID) : null;
           const label = parent
-            ? `${String(parent.getField?.("title") || parent.key).slice(0, 70)} (#ai-summary)`
+            ? `${String(parent.getField?.("title") || parent.key).slice(0, 70)} (${tag})`
             : String(note.getNoteTitle?.() || stripHtmlToPlain(html).split("\n")[0] || note.key).slice(0, 80);
           const ledgerKey = getZoteroLedgerKey(note, parent);
           const hasIndexLedger = Array.isArray(ledgerMap[ledgerKey]) && ledgerMap[ledgerKey].length > 0;
@@ -2084,25 +2089,42 @@
       } catch (_) {}
     }
 
+    const profiles = getResearchProfiles();
+    const driftedObjectives = profiles
+      .filter((p) => p && !p.archived && CommandCenterCore.isObjectiveDrifted(p))
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        itemID: p.zoteroNoteID || null,
+        missingFile: false,
+      }));
+
     return CommandCenterCore.runSuiteDiagnosticAudit({
       notes: scannedNotes,
       assets,
       canonicalSlots: resolveTaxonomy().slots,
       peerPalettes: getSuitePalettePeers(),
-      currentObjectives: getResearchProfiles(),
+      currentObjectives: profiles,
+      driftedObjectives,
       registryPlugins: getDetectedSuitePlugins(),
       defaultIsGroup: Boolean(caps.isGroup),
       defaultGroupId: String(caps.groupID || caps.groupId || ""),
+      scanMeta: {
+        scannedNotesCount: scannedNotes.length,
+        totalNotesCount: totalFoundNotes,
+        truncated,
+      },
     });
   }
 
-  async function backfillZoteroSummaryLedgers(libraryID = null) {
+  async function backfillZoteroSummaryLedgers(libraryID = null, issueList = null) {
     const libID = libraryID || getSelectedLibraryID();
     const caps = inspectZoteroLibraryCapabilities(libID);
     if (!caps.canWriteNotes) throw readOnlyError(caps);
     const cctx = resolveClearContext(libID);
-    const audit = await runZoteroHandymanSweep(libID);
-    const targets = audit.byCategory?.missing_triage_frontmatter || [];
+    const targets = Array.isArray(issueList)
+      ? issueList
+      : (await runZoteroHandymanSweep(libID)).byCategory?.missing_triage_frontmatter || [];
     const tax = resolveTaxonomy();
     const cfg = getLlmConfig("bulk");
     let updatedCount = 0;
@@ -2131,13 +2153,14 @@
     return { updatedCount };
   }
 
-  async function repairBrokenZoteroNoteUris(libraryID = null) {
+  async function repairBrokenZoteroNoteUris(libraryID = null, issueList = null) {
     const libID = libraryID || getSelectedLibraryID();
     const caps = inspectZoteroLibraryCapabilities(libID);
     if (!caps.canWriteNotes) throw readOnlyError(caps);
     const cctx = resolveClearContext(libID);
-    const audit = await runZoteroHandymanSweep(libID);
-    const targets = audit.byCategory?.broken_zotero_uri || [];
+    const targets = Array.isArray(issueList)
+      ? issueList
+      : (await runZoteroHandymanSweep(libID)).byCategory?.broken_zotero_uri || [];
     let fixedNotes = 0;
     let fixedLinks = 0;
 
@@ -2148,8 +2171,8 @@
       if (cctx.clearScope === "coder_only" && !mayClearItem(note, cctx)) continue;
       const html = note.getNote() || "";
       const repaired = CommandCenterCore.repairBrokenZoteroUrisInText(html, {
-        isGroup: Boolean(caps.isGroup),
-        groupId: String(caps.groupID || caps.groupId || ""),
+        isGroup: issue.isGroup !== undefined ? Boolean(issue.isGroup) : Boolean(caps.isGroup),
+        groupId: String(issue.groupId || caps.groupID || caps.groupId || ""),
       });
       if (repaired.changed) {
         note.setNote(repaired.text);

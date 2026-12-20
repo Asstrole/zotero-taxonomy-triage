@@ -2969,4 +2969,74 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
     assert.equal(deleted.snapshots.length, 1);
     assert.equal(deleted.snapshots[0].id, restored.safetySnapshot.id);
   });
+
+  it("Handyman V2 Bento SVG, repair vs cleanup tiering, dry-run previews, and safe group URI checks", () => {
+    assert.ok(cc.COMMAND_CENTER_TAB_GUIDES.handyman);
+    const darkSvg = cc.renderTabBentoBannerSVG("handyman", { theme: "dark", variant: "banner" });
+    const lightSvg = cc.renderTabBentoBannerSVG("handyman", { theme: "light", variant: "banner" });
+    const guideSvg = cc.renderTabBentoBannerSVG("handyman", { theme: "dark", variant: "guide" });
+    assert.ok(darkSvg.startsWith("<svg") && darkSvg.includes("#f59e0b") && darkSvg.includes("#34d399"));
+    assert.ok(lightSvg.startsWith("<svg") && lightSvg.includes("#f8fafc"));
+    assert.ok(guideSvg.includes("Dry-Run"));
+
+    const mixedNote = {
+      id: "notes/research-questions.md",
+      path: "notes/research-questions.md",
+      title: "Research Questions",
+      content: "See [A](zotero://open-pdf/groups/4488267/items/ABCD1234) and [B](zotero://open-pdf/library/items/EFGH5678).",
+      isGroup: false,
+      groupId: "",
+    };
+    const groupNote = {
+      id: "notes/group-paper.md",
+      path: "notes/group-paper.md",
+      title: "Group Paper",
+      content: "Link zotero://open-pdf/library/items/ZZZZ9999 and http://127.0.0.1:23119/api",
+      isGroup: true,
+      groupId: "4488267",
+    };
+    const audit = cc.runSuiteDiagnosticAudit({
+      notes: [mixedNote, groupNote],
+      assets: [
+        { id: "vb_hand", path: "VisualBooks/Edited.excalidraw.md", title: "Edited VB", isHandEdited: true, sizeBytes: 4096 },
+        { id: "dup_old", path: "Reports/DupOld.pdf", title: "", fileName: "", isSuiteAsset: true, normalizedScope: "urban_heat", category: "visual_book", subtypeKey: "pdf", mtime: 1000, sizeBytes: 102400 },
+        { id: "dup_new", path: "Reports/DupNew.pdf", title: "DupNew.pdf", isSuiteAsset: true, normalizedScope: "urban_heat", category: "visual_book", subtypeKey: "pdf", mtime: 2000, sizeBytes: 104000 },
+      ],
+      driftedObjectives: [{ id: "obj_1", name: "Climate Equity", filePath: "_Research_Objectives/Climate.md", missingFile: true }],
+      scanMeta: { scannedNotesCount: 2, totalNotesCount: 2, truncated: false },
+    });
+
+    assert.equal(audit.byCategory.broken_zotero_uri.length, 1);
+    assert.equal(audit.byCategory.broken_zotero_uri[0].targetLabel, "Group Paper");
+    assert.equal(audit.byCategory.broken_zotero_uri[0].preview.fixableCount, 2);
+    assert.equal(audit.byCategory.broken_zotero_uri[0].preview.samples.length, 2);
+    assert.equal(audit.byCategory.protected_edited_visual.length, 1);
+    assert.equal(audit.byCategory.stale_visual_book_hash.length, 0);
+    assert.equal(audit.byCategory.superseded_clutter.length, 1);
+    assert.equal(audit.byCategory.superseded_clutter[0].targetLabel, "DupOld.pdf");
+    assert.equal(audit.cleanupCount, 1);
+    assert.equal(audit.infoCount, 1);
+    assert.equal(audit.repairCount, 2);
+    assert.equal(audit.plumbAndSquare, false);
+
+    const pillWarn = cc.computeHandymanPassiveBadge({ audit });
+    assert.equal(pillWarn.tone, "warn");
+    assert.ok(pillWarn.label.includes("(2)"));
+
+    const cleanOnlyAudit = cc.runSuiteDiagnosticAudit({
+      assets: [
+        { id: "dup_old", path: "Reports/DupOld.pdf", fileName: "DupOld.pdf", isSuiteAsset: true, normalizedScope: "urban_heat", category: "visual_book", subtypeKey: "pdf", mtime: 1000, sizeBytes: 2048 },
+        { id: "dup_new", path: "Reports/DupNew.pdf", fileName: "DupNew.pdf", isSuiteAsset: true, normalizedScope: "urban_heat", category: "visual_book", subtypeKey: "pdf", mtime: 2000, sizeBytes: 2048 },
+      ],
+    });
+    assert.equal(cleanOnlyAudit.plumbAndSquare, true);
+    const pillClean = cc.computeHandymanPassiveBadge({ audit: cleanOnlyAudit });
+    assert.equal(pillClean.tone, "cleanup");
+    assert.ok(pillClean.label.includes("1 old"));
+
+    const reportMd = cc.buildHandymanDiagnosticReportMD(audit, { workspaceName: "TestLib", platform: "Zotero", dateISO: "2026-12-20" });
+    assert.ok(reportMd.includes("Handyman's Workbench Diagnostic Report"));
+    assert.ok(reportMd.includes("Group Paper"));
+    assert.ok(reportMd.includes("DupOld.pdf"));
+  });
 });

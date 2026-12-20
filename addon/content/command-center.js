@@ -50,6 +50,7 @@ window.TaxonomyTriageCommandCenter = (function () {
   let handymanBusy = false;
   let handymanAudit = null;
   let handymanShowInspector = false;
+  let handymanModalState = null; // null | { selectedCategory, searchQuery, checkedIds: Set, initializedForAudit }
   let researchAssets = [];
   let triageAnalytics = null;
   let editingObjectiveId = null;
@@ -917,6 +918,7 @@ window.TaxonomyTriageCommandCenter = (function () {
       ".tpt-cc-cart-body",
       ".tpt-cc-cart-staged-list",
       ".tpt-cc-transfer-list",
+      ".tpt-cc-handyman-list-full",
     ];
     const savedScrolls = preserveScroll
       ? scrollSelectors.map((sel) =>
@@ -1031,6 +1033,26 @@ window.TaxonomyTriageCommandCenter = (function () {
       acts.appendChild(restBtn);
     }
 
+    const handymanPill = CommandCenterCore.computeHandymanPassiveBadge({
+      audit: handymanAudit,
+      driftInfo,
+      assets: allAssets,
+      objectiveDriftCount: driftedObjs,
+    });
+    const handymanBtn = h(
+      "button",
+      {
+        type: "button",
+        cls: `tpt-cc-btn tpt-cc-btn-handyman is-${handymanPill.tone}`,
+        title: handymanPill.tooltip,
+      },
+      handymanPill.label
+    );
+    handymanBtn.addEventListener("click", () => {
+      openHandymanWorkbench({ autoSweep: true });
+    });
+    acts.appendChild(handymanBtn);
+
     const cartCounts = CommandCenterCore.countShareKitCartItems(ensureShareCart(), { assets: allAssets });
     const shareBtn = h(
       "button",
@@ -1083,8 +1105,8 @@ window.TaxonomyTriageCommandCenter = (function () {
       { id: "palettes", label: `🎨 Palettes (${savedPalettes.length + 1})` },
       { id: "objectives", label: `🎯 Objectives (${activeProfiles.length})` },
       { id: "packs", label: `📦 Study Packs (${packs.length})` },
-      { id: "assets", label: `🗂️ Research Assets (${allAssets.length})` },
-      { id: "notebooklm", label: "📓 NotebookLM Studio" },
+      { id: "assets", label: `🗂️ Assets (${allAssets.length})` },
+      { id: "notebooklm", label: "📓 NotebookLM" },
       { id: "share", label: "🎁 Share & Diff" },
       { id: "analytics", label: "📊 Analytics & Posters" },
     ];
@@ -1289,6 +1311,11 @@ window.TaxonomyTriageCommandCenter = (function () {
     // Snapshot Time-Machine & Rollback Inspector Overlay
     if (snapshotModalState) {
       renderSnapshotTimeMachineOverlay(root, snapshots, packs);
+    }
+
+    // Handyman's Workbench V2 Overlay
+    if (handymanModalState) {
+      renderHandymanWorkbenchOverlay(root);
     }
 
     // Visual Tab Guide Overlay
@@ -4056,270 +4083,543 @@ window.TaxonomyTriageCommandCenter = (function () {
     renderHandymanWorkbench(container, driftInfo);
   }
 
-  function renderHandymanWorkbench(container, driftInfo) {
+  async function runHandymanModalSweep({ silent = false } = {}) {
+    if (handymanBusy) return;
     const libID = team.info && team.info.libraryID ? team.info.libraryID : api.getSelectedLibraryID();
-    const caps = team.info && team.info.caps ? team.info.caps : api.inspectZoteroLibraryCapabilities(libID);
+    handymanBusy = true;
+    render();
+    try {
+      handymanAudit = await api.runZoteroHandymanSweep(libID, researchAssets);
+      if (handymanModalState) handymanModalState.initializedForAudit = null;
+      if (!silent) showStatus(`🩺 Handyman Sweep: ${handymanAudit.summaryLabel}`);
+    } catch (e) {
+      showStatus(`Diagnostic sweep failed: ${e.message}`, true);
+    } finally {
+      handymanBusy = false;
+      render();
+    }
+  }
 
-    const peg = h("details", { cls: "tpt-cc-handyman-pegboard tpt-cc-mt-12" });
-    peg.open = handymanOpen;
-    peg.addEventListener("toggle", () => {
-      handymanOpen = peg.open;
+  function openHandymanWorkbench({ autoSweep = true, initialCategory = "" } = {}) {
+    handymanModalState = {
+      selectedCategory: String(initialCategory || ""),
+      searchQuery: "",
+      checkedIds: new Set(),
+      initializedForAudit: null,
+    };
+    render();
+    if (autoSweep && !handymanAudit && !handymanBusy) {
+      runHandymanModalSweep({ silent: true });
+    }
+  }
+
+  function syncHandymanModalDefaults(audit) {
+    if (!handymanModalState || !audit || handymanModalState.initializedForAudit === audit) return;
+    handymanModalState.initializedForAudit = audit;
+    const cats = CommandCenterCore.HANDYMAN_CATEGORIES || [];
+    if (!handymanModalState.selectedCategory || !(audit.byCategory?.[handymanModalState.selectedCategory] || []).length) {
+      const firstNonEmpty = cats.find((c) => (audit.byCategory?.[c.id] || []).length > 0);
+      handymanModalState.selectedCategory = firstNonEmpty ? firstNonEmpty.id : cats[0]?.id || "broken_zotero_uri";
+    }
+    handymanModalState.checkedIds.clear();
+    for (const issue of audit.issues || []) {
+      if (issue && (issue.tier === "repair" || issue.tier === "cleanup") && issue.preview?.autoRepairable !== false) {
+        handymanModalState.checkedIds.add(String(issue.id));
+      }
+    }
+  }
+
+  function renderHandymanDryRunBox(item) {
+    const prev = item && item.preview ? item.preview : null;
+    if (!prev) return null;
+    if (item.category === "broken_zotero_uri" && Array.isArray(prev.samples) && prev.samples.length > 0) {
+      const box = h("div", { cls: "tpt-cc-handyman-diff" });
+      box.appendChild(h("span", { cls: "tpt-cc-handyman-diff-kicker" }, `DRY-RUN DIFF (${prev.fixableCount} link${prev.fixableCount === 1 ? "" : "s"})`));
+      for (const smp of prev.samples) {
+        const line = h("div", { cls: "tpt-cc-handyman-diff-line" });
+        line.append(
+          h("code", { cls: "tpt-cc-diff-before" }, smp.before),
+          h("span", { cls: "tpt-cc-muted" }, " → "),
+          h("code", { cls: "tpt-cc-diff-after" }, smp.after)
+        );
+        box.appendChild(line);
+      }
+      return box;
+    }
+    if (item.category === "missing_triage_frontmatter" && prev.addSummary) {
+      const box = h("div", { cls: "tpt-cc-handyman-diff" });
+      box.append(
+        h("span", { cls: "tpt-cc-handyman-diff-kicker" }, "DRY-RUN LEDGER BACKFILL"),
+        h("div", { cls: "tpt-cc-handyman-diff-line" }, h("code", { cls: "tpt-cc-diff-after" }, prev.addSummary))
+      );
+      return box;
+    }
+    if (item.category === "palette_drift" && Array.isArray(prev.driftedSlots) && prev.driftedSlots.length > 0) {
+      const box = h("div", { cls: "tpt-cc-handyman-diff" });
+      box.appendChild(h("span", { cls: "tpt-cc-handyman-diff-kicker" }, `DRIFTED SLOTS (${prev.driftedSlots.join(", ")})`));
+      const ribRow = h("div", { cls: "tpt-cc-handyman-diff-line" });
+      ribRow.append(h("span", { cls: "tpt-cc-muted" }, "Canonical target: "), renderSlotRibbonEl(api.resolveTaxonomy().slots, null, { compact: true }));
+      box.appendChild(ribRow);
+      return box;
+    }
+    if (prev.detail) {
+      return h("div", { cls: "tpt-cc-handyman-diff is-subtle" }, h("span", { cls: "tpt-cc-muted" }, prev.detail));
+    }
+    return null;
+  }
+
+  function renderHandymanWorkbenchOverlay(root) {
+    if (!handymanModalState) return;
+    const libID = team.info && team.info.libraryID ? team.info.libraryID : api.getSelectedLibraryID();
+    const caps = team.info && team.info.caps
+      ? team.info.caps
+      : api.inspectZoteroLibraryCapabilities
+      ? api.inspectZoteroLibraryCapabilities(libID)
+      : { canWriteNotes: true, canWriteFiles: true, isGroup: false, libraryName: "My Library" };
+    const audit = handymanAudit;
+    if (audit) syncHandymanModalDefaults(audit);
+
+    const guide = CommandCenterCore.COMMAND_CENTER_TAB_GUIDES.handyman;
+    const showMottos = api.getHandymanShowMottos ? api.getHandymanShowMottos() : true;
+    const mIdx = api.getHandymanMottoIndex ? api.getHandymanMottoIndex() : 0;
+    const mottoText = CommandCenterCore.getHandymanMotto(mIdx);
+
+    const overlay = h("div", { cls: "tpt-cc-overlay" });
+    overlay.addEventListener("click", (ev) => {
+      if (ev.target === overlay) {
+        handymanModalState = null;
+        render();
+      }
     });
 
-    const sum = h("summary", { cls: "tpt-cc-handyman-summary" });
-    const left = h("div", { cls: "tpt-cc-title-line" });
-    left.appendChild(h("span", { cls: "tpt-cc-item-name" }, "🔧 Handyman's Workbench · Zotero Diagnostics & Safe Repairs"));
-    if (handymanAudit) {
-      left.appendChild(
+    const modal = h("div", { cls: "tpt-cc-overlay-card is-handyman-modal" });
+    const mBody = h("div", { cls: "tpt-cc-handyman-modal-body" });
+
+    // 1. Warm Amber Handyman Bento Header Banner
+    const banner = h("div", { cls: "tpt-cc-page-banner tpt-cc-handyman-banner" });
+    banner.style.setProperty("--tpt-cc-banner-accent", guide.accent || "#f59e0b");
+    const svgBox = h("div", { cls: "tpt-cc-page-banner-graphic" });
+    appendSvgNodeSafely(
+      svgBox,
+      CommandCenterCore.renderTabBentoBannerSVG("handyman", { theme: analyticsTheme, variant: "banner" })
+    );
+    banner.appendChild(svgBox);
+
+    const copy = h("div", { cls: "tpt-cc-page-banner-copy" });
+    const topRow = h("div", { cls: "tpt-cc-title-line" });
+    topRow.append(
+      h("span", { cls: "tpt-cc-page-banner-kicker" }, guide.kicker),
+      h("h3", { cls: "tpt-cc-page-banner-title" }, guide.title)
+    );
+    if (audit) {
+      topRow.appendChild(
         h(
           "span",
-          { cls: handymanAudit.healthy ? "tpt-cc-badge tpt-cc-badge-ok" : "tpt-cc-badge tpt-cc-badge-warn" },
-          handymanAudit.healthy ? "✓ 0 issues" : `${handymanAudit.totalIssues} actionable`
+          { cls: audit.repairCount > 0 ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok" },
+          audit.repairCount > 0 ? `⚠️ ${audit.repairCount} repair${audit.repairCount === 1 ? "" : "s"}` : "✓ 0 repairs"
         )
       );
-    } else if (driftInfo && driftInfo.driftedCount > 0) {
-      left.appendChild(h("span", { cls: "tpt-cc-badge tpt-cc-badge-warn" }, `${driftInfo.driftedCount} palette drift`));
+      if (audit.cleanupCount > 0) {
+        topRow.appendChild(h("span", { cls: "tpt-cc-badge" }, `🧹 ${audit.cleanupCount} superseded (${audit.reclaimLabel})`));
+      }
+      if (audit.infoCount > 0) {
+        topRow.appendChild(h("span", { cls: "tpt-cc-badge" }, `🛡️ ${audit.infoCount} protected`));
+      }
     }
-    sum.appendChild(left);
+    copy.appendChild(topRow);
 
-    const showMottos = api.getHandymanShowMottos ? api.getHandymanShowMottos() : true;
     if (showMottos) {
-      const mIdx = api.getHandymanMottoIndex ? api.getHandymanMottoIndex() : 0;
       const mottoBar = h("div", { cls: "tpt-cc-handyman-motto-bar" });
-      mottoBar.appendChild(h("span", { cls: "tpt-cc-handyman-motto" }, `“${CommandCenterCore.getHandymanMotto(mIdx)}”`));
-
-      const nextBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: "Rotate workshop motto" }, "↻");
-      nextBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
+      mottoBar.appendChild(h("span", { cls: "tpt-cc-handyman-motto" }, `“${mottoText}”`));
+      const rotBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: "Rotate workshop motto" }, "↻");
+      rotBtn.addEventListener("click", () => {
         api.setHandymanMottoIndex?.(mIdx + 1);
         render();
       });
-
-      const hideBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: "Hide workshop mottos (toggleable in Preferences)" }, "×");
-      hideBtn.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
+      const hideBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: "Hide workshop mottos" }, "×");
+      hideBtn.addEventListener("click", () => {
         api.setHandymanShowMottos?.(false);
         render();
       });
-      mottoBar.append(nextBtn, hideBtn);
-      sum.appendChild(mottoBar);
+      mottoBar.append(rotBtn, hideBtn);
+      copy.appendChild(mottoBar);
+    } else {
+      copy.appendChild(h("div", { cls: "tpt-cc-page-banner-desc" }, guide.summary));
     }
-    peg.appendChild(sum);
+    banner.appendChild(copy);
 
-    const body = h("div", { cls: "tpt-cc-handyman-body" });
-    body.appendChild(
-      h(
-        "div",
-        { cls: "tpt-cc-muted" },
-        "Audits legacy #ai-summary notes missing tpt-run-v1 provenance ledgers, Group vs. Personal zotero:// URI mismatches, stale visual boards, superseded clutter, and cross-plugin 9-color palette drift."
-      )
-    );
-
-    const belt = h("div", { cls: "tpt-cc-btn-row tpt-cc-handyman-belt" });
+    const rightActs = h("div", { cls: "tpt-cc-page-banner-actions tpt-cc-btn-row" });
     const sweepBtn = h(
       "button",
       { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta", disabled: handymanBusy ? "true" : null },
-      handymanBusy ? "Sweeping Library…" : "🩺 Run Suite Diagnostic Sweep"
+      handymanBusy ? "Sweeping…" : "🩺 Re-Sweep"
     );
-    sweepBtn.addEventListener("click", async () => {
-      handymanBusy = true;
+    sweepBtn.addEventListener("click", () => runHandymanModalSweep({ silent: false }));
+    const guideBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-guide-btn" }, "? Visual Guide");
+    guideBtn.addEventListener("click", () => {
+      activeGuideTabId = "handyman";
       render();
-      try {
-        handymanAudit = await api.runZoteroHandymanSweep(libID, researchAssets);
-        showStatus(`🩺 Handyman Sweep: ${handymanAudit.summaryLabel}`);
-      } catch (e) {
-        showStatus(`Diagnostic sweep failed: ${e.message}`, true);
-      } finally {
-        handymanBusy = false;
-        render();
-      }
     });
-    belt.appendChild(sweepBtn);
-
-    const ledgerIssues = handymanAudit?.byCategory?.missing_triage_frontmatter || [];
-    const backfillBtn = h(
-      "button",
-      {
-        type: "button",
-        cls: "tpt-cc-mini-btn",
-        title: caps.canWriteNotes
-          ? "Backfills initial tpt-run-v1 provenance ledger block onto legacy #ai-summary notes"
-          : caps.readOnlyTooltip || "Read-Only library",
-        disabled: handymanBusy || !caps.canWriteNotes || Boolean(handymanAudit && ledgerIssues.length === 0) ? "true" : null,
-      },
-      `🔧 Backfill Legacy #ai-summary Ledgers${handymanAudit ? ` (${ledgerIssues.length})` : ""}`
-    );
-    backfillBtn.addEventListener("click", async () => {
-      handymanBusy = true;
+    const xBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Close");
+    xBtn.addEventListener("click", () => {
+      handymanModalState = null;
       render();
-      try {
-        const res = await api.backfillZoteroSummaryLedgers(libID);
-        handymanAudit = await api.runZoteroHandymanSweep(libID, researchAssets);
-        await refreshData({ rescanLibrary: true });
-        showStatus(`🔧 Backfilled tpt-run-v1 ledger metadata on ${res.updatedCount} legacy #ai-summary note(s).`);
-      } catch (e) {
-        showStatus(`Backfill failed: ${e.message}`, true);
-      } finally {
-        handymanBusy = false;
-        render();
-      }
     });
-    belt.appendChild(backfillBtn);
+    rightActs.append(sweepBtn, guideBtn, xBtn);
+    banner.appendChild(rightActs);
+    mBody.appendChild(banner);
 
-    const palBtn = h(
-      "button",
-      {
-        type: "button",
-        cls: "tpt-cc-mini-btn",
-        title: "Broadcast active 9-slot palette across Zotero Note-Taker, PDF Triage, and Constellation",
-        disabled: handymanBusy ? "true" : null,
-      },
-      `🔧 Broadcast Canonical Palette${driftInfo?.driftedCount ? ` (${driftInfo.driftedCount} drifted)` : ""}`
+    // 2. Emerald Safety Guarantee Banner
+    const safety = h("div", { cls: "tpt-cc-callout tpt-cc-snapshot-safety" });
+    safety.append(
+      h("strong", {}, "Dry-Run Safety Guarantee: "),
+      h("span", {}, "Every repair previews exact before/after changes before writing. Handyman NEVER deletes parent PDFs or manual annotations.")
     );
-    palBtn.addEventListener("click", async () => {
-      const n = api.broadcastPaletteToSuite(api.resolveTaxonomy().slots);
-      if (handymanAudit) handymanAudit = await api.runZoteroHandymanSweep(libID, researchAssets);
-      showStatus(`🔧 Broadcast canonical 9-slot palette to ${n} Zotero suite plugin(s).`);
-    });
-    belt.appendChild(palBtn);
-
-    const uriIssues = handymanAudit?.byCategory?.broken_zotero_uri || [];
-    if (!handymanAudit || uriIssues.length > 0) {
-      const uriBtn = h(
-        "button",
-        {
-          type: "button",
-          cls: "tpt-cc-mini-btn",
-          title: "Repairs Personal vs. Group zotero:// URI mismatches and raw IPv4 loopback (:23119) links",
-          disabled: handymanBusy || !caps.canWriteNotes ? "true" : null,
-        },
-        `🔧 Repair Group/Personal zotero:// URIs${handymanAudit ? ` (${uriIssues.length})` : ""}`
+    if (!caps.canWriteNotes) {
+      safety.appendChild(h("span", { cls: "tpt-cc-muted" }, ` · Active library (${caps.libraryName || "Group"}) is read-only — write repairs are locked.`));
+    } else if (audit && audit.scanMeta) {
+      safety.appendChild(
+        h("span", { cls: "tpt-cc-muted" }, ` · Scanned ${audit.scanMeta.scannedNotesCount} note(s) & ${audit.scanMeta.scannedAssetsCount} asset(s).`)
       );
-      uriBtn.addEventListener("click", async () => {
-        handymanBusy = true;
-        render();
-        try {
-          const res = await api.repairBrokenZoteroNoteUris(libID);
-          handymanAudit = await api.runZoteroHandymanSweep(libID, researchAssets);
-          showStatus(`🔧 Repaired ${res.fixedLinks} zotero:// URI(s) across ${res.fixedNotes} note(s).`);
-        } catch (e) {
-          showStatus(`URI repair failed: ${e.message}`, true);
-        } finally {
-          handymanBusy = false;
-          render();
+    }
+    mBody.appendChild(safety);
+
+    // 3. Split Body: Left Category Rail | Right Inspector
+    if (handymanBusy && !audit) {
+      mBody.appendChild(h("div", { cls: "tpt-cc-empty tpt-cc-handyman-loading" }, h("strong", {}, "🩺 Sweeping Zotero library notes, Visual Boards & suite palettes…")));
+    } else if (!audit) {
+      const emp = h("div", { cls: "tpt-cc-empty tpt-cc-handyman-loading" });
+      emp.appendChild(h("div", {}, "Run a library sweep to inspect diagnostics, broken URIs, palette drift, and superseded outputs."));
+      const goBtn = h("button", { type: "button", cls: "tpt-cc-btn tpt-cc-btn-cta tpt-cc-mt-12" }, "🩺 Run Suite Diagnostic Sweep");
+      goBtn.addEventListener("click", () => runHandymanModalSweep({ silent: false }));
+      emp.appendChild(goBtn);
+      mBody.appendChild(emp);
+    } else {
+      const split = h("div", { cls: "tpt-cc-handyman-split" });
+      const rail = h("div", { cls: "tpt-cc-handyman-rail" });
+      const cats = CommandCenterCore.HANDYMAN_CATEGORIES || [];
+      const renderRailSec = (heading, catList) => {
+        rail.appendChild(h("div", { cls: "tpt-cc-chart-tabs-kicker tpt-cc-handyman-rail-kicker" }, heading));
+        for (const cat of catList) {
+          const list = audit.byCategory?.[cat.id] || [];
+          const isSel = handymanModalState.selectedCategory === cat.id;
+          const btn = h("button", {
+            type: "button",
+            cls: `tpt-cc-handyman-cat-btn${isSel ? " is-selected" : ""}${list.length === 0 ? " is-clean" : ""}`,
+          });
+          const top = h("div", { cls: "tpt-cc-handyman-cat-top" });
+          top.append(
+            h("span", { cls: "tpt-cc-handyman-cat-label" }, `${cat.icon} ${cat.zoteroTitle}`),
+            h(
+              "span",
+              { cls: list.length === 0 ? "tpt-cc-badge tpt-cc-badge-ok" : cat.tier === "repair" ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge" },
+              list.length === 0 ? "✓" : String(list.length)
+            )
+          );
+          btn.appendChild(top);
+          if (cat.id === "superseded_clutter" && list.length > 0 && audit.reclaimLabel) {
+            btn.appendChild(h("div", { cls: "tpt-cc-muted tpt-cc-handyman-cat-sub" }, `${audit.reclaimLabel} reclaimable`));
+          }
+          btn.addEventListener("click", () => {
+            handymanModalState.selectedCategory = cat.id;
+            handymanModalState.searchQuery = "";
+            render();
+          });
+          rail.appendChild(btn);
         }
-      });
-      belt.appendChild(uriBtn);
+      };
+      renderRailSec("NEEDS REPAIR", cats.filter((c) => c.tier === "repair"));
+      renderRailSec("HOUSEKEEPING & INFO", cats.filter((c) => c.tier !== "repair"));
+      split.appendChild(rail);
+
+      const inspector = h("div", { cls: "tpt-cc-handyman-inspector" });
+      const activeCat = cats.find((c) => c.id === handymanModalState.selectedCategory) || cats[0];
+      const allItems = audit.byCategory?.[activeCat.id] || [];
+      const q = String(handymanModalState.searchQuery || "").trim().toLowerCase();
+      const filteredItems = q
+        ? allItems.filter(
+            (it) =>
+              String(it.targetLabel || "").toLowerCase().includes(q) ||
+              String(it.message || "").toLowerCase().includes(q)
+          )
+        : allItems;
+
+      const isSelectable =
+        activeCat.id === "broken_zotero_uri" ||
+        activeCat.id === "missing_triage_frontmatter" ||
+        activeCat.id === "superseded_clutter";
+      const checkedInCat = filteredItems.filter((it) => handymanModalState.checkedIds.has(String(it.id)));
+
+      const iHead = h("div", { cls: "tpt-cc-handyman-insp-head" });
+      iHead.append(
+        h("div", { cls: "tpt-cc-snapshot-diff-title" }, `${activeCat.icon} ${activeCat.zoteroTitle} (${allItems.length})`),
+        h("div", { cls: "tpt-cc-muted" }, activeCat.desc)
+      );
+      inspector.appendChild(iHead);
+
+      const actBar = h("div", { cls: "tpt-cc-handyman-actbar" });
+      if (allItems.length > 0) {
+        const sInput = h("input", {
+          type: "search",
+          cls: "tpt-cc-search-input tpt-cc-handyman-search",
+          placeholder: `Filter ${allItems.length} item(s)…`,
+          value: handymanModalState.searchQuery,
+        });
+        sInput.addEventListener("input", () => {
+          handymanModalState.searchQuery = sInput.value;
+          render();
+          const again = root.querySelector(".tpt-cc-handyman-search");
+          if (again) {
+            again.focus();
+            again.setSelectionRange(handymanModalState.searchQuery.length, handymanModalState.searchQuery.length);
+          }
+        });
+        actBar.appendChild(sInput);
+      }
+
+      const actBtns = h("div", { cls: "tpt-cc-btn-row" });
+      if (isSelectable && filteredItems.length > 0) {
+        const allChecked = checkedInCat.length === filteredItems.length;
+        const togBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, allChecked ? "Clear Checks" : `Select All (${filteredItems.length})`);
+        togBtn.addEventListener("click", () => {
+          if (allChecked) {
+            for (const it of filteredItems) handymanModalState.checkedIds.delete(String(it.id));
+          } else {
+            for (const it of filteredItems) handymanModalState.checkedIds.add(String(it.id));
+          }
+          render();
+        });
+        actBtns.appendChild(togBtn);
+      }
+
+      if (activeCat.id === "broken_zotero_uri" && allItems.length > 0) {
+        const repChecked = checkedInCat.filter((it) => it.preview?.autoRepairable !== false);
+        const uBtn = h(
+          "button",
+          { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta", disabled: handymanBusy || !caps.canWriteNotes || repChecked.length === 0 ? "true" : null },
+          `🔧 Repair Checked URIs (${repChecked.length})`
+        );
+        uBtn.addEventListener("click", async () => {
+          handymanBusy = true;
+          render();
+          try {
+            const res = await api.repairBrokenZoteroNoteUris(libID, repChecked);
+            showStatus(`🔧 Repaired ${res.fixedLinks} zotero:// URI(s) across ${res.fixedNotes} note(s).`);
+            handymanBusy = false;
+            await runHandymanModalSweep({ silent: true });
+          } catch (e) {
+            showStatus(`URI repair failed: ${e.message}`, true);
+            handymanBusy = false;
+            render();
+          }
+        });
+        actBtns.appendChild(uBtn);
+      } else if (activeCat.id === "missing_triage_frontmatter" && allItems.length > 0) {
+        const bBtn = h(
+          "button",
+          { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta", disabled: handymanBusy || !caps.canWriteNotes || checkedInCat.length === 0 ? "true" : null },
+          `🔧 Backfill Checked Ledgers (${checkedInCat.length})`
+        );
+        bBtn.addEventListener("click", async () => {
+          handymanBusy = true;
+          render();
+          try {
+            const res = await api.backfillZoteroSummaryLedgers(libID, checkedInCat);
+            await refreshData({ rescanLibrary: true });
+            showStatus(`🔧 Backfilled tpt-run-v1 ledger metadata on ${res.updatedCount} legacy #ai-summary note(s).`);
+            handymanBusy = false;
+            await runHandymanModalSweep({ silent: true });
+          } catch (e) {
+            showStatus(`Backfill failed: ${e.message}`, true);
+            handymanBusy = false;
+            render();
+          }
+        });
+        actBtns.appendChild(bBtn);
+      } else if (activeCat.id === "palette_drift" && allItems.length > 0) {
+        const pBtn = h(
+          "button",
+          { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta", disabled: handymanBusy ? "true" : null },
+          `🔧 Broadcast Canonical Palette (${allItems.length})`
+        );
+        pBtn.addEventListener("click", async () => {
+          const n = api.broadcastPaletteToSuite(api.resolveTaxonomy().slots);
+          showStatus(`🔧 Broadcast canonical 9-slot palette to ${n} Zotero suite plugin(s).`);
+          await runHandymanModalSweep({ silent: true });
+        });
+        actBtns.appendChild(pBtn);
+      } else if (activeCat.id === "superseded_clutter" && allItems.length > 0) {
+        const checkedBytes = checkedInCat.reduce((acc, it) => acc + (Number(it.sizeBytes) || 0), 0);
+        const checkedSizeStr = CommandCenterCore.formatBytesHuman(checkedBytes);
+        const resolveCheckedAssets = () => {
+          const byId = new Map((researchAssets || []).map((a) => [String(a.id), a]));
+          const byItemId = new Map((researchAssets || []).map((a) => [String(a.itemID || ""), a]));
+          return checkedInCat
+            .map((it) => byId.get(String(it.assetId || "")) || byItemId.get(String(it.itemID || "")))
+            .filter(Boolean);
+        };
+        const tBtn = h(
+          "button",
+          { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-danger", disabled: handymanBusy || !caps.canWriteFiles || checkedInCat.length === 0 ? "true" : null },
+          `🗑️ Trash Checked (${checkedInCat.length} · ${checkedSizeStr})`
+        );
+        tBtn.addEventListener("click", async () => {
+          const targetAssets = resolveCheckedAssets();
+          if (!targetAssets.length) return;
+          handymanBusy = true;
+          render();
+          try {
+            const res = await api.trashZoteroResearchAssets(targetAssets);
+            showStatus(`🗑️ Moved ${res.trashedCount || targetAssets.length} superseded output(s) to Zotero Trash.`);
+            await refreshData({ rescanLibrary: true });
+            handymanBusy = false;
+            await runHandymanModalSweep({ silent: true });
+          } catch (e) {
+            showStatus(`Trash failed: ${e.message}`, true);
+            handymanBusy = false;
+            render();
+          }
+        });
+        const jBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Open in Assets →");
+        jBtn.addEventListener("click", () => {
+          assetOnlySuperseded = true;
+          handymanModalState = null;
+          activeTab = "assets";
+          render();
+        });
+        actBtns.append(tBtn, jBtn);
+      } else if (activeCat.id === "objective_drift" && allItems.length > 0) {
+        const oBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Open Drifted Objectives →");
+        oBtn.addEventListener("click", () => {
+          objFilter = "drifted";
+          handymanModalState = null;
+          activeTab = "objectives";
+          render();
+        });
+        actBtns.appendChild(oBtn);
+      }
+
+      actBar.appendChild(actBtns);
+      inspector.appendChild(actBar);
+
+      const listWrap = h("div", { cls: "tpt-cc-handyman-list-full" });
+      if (!allItems.length) {
+        listWrap.appendChild(
+          h("div", { cls: "tpt-cc-callout tpt-cc-callout-ok" }, h("strong", {}, "✓ Plumb & Square: "), `0 items flagged in ${activeCat.zoteroTitle}.`)
+        );
+      } else if (!filteredItems.length) {
+        listWrap.appendChild(h("div", { cls: "tpt-cc-muted tpt-cc-transfer-empty" }, "No items match your search filter."));
+      } else {
+        for (const item of filteredItems.slice(0, 500)) {
+          const row = h("div", { cls: "tpt-cc-handyman-row" });
+          const topLine = h("div", { cls: "tpt-cc-handyman-row-top" });
+          if (isSelectable) {
+            const cb = h("input", { type: "checkbox", checked: handymanModalState.checkedIds.has(String(item.id)) ? "true" : null });
+            cb.addEventListener("change", () => {
+              if (cb.checked) handymanModalState.checkedIds.add(String(item.id));
+              else handymanModalState.checkedIds.delete(String(item.id));
+              render();
+            });
+            topLine.appendChild(cb);
+          }
+          const labelText = String(item.targetLabel || item.targetId || "Unnamed item");
+          if (item.itemID) {
+            const openLink = h("button", { type: "button", cls: "tpt-cc-link-btn tpt-cc-handyman-item-title" }, labelText);
+            openLink.addEventListener("click", () => api.openZoteroAsset(item.itemID));
+            topLine.appendChild(openLink);
+          } else {
+            topLine.appendChild(h("span", { cls: "tpt-cc-handyman-item-title" }, labelText));
+          }
+          if (item.sizeLabel) {
+            topLine.appendChild(h("span", { cls: "tpt-cc-badge" }, item.sizeLabel));
+          }
+          row.appendChild(topLine);
+          const detailMsg = String(item.message || "").startsWith(`${labelText}: `)
+            ? String(item.message || "").slice(labelText.length + 2)
+            : String(item.message || "");
+          if (detailMsg) {
+            row.appendChild(h("div", { cls: "tpt-cc-muted tpt-cc-handyman-row-msg" }, detailMsg));
+          }
+          const diffEl = renderHandymanDryRunBox(item);
+          if (diffEl) row.appendChild(diffEl);
+          listWrap.appendChild(row);
+        }
+      }
+      inspector.appendChild(listWrap);
+      split.appendChild(inspector);
+      mBody.appendChild(split);
     }
 
-    const inspectBtn = h(
-      "button",
-      { type: "button", cls: `tpt-cc-mini-btn${handymanShowInspector ? " tpt-cc-btn-accent" : ""}` },
-      "🔧 Inspect Registry & Stale Outputs"
-    );
-    inspectBtn.addEventListener("click", async () => {
-      if (!handymanAudit && !handymanBusy) {
-        handymanBusy = true;
-        render();
-        try {
-          handymanAudit = await api.runZoteroHandymanSweep(libID, researchAssets);
-        } finally {
-          handymanBusy = false;
-        }
-      }
-      handymanShowInspector = !handymanShowInspector;
-      render();
+    // 4. Footer
+    const footer = h("div", { cls: "tpt-cc-snapshot-footer" });
+    const leftF = h("div", { cls: "tpt-cc-btn-row" });
+    const copyBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn", disabled: !audit ? "true" : null }, "📋 Copy Diagnostic Report (.md)");
+    copyBtn.addEventListener("click", () => {
+      const md = CommandCenterCore.buildHandymanDiagnosticReportMD(audit, {
+        workspaceName: caps.libraryName || "Zotero Library",
+        platform: "Zotero",
+      });
+      copyText(md);
+      showStatus("📋 Copied Handyman Diagnostic Report (.md) to clipboard.");
     });
-    belt.appendChild(inspectBtn);
-
+    leftF.appendChild(copyBtn);
     if (!showMottos) {
-      const showMottoBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Show Mottos");
-      showMottoBtn.addEventListener("click", () => {
+      const showBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Show Mottos");
+      showBtn.addEventListener("click", () => {
         api.setHandymanShowMottos?.(true);
         render();
       });
-      belt.appendChild(showMottoBtn);
+      leftF.appendChild(showBtn);
     }
-    body.appendChild(belt);
+    const closeFootBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Close");
+    closeFootBtn.addEventListener("click", () => {
+      handymanModalState = null;
+      render();
+    });
+    footer.append(leftF, closeFootBtn);
+    mBody.appendChild(footer);
 
-    if (handymanAudit) {
-      const statusBox = h("div", {
-        cls: handymanAudit.healthy ? "tpt-cc-callout tpt-cc-callout-ok" : "tpt-cc-callout",
-      });
-      statusBox.append(
-        h("strong", {}, handymanAudit.healthy ? "✓ Plumb & Square: " : "🩺 Sweep Summary: "),
-        h(
-          "span",
-          {},
-          `${handymanAudit.summaryLabel} (${handymanAudit.registrySummary.installedCount}/${handymanAudit.registrySummary.totalPlugins} Zotero suite layers active).`
-        )
+    modal.appendChild(mBody);
+    overlay.appendChild(modal);
+    root.appendChild(overlay);
+  }
+
+  function renderHandymanWorkbench(container, driftInfo) {
+    const activeProfiles = CommandCenterCore.normalizeCommandCenterObjectives(api.getResearchProfiles()).filter((p) => !p.archived);
+    const driftedObjs = activeProfiles.filter((p) => CommandCenterCore.isObjectiveDrifted(p)).length;
+    const pill = CommandCenterCore.computeHandymanPassiveBadge({
+      audit: handymanAudit,
+      driftInfo,
+      assets: researchAssets || [],
+      objectiveDriftCount: driftedObjs,
+    });
+    const strip = h("div", { cls: "tpt-cc-handyman-strip tpt-cc-mt-12" });
+    const left = h("div", { cls: "tpt-cc-handyman-strip-left" });
+    const topLine = h("div", { cls: "tpt-cc-title-line" });
+    topLine.append(
+      h("span", { cls: "tpt-cc-item-name" }, "🔧 Handyman's Workbench"),
+      h(
+        "span",
+        { cls: pill.tone === "warn" ? "tpt-cc-badge tpt-cc-badge-warn" : pill.tone === "ok" ? "tpt-cc-badge tpt-cc-badge-ok" : "tpt-cc-badge" },
+        pill.shortStatus
+      )
+    );
+    left.appendChild(topLine);
+    const showMottos = api.getHandymanShowMottos ? api.getHandymanShowMottos() : true;
+    if (showMottos) {
+      const mIdx = api.getHandymanMottoIndex ? api.getHandymanMottoIndex() : 0;
+      left.appendChild(
+        h("div", { cls: "tpt-cc-handyman-motto" }, `“${CommandCenterCore.getHandymanMotto(mIdx)}” — Also pinned in the top bar for 1-click access from any tab.`)
       );
-      body.appendChild(statusBox);
-
-      const catDefs = [
-        ["missing_triage_frontmatter", "📋 Legacy #ai-summary Missing Run Ledger"],
-        ["palette_drift", "🎨 Cross-Suite Palette Drift"],
-        ["broken_zotero_uri", "🔗 Group / Personal zotero:// URI Mismatches"],
-        ["stale_visual_book_hash", "🖼️ Stale Visual Boards / Objective Versions"],
-        ["orphan_summary_callout", "⚠️ Malformed Summary Blocks"],
-        ["superseded_clutter", "🧹 Superseded Duplicate Outputs"],
-      ];
-
-      if (handymanShowInspector || !handymanAudit.healthy) {
-        const grid = h("div", { cls: "tpt-cc-handyman-grid" });
-        for (const [catKey, catTitle] of catDefs) {
-          const list = handymanAudit.byCategory?.[catKey] || [];
-          if (!list.length && !handymanShowInspector) continue;
-          const card = h("div", { cls: "tpt-cc-handyman-card" });
-          const head = h("div", { cls: "tpt-cc-title-line" });
-          head.append(
-            h("span", { cls: "tpt-cc-item-name" }, catTitle),
-            h("span", { cls: list.length ? "tpt-cc-badge tpt-cc-badge-warn" : "tpt-cc-badge tpt-cc-badge-ok" }, String(list.length))
-          );
-          if (catKey === "superseded_clutter" && list.length > 0) {
-            const jBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Clean in Tab 6 →");
-            jBtn.addEventListener("click", () => {
-              assetOnlySuperseded = true;
-              activeTab = "assets";
-              render();
-            });
-            head.appendChild(jBtn);
-          }
-          card.appendChild(head);
-
-          if (!list.length) {
-            card.appendChild(h("div", { cls: "tpt-cc-muted" }, "Clean — 0 items flagged."));
-          } else {
-            const ul = h("div", { cls: "tpt-cc-handyman-list" });
-            for (const item of list.slice(0, 12)) {
-              const row = h("div", { cls: "tpt-cc-handyman-item" });
-              if (item.itemID) {
-                const openLink = h("button", { type: "button", cls: "tpt-cc-link-btn" }, item.targetLabel || String(item.itemID));
-                openLink.addEventListener("click", () => api.openZoteroAsset(item.itemID));
-                row.append(
-                  openLink,
-                  h("span", { cls: "tpt-cc-muted" }, ` — ${item.message.replace(`${item.targetLabel}: `, "")}`)
-                );
-              } else {
-                row.appendChild(h("span", { cls: "tpt-cc-muted" }, item.message));
-              }
-              ul.appendChild(row);
-            }
-            if (list.length > 12) {
-              ul.appendChild(h("div", { cls: "tpt-cc-muted" }, `…and ${list.length - 12} more.`));
-            }
-            card.appendChild(ul);
-          }
-          grid.appendChild(card);
-        }
-        body.appendChild(grid);
-      }
+    } else {
+      left.appendChild(
+        h("div", { cls: "tpt-cc-muted" }, "Dry-run diagnostics, safe 1-click repairs & duplicate cleanup — also pinned in the top bar.")
+      );
     }
-
-    peg.appendChild(body);
-    container.appendChild(peg);
+    const openBtn = h("button", { type: "button", cls: "tpt-cc-btn tpt-cc-btn-handyman" }, "🔧 Open Handyman's Workbench…");
+    openBtn.addEventListener("click", () => openHandymanWorkbench({ autoSweep: true }));
+    strip.append(left, h("div", { cls: "tpt-cc-btn-row" }, openBtn));
+    container.appendChild(strip);
   }
 
   // ── 👥 TEAM & IRR (Shared Zotero Group Libraries · Pillar 3) ───────────────
