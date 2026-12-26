@@ -2145,6 +2145,10 @@
       } catch (_) {}
     }
 
+    for (const extAsset of externalStagedShareAssets.values()) {
+      if (extAsset && extAsset.id) rawAssets.push(extAsset);
+    }
+
     return CommandCenterCore.detectSupersededAssets(rawAssets);
   }
 
@@ -3448,6 +3452,14 @@
                 textContent: shield.active ? shield.scrubText(sanitizedHtml) : sanitizedHtml,
               });
             }
+          } else if (typeof a.virtualTextContent === "string") {
+            preparedAssets.push({
+              path: shield.active ? shield.scrubText(a.path || "") : (a.path || ""),
+              fileName: shield.active
+                ? shield.scrubText(a.fileName || `${a.title || "staged_asset"}${a.ext || ".md"}`)
+                : (a.fileName || `${a.title || "staged_asset"}${a.ext || ".md"}`),
+              textContent: shield.active ? shield.scrubText(a.virtualTextContent) : a.virtualTextContent,
+            });
           }
         } catch (assetErr) {
           if (/IRB Shield fail-closed/i.test(String(assetErr && assetErr.message))) throw assetErr;
@@ -3610,17 +3622,55 @@
     }
   }
 
+  const externalStagedShareAssets = new Map();
+
   async function stageAssetsInShareKit(assetsOrIds, { parentWin = null, openShareTab = false } = {}) {
     const rawList = Array.isArray(assetsOrIds) ? assetsOrIds : [assetsOrIds];
     const cleanIds = [];
+    const hasVirtual = rawList.some(
+      (e) => e && typeof e === "object" && (typeof e.content === "string" || typeof e.virtualTextContent === "string")
+    );
+    const shield = hasVirtual ? await loadZoteroIrbScrubberFailClosed() : { active: false };
+    const todayISO = new Date().toISOString().slice(0, 10);
     for (const entry of rawList) {
       if (!entry) continue;
-      const candPath = typeof entry === "object" ? entry.filePath || entry.path || entry.fileName || "" : "";
+      const candPath = typeof entry === "object" ? entry.filePath || entry.path || entry.fileName || entry.title || "" : "";
       if (
         candPath &&
         typeof CommandCenterCore.isIrbLocalOnlyPath === "function" &&
         CommandCenterCore.isIrbLocalOnlyPath(candPath)
       ) {
+        continue;
+      }
+      if (
+        typeof entry === "object" &&
+        (typeof entry.content === "string" || typeof entry.virtualTextContent === "string")
+      ) {
+        const rawText = typeof entry.content === "string" ? entry.content : entry.virtualTextContent;
+        const safeText = shield.active ? shield.scrubText(rawText) : rawText;
+        const ext = String(entry.ext || ".md").startsWith(".") ? String(entry.ext || ".md") : `.${entry.ext}`;
+        const rawFn = String(entry.fileName || `${entry.title || "staged_asset"}${ext}`).trim();
+        const safeFn = shield.active ? shield.scrubText(rawFn) : rawFn;
+        const safeTitle = shield.active ? shield.scrubText(String(entry.title || safeFn)) : String(entry.title || safeFn);
+        const vId = String(entry.id || `ext_${safeFn.replace(/[^a-zA-Z0-9_-]+/g, "_")}`).trim();
+        const classified = CommandCenterCore.classifyResearchAsset({
+          id: vId,
+          itemKind: "virtual",
+          hasLocalFile: false,
+          filePath: "",
+          collection: String(entry.collection || "Suite Staged"),
+          title: safeTitle,
+          fileName: safeFn,
+          ext,
+          sizeBytes: safeText.length,
+          mtime: Date.now(),
+          dateISO: todayISO,
+          tags: Array.isArray(entry.tags) ? entry.tags : ["#aporia-staged"],
+        });
+        classified.isSuiteAsset = true;
+        classified.virtualTextContent = safeText;
+        externalStagedShareAssets.set(vId, classified);
+        cleanIds.push(vId);
         continue;
       }
       const rawId =
@@ -4503,6 +4553,20 @@
     } catch (_) {}
   }
 
+  const XHTML_NS = "http://www.w3.org/1999/xhtml";
+
+  function ensurePipelineGuideLoaded(win) {
+    if (!win || isDead(win)) return;
+    try {
+      if (!win.AporiaPipelineGuideCore && Services && Services.scriptloader) {
+        Services.scriptloader.loadSubScript(rootURI + "content/pipeline-guide-core.js", win);
+      }
+      if (!win.AporiaPipelineGuideZotero && Services && Services.scriptloader) {
+        Services.scriptloader.loadSubScript(rootURI + "content/pipeline-guide-zotero.js", win);
+      }
+    } catch (_) {}
+  }
+
   function tptZoteroEl(doc, tag, cls = "", text = "") {
     const node = doc.createElementNS ? doc.createElementNS(XHTML_NS, tag) : doc.createElement(tag);
     if (cls) node.className = cls;
@@ -4623,7 +4687,7 @@
 
     const head = tptZoteroEl(doc, "div", "aa-pipe-head");
     const logoImg = tptZoteroEl(doc, "img", "tpt-dlg-bento-logo");
-    logoImg.setAttribute("src", `${ROOT_URI}content/icons/logo-bento.svg`);
+    logoImg.setAttribute("src", `${rootURI}content/icons/logo-bento.svg`);
     logoImg.setAttribute("width", "48");
     logoImg.setAttribute("height", "30");
     logoImg.setAttribute("alt", "Taxonomy Triage");
@@ -4653,7 +4717,7 @@
       orbBtn.setAttribute("title", "Aporia Atelier — Open Pipeline Guide");
       orbBtn.setAttribute("aria-label", "Aporia Atelier — Open Pipeline Guide");
       const orbImg = tptZoteroEl(doc, "img", "");
-      orbImg.setAttribute("src", `${ROOT_URI}content/icons/aporia-atelier.svg`);
+      orbImg.setAttribute("src", `${rootURI}content/icons/aporia-atelier.svg`);
       orbImg.setAttribute("width", "20");
       orbImg.setAttribute("height", "20");
       orbImg.setAttribute("alt", "");
@@ -8683,7 +8747,7 @@
 
       const head = tptZoteroEl(doc, "div", "aa-pipe-head");
       const logoImg = tptZoteroEl(doc, "img", "tpt-dlg-bento-logo");
-      logoImg.setAttribute("src", `${ROOT_URI}content/icons/logo-bento.svg`);
+      logoImg.setAttribute("src", `${rootURI}content/icons/logo-bento.svg`);
       logoImg.setAttribute("width", "48");
       logoImg.setAttribute("height", "30");
       logoImg.setAttribute("alt", "Taxonomy Triage");
@@ -8713,7 +8777,7 @@
         orbBtn.setAttribute("title", "Aporia Atelier — Open Pipeline Guide");
         orbBtn.setAttribute("aria-label", "Aporia Atelier — Open Pipeline Guide");
         const orbImg = tptZoteroEl(doc, "img", "");
-        orbImg.setAttribute("src", `${ROOT_URI}content/icons/aporia-atelier.svg`);
+        orbImg.setAttribute("src", `${rootURI}content/icons/aporia-atelier.svg`);
         orbImg.setAttribute("width", "20");
         orbImg.setAttribute("height", "20");
         orbImg.setAttribute("alt", "");
@@ -14227,6 +14291,20 @@
       },
       async onMainWindowLoad(win) {
         addMainMenus(win);
+        try {
+          const pgz =
+            win?.AporiaPipelineGuideZotero ||
+            (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+            Zotero?.AporiaPipelineGuideZotero;
+          if (pgz && typeof pgz.bindF4DoctorShortcut === "function" && win?.document) {
+            pgz.bindF4DoctorShortcut(win, win.document, {
+              cssUri: (typeof rootURI === "string" ? rootURI : "chrome://taxonomy-triage/content/") + "content/pipeline-guide-zotero.css",
+              stageId: "l2",
+              sourcePluginId: "zotero-taxonomy-triage@asstrole",
+              sourcePluginName: "Taxonomy Triage & Research Radar (Zotero)",
+            });
+          }
+        } catch (_) {}
       },
       async onMainWindowUnload(win) {
         try {

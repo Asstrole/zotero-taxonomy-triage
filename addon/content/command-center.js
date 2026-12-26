@@ -1616,6 +1616,27 @@ window.TaxonomyTriageCommandCenter = (function () {
       const hActs = h("div", { cls: "tpt-cc-btn-row" });
       if (run.publishedYear) hActs.appendChild(h("span", { cls: "tpt-cc-badge" }, `Published ${run.publishedYear}`));
       if (run.citekey) hActs.appendChild(h("span", { cls: "tpt-cc-badge tpt-cc-badge-accent" }, `@${run.citekey}`));
+      if (typeof AporiaPipelineGuideZotero !== "undefined") {
+        if (typeof AporiaPipelineGuideZotero.createBetaBadge === "function") {
+          hActs.appendChild(
+            AporiaPipelineGuideZotero.createBetaBadge(document, {
+              stageId: "l2",
+              sourcePluginId: "zotero-taxonomy-triage@asstrole",
+              sourcePluginName: "Study Quick Peek (Zotero)",
+            })
+          );
+        }
+        if (typeof AporiaPipelineGuideZotero.createDoctorIconButton === "function") {
+          hActs.appendChild(
+            AporiaPipelineGuideZotero.createDoctorIconButton(document, {
+              compact: true,
+              stageId: "l2",
+              sourcePluginId: "zotero-taxonomy-triage@asstrole",
+              sourcePluginName: "Study Quick Peek (Zotero)",
+            })
+          );
+        }
+      }
       const qpSeal = h("button", { type: "button", cls: "tpt-aa-corner-seal", title: "Aporia Atelier · Cockpit" });
       qpSeal.appendChild(h("img", { src: "chrome://taxonomy-triage/content/icons/aporia-atelier.svg", width: "22", height: "22", alt: "" }));
       qpSeal.addEventListener("click", () => { quickPeekRun = null; activeTab = "cockpit"; render(); });
@@ -5153,7 +5174,7 @@ window.TaxonomyTriageCommandCenter = (function () {
               modal: "handyman-workbench",
               activeTab: "Handyman",
               handymanTotal: audit ? (audit.totalCount || 0) : 0,
-              activeIssue: handymanSelectedCategory ? `Handyman category: ${handymanSelectedCategory}` : "",
+              activeIssue: handymanModalState && handymanModalState.selectedCategory ? `Handyman category: ${handymanModalState.selectedCategory}` : "",
             }),
           })
         );
@@ -5566,7 +5587,7 @@ window.TaxonomyTriageCommandCenter = (function () {
         workspaceName: caps.libraryName || "Zotero Library",
         platform: "Zotero",
       });
-      copyText(md);
+      copyToClipboard(md);
       showStatus("📋 Copied Handyman Diagnostic Report (.md) to clipboard.");
     });
     leftF.appendChild(copyBtn);
@@ -8930,6 +8951,15 @@ window.TaxonomyTriageCommandCenter = (function () {
       if (openShareTab) {
         activeTab = "share";
         shareSubTab = "builder";
+      }
+      if (api && typeof api.scanZoteroResearchAssets === "function") {
+        Promise.resolve(api.scanZoteroResearchAssets())
+          .then((fresh) => {
+            if (Array.isArray(fresh)) researchAssets = fresh;
+            stageAssets(assetsOrIds);
+          })
+          .catch(() => stageAssets(assetsOrIds));
+        return;
       }
       stageAssets(assetsOrIds);
     },

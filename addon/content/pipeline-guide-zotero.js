@@ -15,6 +15,16 @@
   } else if (root && typeof root === "object") {
     root.AporiaPipelineGuideZotero = api;
   }
+  if (typeof window !== "undefined" && window && typeof window === "object") {
+    try {
+      window.AporiaPipelineGuideZotero = api;
+    } catch (_) {}
+  }
+  if (typeof Zotero !== "undefined" && Zotero && typeof Zotero === "object") {
+    try {
+      Zotero.AporiaPipelineGuideZotero = api;
+    } catch (_) {}
+  }
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
@@ -23,6 +33,12 @@
   function getCore() {
     if (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore) {
       return globalThis.AporiaPipelineGuideCore;
+    }
+    if (typeof window !== "undefined" && window && window.AporiaPipelineGuideCore) {
+      return window.AporiaPipelineGuideCore;
+    }
+    if (typeof Zotero !== "undefined" && Zotero && Zotero.AporiaPipelineGuideCore) {
+      return Zotero.AporiaPipelineGuideCore;
     }
     if (typeof require === "function") {
       try {
@@ -2775,6 +2791,7 @@
     const st = getZoteroCaptureCartStore(win);
     const cls = ["aa-zcart-icon-btn"];
     if (o.compact) cls.push("is-compact");
+    if (o.paneMicro) cls.push("is-pane-micro");
     if (st.items.length > 0) cls.push("has-items");
     const btn = h(doc, "button", cls.join(" "));
     btn.setAttribute("type", "button");
@@ -2959,6 +2976,7 @@
     }
     const mountTarget = doc.body || doc.documentElement;
     if (!mountTarget) return null;
+    ensureZoteroPipelineStylesheet(doc, o);
 
     const st = getZoteroCaptureCartStore(win);
     const zHolder = getZoteroRef(win) || win || {};
@@ -3720,6 +3738,8 @@
       copy.appendChild(h(doc, "div", "aa-pipe-sub aa-uhead-sub", "Color-keyed across L0 → L5 Research Pipeline stages across Zotero, Obsidian, and CLI / MCP."));
       head.appendChild(copy);
       head.appendChild(createBetaBadge(doc, { compact: true, stageId: "l5-ai", sourcePluginId: selectedId || detectedId }));
+      head.appendChild(createCaptureCartButton(doc, { compact: true, stageId: "l5-ai", sourcePluginId: selectedId || detectedId, sourcePluginName: "Suite Component Picker" }));
+      head.appendChild(createDoctorIconButton(doc, { compact: true, skipCart: true, stageId: "l5-ai", sourcePluginId: selectedId || detectedId, sourcePluginName: "Suite Component Picker" }));
       const orbSeal = h(doc, "button", "aa-sguide-orb-btn");
       orbSeal.setAttribute("type", "button");
       orbSeal.setAttribute("title", "Aporia Atelier — Open Interactive Research Pipeline Guide");
@@ -5323,13 +5343,20 @@
     }
   }
 
+  const ZOTERO_WORKSPACE_APPS_STYLE_ID = "aa-zws-floating-apps-style";
+  const ZOTERO_WORKSPACE_APPS_STYLE_REV = "2";
+
   function ensureZoteroWorkspaceFloatingAppsStyle(doc) {
-    const STYLE_ID = "aa-zws-floating-apps-style";
-    if (!doc || typeof doc.getElementById !== "function" || doc.getElementById(STYLE_ID)) return;
+    if (!doc || typeof doc.getElementById !== "function") return;
+    const existing = doc.getElementById(ZOTERO_WORKSPACE_APPS_STYLE_ID);
+    if (existing && typeof existing.getAttribute === "function" && existing.getAttribute("data-aa-rev") === ZOTERO_WORKSPACE_APPS_STYLE_REV) {
+      return;
+    }
     const target = doc.head || doc.documentElement;
     if (!target || typeof doc.createElementNS !== "function") return;
-    const style = doc.createElementNS(XHTML_NS, "style");
-    style.setAttribute("id", STYLE_ID);
+    const style = existing || doc.createElementNS(XHTML_NS, "style");
+    style.setAttribute("id", ZOTERO_WORKSPACE_APPS_STYLE_ID);
+    style.setAttribute("data-aa-rev", ZOTERO_WORKSPACE_APPS_STYLE_REV);
     style.textContent = [
       ".aa-zws-title-row { display:flex; align-items:center; gap:7px; width:auto; max-width:100%; flex-wrap:nowrap; min-width:0; }",
       "button.aa-zws-apps-cue { appearance:none; box-sizing:border-box; flex-shrink:0; height:19px; margin:0; padding:0 6.5px; border-radius:5px; border:1px solid rgba(148,163,184,0.3); background:rgba(15,23,42,0.48); color:#cbd5e1; font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace; font-size:8.8px; font-weight:750; letter-spacing:0.035em; line-height:1; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }",
@@ -5940,6 +5967,7 @@
   function enhancePreferenceBrandRow(doc, opts) {
     if (!doc) return;
     const o = opts && typeof opts === "object" ? opts : {};
+    ensureZoteroPipelineStylesheet(doc, o);
     const row = o.rowEl || (o.rowSelector ? doc.querySelector(o.rowSelector) : null);
     if (!row) return;
     const h2 = row.querySelector("h2, h1");
@@ -5972,8 +6000,11 @@
     if (!cluster.querySelector(".aa-beta-badge")) {
       cluster.insertBefore(createBetaBadge(doc, docOpts), anchor);
     }
+    if (!cluster.querySelector(".aa-zcart-icon-btn")) {
+      cluster.insertBefore(createCaptureCartButton(doc, docOpts), anchor);
+    }
     if (!cluster.querySelector(".aa-doctor-icon-btn")) {
-      cluster.insertBefore(createDoctorIconButton(doc, docOpts), anchor);
+      cluster.insertBefore(createDoctorIconButton(doc, Object.assign({ skipCart: true }, docOpts)), anchor);
     }
     if (!cluster.querySelector(".aa-guide-icon-btn") && !o.hideGuideButton) {
       const prefGuideMap = {
@@ -7130,7 +7161,7 @@
   }
 
   const ZOTERO_FLOATING_APPS_STYLE_ID = "aa-zpane-floating-apps-style";
-  const ZOTERO_FLOATING_APPS_STYLE_REV = "2";
+  const ZOTERO_FLOATING_APPS_STYLE_REV = "3";
 
   function ensureZoteroPaneFloatingAppsStyle(doc) {
     if (!doc || typeof doc.getElementById !== "function") return;
@@ -7154,6 +7185,12 @@
       "@media (prefers-color-scheme: light) { .aa-zpane-apps-chip:hover, .aa-zpane-apps-chip.is-open { background:rgba(124,58,237,0.1); } .aa-zpane-apps-chip.is-pinned { background:rgba(124,58,237,0.16); color:var(--aa-zpane-c, #4c1d95); } }",
       "[data-aa-theme='light'] .aa-zpane-apps-chip:hover, [data-aa-theme='light'] .aa-zpane-apps-chip.is-open { background:rgba(124,58,237,0.1); }",
       "[data-aa-theme='light'] .aa-zpane-apps-chip.is-pinned { background:rgba(124,58,237,0.16); color:var(--aa-zpane-c, #4c1d95); }",
+      "button.aa-zcart-icon-btn.is-pane-micro { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; height:18px; min-height:18px; min-width:21px; padding:0 1.5px; border-radius:5px; border:1px solid rgba(148,163,184,0.36); background:rgba(15,23,42,0.44); color:#e2e8f0; cursor:pointer; line-height:0; flex:0 0 auto; }",
+      "button.aa-zcart-icon-btn.is-pane-micro.has-items { border-color:rgba(16,185,129,0.68); background:rgba(16,185,129,0.18); }",
+      "button.aa-zcart-icon-btn.is-pane-micro:hover { border-color:var(--aa-zpane-c, #a78bfa); background:rgba(124,58,237,0.16); }",
+      "@media (prefers-color-scheme: light) { button.aa-zcart-icon-btn.is-pane-micro:not(.has-items) { background:#f8fafc; border-color:#cbd5e1; color:#334155; } }",
+      "[data-aa-theme='light'] button.aa-zcart-icon-btn.is-pane-micro:not(.has-items) { background:#f8fafc; border-color:#cbd5e1; color:#334155; }",
+      "button.aa-zcart-icon-btn.is-pane-micro svg { display:block; height:13px; width:auto; }",
       ".aa-zpane-floating-dock { position:absolute; top:calc(100% - 3px); right:4px; z-index:45; display:none; align-items:center; gap:3.5px; padding:5px 7px; border-radius:8px; border:1px solid rgba(148,163,184,0.34); border-top:2px solid var(--aa-zpane-c, #a78bfa); background:rgba(11,17,29,0.97); color:#e2e8f0; box-shadow:0 12px 26px rgba(2,6,23,0.52), inset 0 1px 0 rgba(255,255,255,0.06); backdrop-filter:blur(10px); }",
       "@media (prefers-color-scheme: light) { .aa-zpane-floating-dock { background:rgba(255,255,255,0.98); border-color:#cbd5e1; color:#0f172a; box-shadow:0 10px 24px rgba(15,23,42,0.16), inset 0 1px 0 #ffffff; } }",
       "[data-aa-theme='light'] .aa-zpane-floating-dock { background:rgba(255,255,255,0.98); border-color:#cbd5e1; color:#0f172a; box-shadow:0 10px 24px rgba(15,23,42,0.16), inset 0 1px 0 #ffffff; }",
@@ -7205,6 +7242,39 @@
     chip.setAttribute("aria-pressed", "false");
     chip.setAttribute("title", "Hover or click to toggle companion Aporia Atelier Zotero workspaces");
     rightClusterEl.insertBefore(chip, rightClusterEl.firstChild);
+
+    const paneMetaMap = {
+      "research-radar": { stageId: "l2", sourcePluginId: "zotero-taxonomy-triage@asstrole", sourcePluginName: "Research Radar (Zotero)" },
+      "library-sentinel": { stageId: "l0-sentinel", sourcePluginId: "zotero-library-sentinel@asstrole", sourcePluginName: "Library Sentinel (Zotero)" },
+      "citation-provenance": { stageId: "l4", sourcePluginId: "zotero-citation-provenance@asstrole", sourcePluginName: "Citation Provenance Auditor (Zotero)" },
+      "atelier-organon": { stageId: "l5-ai", sourcePluginId: "zotero-atelier-organon@asstrole", sourcePluginName: "Atelier Organon (Zotero)" },
+    };
+    const rawPaneId = String(o.selfTarget || o.paneKey || "").trim().toLowerCase();
+    const resolvedMeta = paneMetaMap[rawPaneId] || {
+      stageId: o.stageId || "l2",
+      sourcePluginId: o.sourcePluginId || "zotero-taxonomy-triage@asstrole",
+      sourcePluginName: o.sourcePluginName || "Zotero Item Pane",
+    };
+    if (!rightClusterEl.querySelector(".aa-zcart-icon-btn")) {
+      const docAnchor =
+        rightClusterEl.querySelector("[class*='-doc-btn'], .aa-doctor-icon-btn") ||
+        chip.nextSibling;
+      const microCartBtn = createCaptureCartButton(doc, {
+        compact: true,
+        paneMicro: true,
+        cssUri: o.cssUri || "",
+        stageId: resolvedMeta.stageId,
+        sourcePluginId: resolvedMeta.sourcePluginId,
+        sourcePluginName: resolvedMeta.sourcePluginName,
+      });
+      rightClusterEl.insertBefore(microCartBtn, docAnchor || null);
+    }
+    bindF4DoctorShortcut(doc, {
+      cssUri: o.cssUri || "",
+      stageId: resolvedMeta.stageId,
+      sourcePluginId: resolvedMeta.sourcePluginId,
+      sourcePluginName: resolvedMeta.sourcePluginName,
+    });
 
     const win = doc.defaultView;
     const setTimer = (fn, ms) => ((win && win.setTimeout) || setTimeout)(fn, ms);
