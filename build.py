@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build (and optionally install) the Taxonomy PDF Triage Zotero plugin.
+"""Build (and optionally install) the Taxonomy Triage Zotero plugin.
 
 Usage:
   python3 build.py                         # validate + build zotero-taxonomy-triage.xpi

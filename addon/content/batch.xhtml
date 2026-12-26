@@ -5,37 +5,55 @@
         xmlns:html="http://www.w3.org/1999/xhtml">
   <html:link rel="stylesheet" href="chrome://global/skin/global.css"/>
   <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/batch.css"/>
+  <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/pipeline-guide-zotero.css"/>
   <html:div id="tpt-batch-root">
     <html:div class="tpt-batch-header">
-      <html:div class="tpt-batch-title-wrap">
-        <html:h2 id="tpt-batch-heading">🧠 Taxonomy Triage</html:h2>
-        <html:div id="tpt-batch-subtitle" class="tpt-muted"></html:div>
+      <html:div class="tpt-batch-header-top">
+        <html:div class="tpt-batch-brand-left">
+          <html:img class="tpt-dlg-bento-logo" src="chrome://taxonomy-triage/content/icons/logo-bento.svg" width="76" height="46" alt="Taxonomy Triage"/>
+          <html:div class="tpt-batch-title-wrap">
+            <html:h2 id="tpt-batch-heading">Taxonomy Triage</html:h2>
+            <html:div id="tpt-batch-subtitle" class="tpt-muted"></html:div>
+          </html:div>
+        </html:div>
+        <html:div id="tpt-batch-brand-right" class="tpt-batch-brand-right">
+          <html:button id="tpt-batch-quickstart" type="button" class="aa-guide-icon-btn" title="Open the Visual Triage Studio Guide — interactive diagrams covering the Two-Pass Engine, Queue &amp; Recipes, Palette × Objectives, and Visual Deliverables" aria-label="Open Triage Studio Guide"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><text x="8" y="12.5" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="900" fill="currentColor">?</text></svg></html:button>
+          <html:button id="tpt-batch-aa-seal" type="button" class="tpt-dlg-aa-seal" title="Aporia Atelier · Scholarly Research Suite — Click to open Command Center">
+            <html:img src="chrome://taxonomy-triage/content/icons/aporia-atelier.svg" width="22" height="22" alt="Aporia Atelier"/>
+          </html:button>
+        </html:div>
       </html:div>
-      <html:div id="tpt-batch-header-tools">
-        <menulist id="tpt-batch-study-pack" class="tpt-menulist" tooltiptext="Switch Study Profile / Methodology Pack (auto-snapshots previous workspace and arms this pack's Palette, Objectives, and output defaults)">
-          <menupopup/>
-        </menulist>
-        <html:button id="tpt-batch-command-center" type="button" class="tpt-mini-btn" title="Open the stay-open Researcher Suite Command Center (Objectives matrix, Study Packs, Palette Drift, Colleague Share Kit &amp; Suite Cockpit)">🎛️ Command Center</html:button>
-        <html:button id="tpt-batch-sparkle" type="button" class="tpt-mini-btn tpt-sparkle-btn" title="AI Triage Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)">✨</html:button>
-        <html:button id="tpt-batch-quickstart" type="button" class="tpt-mini-btn tpt-help-btn" title="Open a plain-English 60-second walkthrough of the Live Playground, Pass 1 &amp; 2, Visual Layouts, Pacing, and Presets">? Quick Start</html:button>
-        <html:div id="tpt-batch-model-wrap" class="tpt-provider-switcher">
-          <menulist id="tpt-batch-provider" class="tpt-menulist" tooltiptext="Switch which AI provider processes this run (Gemini, Claude, or OpenAI-compatible / Local Ollama)">
-            <menupopup>
-              <menuitem value="gemini" label="Gemini"/>
-              <menuitem value="anthropic" label="Claude"/>
-              <menuitem value="openai" label="OpenAI / Local"/>
-            </menupopup>
-          </menulist>
-          <menulist id="tpt-batch-model-sel" class="tpt-menulist tpt-model-menu" tooltiptext="Choose the specific AI model for this run (for local Ollama, only models installed on your machine are listed)">
+      <html:div id="tpt-batch-header-tools" class="tpt-studio-bar">
+        <html:div class="aa-edge-track is-violet tpt-studio-track">
+          <html:span class="tpt-studio-kicker">WORKSPACE</html:span>
+          <menulist id="tpt-batch-study-pack" class="tpt-menulist tpt-study-pack-menu" crop="end" tooltiptext="Switch Study Profile / Methodology Pack (auto-snapshots previous workspace and arms this pack's Palette, Objectives, and output defaults)">
             <menupopup/>
           </menulist>
-          <html:button id="tpt-batch-fetch-models" type="button" class="tpt-mini-btn" title="Refresh the live list of available models from your active provider (or installed Ollama models)">↻</html:button>
+          <html:button id="tpt-batch-command-center" type="button" class="tpt-mini-btn" title="Open the stay-open Aporia Atelier Command Center (Objectives matrix, Study Packs, Palette Drift, Colleague Share Kit &amp; Suite Cockpit)">🎛️ Command Center</html:button>
+          <html:button id="tpt-batch-sparkle" type="button" class="tpt-mini-btn tpt-sparkle-btn" title="Studio Visual Book Themes (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)">✨ Themes</html:button>
         </html:div>
-        <html:span id="tpt-batch-model" class="tpt-pill tpt-model-pill" hidden="true"></html:span>
+        <html:div class="aa-edge-track is-cyan tpt-studio-track tpt-studio-track-engine">
+          <html:span class="tpt-studio-kicker">AI ENGINE</html:span>
+          <html:div id="tpt-batch-model-wrap" class="tpt-provider-switcher">
+            <menulist id="tpt-batch-provider" class="tpt-menulist tpt-provider-menu" crop="end" tooltiptext="Switch which AI provider processes this run (Gemini, Claude, OpenAI-compatible / Local Ollama, or $0.00 Deterministic Offline)">
+              <menupopup>
+                <menuitem value="gemini" label="Gemini"/>
+                <menuitem value="anthropic" label="Claude"/>
+                <menuitem value="openai" label="OpenAI / Local"/>
+                <menuitem value="offline" label="⚡ $0.00 Deterministic Offline"/>
+              </menupopup>
+            </menulist>
+            <menulist id="tpt-batch-model-sel" class="tpt-menulist tpt-model-menu" crop="end" tooltiptext="Choose the specific AI model for this run (for local Ollama, only models installed on your machine are listed)">
+              <menupopup/>
+            </menulist>
+            <html:button id="tpt-batch-fetch-models" type="button" class="tpt-mini-btn" title="Refresh the live list of available models from your active provider (or installed Ollama models)">↻</html:button>
+          </html:div>
+          <html:span id="tpt-batch-model" class="tpt-pill tpt-model-pill" hidden="true"></html:span>
+        </html:div>
       </html:div>
     </html:div>
 
-    <html:div id="tpt-batch-progress-panel">
+    <html:div id="tpt-batch-progress-panel" class="is-idle-compact">
       <html:div class="tpt-prog-kicker">Triage Progress</html:div>
       <html:div id="tpt-batch-complete-banner" class="tpt-complete-banner" hidden="true">
         <html:span id="tpt-batch-complete-badge" class="tpt-complete-badge is-clickable">✅ COMPLETE</html:span>
@@ -108,20 +126,64 @@
     <html:div id="tpt-batch-objectives-card" class="tpt-panel tpt-objectives-card">
       <html:div id="tpt-batch-objectives-panel" class="tpt-cfg-sub tpt-no-top-border">
         <html:div class="tpt-obj-head">
-          <html:span class="tpt-sub-label tpt-obj-kicker" title="Checked Research Objectives generate dedicated color-coded 'Why It Matters' synthesis blocks grounded in each paper's verified evidence">🎯 Research Objectives / Project Lenses:</html:span>
+          <html:span id="tpt-batch-obj-label" class="tpt-sub-label tpt-obj-kicker" title="Checked Research Objectives generate dedicated color-coded 'Why It Matters' synthesis blocks grounded in each paper's verified evidence">🎯 Research Objectives / Project Lenses</html:span>
           <html:div class="tpt-obj-btns">
-            <html:button id="tpt-batch-obj-presets" type="button" class="tpt-mini-btn" title="Browse 5 zero-PII starter Methodology Packs (Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, Biomedical)">📚 Browse Discipline Presets…</html:button>
-            <html:button id="tpt-batch-obj-manage" type="button" class="tpt-mini-btn" title="Open the full Research Objectives editor to create, edit, duplicate, archive, export, or import frameworks and Methodology Packs">⚙️ Manage / Create / Import Objectives…</html:button>
-            <html:button id="tpt-batch-obj-guide" type="button" class="tpt-mini-btn" title="Show a worked example explaining how Pass 1 verbatim highlights feed Pass 2 Research Objective conceptual synthesis">? Guide</html:button>
+            <html:button id="tpt-obj-all" type="button" class="tpt-mini-btn" title="Arm all active Research Objectives for this run">All</html:button>
+            <html:button id="tpt-obj-none" type="button" class="tpt-mini-btn" title="Uncheck all Research Objectives (run 9-slot taxonomy extraction only)">None</html:button>
+            <html:button id="tpt-batch-obj-presets" type="button" class="tpt-mini-btn" title="Browse 5 zero-PII starter Methodology Packs (Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, Biomedical)">📚 Presets…</html:button>
+            <html:button id="tpt-batch-obj-manage" type="button" class="tpt-mini-btn" title="Open the full Research Objectives editor to create, edit, duplicate, archive, export, or import frameworks and Methodology Packs">⚙️ Manage…</html:button>
+            <html:button id="tpt-batch-obj-guide" type="button" class="aa-guide-icon-btn is-compact" title="Show a visual diagram and worked example explaining how Pass 1 verbatim highlights feed Pass 2 Research Objective conceptual synthesis" aria-label="Open Research Objectives worked guide"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><text x="8" y="12.5" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="900" fill="currentColor">?</text></svg></html:button>
           </html:div>
         </html:div>
-        <html:div id="tpt-batch-objectives" class="tpt-chip-list"></html:div>
+        <html:div id="tpt-batch-objectives" class="tpt-chip-list tpt-objectives-scroll"></html:div>
+        <html:div id="tpt-batch-obj-resizer" class="tpt-obj-resize-handle" title="Drag up or down to resize Research Objectives (double-click to reset auto-fit)" role="separator" aria-orientation="horizontal" aria-label="Drag up or down to resize Research Objectives"><html:span class="tpt-obj-resize-grip"></html:span></html:div>
       </html:div>
     </html:div>
 
     <html:div id="tpt-batch-config" class="tpt-lower-deck">
+      <html:div class="tpt-deck-section tpt-deck-run">
+        <html:div class="tpt-deck-head-row">
+          <html:div class="tpt-deck-label">Run Execution &amp; Quick Recipes</html:div>
+          <html:div class="tpt-recipe-bar">
+            <html:span class="tpt-recipe-kicker">1-Click Preset:</html:span>
+            <html:button id="tpt-recipe-minimal" type="button" class="tpt-mini-btn tpt-recipe-btn" title="Fastest pass: Summary Note only with extra visual and deliverable packages turned off">⚡ Minimal</html:button>
+            <html:button id="tpt-recipe-standard" type="button" class="tpt-mini-btn tpt-recipe-btn" title="Balanced scholarly defaults: Highlights + Summary Note + Vector PDF Visual Book + Triage Report Note + Reading Tier Tags">📚 Standard</html:button>
+            <html:button id="tpt-recipe-visual" type="button" class="tpt-mini-btn tpt-recipe-btn" title="Presentation &amp; committee ready: PDF &amp; SVG Visual Books (with Color Key &amp; Objective Brief) + Standalone OLED HTML Brief">🎨 Visual + Brief</html:button>
+            <html:button id="tpt-recipe-full" type="button" class="tpt-mini-btn tpt-recipe-btn" title="Complete archival package: Highlights + Summary + PDF/SVG Visual Books + HTML Brief + Defense Q&amp;A Deck + REFI-QDA (.qdpx/.csv)">🔬 Full &amp; CAQDAS</html:button>
+          </html:div>
+        </html:div>
+        <html:div class="tpt-cfg-row">
+          <html:div class="tpt-cfg-field">
+            <html:span>Mode:</html:span>
+            <menulist id="tpt-batch-mode" class="tpt-menulist" tooltiptext="Choose what the run creates: full Pass 1 + Pass 2, fast Pass 2 Re-Synthesize (reusing existing highlights), Summary Note only, Visuals only, or Zero-AI Offline Visuals">
+              <menupopup>
+                <menuitem value="highlights+summary" label="Highlights + Summary Note"/>
+                <menuitem value="resynthesize-objectives" label="🎯 Re-Synthesize Objectives &amp; Visuals Only (Reuse Existing Highlights)"/>
+                <menuitem value="summary" label="Summary Note Only (No PDF Highlights)"/>
+                <menuitem value="visuals" label="AI Visual Books Only (No Highlights/Note)"/>
+                <menuitem value="offline-visuals" label="Offline Visual Boards / PDFs (Zero AI — Existing Annotations)"/>
+              </menupopup>
+            </menulist>
+          </html:div>
+          <html:div class="tpt-cfg-field">
+            <html:span title="Pause time inserted between consecutive PDFs to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama models, 2s+ for Gemini or Claude.">Pacing:</html:span>
+            <menulist id="tpt-batch-delay" class="tpt-menulist" tooltiptext="Pause duration between consecutive PDFs to prevent cloud API rate-limit errors (HTTP 429). Use 0s for local Ollama, 2s+ for cloud APIs.">
+              <menupopup>
+                <menuitem value="0" label="0s (Local / Ollama)"/>
+                <menuitem value="1000" label="1s between PDFs"/>
+                <menuitem value="2000" label="2s between PDFs (Cloud)"/>
+                <menuitem value="4000" label="4s (Conservative)"/>
+              </menupopup>
+            </menulist>
+          </html:div>
+          <html:label class="tpt-check-lbl" title="When checked, full Pass 1 runs skip papers that already have AI highlights or a summary note. Uncheck to force a full re-run, or click 🎯 Re-Synthesize to reuse highlights.">
+            <html:input id="tpt-batch-skip-triaged" type="checkbox" checked="checked"/> ⏭ Skip already-triaged items
+          </html:label>
+        </html:div>
+      </html:div>
+
       <html:div class="tpt-deck-section tpt-deck-outputs">
-        <html:div id="tpt-outputs-deck-label" class="tpt-deck-label">Outputs &amp; Visual Book Style</html:div>
+        <html:div id="tpt-outputs-deck-label" class="tpt-deck-label">Visual Books &amp; Synthesis Deliverables</html:div>
         <html:div id="tpt-note-style-toggle-bar" class="tpt-note-style-toggle-bar" hidden="true">
           <html:span class="tpt-muted">📝 Note Coding Style &amp; Live Preview (PDF-only queue — PDFs use native annotations; applies when Zotero Notes are queued)</html:span>
           <html:button id="tpt-note-style-toggle-btn" type="button" class="tpt-mini-btn">▸ Configure Note Defaults</html:button>
@@ -168,91 +230,75 @@
           <html:div id="tpt-note-sample-head" class="tpt-note-sample-head"></html:div>
           <html:div id="tpt-note-sample-text" class="tpt-note-sample-text"></html:div>
         </html:div>
-        <html:div id="tpt-pdf-visual-row" class="tpt-cfg-row">
-          <html:label class="tpt-check-lbl" title="Attach a crisp, infinitely scalable single-page vector PDF Visual Book child attachment to each paper">
-            <html:input id="tpt-batch-pdf" type="checkbox" checked="checked"/> 📄 Attach Visual Book (.pdf)
-          </html:label>
-          <html:label class="tpt-check-lbl" title="Attach a standalone vector SVG Visual Board child attachment with clickable Zotero page links">
-            <html:input id="tpt-batch-svg" type="checkbox"/> 🎨 Attach Visual Board (.svg)
-          </html:label>
-          <html:div id="tpt-layout-field" class="tpt-cfg-field tpt-layout-field">
-            <html:span title="Hover or click 👁 to preview the 4 Visual Book diagram layouts">Layout:</html:span>
-            <menulist id="tpt-batch-layout" class="tpt-menulist" tooltiptext="Choose Visual Book layout: Scholarly Bento (grid), Concept Hub (radial), Research Flow (pipeline), or 16:9 Seminar Slide Deck">
-              <menupopup>
-                <menuitem value="bento" label="Scholarly Bento"/>
-                <menuitem value="radial" label="Concept Hub"/>
-                <menuitem value="flow" label="Research Flow"/>
-                <menuitem value="slides" label="🎞️ Seminar Slide Deck (16:9)"/>
-              </menupopup>
-            </menulist>
-            <html:button id="tpt-layout-preview-btn" type="button" class="tpt-mini-btn tpt-eye-btn" title="Hover or click to visually compare Scholarly Bento, Concept Hub, Research Flow, and 16:9 Seminar Slide Deck layouts">👁</html:button>
-            <html:div id="tpt-layout-popover" class="tpt-layout-popover" hidden="true"></html:div>
-          </html:div>
-          <html:div class="tpt-cfg-field">
-            <html:span>Theme:</html:span>
-            <menulist id="tpt-batch-theme" class="tpt-menulist" tooltiptext="Choose Dark or Light background palette for generated PDF and SVG Visual Books">
-              <menupopup>
-                <menuitem value="dark" label="Dark"/>
-                <menuitem value="light" label="Light"/>
-              </menupopup>
-            </menulist>
-          </html:div>
-        </html:div>
 
-        <html:div class="tpt-cfg-row tpt-cfg-docs">
-          <html:label class="tpt-check-lbl" title="Embed a compact Color Taxonomy Key legend card inside generated PDF and SVG Visual Books">
-            <html:input id="tpt-batch-vis-key" type="checkbox"/> 🎨 Color Key in Visuals
-          </html:label>
-          <html:label class="tpt-check-lbl" title="Embed your Research Objective framework brief card inside generated PDF and SVG Visual Books for context">
-            <html:input id="tpt-batch-vis-brief" type="checkbox"/> 📋 Objective Brief in Visuals
-          </html:label>
-          <html:label class="tpt-check-lbl" title="Automatically save a Full Batch Triage Run Report note (with model settings, Self-Audit table, PRISMA scorecard, and reloadable Methodology Pack) in your reports collection">
-            <html:input id="tpt-batch-save-report" type="checkbox" checked="checked"/> 📊 Save Full Triage Report Note
-          </html:label>
-          <html:label class="tpt-check-lbl" title="Automatically tag screened Zotero parent items with #triage-tier-1 (Full Read), #triage-tier-2 (Skim), or #triage-tier-3 (Parked)">
-            <html:input id="tpt-batch-tier-tags" type="checkbox"/> 🏷️ Write #triage-tier-1..3 Tags
-          </html:label>
-          <html:label class="tpt-check-lbl" title="Attach a 100% offline OLED dark-mode interactive Advisor / Committee HTML Brief (.html, tagged #ai-advisor-brief-html) with slot filters, search, collapsible quotes, and embedded zoomable SVG Visual Book">
-            <html:input id="tpt-batch-html-brief" type="checkbox"/> 🌐 Export Standalone HTML Brief (.html)
-          </html:label>
-          <html:label class="tpt-check-lbl" title="Attach verbatim-grounded Qualifying Exam / Defense / Viva Q&amp;A Decks (Obsidian Spaced Repetition .md and Anki .tsv) strictly anchored to surviving Pass 1 highlight IDs and printed page numbers">
-            <html:input id="tpt-batch-defense-qa" type="checkbox"/> 🎓 Export Defense / Exam Prep Q&amp;A Deck (.md / Anki .tsv)
-          </html:label>
-          <html:label class="tpt-check-lbl" title="Export a standards-compliant REFI-QDA 1.0 project (.qdpx) for NVivo, ATLAS.ti, MAXQDA &amp; Taguette plus a flat Coded Excerpts table (.csv) via file picker when batch completes">
-            <html:input id="tpt-batch-refi-qda" type="checkbox"/> 🔬 Export REFI-QDA Project (.qdpx) &amp; Excerpts (.csv)
-          </html:label>
-        </html:div>
-      </html:div>
+        <html:div class="tpt-outputs-bento-grid">
+          <html:div id="tpt-visuals-subcard" class="tpt-bento-subcard is-violet">
+            <html:div class="tpt-subcard-head">
+              <html:span class="tpt-subcard-title">🎨 Visual Books &amp; Topology</html:span>
+              <html:span id="tpt-visuals-mode-hint" class="tpt-subcard-mode-pill" hidden="true"></html:span>
+            </html:div>
+            <html:div id="tpt-pdf-visual-row" class="tpt-cfg-row">
+              <html:label class="tpt-check-lbl" title="Attach a crisp, infinitely scalable single-page vector PDF Visual Book child attachment to each paper">
+                <html:input id="tpt-batch-pdf" type="checkbox" checked="checked"/> 📄 Visual Book (.pdf)
+              </html:label>
+              <html:label class="tpt-check-lbl" title="Attach a standalone vector SVG Visual Board child attachment with clickable Zotero page links">
+                <html:input id="tpt-batch-svg" type="checkbox"/> 🎨 Visual Board (.svg)
+              </html:label>
+              <html:div id="tpt-layout-field" class="tpt-cfg-field tpt-layout-field">
+                <html:span title="Hover or click 👁 to preview the 4 Visual Book diagram layouts">Layout:</html:span>
+                <menulist id="tpt-batch-layout" class="tpt-menulist" tooltiptext="Choose Visual Book layout: Scholarly Bento (grid), Concept Hub (radial), Research Flow (pipeline), or 16:9 Seminar Slide Deck">
+                  <menupopup>
+                    <menuitem value="bento" label="Scholarly Bento"/>
+                    <menuitem value="radial" label="Concept Hub"/>
+                    <menuitem value="flow" label="Research Flow"/>
+                    <menuitem value="slides" label="🎞️ Seminar Slide Deck (16:9)"/>
+                  </menupopup>
+                </menulist>
+                <html:button id="tpt-layout-preview-btn" type="button" class="tpt-mini-btn tpt-eye-btn" title="Hover or click to visually compare Scholarly Bento, Concept Hub, Research Flow, and 16:9 Seminar Slide Deck layouts">👁</html:button>
+              </html:div>
+              <html:div class="tpt-cfg-field">
+                <html:span>Theme:</html:span>
+                <menulist id="tpt-batch-theme" class="tpt-menulist" tooltiptext="Choose Dark or Light background palette for generated PDF and SVG Visual Books">
+                  <menupopup>
+                    <menuitem value="dark" label="Dark"/>
+                    <menuitem value="light" label="Light"/>
+                  </menupopup>
+                </menulist>
+              </html:div>
+            </html:div>
+            <html:div class="tpt-cfg-row">
+              <html:label class="tpt-check-lbl" title="Embed a compact Color Taxonomy Key legend card inside generated PDF and SVG Visual Books">
+                <html:input id="tpt-batch-vis-key" type="checkbox"/> 🎨 Embed Color Key
+              </html:label>
+              <html:label class="tpt-check-lbl" title="Embed your Research Objective framework brief card inside generated PDF and SVG Visual Books for context">
+                <html:input id="tpt-batch-vis-brief" type="checkbox"/> 📋 Embed Objective Brief
+              </html:label>
+            </html:div>
+          </html:div>
 
-      <html:div class="tpt-deck-section tpt-deck-run">
-        <html:div class="tpt-deck-label">Run Execution</html:div>
-        <html:div class="tpt-cfg-row">
-          <html:div class="tpt-cfg-field">
-            <html:span>Mode:</html:span>
-            <menulist id="tpt-batch-mode" class="tpt-menulist" tooltiptext="Choose what the run creates: full Pass 1 + Pass 2, fast Pass 2 Re-Synthesize (reusing existing highlights), Summary Note only, Visuals only, or Zero-AI Offline Visuals">
-              <menupopup>
-                <menuitem value="highlights+summary" label="Highlights + Summary Note"/>
-                <menuitem value="resynthesize-objectives" label="🎯 Re-Synthesize Objectives &amp; Visuals Only (Reuse Existing Highlights)"/>
-                <menuitem value="summary" label="Summary Note Only (No PDF Highlights)"/>
-                <menuitem value="visuals" label="AI Visual Books Only (No Highlights/Note)"/>
-                <menuitem value="offline-visuals" label="Offline Visual Boards / PDFs (Zero AI — Existing Annotations)"/>
-              </menupopup>
-            </menulist>
+          <html:div id="tpt-deliverables-subcard" class="tpt-bento-subcard is-cyan">
+            <html:div class="tpt-subcard-head">
+              <html:span class="tpt-subcard-title">📊 Reports, Tags &amp; Exchange Packages</html:span>
+              <html:span id="tpt-deliverables-mode-hint" class="tpt-subcard-mode-pill" hidden="true"></html:span>
+            </html:div>
+            <html:div class="tpt-deliverables-grid">
+              <html:label class="tpt-check-lbl" title="Automatically save a Full Batch Triage Run Report note (with model settings, Self-Audit table, PRISMA scorecard, and reloadable Methodology Pack) in your reports collection">
+                <html:input id="tpt-batch-save-report" type="checkbox" checked="checked"/> 📊 Triage Report Note
+              </html:label>
+              <html:label class="tpt-check-lbl" title="Automatically tag screened Zotero parent items with #triage-tier-1 (Full Read), #triage-tier-2 (Skim), or #triage-tier-3 (Parked)">
+                <html:input id="tpt-batch-tier-tags" type="checkbox"/> 🏷️ #triage-tier-1..3 Tags
+              </html:label>
+              <html:label class="tpt-check-lbl" title="Attach a 100% offline OLED dark-mode interactive Advisor / Committee HTML Brief (.html, tagged #ai-advisor-brief-html) with slot filters, search, collapsible quotes, and embedded zoomable SVG Visual Book">
+                <html:input id="tpt-batch-html-brief" type="checkbox"/> 🌐 Advisor HTML Brief (.html)
+              </html:label>
+              <html:label class="tpt-check-lbl" title="Attach verbatim-grounded Qualifying Exam / Defense / Viva Q&amp;A Decks (Obsidian Spaced Repetition .md and Anki .tsv) strictly anchored to surviving Pass 1 highlight IDs and printed page numbers">
+                <html:input id="tpt-batch-defense-qa" type="checkbox"/> 🎓 Defense Q&amp;A (.md / Anki)
+              </html:label>
+              <html:label class="tpt-check-lbl" title="Export a standards-compliant REFI-QDA 1.0 project (.qdpx) for NVivo, ATLAS.ti, MAXQDA &amp; Taguette plus a flat Coded Excerpts table (.csv) via file picker when batch completes">
+                <html:input id="tpt-batch-refi-qda" type="checkbox"/> 🔬 REFI-QDA (.qdpx + .csv)
+              </html:label>
+            </html:div>
           </html:div>
-          <html:div class="tpt-cfg-field">
-            <html:span title="Pause time inserted between consecutive PDFs to avoid cloud API rate limits (HTTP 429). Use 0s for local Ollama models, 2s+ for Gemini or Claude.">Pacing:</html:span>
-            <menulist id="tpt-batch-delay" class="tpt-menulist" tooltiptext="Pause duration between consecutive PDFs to prevent cloud API rate-limit errors (HTTP 429). Use 0s for local Ollama, 2s+ for cloud APIs.">
-              <menupopup>
-                <menuitem value="0" label="0s (Local / Ollama)"/>
-                <menuitem value="1000" label="1s between PDFs"/>
-                <menuitem value="2000" label="2s between PDFs (Cloud)"/>
-                <menuitem value="4000" label="4s (Conservative)"/>
-              </menupopup>
-            </menulist>
-          </html:div>
-          <html:label class="tpt-check-lbl" title="When checked, full Pass 1 runs skip papers that already have AI highlights or a summary note. Uncheck to force a full re-run, or click 🎯 Re-Synthesize to reuse highlights.">
-            <html:input id="tpt-batch-skip-triaged" type="checkbox" checked="checked"/> ⏭ Skip already-triaged items
-          </html:label>
         </html:div>
       </html:div>
     </html:div>
@@ -270,6 +316,7 @@
         <html:button id="tpt-batch-export-html-brief" type="button" hidden="true" title="Export 100% offline OLED dark-mode Standalone Interactive Advisor / Committee HTML Brief (.html) with slot filters, search, PRISMA summary, and zoomable SVG Visual Book">🌐 Advisor Brief (.html)</html:button>
         <html:button id="tpt-batch-export-qa-md" type="button" hidden="true" title="Export verbatim-grounded Qualifying Exam / Defense Q&amp;A Deck as Obsidian Spaced Repetition Markdown (.md)">🎓 Defense Q&amp;A (.md)</html:button>
         <html:button id="tpt-batch-export-qa-tsv" type="button" hidden="true" title="Export verbatim-grounded Qualifying Exam / Defense Q&amp;A Deck as Anki-importable tab-separated file (.tsv)">🎓 Anki Deck (.tsv)</html:button>
+        <html:button id="tpt-batch-export-qa-apkg" type="button" hidden="true" title="Export native Anki 2.1 package (.apkg, pure-JS SQLite 3 + FSRS-4.5 weights)">📦 Anki (.apkg)</html:button>
         <html:button id="tpt-batch-export-qdpx" type="button" hidden="true" title="Export standards-compliant REFI-QDA 1.0 (.qdpx) project archive for NVivo, ATLAS.ti, MAXQDA, and Taguette">🔬 REFI-QDA (.qdpx)</html:button>
         <html:button id="tpt-batch-export-excerpts-csv" type="button" hidden="true" title="Export flat Qualitative Coded Excerpts table (.csv) with verbatim quotes, slot metadata, origin, rationales, and provenance URIs">📊 Excerpts (.csv)</html:button>
       </html:div>
@@ -279,6 +326,9 @@
         <html:button id="tpt-batch-start" type="button" class="tpt-primary" title="Start processing the selected PDFs using the active Mode, Model, and Objectives">▶ Start Batch</html:button>
       </html:div>
     </html:div>
+    <html:div id="tpt-layout-popover" class="tpt-layout-popover" hidden="true"></html:div>
   </html:div>
+  <html:script src="chrome://taxonomy-triage/content/pipeline-guide-core.js"></html:script>
+  <html:script src="chrome://taxonomy-triage/content/pipeline-guide-zotero.js"></html:script>
   <html:script src="chrome://taxonomy-triage/content/batch.js"></html:script>
 </window>

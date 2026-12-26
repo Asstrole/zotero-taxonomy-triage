@@ -5,11 +5,20 @@
         xmlns:html="http://www.w3.org/1999/xhtml">
   <html:link rel="stylesheet" href="chrome://global/skin/global.css"/>
   <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/source-picker.css"/>
+  <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/pipeline-guide-zotero.css"/>
   <html:div id="tpt-picker-root">
     <html:div class="tpt-picker-header">
       <html:div class="tpt-picker-title-row">
-        <html:h2 id="tpt-picker-heading">🔎 Search &amp; Attach Zotero Sources</html:h2>
-        <html:span id="tpt-picker-target-badge" class="tpt-target-badge"></html:span>
+        <html:div class="tpt-picker-brand-left">
+          <html:img class="tpt-dlg-bento-logo" src="chrome://taxonomy-triage/content/icons/logo-bento.svg" width="76" height="46" alt="Taxonomy Triage"/>
+          <html:h2 id="tpt-picker-heading">Search &amp; Attach Zotero Sources</html:h2>
+          <html:span id="tpt-picker-target-badge" class="tpt-target-badge"></html:span>
+        </html:div>
+        <html:div id="tpt-picker-brand-right" style="display:flex;align-items:center;gap:6px;margin-left:auto;flex-shrink:0;">
+          <html:button id="tpt-picker-aa-seal" type="button" class="tpt-dlg-aa-seal" title="Aporia Atelier · Scholarly Research Suite — Click to open Command Center">
+            <html:img src="chrome://taxonomy-triage/content/icons/aporia-atelier.svg" width="22" height="22" alt="Aporia Atelier"/>
+          </html:button>
+        </html:div>
       </html:div>
       <html:div class="tpt-picker-sub">
         Search live by author, title, year, or keyword. Click, Ctrl+Click, or Shift+Click multiple items, then click <html:strong>+ Add Selected</html:strong> to attach them without closing — refine your search to add more.
@@ -48,5 +57,7 @@
       </html:div>
     </html:div>
   </html:div>
+  <html:script src="chrome://taxonomy-triage/content/pipeline-guide-core.js"></html:script>
+  <html:script src="chrome://taxonomy-triage/content/pipeline-guide-zotero.js"></html:script>
   <html:script src="chrome://taxonomy-triage/content/source-picker.js"></html:script>
 </window>

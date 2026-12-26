@@ -1447,8 +1447,25 @@ describe("triage-core", () => {
     assert.ok(sampleMd.includes("Alt+Shift+E"));
     assert.ok(sampleMd.includes("background-color:"));
     const sampleHtml = core.buildPlaygroundSampleZoteroHTML();
-    assert.ok(sampleHtml.includes("60-Second Researcher Suite Playground"));
+    assert.ok(sampleHtml.includes("60-Second Aporia Atelier Playground"));
+    assert.equal(sampleHtml.includes("Researcher Suite"), false);
+    assert.equal(sampleMd.includes("Researcher Suite"), false);
     assert.ok(sampleHtml.includes("background-color:"));
+
+    // B2-W1-TT-05, B2-W1-TT-11 & B2-W1-TT-12: $0.00 offline provider preflight, wantVisuals Pass-2 accuracy, and Visual Guide SVG hygiene
+    const offPf = core.estimateBatchPreflight({ itemCount: 4, pdfCount: 3, noteCount: 1, provider: "offline", activeProfileCount: 2 });
+    assert.equal(offPf.estTotalTokens, 0);
+    assert.ok(offPf.costLabel.includes("$0.00") && offPf.summaryText.includes("0 API calls"));
+    const noVisPf = core.estimateBatchPreflight({ itemCount: 2, pdfCount: 2, provider: "gemini", mode: "summary+visuals", activeProfileCount: 0, wantVisuals: false });
+    const withVisPf = core.estimateBatchPreflight({ itemCount: 2, pdfCount: 2, provider: "gemini", mode: "summary+visuals", activeProfileCount: 0, wantVisuals: true });
+    assert.ok(withVisPf.estTotalTokens > noVisPf.estTotalTokens, "wantVisuals=true accounts for Pass-2 visual synthesis even with 0 objectives");
+    const bridgeSvg = core.renderObjectivesBridgeSVG("light");
+    assert.ok(bridgeSvg.includes('viewBox="0 0 760 180"') && !bridgeSvg.includes("-&gt;"));
+    assert.equal(core.RESEARCH_OBJECTIVES_GUIDE_TABS[0].kicker.includes("->"), false);
+    const orthLightSvg = core.renderTriageStudioGuideSVG("orthogonal", "light");
+    assert.ok(orthLightSvg.includes('stroke="#64748b"'));
+    const modesDarkSvg = core.renderTriageStudioGuideSVG("modes", "dark");
+    assert.ok(modesDarkSvg.includes("1-CLICK PRESET:") && modesDarkSvg.includes("Full &amp; CAQDAS"));
   });
 
   it("v1.11.0 Wave 4A: renderAdvisorBriefHTML renders offline OLED dark single & batch briefs with SVG, zero CDNs, zero flowers & strict escaping", () => {
@@ -1465,7 +1482,7 @@ describe("triage-core", () => {
       },
     ]);
 
-    const xssTitle = 'Study <script>alert("xss")</script> & "Quotes" 🌸';
+    const xssTitle = 'Study <script>alert("xss")</script> & "Quotes" \u{1F338}';
     const planA = {
       pagesScanned: 18,
       bodyPages: 16,
@@ -1503,7 +1520,7 @@ describe("triage-core", () => {
           pageIndex: 14,
           pageLabel: "15",
           text: "Longitudinal durability across turnover cycles remains unexamined in field deployments.",
-          reason: "Open gap for future study 🌸",
+          reason: "Open gap for future study \u{1F338}",
           linkUrl: "javascript:alert(99)",
         },
       ],
@@ -1566,7 +1583,7 @@ describe("triage-core", () => {
       .replace(/xmlns(?::xlink)?="http:\/\/www\.w3\.org\/(?:2000\/svg|1999\/xlink)"/gi, "");
     assert.ok(!/https?:\/\//i.test(singleWithoutXmlns), "Must contain zero external CDN / http(s) URLs outside standard SVG xmlns");
     assert.ok(!/<(?:script|link|img|iframe)\b[^>]*\b(?:src|href)\s*=/i.test(singleHtml), "Must contain zero external script/stylesheet/image tags");
-    assert.ok(!singleHtml.includes("\u{1F338}"), "Must contain zero 🌸 flower glyphs");
+    assert.ok(!singleHtml.includes("\u{1F338}"), "Must contain zero flower glyphs");
     assert.ok(singleHtml.includes("<svg ") && singleHtml.includes("</svg>"), "Must embed pure-vector SVG Visual Book");
     assert.ok(singleHtml.includes("tpt-slot-pill") && singleHtml.includes('id="tpt-search"') && singleHtml.includes("<details class=\"tpt-drawer\""), "Must include clickable slot pills, search, and collapsible quote drawers");
     assert.ok(singleHtml.includes("zotero://open-pdf/library/items/ATT00001?page=3&amp;annotation=ANN001"), "Must preserve safe zotero:// links");
@@ -1697,7 +1714,7 @@ describe("triage-core", () => {
           pageIndex: 14,
           pageLabel: "15",
           text: "Longitudinal durability across administrative turnover remains unexamined.",
-          reason: "Open longitudinal gap 🌸",
+          reason: "Open longitudinal gap \u{1F338}",
         },
         {
           id: "h_nopage",
@@ -1834,7 +1851,7 @@ describe("triage-core", () => {
     assert.ok(md.includes("zotero://open-pdf/library/items/ATT00001?page=3&annotation=ANN001"), "Must preserve clickable zotero:// back-links");
     assert.ok(md.includes("[[Papers/Alpha2026.pdf#page="), "Must emit [[PDF#page=X]] back-links when no Zotero URI exists");
     assert.ok(md.includes('<span style="color: #'), "Must use true-color circular dots");
-    assert.ok(!md.includes("\u{1F338}"), "Must contain zero 🌸 flower glyphs");
+    assert.ok(!md.includes("\u{1F338}"), "Must contain zero flower glyphs");
 
     // 6. Anki Importable .tsv formatting & tab/newline escaping
     const tsv = core.formatDefenseQAAnkiTSV(validated, tax);
@@ -1852,7 +1869,7 @@ describe("triage-core", () => {
     assert.ok(cols[2].includes("@alpha2026") && cols[2].includes("[p. 3]"));
     assert.ok(cols[3].includes("triage::slot-5-") && cols[3].includes("triage::operationalization"));
     assert.ok(cols[4].includes('<span style="color:#2EA8E5;">●</span>'));
-    assert.ok(!tsv.includes("\u{1F338}"), "Anki TSV must contain zero 🌸 flower glyphs");
+    assert.ok(!tsv.includes("\u{1F338}"), "Anki TSV must contain zero flower glyphs");
   });
 
   it("v1.11.1 post-audit hardening: eliminates double-period offline Q&A artifacts and uses theme-aware KPI gold contrast", () => {
@@ -2308,5 +2325,106 @@ describe("triage-core", () => {
     // TSV & UTF-8 BOM option check
     const tsv = core.formatCodedExcerptsCSV(data, { taxonomy: tax, delimiter: "\t", includeBom: true });
     assert.ok(tsv.startsWith("\uFEFFSource_Title\tCitekey\tYear\t"));
+  });
+
+  it("Sprint 3: EPUB, HTML snapshot, VTT/SRT/Whisper, OCR/Vision & Cross-Lingual mode", async () => {
+    const epubBytes = core.buildZipBytes([
+      { name: "META-INF/container.xml", data: '<container><rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>' },
+      { name: "OEBPS/content.opf", data: '<package><metadata><dc:title>Test Monograph</dc:title></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>' },
+      { name: "OEBPS/ch1.xhtml", data: '<html><body><h1>Intro</h1><p>Empirical authenticity judgments depend on perceived causal history and provenance chains.</p></body></html>' },
+    ]);
+    const epub = core.extractPagesFromEpubBytes(epubBytes);
+    assert.equal(epub.chapterCount, 1);
+    const snap = core.extractPagesFromHtmlSnapshot('<html lang="en"><body><script>bad()</script><article><h1>Title</h1><p>' + 'Substantive archival prose about provenance verification across institutional repositories. '.repeat(3) + '</p></article></body></html>');
+    assert.equal(snap.modality, "html-snapshot");
+    const vtt = core.extractPagesFromTranscript("WEBVTT\n\n00:00:05.000 --> 00:00:12.000\n<v Speaker>Authenticity requires provenance.</v>");
+    assert.equal(vtt.cueCount, 1);
+    const ocrPrompt = core.buildVisionOcrPrompt([{ pageNumber: 1, dataUrl: "data:image/jpeg;base64,AAAA" }]);
+    assert.equal(JSON.parse(core.buildGeminiRequest({ apiKey: "k" }, ocrPrompt).body).contents[0].parts[1].inlineData.mimeType, "image/jpeg");
+    assert.deepEqual(core.buildOcrMyPdfArgs("a.pdf", "b.pdf", { language: "eng+por" }), ["--skip-text", "--deskew", "-l", "eng+por", "a.pdf", "b.pdf"]);
+    assert.deepEqual(core.buildOcrMyPdfArgs("a.pdf", "b.pdf", { language: "eng", sidecarPath: "b.txt" }), ["--skip-text", "--deskew", "--sidecar", "b.txt", "-l", "eng", "a.pdf", "b.pdf"]);
+    const tax = { slots: core.DEFAULT_SLOTS.slice(0, 5) };
+    const ptPages = core.buildSyntheticPagesFromBlocks([{ label: "7", text: "A autenticidade percebida depende da proveniencia verificavel." }]);
+    const xlPlan = await core.runTriage({
+      pages: ptPages,
+      taxonomy: tax,
+      opts: { outputLanguage: "English", includeGloss: true },
+      llm: async () => JSON.stringify({
+        highlights: [{ id: "h1", page: 1, slot: "4", quote: "A autenticidade percebida depende da proveniencia verificavel.", reason: "Main finding", gloss: "Perceived authenticity depends on verifiable provenance." }],
+        takeaways: [],
+      }),
+    });
+    assert.match(xlPlan.highlights[0].gloss, /Perceived authenticity/);
+  });
+
+  it("Sprint 4: FSRS-4.5, Obsidian SR Markdown, Anki TSV & real sqlite3 .apkg integrity", () => {
+    const fs = require("node:fs");
+    const os = require("node:os");
+    const path = require("node:path");
+    const { execFileSync } = require("node:child_process");
+
+    const sGood = core.computeFsrsInitialState({ rating: 3, desiredRetention: 0.9, dateISO: "2026-12-21" });
+    const next = core.projectFsrsNextReview(sGood, 3, sGood.intervalDays);
+    assert.ok(next.stability > sGood.stability);
+
+    const card = {
+      slot: "4", slotHex: "#5FB236", slotName: "Findings", archetype: "claim", archetypeLabel: "Key Finding",
+      question: "What does provenance signal?", answer: "Institutional continuity.",
+      quotes: [{ text: "Verifiable provenance signals institutional continuity across editions.", pageLabel: "9", backlink: "zotero://open-pdf/library/items/ABCD1234?page=9" }],
+      pageLabels: ["9"], citekey: "doe2025", authorYear: "Doe 2025", sourceTitle: "Study", year: 2025, highlightIds: ["h1"],
+    };
+    const md = core.formatDefenseQAMarkdown({ cards: [card] }, null, { scopeName: "Zot", dateISO: "2026-12-21" });
+    assert.match(md, /fsrs_scheduler: "FSRS-4\.5"/);
+    assert.match(md, /<!--SR:!\d{4}-\d{2}-\d{2},\d+,250-->/);
+    const tsv = core.formatDefenseQAAnkiTSV({ cards: [card] }, null, { deckName: "Aporia Atelier::Zot" });
+    assert.match(tsv, /^#deck:Aporia Atelier::Zot/m);
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ztpt-apkg-"));
+    try {
+      const pkg = core.exportDefenseQAAnkiAPKG({ cards: [card] }, null, { scopeName: "Zot", dateISO: "2026-12-21" });
+      const outPath = path.join(tmpDir, "zot.apkg");
+      fs.writeFileSync(outPath, pkg.bytes);
+      const out = execFileSync("python3", [
+        "-c",
+        `import sqlite3, zipfile, tempfile, os, sys
+with zipfile.ZipFile(sys.argv[1], "r") as z:
+    assert z.testzip() is None
+    db = z.read("collection.anki2")
+fd, p = tempfile.mkstemp(suffix=".anki2"); os.write(fd, db); os.close(fd)
+try:
+    c = sqlite3.connect(p)
+    assert c.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    assert c.execute("SELECT COUNT(*) FROM notes").fetchone()[0] == 1
+    assert c.execute("SELECT COUNT(*) FROM cards").fetchone()[0] == 1
+    c.close()
+finally:
+    os.remove(p)
+print("OK")`,
+        outPath,
+      ], { encoding: "utf8" }).trim();
+      assert.equal(out, "OK");
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it("Visual Studio Guide SVGs and Objectives Bridge SVG render valid Dark & Light diagrams", () => {
+    assert.ok(Array.isArray(core.TRIAGE_STUDIO_GUIDE_TABS) && core.TRIAGE_STUDIO_GUIDE_TABS.length === 5);
+    for (const tab of core.TRIAGE_STUDIO_GUIDE_TABS) {
+      for (const theme of ["dark", "light"]) {
+        const svg = core.renderTriageStudioGuideSVG(tab.id, theme);
+        assert.ok(svg.startsWith("<svg ") && svg.endsWith("</svg>"));
+      }
+    }
+    assert.ok(Array.isArray(core.RESEARCH_OBJECTIVES_GUIDE_TABS) && core.RESEARCH_OBJECTIVES_GUIDE_TABS.length === 4);
+    for (const tab of core.RESEARCH_OBJECTIVES_GUIDE_TABS) {
+      for (const theme of ["dark", "light"]) {
+        const oSvg = core.renderObjectivesGuideTabSVG(tab.id, theme);
+        assert.ok(oSvg.startsWith("<svg ") && oSvg.endsWith("</svg>"));
+      }
+    }
+    assert.ok(core.renderObjectivesBridgeSVG("dark").startsWith("<svg "));
+    assert.ok(core.renderObjectivesBridgeSVG("light").startsWith("<svg "));
+    assert.ok(core.RESEARCH_OBJECTIVES_VISUAL_SPEC && core.RESEARCH_OBJECTIVES_VISUAL_SPEC.workedExample);
   });
 });

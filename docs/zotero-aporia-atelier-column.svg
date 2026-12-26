@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 390" width="960" height="390" role="img" aria-label="Zotero 7–10 Native Aporia Atelier Item-Tree Column — 1-Click Triage, Visual Book, NotebookLM, Constellation &amp; Organon Actions">
+  <defs>
+    <linearGradient id="zcBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b101b"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="390" rx="14" fill="url(#zcBg)" stroke="#24324a" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <rect x="16" y="16" width="928" height="52" rx="10" fill="#131c2e" stroke="#24324a"/>
+  <circle cx="42" cy="42" r="13" fill="#1e1b4b" stroke="#818cf8" stroke-width="1.5"/>
+  <path d="M37 47 L42 35 L47 47 M39 44 H45" stroke="#f8fafc" stroke-width="1.5" fill="none"/>
+  <text x="66" y="39" fill="#f8fafc" font-family="Inter, system-ui, sans-serif" font-size="15" font-weight="700">Native Zotero 7–10 “Aporia Atelier” Item-Tree Column</text>
+  <text x="66" y="56" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="10.5">Auto-enabled on install · Single-click instant triggers · Full Obsidian Zotero Desk suite-column parity</text>
+
+  <!-- Zotero Table Header -->
+  <rect x="16" y="80" width="928" height="30" rx="6" fill="#1e293b" stroke="#334155"/>
+  <g font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="700" fill="#cbd5e1">
+    <text x="32" y="99">Title</text>
+    <text x="366" y="99">Creator</text>
+    <text x="458" y="99">Year</text>
+    <text x="512" y="99">Hygiene</text>
+    <text x="598" y="99" fill="#c084fc">✦ Aporia Atelier</text>
+  </g>
+
+  <!-- Row 1 -->
+  <rect x="16" y="114" width="928" height="44" rx="6" fill="#0f172a" stroke="#1e293b"/>
+  <text x="32" y="140" fill="#f8fafc" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600">Perceptual Verisimilitude &amp; Archival Provenance</text>
+  <text x="366" y="140" fill="#94a3b8" font-family="Inter, system-ui, sans-serif" font-size="11">Groth et al.</text>
+  <text x="458" y="140" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="11">2023</text>
+  <rect x="512" y="126" width="42" height="20" rx="4" fill="#064e3b"/><text x="524" y="140" fill="#a7f3d0" font-family="ui-monospace, monospace" font-size="10" font-weight="700">OK</text>
+  <g font-family="ui-monospace, monospace" font-size="10" font-weight="700">
+    <rect x="596" y="125" width="66" height="22" rx="11" fill="#0c4a6e" stroke="#38bdf8"/><text x="606" y="140" fill="#e0f2fe">✓ Triage</text>
+    <rect x="668" y="125" width="38" height="22" rx="11" fill="#1e1b4b" stroke="#818cf8"/><text x="680" y="140" fill="#e0e7ff">VB</text>
+    <rect x="712" y="125" width="44" height="22" rx="11" fill="#451a03" stroke="#fbbf24"/><text x="723" y="140" fill="#fef3c7">NLM</text>
+    <rect x="762" y="125" width="44" height="22" rx="11" fill="#3b0764" stroke="#c084fc"/><text x="772" y="140" fill="#f3e8ff">CON</text>
+    <rect x="812" y="125" width="44" height="22" rx="11" fill="#064e3b" stroke="#34d399"/><text x="822" y="140" fill="#d1fae5">PRV</text>
+    <rect x="862" y="125" width="36" height="22" rx="11" fill="#2e1065" stroke="#a855f7"/><text x="873" y="139" fill="#e9d5ff">•••</text>
+  </g>
+
+  <!-- Row 2 -->
+  <rect x="16" y="164" width="928" height="44" rx="6" fill="#111827" stroke="#1e293b"/>
+  <text x="32" y="190" fill="#f8fafc" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600">From Aura to Semi-Aura: Systematic Literature Review</text>
+  <text x="366" y="190" fill="#94a3b8" font-family="Inter, system-ui, sans-serif" font-size="11">Salas Espasa</text>
+  <text x="458" y="190" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="11">2025</text>
+  <rect x="512" y="176" width="42" height="20" rx="4" fill="#064e3b"/><text x="524" y="190" fill="#a7f3d0" font-family="ui-monospace, monospace" font-size="10" font-weight="700">OK</text>
+  <g font-family="ui-monospace, monospace" font-size="10" font-weight="700">
+    <rect x="596" y="175" width="66" height="22" rx="11" fill="#0c4a6e" stroke="#38bdf8"/><text x="606" y="190" fill="#e0f2fe">✓ Triage</text>
+    <rect x="668" y="175" width="38" height="22" rx="11" fill="#1e1b4b" stroke="#818cf8"/><text x="680" y="190" fill="#e0e7ff">VB</text>
+    <rect x="712" y="175" width="44" height="22" rx="11" fill="#1e293b" stroke="#475569"/><text x="723" y="190" fill="#94a3b8">NLM</text>
+    <rect x="762" y="175" width="44" height="22" rx="11" fill="#3b0764" stroke="#c084fc"/><text x="772" y="190" fill="#f3e8ff">CON</text>
+    <rect x="812" y="175" width="44" height="22" rx="11" fill="#1e293b" stroke="#475569"/><text x="822" y="190" fill="#94a3b8">PRV</text>
+    <rect x="862" y="175" width="36" height="22" rx="11" fill="#2e1065" stroke="#a855f7"/><text x="873" y="189" fill="#e9d5ff">•••</text>
+  </g>
+
+  <!-- Row 3 -->
+  <rect x="16" y="214" width="928" height="44" rx="6" fill="#0f172a" stroke="#1e293b"/>
+  <text x="32" y="240" fill="#f8fafc" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="600">Lay Theories of Agency &amp; Creative Disruption</text>
+  <text x="366" y="240" fill="#94a3b8" font-family="Inter, system-ui, sans-serif" font-size="11">Dolese</text>
+  <text x="458" y="240" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="11">2026</text>
+  <rect x="512" y="226" width="52" height="20" rx="4" fill="#78350f"/><text x="520" y="240" fill="#fde68a" font-family="ui-monospace, monospace" font-size="10" font-weight="700">APA 7</text>
+  <g font-family="ui-monospace, monospace" font-size="10" font-weight="700">
+    <rect x="596" y="225" width="66" height="22" rx="11" fill="#1e293b" stroke="#64748b"/><text x="605" y="240" fill="#cbd5e1">+ Triage</text>
+    <rect x="668" y="225" width="38" height="22" rx="11" fill="#1e293b" stroke="#475569"/><text x="680" y="240" fill="#94a3b8">VB</text>
+    <rect x="712" y="225" width="44" height="22" rx="11" fill="#1e293b" stroke="#475569"/><text x="723" y="240" fill="#94a3b8">NLM</text>
+    <rect x="762" y="225" width="44" height="22" rx="11" fill="#1e293b" stroke="#475569"/><text x="772" y="240" fill="#94a3b8">CON</text>
+    <rect x="812" y="225" width="44" height="22" rx="11" fill="#1e293b" stroke="#475569"/><text x="822" y="240" fill="#94a3b8">PRV</text>
+    <rect x="862" y="225" width="36" height="22" rx="11" fill="#2e1065" stroke="#a855f7"/><text x="873" y="239" fill="#e9d5ff">•••</text>
+  </g>
+
+  <!-- Callout Explanation Footer -->
+  <rect x="16" y="274" width="928" height="100" rx="10" fill="#131c2e" stroke="#818cf8" stroke-opacity="0.5"/>
+  <text x="32" y="298" fill="#e0e7ff" font-family="Inter, system-ui, sans-serif" font-size="12.5" font-weight="700">Instant 1-Click Suite Actions Directly Inside Zotero's Center Item Tree</text>
+  <text x="32" y="320" fill="#cbd5e1" font-family="Inter, system-ui, sans-serif" font-size="11">• Click Triage / VB / NLM / CON / PRV pills to launch the matching plugin dialog immediately for that paper (no extra context-menu drilling).</text>
+  <text x="32" y="340" fill="#cbd5e1" font-family="Inter, system-ui, sans-serif" font-size="11">• Click the purple ••• menu pill once (mousedown-triggered, zero double-click stall) for Atelier Organon, FSRS Anki export, &amp; Research Radar.</text>
+  <text x="32" y="360" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="10.5">Sortable by Suite Completion Rank · Column auto-enabled on first install across Zotero 7, 8, 9 &amp; 10</text>
+</svg>

@@ -8,6 +8,16 @@ window.TaxonomyTriagePrefs = {
 
   init() {
     try {
+      if (window.AporiaPipelineGuideZotero && typeof window.AporiaPipelineGuideZotero.enhancePreferenceBrandRow === "function") {
+        window.AporiaPipelineGuideZotero.enhancePreferenceBrandRow(document, {
+          rowSelector: ".tpt-brand-row",
+          textMarkId: "tpt-pref-aa-btn",
+          sealId: "tpt-pref-aa-seal",
+          stageId: "l2",
+          sourcePluginId: "zotero-taxonomy-triage@asstrole",
+          sourcePluginName: "Taxonomy Triage Preferences (Zotero)",
+        });
+      }
       this.renderSuiteHealthStrip();
       this.initProviderControls();
       this.populateThemeSelect();
@@ -25,6 +35,13 @@ window.TaxonomyTriagePrefs = {
       bindBtn("tpt-suite-command-center", () => {
         Zotero.TaxonomyTriage?.api?.openCommandCenterWindow?.({ parentWin: window, tab: "objectives" });
       });
+      const prefAaBtn = document.getElementById("tpt-pref-aa-btn");
+      if (prefAaBtn && !prefAaBtn._tptBound) {
+        prefAaBtn._tptBound = true;
+        prefAaBtn.addEventListener("click", () => {
+          Zotero.TaxonomyTriage?.api?.openCommandCenterWindow?.({ parentWin: window, tab: "cockpit" });
+        });
+      }
       bindBtn("tpt-suite-sparkle", this.onSparkleTap);
       bindBtn("tpt-suite-sync-palette", this.syncSuitePalette);
       bindBtn("tpt-suite-presets", this.browseDisciplinePresets);
@@ -199,9 +216,15 @@ window.TaxonomyTriagePrefs = {
     const g = document.getElementById("tpt-block-gemini");
     const a = document.getElementById("tpt-block-anthropic");
     const o = document.getElementById("tpt-block-openai");
+    const off = document.getElementById("tpt-block-offline");
+    const fetchBtn = document.getElementById("tpt-fetch-models");
+    const testBtn = document.getElementById("tpt-test-conn");
     if (g) g.hidden = prov !== "gemini";
     if (a) a.hidden = prov !== "anthropic";
     if (o) o.hidden = prov !== "openai";
+    if (off) off.hidden = prov !== "offline";
+    if (fetchBtn) fetchBtn.disabled = prov === "offline";
+    if (testBtn) testBtn.disabled = prov === "offline";
   },
 
   async fetchModels() {
@@ -346,7 +369,7 @@ window.TaxonomyTriagePrefs = {
     api.syncPaletteAcrossSuite();
     this.renderTaxonomyTable();
     this.renderSuiteHealthStrip();
-    this.setStatus("tpt-palette-status", "Synchronized 9-slot semantic palette across Zotero Researcher Suite.");
+    this.setStatus("tpt-palette-status", "Synchronized 9-slot semantic palette across Aporia Atelier Zotero plugins.");
   },
 
   browseDisciplinePresets() {

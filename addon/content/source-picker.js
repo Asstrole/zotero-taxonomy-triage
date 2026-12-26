@@ -281,7 +281,53 @@ window.TaxonomyTriageSourcePicker = (function () {
       try { document.title = String(io.windowTitle); } catch (_) {}
     }
     const headingEl = el("tpt-picker-heading");
-    if (headingEl && io.heading) headingEl.textContent = String(io.heading);
+    if (headingEl && io.heading) {
+      headingEl.textContent = String(io.heading).replace(/^[\p{Extended_Pictographic}\u2600-\u27BF\uFE0F\u200D]+\s*/u, "").trim();
+    }
+    const pickSeal = el("tpt-picker-aa-seal") || el("tpt-picker-aa-mark");
+    pickSeal?.addEventListener("click", () => {
+      window.opener?.Zotero?.TaxonomyTriage?.api?.openCommandCenterWindow?.("objectives");
+    });
+    const kBrandLeft = document.querySelector(".tpt-picker-brand-left");
+    const kBrandRight = el("tpt-picker-brand-right");
+    if (typeof window.AporiaPipelineGuideZotero !== "undefined") {
+      if (headingEl && typeof window.AporiaPipelineGuideZotero.stackWorkspaceTitleAndStagePill === "function") {
+        window.AporiaPipelineGuideZotero.stackWorkspaceTitleAndStagePill(document, headingEl, "l2", { compact: true });
+      } else if (kBrandLeft && typeof window.AporiaPipelineGuideZotero.appendStagePill === "function") {
+        window.AporiaPipelineGuideZotero.appendStagePill(document, kBrandLeft, "l2");
+      }
+      if (typeof window.AporiaPipelineGuideZotero.bindF4DoctorShortcut === "function") {
+        window.AporiaPipelineGuideZotero.bindF4DoctorShortcut(document, {
+          stageId: "l2",
+          sourcePluginId: "zotero-taxonomy-triage@asstrole",
+          sourcePluginName: "Zotero Source Picker",
+        });
+      }
+      if (kBrandRight && pickSeal) {
+        const pickerOpts = {
+          stageId: "l2",
+          sourcePluginId: "zotero-taxonomy-triage@asstrole",
+          sourcePluginName: "Zotero Source Picker",
+        };
+        if (typeof window.AporiaPipelineGuideZotero.createBetaBadge === "function") {
+          kBrandRight.insertBefore(window.AporiaPipelineGuideZotero.createBetaBadge(document, pickerOpts), pickSeal);
+        }
+        if (typeof window.AporiaPipelineGuideZotero.createDoctorIconButton === "function") {
+          kBrandRight.insertBefore(window.AporiaPipelineGuideZotero.createDoctorIconButton(document, pickerOpts), pickSeal);
+        }
+        if (typeof window.AporiaPipelineGuideZotero.createGuideIconButton === "function") {
+          const gBtn = window.AporiaPipelineGuideZotero.createGuideIconButton(document, {
+            title: "Open Research Objectives & Context Grounding Visual Guide",
+            onClick: () => {
+              if (typeof window.AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
+                window.AporiaPipelineGuideZotero.openStudioGuideDialog(document, "research-radar");
+              }
+            },
+          });
+          kBrandRight.insertBefore(gBtn, pickSeal);
+        }
+      }
+    }
 
     const targetBadge = el("tpt-picker-target-badge");
     if (targetBadge) {

@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run unit tests
+        run: node --test test/*.test.js
+      - name: Build & validate XPI package
+        run: python3 build.py
+      - name: Publish verification summary
+        run: |
+          XPI_PATH="zotero-taxonomy-triage.xpi"
+          [ -f "dist/zotero-taxonomy-triage.xpi" ] && XPI_PATH="dist/zotero-taxonomy-triage.xpi"
+          {
+            echo "### Build & Test Verification Summary"
+            echo ""
+            echo "- **Node Runtime:** $(node -v)"
+            echo "- **Python Runtime:** $(python3 --version)"
+            echo "- **Add-on Version:** $(node -p "require('./addon/manifest.json').version")"
+            echo "- **Offline Unit & Package Validation:** Passed"
+            echo ""
+            echo "#### Built XPI SHA-512 Checksum"
+            echo ""
+            echo "| Release Asset | Algorithm | Checksum |"
+            echo "| :--- | :---: | :--- |"
+            echo "| \`$XPI_PATH\` | SHA-512 | \`$(sha512sum "$XPI_PATH" | awk '{print $1}')\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

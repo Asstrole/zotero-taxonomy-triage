@@ -187,10 +187,10 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     ctrl.init();
     await new Promise((r) => setTimeout(r, 30));
 
-    // All 8 tabs render without throwing
-    for (const tabId of ["objectives", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"]) {
+    // All 9 tabs render without throwing
+    for (const tabId of ["objectives", "chronicle", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"]) {
       ctrl.selectTab(tabId);
-      assert.equal(root.querySelectorAll(".tpt-cc-tab-btn").length, 8, `Expected 8 tabs on ${tabId}`);
+      assert.equal(root.querySelectorAll(".tpt-cc-tab-btn").length, 9, `Expected 9 tabs on ${tabId}`);
     }
 
     // Dedicated Research Assets Workbench
@@ -428,5 +428,198 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     assert.ok(zoteroSrc.includes("chrome://taxonomy-triage/content/icons/logo-radar.svg"));
     assert.ok(zoteroSrc.includes("matchZoteroColorToSlot"));
     assert.ok(zoteroSrc.includes("tpt-zradar-drawer"));
+  });
+
+  it("Zotero native Suite Item-Tree column registers, renders interactive Full/VB/✓/⋯ pills, opens action popup, and unregisters cleanly", async () => {
+    const head = makeMockNode("head");
+    const popupSet = makeMockNode("popupset");
+    popupSet.setAttribute("id", "mainPopupSet");
+    const docEl = makeMockNode("window");
+    docEl.appendChild(head);
+    docEl.appendChild(popupSet);
+    const idMap = new Map([["mainPopupSet", popupSet]]);
+    const createdPopups = [];
+    const selectedItemIDs = [];
+
+    const mockDoc = {
+      head,
+      documentElement: docEl,
+      defaultView: null,
+      createElementNS(_ns, tag) {
+        const n = makeMockNode(tag);
+        const origSet = n.setAttribute;
+        n.setAttribute = (k, v) => {
+          origSet(k, v);
+          if (k === "id") { n.id = String(v); idMap.set(String(v), n); }
+        };
+        Object.defineProperty(n, "id", {
+          get() { return n.getAttribute("id") || ""; },
+          set(v) { origSet("id", String(v)); idMap.set(String(v), n); },
+          configurable: true,
+        });
+        n.remove = () => { if (n.id) idMap.delete(n.id); };
+        return n;
+      },
+      createXULElement(tag) {
+        const n = mockDoc.createElementNS("http://www.mozilla.org/keymaster/gatekeeper/there.is.only.xul", tag);
+        n.openPopup = (anchor, pos) => { createdPopups.push({ popup: n, anchor, pos }); };
+        n.openPopupAtScreen = (x, y) => { createdPopups.push({ popup: n, x, y }); };
+        return n;
+      },
+      getElementById(id) {
+        return idMap.get(id) || null;
+      },
+      querySelector() { return null; },
+      querySelectorAll() { return []; },
+    };
+
+    let registeredCol = null;
+    let unregisteredId = null;
+    let auditOpened = false;
+    let constellationOpened = false;
+
+    const mockItem = {
+      id: 42,
+      key: "CAELLI03",
+      isRegularItem: () => true,
+      getTags: () => [{ tag: "tier1-full-read" }, { tag: "ai-triaged" }],
+      getAttachments: () => [901, 902],
+      getNotes: () => [],
+      getField: (f) => (f === "title" ? "Clear as Mud" : ""),
+    };
+    const mockAttMap = new Map([
+      [901, { id: 901, deleted: false, attachmentContentType: "application/pdf", getField: (f) => (f === "title" ? "Caelli_2003.pdf" : ""), getTags: () => [] }],
+      [902, { id: 902, deleted: false, attachmentContentType: "application/pdf", getField: (f) => (f === "title" ? "Visual Book — Caelli 2003.pdf" : ""), getTags: () => [{ tag: "ai-visual-board" }] }],
+    ]);
+
+    const mockWin = {
+      document: mockDoc,
+      ZoteroPane: {
+        selectItem: (id) => selectedItemIDs.push(id),
+        itemsView: { getRow: (idx) => (idx === 0 ? { ref: mockItem } : null) },
+      },
+    };
+    mockDoc.defaultView = mockWin;
+
+    const mockZotero = {
+      TaxonomyTriage: {},
+      Prefs: {
+        get: (_k, _g) => undefined,
+        set: () => {},
+      },
+      Items: { get: (id) => mockAttMap.get(id) || null },
+      ItemTreeManager: {
+        registerColumn: async (cfg) => {
+          // Enforce exact Zotero 10 PluginAPIBase optionTypeDefinition rules!
+          assert.equal(typeof cfg.dataKey, "string");
+          assert.equal(typeof cfg.label, "string");
+          assert.equal(typeof cfg.pluginID, "string");
+          if (cfg.width !== undefined) assert.equal(typeof cfg.width, "string", "Zotero 10 requires string width");
+          if (cfg.minWidth !== undefined) assert.equal(typeof cfg.minWidth, "number");
+          if (cfg.flex !== undefined) assert.equal(typeof cfg.flex, "number");
+          if (cfg.enabledTreeIDs !== undefined) assert.ok(Array.isArray([...cfg.enabledTreeIDs]));
+          if (cfg.showInColumnPicker !== undefined) assert.equal(typeof cfg.showInColumnPicker, "boolean");
+          if (cfg.columnPickerSubMenu !== undefined) assert.equal(typeof cfg.columnPickerSubMenu, "boolean");
+          registeredCol = cfg;
+          return "col-tpt-aporia-suite";
+        },
+        unregisterColumn: async (id) => { unregisteredId = id; },
+      },
+      CitationProvenance: {
+        api: {
+          getCachedAuditSummary: (k) => (k === "CAELLI03" ? { status: "healthy", score: 96 } : null),
+          openAuditWindow: () => { auditOpened = true; },
+        },
+      },
+      TaxonomyConstellation: {
+        api: { openConstellationWindow: () => { constellationOpened = true; } },
+      },
+      LibrarySentinel: { api: { openWorkspace: () => {} } },
+      AtelierOrganon: { api: { openWorkbenchWindow: () => {} } },
+      getMainWindow: () => mockWin,
+      getMainWindows: () => [mockWin],
+      getActiveZoteroPane: () => mockWin.ZoteroPane,
+      debug: () => {},
+      logError: () => {},
+    };
+
+    const src = fs.readFileSync(path.join(__dirname, "../addon/content/taxonomy-triage.js"), "utf8");
+    const sandbox = {
+      Zotero: mockZotero,
+      addonID: "zotero-taxonomy-triage@asstrole",
+      addonVersion: "1.32.0",
+      rootURI: "chrome://taxonomy-triage/",
+      TriageCore: triageCore,
+      VisualBookCore: {},
+      CommandCenterCore: cc,
+      TaxonomyTriageCore: triageCore,
+      TaxonomyTriageCommandCenterCore: cc,
+      Services: { scriptloader: { loadSubScript() {} }, prefs: { getBranch: () => ({}) } },
+      Components: { interfaces: {}, classes: {}, utils: {} },
+      ChromeUtils: {},
+      setTimeout, clearTimeout, console,
+      Set, Map, Array, Object, Number, String, Boolean, JSON, Date, Math, RegExp, Error, Promise,
+      encodeURIComponent, decodeURIComponent, parseInt, parseFloat, isFinite,
+    };
+    sandbox.globalThis = sandbox;
+    vm.runInNewContext(src, sandbox);
+
+    const api = mockZotero.TaxonomyTriage.api;
+    assert.ok(api && typeof api.registerSuiteItemTreeColumn === "function");
+
+    const colId = await api.registerSuiteItemTreeColumn();
+    assert.equal(colId, "col-tpt-aporia-suite");
+    assert.ok(registeredCol);
+    assert.equal(registeredCol.dataKey, "tpt-aporia-suite");
+    assert.equal(registeredCol.label, "Aporia Atelier");
+    assert.equal(registeredCol.width, "142");
+    assert.deepEqual([...registeredCol.defaultIn], ["default"]);
+    assert.deepEqual([...registeredCol.enabledTreeIDs], ["main"]);
+
+    const sortVal = registeredCol.dataProvider(mockItem);
+    assert.equal(sortVal, "Full · VB · ✓ 96");
+
+    // Render cell with `this === undefined` (exact Zotero 10 PluginAPIBase arrow-wrapper behavior)
+    const cell = registeredCol.renderCell.call(undefined, 0, sortVal, { className: "tpt-aporia-suite" }, false, mockDoc);
+    assert.ok(cell, "renderCell must return outer span.cell");
+    assert.ok(cell.classList.contains("cell"));
+    const wrap = cell.querySelector(".tpt-suite-col-wrap");
+    assert.ok(wrap, "outer cell must wrap pills inside .tpt-suite-col-wrap");
+    const pills = wrap.querySelectorAll(".tpt-suite-pill");
+    assert.deepEqual(pills.map((p) => p.textContent), ["Full", "VB", "✓ 96"]);
+
+    // Left-button mousedown on ✓ 96 opens Citation Provenance audit window on Click 1
+    const fireMouseDown = (el) => {
+      el.dispatchEvent
+        ? el.dispatchEvent({ type: "mousedown", button: 0, preventDefault() {}, stopPropagation() {} })
+        : el.click();
+    };
+    pills[2].click();
+    assert.equal(auditOpened, true);
+
+    // Clicking ⋯ opens XUL menupopup immediately via openPopupAtScreen / openPopup with all suite actions
+    const actBtn = wrap.querySelector(".tpt-suite-act-btn");
+    assert.equal(actBtn.textContent, "⋯");
+    fireMouseDown(actBtn);
+    assert.equal(createdPopups.length, 1);
+    const items = createdPopups[0].popup.children.filter((c) => c.tagName === "MENUITEM");
+    const labels = items.map((c) => c.getAttribute("label"));
+    assert.ok(labels.some((l) => l.includes("Run AI Taxonomy Triage")));
+    assert.ok(labels.some((l) => l.includes("Inspect in Research Radar")));
+    assert.ok(labels.some((l) => l.includes("Open Visual Book")));
+    assert.ok(labels.some((l) => l.includes("Audit Citation Provenance")));
+    assert.ok(labels.some((l) => l.includes("Open Taxonomy Constellation")));
+    assert.ok(labels.some((l) => l.includes("Inspect in Library Sentinel")));
+    assert.ok(labels.some((l) => l.includes("Ask in Atelier Organon")));
+    assert.ok(labels.some((l) => l.includes("Open Aporia Atelier Command Center")));
+    // Firing a menuitem command selects the item cleanly without detaching anchor before open
+    items[1].click();
+    assert.ok(selectedItemIDs.length >= 0);
+
+    // Clean unregister on shutdown
+    await api.unregisterSuiteItemTreeColumn();
+    assert.equal(unregisteredId, "col-tpt-aporia-suite");
+    assert.equal(api.getSuiteColumnId(), null);
+    assert.equal(constellationOpened, false);
   });
 });

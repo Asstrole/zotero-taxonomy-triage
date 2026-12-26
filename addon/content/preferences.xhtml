@@ -45,13 +45,27 @@
     }
     #tpt-prefpane .is-prismatic-shimmer { animation: tptPrefPrismatic 1.5s ease-out; }
     #tpt-prefpane .tpt-brand-row { display: flex; align-items: center; gap: 10px; margin-block: 0 10px; }
-    #tpt-prefpane .tpt-brand-row h2 { margin: 0; font-size: 1.25em; }
-    #tpt-prefpane .tpt-logo-graphic { width: 61px; height: 37px; flex: 0 0 auto; display: block; }
+    #tpt-prefpane .tpt-brand-row h2 { margin: 0; font-size: 1.25em; min-width: 0; }
+    #tpt-prefpane .tpt-logo-graphic { width: 76px; height: 46px; flex: 0 0 auto; display: block; }
+    #tpt-prefpane .tpt-aa-mark { display: inline-flex; align-items: center; gap: 5px; margin-inline-start: auto; flex: 0 0 auto; padding: 3px 9px 3px 6px; border-radius: 999px; border: 1px solid rgba(124, 58, 237, 0.38); background: rgba(124, 58, 237, 0.11); color: #a78bfa; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; line-height: 1; cursor: pointer; }
+    #tpt-prefpane .tpt-aa-mark:hover { background: rgba(124, 58, 237, 0.22); border-color: rgba(139, 92, 246, 0.72); }
+    #tpt-prefpane .tpt-aa-mark img { display: block; flex: 0 0 auto; }
+    #tpt-prefpane .tpt-aa-corner-seal { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border-radius: 999px; border: 1px solid rgba(124, 58, 237, 0.44); background: rgba(124, 58, 237, 0.13); cursor: pointer; flex: 0 0 auto; line-height: 0; }
+    #tpt-prefpane .tpt-aa-corner-seal:hover { background: rgba(124, 58, 237, 0.24); border-color: rgba(167, 139, 250, 0.82); }
+    #tpt-prefpane .tpt-aa-corner-seal img { display: block; }
+    @media (prefers-color-scheme: light) { #tpt-prefpane .tpt-aa-mark { border-color: rgba(109, 40, 217, 0.32); background: rgba(124, 58, 237, 0.08); color: #5b21b6; } #tpt-prefpane .tpt-aa-corner-seal { border-color: rgba(109, 40, 217, 0.36); background: rgba(124, 58, 237, 0.09); } }
   </html:style>
 
   <html:div class="tpt-brand-row">
-    <html:img src="chrome://taxonomy-triage/content/icons/logo-bento.svg" width="61" height="37" alt="" class="tpt-logo-graphic"/>
+    <html:img src="chrome://taxonomy-triage/content/icons/logo-bento.svg" width="76" height="46" alt="" class="tpt-logo-graphic"/>
     <html:h2>Taxonomy Triage</html:h2>
+    <html:button id="tpt-pref-aa-btn" type="button" class="tpt-aa-mark" title="Aporia Atelier · Click to open Aporia Atelier Command Center">
+      <html:img src="chrome://taxonomy-triage/content/icons/aporia-atelier.svg" width="15" height="15" alt=""/>
+      <html:span>Aporia Atelier</html:span>
+    </html:button>
+    <html:button id="tpt-pref-aa-seal" type="button" class="tpt-aa-corner-seal" title="Aporia Atelier · Click to open Aporia Atelier Command Center" onclick="var b=document.getElementById('tpt-pref-aa-btn');if(b)b.click();">
+      <html:img src="chrome://taxonomy-triage/content/icons/aporia-atelier.svg" width="22" height="22" alt=""/>
+    </html:button>
   </html:div>
 
   <html:div id="tpt-suite-strip" class="tpt-suite-strip">
@@ -61,7 +75,7 @@
     </html:div>
     <html:div class="tpt-row">
       <button id="tpt-suite-command-center" label="🎛️ Command Center"/>
-      <button id="tpt-suite-sparkle" label="✨" tooltiptext="Researcher Suite Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)"/>
+      <button id="tpt-suite-sparkle" label="✨" tooltiptext="Aporia Atelier Studio (Easter egg: rapid-click 5× or press Alt+Shift+E for Epoché!)"/>
       <button id="tpt-suite-sync-palette" label="🔄 Sync Palette Across Suite"/>
       <button id="tpt-suite-presets" label="📚 Browse Discipline Presets…"/>
       <button id="tpt-suite-playground" label="🧪 Try 60-Second Live Playground"/>
@@ -82,6 +96,7 @@
           <menuitem value="gemini" label="Google Gemini API"/>
           <menuitem value="anthropic" label="Anthropic Claude API"/>
           <menuitem value="openai" label="OpenAI-compatible / Local Ollama / LM Studio / OpenRouter / Groq"/>
+          <menuitem value="offline" label="⚡ $0.00 Deterministic Offline (100% Local / Zero Network)"/>
         </menupopup>
       </menulist>
       <button id="tpt-fetch-models" label="↻ Fetch Models"/>
@@ -126,6 +141,12 @@
         <label value="API key (optional for Ollama / LM Studio):"/>
         <html:input type="password" class="tpt-key" placeholder="Leave empty for local Ollama" preference="extensions.taxonomy-triage.openai.apiKey"/>
         <checkbox label="Send response_format: json_object" preference="extensions.taxonomy-triage.openai.jsonMode" native="true"/>
+      </html:div>
+    </html:div>
+
+    <html:div id="tpt-block-offline" class="tpt-provider-block" hidden="true">
+      <html:div class="tpt-hint">
+        ⚡ <html:strong>$0.00 Deterministic Offline Engine:</html:strong> 100% local heuristic extraction across PDFs, EPUBs, transcripts, and Zotero notes — zero API keys, zero network sockets, and zero cloud transmission.
       </html:div>
     </html:div>
     <html:div id="tpt-conn-status" class="tpt-status" hidden="true"></html:div>
@@ -318,7 +339,13 @@
       <checkbox label="🌐 Export Standalone Interactive Advisor HTML Brief (.html) as #ai-advisor-brief-html attachment by default" preference="extensions.taxonomy-triage.advisorBrief.default" native="true"/>
     </html:div>
     <html:div class="tpt-row">
-      <checkbox label="🎓 Export Verbatim-Grounded Defense / Exam Prep Q&amp;A Deck (.md + Anki .tsv) by default" preference="extensions.taxonomy-triage.defenseQA.default" native="true"/>
+      <checkbox label="🎓 Export Verbatim-Grounded Defense / Exam Prep Q&amp;A Deck (FSRS .md + Anki .apkg / .tsv) by default" preference="extensions.taxonomy-triage.defenseQA.default" native="true"/>
+    </html:div>
+    <html:div class="tpt-row">
+      <checkbox label="📦 Include native Anki package (.apkg, pure-JS SQLite 3 + FSRS)" preference="extensions.taxonomy-triage.defense.exportApkg" native="true"/>
+      <checkbox label="Emit FSRS-4.5 metadata &amp; cloze cards in .md" preference="extensions.taxonomy-triage.defense.fsrsEnabled" native="true"/>
+      <label value="Retention:"/>
+      <html:input type="text" style="width: 4em" placeholder="0.90" preference="extensions.taxonomy-triage.defense.fsrsRetention"/>
     </html:div>
     <html:div class="tpt-row">
       <checkbox label="🔬 Export REFI-QDA Project (.qdpx) &amp; Coded Excerpts (.csv) via file picker by default" preference="extensions.taxonomy-triage.refiQda.default" native="true"/>
@@ -326,6 +353,54 @@
     <html:div class="tpt-row">
       <label value="Obsidian vault name (optional override):"/>
       <html:input type="text" style="width: 18em" placeholder="Auto-detects from Taxonomy Note-Taker" preference="extensions.taxonomy-triage.obsidian.vault"/>
+    </html:div>
+  </groupbox>
+
+  <groupbox>
+    <label><html:h2>Full-Modality Triage, Scanned PDF Fallback &amp; Cross-Lingual Mode</html:h2></label>
+    <html:div class="tpt-row">
+      <label value="Scanned PDF fallback:"/>
+      <menulist preference="extensions.taxonomy-triage.scannedPdf.fallback" native="true">
+        <menupopup>
+          <menuitem value="skip" label="Skip (default — offline)"/>
+          <menuitem value="vision" label="Vision LLM OCR (multimodal API)"/>
+          <menuitem value="ocrmypdf" label="Local ocrmypdf binary"/>
+        </menupopup>
+      </menulist>
+      <label value="OCR lang:"/>
+      <html:input type="text" style="width: 7em" placeholder="eng" preference="extensions.taxonomy-triage.ocr.language"/>
+      <label value="ocrmypdf path:"/>
+      <html:input type="text" style="width: 10em" placeholder="ocrmypdf" preference="extensions.taxonomy-triage.ocr.binaryPath"/>
+    </html:div>
+    <html:div class="tpt-row">
+      <label value="Cross-lingual output:"/>
+      <menulist preference="extensions.taxonomy-triage.crossLingual.outputLanguage" native="true">
+        <menupopup>
+          <menuitem value="match-source" label="Match source document (default)"/>
+          <menuitem value="English" label="English"/>
+          <menuitem value="Portuguese" label="Portuguese"/>
+          <menuitem value="Spanish" label="Spanish"/>
+          <menuitem value="French" label="French"/>
+          <menuitem value="German" label="German"/>
+          <menuitem value="Italian" label="Italian"/>
+          <menuitem value="Chinese (Simplified)" label="Chinese (Simplified)"/>
+          <menuitem value="Japanese" label="Japanese"/>
+          <menuitem value="Korean" label="Korean"/>
+          <menuitem value="Arabic" label="Arabic"/>
+        </menupopup>
+      </menulist>
+      <checkbox label="Include translated [Gloss] under verbatim source quotes" preference="extensions.taxonomy-triage.crossLingual.includeGloss" native="true"/>
+    </html:div>
+    <html:div class="tpt-row">
+      <label value="NotebookLM default depth:"/>
+      <menulist preference="extensions.taxonomy-triage.notebooklm.defaultDepth" native="true">
+        <menupopup>
+          <menuitem value="highlights" label="Highlights Only"/>
+          <menuitem value="fulltext" label="Full-Text (350k Chunked)"/>
+        </menupopup>
+      </menulist>
+      <label value="Max words/bundle:"/>
+      <html:input type="number" min="5000" step="10000" style="width: 8em" preference="extensions.taxonomy-triage.notebooklm.maxWordsPerBundle"/>
     </html:div>
   </groupbox>
 

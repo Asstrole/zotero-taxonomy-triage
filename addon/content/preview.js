@@ -194,6 +194,55 @@ window.TaxonomyTriagePreview = {
         ccBtn.hidden = true;
       }
     }
+    const aaBtn = document.getElementById("tpt-preview-aa-seal") || document.getElementById("tpt-preview-aa-mark");
+    if (aaBtn) {
+      aaBtn.addEventListener("click", () => {
+        if (typeof io.onOpenCommandCenter === "function") io.onOpenCommandCenter(window, "objectives");
+        else window.opener?.Zotero?.TaxonomyTriage?.api?.openCommandCenterWindow?.("objectives");
+      });
+    }
+    const pBrandLeft = document.querySelector(".tpt-preview-brand-left");
+    const pBrandRight = document.getElementById("tpt-preview-brand-right") || document.querySelector(".tpt-preview-brand-right");
+    if (typeof window.AporiaPipelineGuideZotero !== "undefined") {
+      const pTitle = pBrandLeft && pBrandLeft.querySelector("h1, h2");
+      if (pTitle && typeof window.AporiaPipelineGuideZotero.stackWorkspaceTitleAndStagePill === "function") {
+        window.AporiaPipelineGuideZotero.stackWorkspaceTitleAndStagePill(document, pTitle, "l2", { compact: true });
+      } else if (pBrandLeft && typeof window.AporiaPipelineGuideZotero.appendStagePill === "function") {
+        window.AporiaPipelineGuideZotero.appendStagePill(document, pBrandLeft, "l2");
+      }
+      if (typeof window.AporiaPipelineGuideZotero.bindF4DoctorShortcut === "function") {
+        window.AporiaPipelineGuideZotero.bindF4DoctorShortcut(document, {
+          stageId: "l2",
+          sourcePluginId: "zotero-taxonomy-triage@asstrole",
+          sourcePluginName: "Taxonomy Triage Preview (Zotero)",
+        });
+      }
+      if (pBrandRight && aaBtn) {
+        const prevOpts = {
+          stageId: "l2",
+          sourcePluginId: "zotero-taxonomy-triage@asstrole",
+          sourcePluginName: "Taxonomy Triage Preview (Zotero)",
+        };
+        if (typeof window.AporiaPipelineGuideZotero.createBetaBadge === "function") {
+          pBrandRight.insertBefore(window.AporiaPipelineGuideZotero.createBetaBadge(document, prevOpts), aaBtn);
+        }
+        if (typeof window.AporiaPipelineGuideZotero.createDoctorIconButton === "function") {
+          pBrandRight.insertBefore(window.AporiaPipelineGuideZotero.createDoctorIconButton(document, prevOpts), aaBtn);
+        }
+        if (typeof window.AporiaPipelineGuideZotero.createGuideIconButton === "function") {
+          const gBtn = window.AporiaPipelineGuideZotero.createGuideIconButton(document, {
+            title: "Open Taxonomy Triage Interactive Preview & Visual Book Guide",
+            onClick: () => {
+              if (typeof io.onShowGuide === "function") io.onShowGuide(window);
+              else if (typeof window.AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
+                window.AporiaPipelineGuideZotero.openStudioGuideDialog(document, "research-radar");
+              }
+            },
+          });
+          pBrandRight.insertBefore(gBtn, aaBtn);
+        }
+      }
+    }
 
     let profiles = (Array.isArray(io.researchProfiles) ? io.researchProfiles : []).filter((p) => p && !p.archived);
     const selectedProfileIds = new Set(

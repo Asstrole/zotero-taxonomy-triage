@@ -1,0 +1,7350 @@
+/* Aporia Atelier — Shared Interactive Pipeline Pill & Architecture Dialog for Zotero 7–10
+ *
+ * Pure DOM (createElementNS XHTML) + pure-vector SVG (DOMParser + importNode).
+ * Zero markup string assignment, zero CSS overrides, zero network calls.
+ * Requires pipeline-guide-core.js (globalThis.AporiaPipelineGuideCore).
+ * License: MIT
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  }
+  if (typeof globalThis !== "undefined") {
+    globalThis.AporiaPipelineGuideZotero = api;
+  } else if (root && typeof root === "object") {
+    root.AporiaPipelineGuideZotero = api;
+  }
+})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+  "use strict";
+
+  const XHTML_NS = "http://www.w3.org/1999/xhtml";
+
+  function getCore() {
+    if (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore) {
+      return globalThis.AporiaPipelineGuideCore;
+    }
+    if (typeof require === "function") {
+      try {
+        return require("./pipeline-guide-core.js");
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  function h(doc, tag, cls, text) {
+    const node = doc.createElementNS(XHTML_NS, tag);
+    if (cls) node.setAttribute("class", cls);
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function setCssVar(el, name, val) {
+    if (!el || !el.style) return;
+    if (typeof el.style.setProperty === "function") el.style.setProperty(name, val);
+    else el.style[name] = val;
+  }
+
+  function detectTheme(doc) {
+    try {
+      const htmlEl = doc && doc.documentElement;
+      const userRoot =
+        (doc && typeof doc.querySelector === "function" && doc.querySelector("[data-user-theme]")) ||
+        htmlEl ||
+        (doc && doc.body);
+      const userAttr = userRoot && typeof userRoot.getAttribute === "function" ? userRoot.getAttribute("data-user-theme") : "";
+      if (userAttr === "light" || userAttr === "dark") return userAttr;
+
+      const win = doc && doc.defaultView;
+      const z = getZoteroRef(win);
+      if (z && z.Prefs && typeof z.Prefs.get === "function") {
+        const zScheme = z.Prefs.get("colorScheme");
+        if (zScheme === 1 || zScheme === "1" || zScheme === "light") return "light";
+        if (zScheme === 2 || zScheme === "2" || zScheme === "dark") return "dark";
+      }
+      if (win && typeof win.matchMedia === "function") {
+        if (win.matchMedia("(prefers-color-scheme: light)").matches) return "light";
+        if (win.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
+      }
+
+      const scheme =
+        (htmlEl && typeof htmlEl.getAttribute === "function" && htmlEl.getAttribute("data-color-scheme")) ||
+        (doc && doc.body && typeof doc.body.getAttribute === "function" && doc.body.getAttribute("data-color-scheme")) ||
+        "";
+      if (scheme === "light" || scheme === "dark") return scheme;
+
+      const rootEl =
+        (doc && typeof doc.querySelector === "function" && doc.querySelector("[data-theme]")) ||
+        htmlEl ||
+        (doc && doc.body);
+      const attr = rootEl && typeof rootEl.getAttribute === "function" ? rootEl.getAttribute("data-theme") : "";
+      if (attr === "light") return "light";
+      if (attr === "dark") return "dark";
+    } catch (_) {}
+    return "dark";
+  }
+
+  function getZoteroRef(win) {
+    try {
+      if (win && win.Zotero) return win.Zotero;
+      if (win && win.arguments && win.arguments[0] && win.arguments[0].Zotero) return win.arguments[0].Zotero;
+      if (win && win.opener && win.opener.Zotero) return win.opener.Zotero;
+      if (typeof Zotero !== "undefined" && Zotero) return Zotero;
+    } catch (_) {}
+    return null;
+  }
+
+  function collectZoteroPipelineTelemetry(core, z, originStageId) {
+    const activeStageIds = [];
+    for (const st of core.PIPELINE_STAGES) {
+      const b = getZoteroStageBinding(z, st.id);
+      if (b.installed) activeStageIds.push(st.id);
+    }
+    let paletteSlots = null;
+    let objectiveCount = 0;
+    try {
+      if (z && z.TaxonomyTriage && z.TaxonomyTriage.api) {
+        if (typeof z.TaxonomyTriage.api.resolveTaxonomy === "function") {
+          const tax = z.TaxonomyTriage.api.resolveTaxonomy();
+          if (tax && Array.isArray(tax.slots)) paletteSlots = tax.slots;
+        }
+        if (typeof z.TaxonomyTriage.api.getResearchProfiles === "function") {
+          const profs = z.TaxonomyTriage.api.getResearchProfiles() || [];
+          objectiveCount = profs.filter((p) => p && p.enabled !== false).length;
+        }
+      }
+    } catch (_) {}
+    return core.computePipelineCohesionSummary(activeStageIds, {
+      paletteSlots,
+      objectiveCount,
+      zoteroOnline: Boolean(z),
+      originStageId,
+    });
+  }
+
+  function getZoteroStageBinding(z, stageId) {
+    if (!z) return { kind: "unknown", installed: false, open: null };
+    if (stageId === "l0") {
+      const mod = z.LibrarySentinel;
+      const openFn = mod && (mod.openWindow || mod.openWorkspace || mod.openSentinelWindow || mod.api?.openWorkspace);
+      return { kind: "zotero", installed: Boolean(mod), open: openFn ? (w) => openFn.call(mod.openWindow ? mod : (mod.api || mod), { parentWin: w }) : null };
+    }
+    if (stageId === "l1") {
+      const mod = z.TaxonomyNotetaker;
+      const openFn = mod && (mod.openTagTreeWindow || mod.api?.openTagTreeWindow || mod.api?.openDigestForCollectionOrLibrary || mod.openDigestWindow);
+      return { kind: "zotero", installed: Boolean(mod), open: openFn ? (w) => openFn.call(mod.api || mod, w) : null };
+    }
+    if (stageId === "l2") {
+      const mod = z.TaxonomyTriage;
+      const openFn = mod && (mod.api?.openCommandCenterWindow || mod.openCommandCenterWindow || mod.openCommandCenter || mod.api?.openCommandCenter);
+      return { kind: "zotero", installed: Boolean(mod), open: openFn ? (w) => openFn.call(mod.api || mod, { parentWin: w, tab: "cockpit" }) : null };
+    }
+    if (stageId === "l3") {
+      const mod = z.TaxonomyConstellation;
+      const openFn = mod && (mod.api?.openConstellationWindow || mod.openConstellationWindow || mod.openWindow);
+      return { kind: "zotero", installed: Boolean(mod), open: openFn ? (w) => openFn.call(mod.api || mod, { parentWin: w }) : null };
+    }
+    if (stageId === "l4") {
+      const mod = z.CitationProvenance;
+      const openFn = mod && (mod.api?.openAuditWindow || mod.openAuditWindow || mod.openWorkspace);
+      return { kind: "zotero", installed: Boolean(mod), open: openFn ? (w) => openFn.call(mod.api || mod, { parentWin: w }) : null };
+    }
+    if (stageId === "l5-ai") {
+      const mod = z.AtelierOrganon;
+      const openFn = mod && (mod.openWindow || mod.openWorkbenchWindow || mod.openWorkspace || mod.api?.openWorkbenchWindow);
+      return { kind: "zotero", installed: Boolean(mod), open: openFn ? (w) => openFn.call(mod.openWindow ? mod : (mod.api || mod), { parentWin: w }) : null };
+    }
+    return { kind: "obsidian", installed: false, open: null };
+  }
+
+  function appendSafeSvg(doc, host, svgMarkup) {
+    if (!doc || !host || !svgMarkup) return;
+    const win = doc.defaultView;
+    const Parser = (win && win.DOMParser) || (typeof DOMParser === "function" ? DOMParser : null);
+    if (!Parser) return;
+    try {
+      const parsed = new Parser().parseFromString(svgMarkup, "image/svg+xml");
+      const svgRoot = parsed && parsed.documentElement;
+      if (svgRoot && svgRoot.nodeName && svgRoot.nodeName.toLowerCase() === "svg") {
+        host.appendChild(doc.importNode(svgRoot, true));
+      }
+    } catch (_) {}
+  }
+
+  function renderAporiaEmblemSvg(theme, size) {
+    const isLight = theme === "light";
+    const sz = size || 14;
+    const ring = isLight ? "#4F46E5" : "#6366F1";
+    const spark = isLight ? "#7C3AED" : "#A78BFA";
+    const apex = isLight ? "#6D28D9" : "#8B5CF6";
+    const bar = isLight ? "#5B21B6" : "#7C3AED";
+    const nodeStroke = isLight ? "#DDD6FE" : "#C4B5FD";
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 28" width="${sz}" height="${sz}" role="img" aria-label="Aporia Atelier">`,
+      `<path d="M 19.8 4.2 A 11.4 11.4 0 1 0 23.8 8.2" fill="none" stroke="${ring}" stroke-width="1.75" stroke-linecap="round"/>`,
+      `<circle cx="22.3" cy="5.7" r="1.5" fill="${spark}"/>`,
+      `<path d="M 8.6 20.4 L 14 7.0 L 19.4 20.4" fill="none" stroke="${apex}" stroke-width="1.95" stroke-linecap="round" stroke-linejoin="round"/>`,
+      `<line x1="10.6" y1="15.8" x2="17.4" y2="15.8" stroke="${bar}" stroke-width="1.45" stroke-linecap="round"/>`,
+      `<circle cx="14" cy="15.8" r="1.75" fill="${bar}" stroke="${nodeStroke}" stroke-width="0.9"/>`,
+      `</svg>`,
+    ].join("");
+  }
+
+  const TONE_STAGE_PILL_TOKENS = {
+    sentinel: {
+      colorDark: "#34d399",
+      colorLight: "#047857",
+      bgDark: "rgba(52, 211, 153, 0.14)",
+      bgLight: "#d1fae5",
+      borderDark: "rgba(52, 211, 153, 0.46)",
+      borderLight: "#6ee7b7",
+    },
+    notetaker: {
+      colorDark: "#f59e0b",
+      colorLight: "#b45309",
+      bgDark: "rgba(245, 158, 11, 0.15)",
+      bgLight: "#fef3c7",
+      borderDark: "rgba(245, 158, 11, 0.46)",
+      borderLight: "#fcd34d",
+    },
+    radar: {
+      colorDark: "#2dd4bf",
+      colorLight: "#0f766e",
+      bgDark: "rgba(45, 212, 191, 0.14)",
+      bgLight: "#ccfbf1",
+      borderDark: "rgba(45, 212, 191, 0.46)",
+      borderLight: "#5eead4",
+    },
+    doctor: {
+      colorDark: "#34d399",
+      colorLight: "#047857",
+      bgDark: "rgba(52, 211, 153, 0.14)",
+      bgLight: "#d1fae5",
+      borderDark: "rgba(52, 211, 153, 0.46)",
+      borderLight: "#6ee7b7",
+    },
+    organon: {
+      colorDark: "#c084fc",
+      colorLight: "#7e22ce",
+      bgDark: "rgba(192, 132, 252, 0.15)",
+      bgLight: "#f3e8ff",
+      borderDark: "rgba(192, 132, 252, 0.46)",
+      borderLight: "#d8b4fe",
+    },
+    provenance: {
+      colorDark: "#fbbf24",
+      colorLight: "#b45309",
+      bgDark: "rgba(251, 191, 36, 0.15)",
+      bgLight: "#fef3c7",
+      borderDark: "rgba(251, 191, 36, 0.46)",
+      borderLight: "#fcd34d",
+    },
+    constellation: {
+      colorDark: "#a78bfa",
+      colorLight: "#5b21b6",
+      bgDark: "rgba(167, 139, 250, 0.15)",
+      bgLight: "#ede9fe",
+      borderDark: "rgba(167, 139, 250, 0.46)",
+      borderLight: "#c4b5fd",
+    },
+    triage: {
+      colorDark: "#38bdf8",
+      colorLight: "#0369a1",
+      bgDark: "rgba(56, 189, 248, 0.14)",
+      bgLight: "#e0f2fe",
+      borderDark: "rgba(56, 189, 248, 0.46)",
+      borderLight: "#7dd3fc",
+    },
+  };
+
+  function applyStagePillColors(el, stage, isLight, tone) {
+    const ov = tone && TONE_STAGE_PILL_TOKENS[String(tone).toLowerCase()];
+    const tok = ov || stage;
+    setCssVar(el, "--aa-stage-c", isLight ? tok.colorLight : tok.colorDark);
+    setCssVar(el, "--aa-stage-bg", isLight ? tok.bgLight : tok.bgDark);
+    setCssVar(el, "--aa-stage-bd", isLight ? tok.borderLight : tok.borderDark);
+  }
+
+  function ensureZoteroPipelineStylesheet(doc, opts) {
+    if (!doc) return;
+    try {
+      if (typeof doc.querySelector === "function" && doc.querySelector('link[href*="pipeline-guide-zotero.css"], #aa-zpipe-dyn-css')) {
+        return;
+      }
+      const o = opts && typeof opts === "object" ? opts : {};
+      let href = o.cssUri || "";
+      if (!href) {
+        const win = doc.defaultView;
+        const z = getZoteroRef(win);
+        if (z && z.TaxonomyTriage) href = "chrome://taxonomy-triage/content/pipeline-guide-zotero.css";
+        else if (z && z.LibrarySentinel) href = "chrome://library-sentinel/content/pipeline-guide-zotero.css";
+        else if (z && z.TaxonomyNotetaker) href = "chrome://taxonomy-notetaker/content/pipeline-guide-zotero.css";
+        else if (z && z.TaxonomyConstellation) href = "chrome://taxonomy-constellation/content/pipeline-guide-zotero.css";
+        else if (z && z.CitationProvenance) href = "chrome://citation-provenance/content/pipeline-guide-zotero.css";
+        else if (z && z.AtelierOrganon) href = "chrome://atelier-organon/content/pipeline-guide-zotero.css";
+        else href = "chrome://taxonomy-triage/content/pipeline-guide-zotero.css";
+      }
+      const target = doc.head || doc.documentElement;
+      if (!target || typeof doc.createElementNS !== "function") return;
+      const link = doc.createElementNS(XHTML_NS, "link");
+      link.setAttribute("id", "aa-zpipe-dyn-css");
+      link.setAttribute("rel", "stylesheet");
+      link.setAttribute("href", href);
+      target.appendChild(link);
+    } catch (_) {}
+  }
+
+  const ZOTERO_BACKDROP_SELECTOR = "#aa-zdoc-lightbox-backdrop, #aa-zcomp-backdrop, #aa-zcart-backdrop, #aa-zsguide-backdrop, #aa-zpipe-backdrop, #aa-zchron-guide-backdrop, #aa-zdoc-backdrop";
+
+  function getTopmostZoteroBackdrop(doc) {
+    if (!doc || typeof doc.querySelectorAll !== "function") return null;
+    const nodes = Array.from(doc.querySelectorAll(ZOTERO_BACKDROP_SELECTOR)).filter((el) => el && el.isConnected !== false);
+    if (!nodes.length) return null;
+    let top = nodes[0];
+    let topZ = Number(top.style && top.style.zIndex) || 0;
+    for (let i = 1; i < nodes.length; i++) {
+      const zIdx = Number(nodes[i].style && nodes[i].style.zIndex) || 0;
+      if (zIdx >= topZ) {
+        top = nodes[i];
+        topZ = zIdx;
+      }
+    }
+    return top;
+  }
+
+  function nextZoteroBackdropZIndex(doc) {
+    if (!doc || typeof doc.querySelectorAll !== "function") return 100000;
+    let maxZ = 99999;
+    doc.querySelectorAll(ZOTERO_BACKDROP_SELECTOR).forEach((el) => {
+      const zIdx = Number(el.style && el.style.zIndex) || 0;
+      if (zIdx > maxZ) maxZ = zIdx;
+    });
+    return maxZ + 1;
+  }
+
+  function appendFormattedInlineCode(doc, parent, text) {
+    const str = String(text == null ? "" : text);
+    const re = /`([^`]+)`/g;
+    let lastIdx = 0;
+    let m;
+    while ((m = re.exec(str)) !== null) {
+      if (m.index > lastIdx) {
+        parent.appendChild(doc.createTextNode(str.slice(lastIdx, m.index)));
+      }
+      parent.appendChild(h(doc, "code", "aa-zdoc-code", m[1]));
+      lastIdx = m.index + m[0].length;
+    }
+    if (lastIdx < str.length) {
+      parent.appendChild(doc.createTextNode(str.slice(lastIdx)));
+    }
+  }
+
+  function dataUrlToUint8Array(dataUrl) {
+    const raw = String(dataUrl || "");
+    const commaIdx = raw.indexOf(",");
+    const b64 = commaIdx >= 0 ? raw.slice(commaIdx + 1) : raw;
+    if (!b64) return new Uint8Array(0);
+    try {
+      const binStr = typeof atob === "function" ? atob(b64) : "";
+      const out = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) out[i] = binStr.charCodeAt(i);
+      return out;
+    } catch (_) {
+      return new Uint8Array(0);
+    }
+  }
+
+  function resolveZoteroXpcom(win) {
+    const CcRef =
+      typeof Cc !== "undefined"
+        ? Cc
+        : (win && win.Cc) ||
+          (typeof Components !== "undefined" && Components.classes) ||
+          (win && win.Components && win.Components.classes) ||
+          null;
+    const CiRef =
+      typeof Ci !== "undefined"
+        ? Ci
+        : (win && win.Ci) ||
+          (typeof Components !== "undefined" && Components.interfaces) ||
+          (win && win.Components && win.Components.interfaces) ||
+          null;
+    return { CcRef, CiRef };
+  }
+
+  function initZoteroFilePicker(fp, win, title, mode) {
+    try {
+      fp.init((win && win.browsingContext) || win, title, mode);
+    } catch (_) {
+      fp.init(win, title, mode);
+    }
+  }
+
+  const ZOTERO_MAX_CART_BYTES = 12 * 1024 * 1024;
+  const ZOTERO_ALLOWED_RASTER_MIMES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+  const ZOTERO_RASTER_DATA_URL_RE = /^data:image\/(?:png|jpeg|webp|gif);base64,/i;
+  const ZOTERO_BLOCKED_IRB_RE = /(_IRB_Key_Local_Only|pseudonym[-_]?map|irb[-_]?key|pseudonyms\.json)/i;
+  const ZOTERO_PRIVACY_VEIL_SELECTORS = [
+    "input",
+    "textarea",
+    "select",
+    "menulist",
+    "treechildren",
+    "richlistbox",
+    "#zotero-items-tree",
+    "#zotero-item-pane-content",
+    "#zotero-collections-tree",
+    "#zotero-tag-selector-container",
+    ".virtualized-table-body",
+    ".aa-uhead-sub",
+    ".aa-uhead-byline",
+    ".tpt-brow-title",
+    ".tpt-brow-sub",
+    ".tpt-brow-detail",
+    ".tpt-brow-meta",
+    ".batch-obj-label",
+    ".tpt-batch-obj-label",
+    ".tpt-batch-subtitle",
+    ".tpt-batch-scope",
+    ".tpt-milestone-path",
+    ".tpt-milestone-aphorism-text",
+    ".tpt-note-sample-box",
+    ".tpt-note-sample-text",
+    ".tpt-cc-item-name",
+    ".tpt-cc-meta-cell",
+    ".tpt-cc-diff-before",
+    ".tpt-cc-diff-after",
+    ".tpt-cc-editable-text",
+    ".tpt-cc-editable-desc",
+    ".tpt-cc-item-desc",
+    ".tpt-cc-item-meta-line",
+    ".tpt-cc-cart-item-title",
+    ".tpt-cc-cart-item-sub",
+    ".tpt-cc-handyman-item-title",
+    ".tpt-cc-handyman-diff-line",
+    ".tpt-cc-folder-banner-info",
+    ".tpt-cc-rubric-pre",
+    ".tpt-pick-title",
+    ".tpt-pick-meta",
+    ".tpt-picker-target-badge",
+    ".tpt-target-badge",
+    ".tpt-quotes",
+    ".tpt-obj-item",
+    ".tpt-skipped-list",
+    ".tpt-source-chip",
+    ".tpt-profile-sources",
+    ".tpt-profile-sublabel",
+    ".tpt-zradar-sub",
+    ".tpt-zradar-badge.is-mono",
+    ".tpt-zradar-obj-name",
+    ".tpt-zradar-drawer",
+    ".tpt-zradar-micro",
+    ".tpt-zradar-mquote",
+    ".tpt-zradar-brief-row",
+    ".tpt-zradar-qitem",
+    ".tnt-dig-item",
+    ".tnt-dig-text",
+    ".tnt-dig-comment",
+    ".tnt-dig-cite-pill",
+    ".tnt-dig-meta",
+    ".tnt-dig-preview",
+    ".tnt-dig-sources",
+    ".tnt-tt-label",
+    ".tnt-tt-card-title",
+    ".tnt-tt-sub",
+    ".tnt-tt-tag-chip",
+    ".tnt-tt-crumb-chip",
+    ".tct-quote-card",
+    ".tct-quote-text",
+    ".tct-quote-meta",
+    ".tct-canvas",
+    ".tct-scope-trigger-text",
+    ".tct-group-banner-label",
+    ".tct-drawer-title",
+    ".tct-milestone-path",
+    ".tct-milestone-text",
+    ".tct-clickable-row",
+    ".tct-contrast-strip",
+    ".tct-caveat-box",
+    ".zcp-title-wrap",
+    ".zcp-diff-del",
+    ".zcp-diff-ins",
+    ".zcp-table tbody td",
+    ".zcp-evidence-drawer",
+    ".zcp-drawer-body",
+    ".zcp-evidence-box",
+    ".zcp-pre",
+    ".zcp-status-banner",
+    ".zcp-pane-sub",
+    ".zcp-pane-console",
+    ".zcp-pane-diff-card",
+    ".zcp-pane-diff-body",
+    ".zls-diff-old",
+    ".zls-diff-new",
+    ".zls-title:not(.aa-uhead-title)",
+    ".zls-sub",
+    ".zls-chip",
+    ".zls-pane-sub",
+    ".zls-pane-lamp-val",
+    ".zls-pane-fault",
+    ".zls-pane-console-val",
+    ".zao-tag-card",
+    ".zao-transcript",
+    ".zao-turn",
+    ".zao-md",
+    ".zao-preview-box",
+    ".zao-block-card",
+    ".zao-bp-item",
+    ".zao-chip",
+    ".zao-tag-lbl",
+    ".zao-sub",
+    ".zao-pane-sub",
+    ".zao-pane-input",
+  ].join(", ");
+
+  function hasValidZoteroRasterMagic(bytes) {
+    if (!bytes || bytes.length < 4) return false;
+    if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return true;
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true;
+    if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return true;
+    if (
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function isValidZoteroRasterDataUrl(dataUrl) {
+    const s = String(dataUrl || "");
+    if (!ZOTERO_RASTER_DATA_URL_RE.test(s)) return false;
+    const idx = s.indexOf(",");
+    if (idx < 0) return false;
+    const headB64 = s.slice(idx + 1, idx + 25).replace(/\s+/g, "");
+    if (!headB64 || typeof atob !== "function") return true;
+    try {
+      const pad = headB64.length - (headB64.length % 4);
+      if (pad < 4) return false;
+      const bin = atob(headB64.slice(0, pad));
+      const b = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+      return hasValidZoteroRasterMagic(b);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isBlockedZoteroIrbFile(f) {
+    if (!f || typeof f !== "object") return false;
+    const composite = [f.name, f.path, f.webkitRelativePath, f.mozFullPath].filter(Boolean).join(" ");
+    return Boolean(composite && ZOTERO_BLOCKED_IRB_RE.test(composite));
+  }
+
+  function isEditableZoteroTarget(tgt) {
+    if (!tgt || typeof tgt !== "object") return false;
+    const tag = String(tgt.tagName || "").toUpperCase();
+    if (tag === "TEXTAREA") return true;
+    if (tag === "INPUT") {
+      const t = String(tgt.type || "text").toLowerCase();
+      return !["checkbox", "radio", "range", "file", "button", "submit", "reset", "color", "hidden"].includes(t);
+    }
+    return Boolean(tgt.isContentEditable);
+  }
+
+  async function saveZoteroImageEntry(doc, win, item) {
+    const dataUrl = item && (item.redactedDataUrl || item.origDataUrl);
+    if (!dataUrl) return { saved: false };
+    const baseName = String((item && item.filename) || "redacted_capture.png").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const pngName = /\.png$/i.test(baseName) ? baseName : baseName.replace(/\.[^.]+$/, "") + ".png";
+    const bytes = dataUrlToUint8Array(dataUrl);
+    try {
+      const { CcRef, CiRef } = resolveZoteroXpcom(win);
+      const ioRef = typeof IOUtils !== "undefined" ? IOUtils : (win && win.IOUtils);
+      if (CcRef && CiRef && ioRef && typeof ioRef.write === "function" && win && bytes.length > 0) {
+        const fp = CcRef["@mozilla.org/filepicker;1"].createInstance(CiRef.nsIFilePicker);
+        initZoteroFilePicker(fp, win, "Save Redacted Screenshot (.png)", fp.modeSave);
+        fp.defaultString = pngName;
+        fp.appendFilter("PNG Image (*.png)", "*.png");
+        fp.appendFilters(fp.filterAll);
+        const rv = await new Promise((resolve) => fp.open(resolve));
+        if (rv === fp.returnCancel) return { saved: false, cancelled: true };
+        if ((rv === fp.returnOK || rv === fp.returnReplace) && fp.file && fp.file.path) {
+          await ioRef.write(fp.file.path, bytes);
+          return { saved: true, method: "filepicker", path: fp.file.path, filename: fp.file.leafName || pngName };
+        }
+      }
+    } catch (_) {}
+    try {
+      const URLRef = (win && win.URL) || (typeof URL !== "undefined" ? URL : null);
+      const BlobRef = (win && win.Blob) || (typeof Blob !== "undefined" ? Blob : null);
+      let href = dataUrl;
+      let revokeUrl = "";
+      try {
+        if (URLRef && typeof URLRef.createObjectURL === "function" && BlobRef && bytes.length > 0) {
+          const blob = new BlobRef([bytes], { type: "image/png" });
+          revokeUrl = URLRef.createObjectURL(blob);
+          if (revokeUrl) href = revokeUrl;
+        }
+      } catch (_) {}
+      const a = h(doc, "a", "");
+      a.setAttribute("href", href);
+      a.setAttribute("download", pngName);
+      a.style.display = "none";
+      const target = doc.body || doc.documentElement;
+      if (target) {
+        target.appendChild(a);
+        a.click();
+        if (a.parentNode) a.parentNode.removeChild(a);
+      }
+      if (revokeUrl && URLRef && typeof URLRef.revokeObjectURL === "function") {
+        const timerFn = (win && win.setTimeout) || (typeof setTimeout === "function" ? setTimeout : null);
+        if (timerFn) timerFn(() => { try { URLRef.revokeObjectURL(revokeUrl); } catch (_) {} }, 1500);
+      }
+      return { saved: true, method: "download", filename: pngName };
+    } catch (_) {}
+    return { saved: false };
+  }
+
+  async function copyZoteroPngToClipboard(win, dataUrl) {
+    if (!dataUrl) return false;
+    const bytes = dataUrlToUint8Array(dataUrl);
+    if (!bytes.length) return false;
+    try {
+      const ClipItem = (win && win.ClipboardItem) || (typeof ClipboardItem === "function" ? ClipboardItem : null);
+      const BlobRef = (win && win.Blob) || (typeof Blob === "function" ? Blob : null);
+      if (win && win.navigator && win.navigator.clipboard && typeof win.navigator.clipboard.write === "function" && ClipItem && BlobRef) {
+        const blob = new BlobRef([bytes], { type: "image/png" });
+        await win.navigator.clipboard.write([new ClipItem({ "image/png": blob })]);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const { CcRef, CiRef } = resolveZoteroXpcom(win);
+      if (CcRef && CiRef && CcRef["@mozilla.org/widget/transferable;1"] && CcRef["@mozilla.org/widget/clipboard;1"] && CcRef["@mozilla.org/image/tools;1"]) {
+        const imgTools = CcRef["@mozilla.org/image/tools;1"].getService(CiRef.imgITools);
+        if (imgTools && typeof imgTools.decodeImageFromArrayBuffer === "function") {
+          const imgContainer = imgTools.decodeImageFromArrayBuffer(
+            bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+            "image/png"
+          );
+          if (imgContainer) {
+            const trans = CcRef["@mozilla.org/widget/transferable;1"].createInstance(CiRef.nsITransferable);
+            if (typeof trans.init === "function") trans.init(null);
+            trans.addDataFlavor("image/png");
+            trans.setTransferData("image/png", imgContainer);
+            const clip = CcRef["@mozilla.org/widget/clipboard;1"].getService(CiRef.nsIClipboard);
+            clip.setData(trans, null, CiRef.nsIClipboard.kGlobalClipboard);
+            return true;
+          }
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function uint8ToBase64(bytes) {
+    if (!bytes || !bytes.length || typeof btoa !== "function") return "";
+    let bin = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+
+  async function readZoteroPngFromClipboard(win) {
+    try {
+      if (win && win.navigator && win.navigator.clipboard && typeof win.navigator.clipboard.read === "function" && typeof FileReader === "function") {
+        const items = await win.navigator.clipboard.read();
+        for (const ci of Array.from(items || [])) {
+          const imgType = (ci && Array.isArray(ci.types) ? ci.types : []).find((t) =>
+            ZOTERO_ALLOWED_RASTER_MIMES.has(String(t || "").toLowerCase())
+          );
+          if (imgType && typeof ci.getType === "function") {
+            const blob = await ci.getType(imgType);
+            if (blob) {
+              if (typeof blob.size === "number" && blob.size > ZOTERO_MAX_CART_BYTES) return "";
+              const url = await new Promise((resolve) => {
+                const r = new FileReader();
+                r.onload = () => resolve(String(r.result || ""));
+                r.onerror = () => resolve("");
+                r.readAsDataURL(blob);
+              });
+              if (url && isValidZoteroRasterDataUrl(url)) return url;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    try {
+      const { CcRef, CiRef } = resolveZoteroXpcom(win);
+      if (CcRef && CiRef && CcRef["@mozilla.org/widget/clipboard;1"] && CcRef["@mozilla.org/widget/transferable;1"]) {
+        const clip = CcRef["@mozilla.org/widget/clipboard;1"].getService(CiRef.nsIClipboard);
+        const hasFlavor = (flavor) => {
+          if (typeof clip.hasDataMatchingFlavors !== "function") return true;
+          try {
+            if (clip.hasDataMatchingFlavors.length === 3) {
+              return Boolean(clip.hasDataMatchingFlavors([flavor], 1, CiRef.nsIClipboard.kGlobalClipboard));
+            }
+            return Boolean(clip.hasDataMatchingFlavors([flavor], CiRef.nsIClipboard.kGlobalClipboard));
+          } catch (_) {
+            try {
+              return Boolean(clip.hasDataMatchingFlavors([flavor], 1, CiRef.nsIClipboard.kGlobalClipboard));
+            } catch (_2) {
+              return false;
+            }
+          }
+        };
+        for (const flavor of ["image/png", "image/jpeg"]) {
+          if (!hasFlavor(flavor)) continue;
+          const trans = CcRef["@mozilla.org/widget/transferable;1"].createInstance(CiRef.nsITransferable);
+          if (typeof trans.init === "function") trans.init(null);
+          trans.addDataFlavor(flavor);
+          clip.getData(trans, CiRef.nsIClipboard.kGlobalClipboard);
+          const dataObj = {};
+          trans.getTransferData(flavor, dataObj);
+          let stream = dataObj.value;
+          // Unwrap nsISupportsInterfacePointer (GTK/Wayland/Windows XPCOM clipboards)
+          if (stream) {
+            if (CiRef.nsISupportsInterfacePointer && stream instanceof CiRef.nsISupportsInterfacePointer) {
+              stream = stream.data;
+            } else if (CiRef.nsISupportsInterfacePointer && typeof stream.QueryInterface === "function") {
+              try {
+                const ptr = stream.QueryInterface(CiRef.nsISupportsInterfacePointer);
+                if (ptr && ptr.data) stream = ptr.data;
+              } catch (_) {}
+            }
+          }
+          let outMime = flavor;
+          if (stream && CiRef.imgIContainer && stream instanceof CiRef.imgIContainer && CcRef["@mozilla.org/image/tools;1"]) {
+            const imgTools = CcRef["@mozilla.org/image/tools;1"].getService(CiRef.imgITools);
+            stream = imgTools.encodeImage(stream, "image/png");
+            outMime = "image/png";
+          }
+          if (stream && CiRef.nsIInputStream && CcRef["@mozilla.org/binaryinputstream;1"]) {
+            let inStream = null;
+            let binStream = null;
+            try {
+              inStream = typeof stream.QueryInterface === "function" ? stream.QueryInterface(CiRef.nsIInputStream) : stream;
+              binStream = CcRef["@mozilla.org/binaryinputstream;1"].createInstance(CiRef.nsIBinaryInputStream);
+              binStream.setInputStream(inStream);
+              const chunks = [];
+              let total = 0;
+              let exceeded = false;
+              while (true) {
+                const avail = typeof binStream.available === "function" ? binStream.available() : 0;
+                if (avail <= 0) break;
+                const toRead = Math.min(avail, 262144);
+                if (total + toRead > ZOTERO_MAX_CART_BYTES) {
+                  exceeded = true;
+                  break;
+                }
+                const arr = binStream.readByteArray(toRead);
+                const u8 = new Uint8Array(arr);
+                if (!u8.length) break;
+                total += u8.length;
+                if (total > ZOTERO_MAX_CART_BYTES) {
+                  exceeded = true;
+                  break;
+                }
+                chunks.push(u8);
+              }
+              if (!exceeded && total > 0) {
+                const merged = new Uint8Array(total);
+                let off = 0;
+                for (let ci = 0; ci < chunks.length; ci++) {
+                  merged.set(chunks[ci], off);
+                  off += chunks[ci].length;
+                }
+                if (hasValidZoteroRasterMagic(merged)) {
+                  const b64 = uint8ToBase64(merged);
+                  if (b64) return `data:${outMime};base64,${b64}`;
+                }
+              }
+            } finally {
+              try { if (binStream && typeof binStream.close === "function") binStream.close(); } catch (_) {}
+              try { if (inStream && typeof inStream.close === "function") inStream.close(); } catch (_) {}
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    return "";
+  }
+
+  function collectZoteroSensitiveDomHints(doc, win) {
+    try {
+      if (!doc || typeof doc.querySelectorAll !== "function") return [];
+      const vw = Math.max(1, (win && win.innerWidth) || (doc.documentElement && doc.documentElement.clientWidth) || 0);
+      const vh = Math.max(1, (win && win.innerHeight) || (doc.documentElement && doc.documentElement.clientHeight) || 0);
+      if (vw < 40 || vh < 40) return [];
+      const selectors = [
+        "input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='hidden'])",
+        "textarea",
+        ".tpt-brow-title",
+        ".tpt-brow-sub",
+        ".batch-obj-label",
+        ".tpt-batch-obj-label",
+        ".tpt-cc-item-name",
+        ".tpt-pick-title",
+        ".tpt-quotes",
+        ".tpt-source-chip",
+        ".tnt-dig-text",
+        ".tnt-tt-label",
+        ".tnt-tt-card-title",
+        ".tct-quote-text",
+        ".zcp-table tbody td",
+        ".zcp-pre",
+        ".zls-sub",
+        ".zao-turn",
+        ".zao-md",
+        "#zotero-items-tree .row",
+        ".virtualized-table-body .row",
+      ].join(", ");
+      const out = [];
+      const nodes = doc.querySelectorAll(selectors);
+      for (let i = 0; i < nodes.length && out.length < 24; i++) {
+        const n = nodes[i];
+        if (!n || typeof n.getBoundingClientRect !== "function") continue;
+        if (typeof n.closest === "function" && n.closest("#aa-zcart-backdrop, #aa-zdoc-backdrop")) continue;
+        const b = n.getBoundingClientRect();
+        if (!b || b.width < 18 || b.height < 8) continue;
+        if (b.bottom <= 0 || b.right <= 0 || b.top >= vh || b.left >= vw) continue;
+        const x0 = Math.max(0, b.left) / vw;
+        const y0 = Math.max(0, b.top) / vh;
+        const w = Math.min(vw, b.right) / vw - x0;
+        const h = Math.min(vh, b.bottom) / vh - y0;
+        if (w >= 0.02 && h >= 0.008 && !(w > 0.94 && h > 0.5)) {
+          out.push({ x: x0, y: y0, w, h, kind: "dom-data" });
+        }
+      }
+      return out;
+    } catch (_) {
+      return [];
+    }
+  }
+
+  async function captureZoteroBlurredWindowPng(doc, win, sourcePluginName) {
+    try {
+      if (!doc || !win) return null;
+      const w = Math.max(320, Math.round(win.innerWidth || (doc.documentElement && doc.documentElement.clientWidth) || 0));
+      const hPx = Math.max(220, Math.round(win.innerHeight || (doc.documentElement && doc.documentElement.clientHeight) || 0));
+      const sx = Math.round(Number(win.scrollX) || 0);
+      const sy = Math.round(Number(win.scrollY) || 0);
+      const dpr = Math.min(2, Math.max(1, Number(win.devicePixelRatio) || 1));
+      const smartHintRects = collectZoteroSensitiveDomHints(doc, win);
+      const cvs = h(doc, "canvas", "");
+      cvs.width = Math.round(w * dpr);
+      cvs.height = Math.round(hPx * dpr);
+      const ctx = cvs.getContext("2d");
+      const hasDrawWindow = Boolean(ctx && typeof ctx.drawWindow === "function");
+      const winGlobal = win.browsingContext && win.browsingContext.currentWindowGlobal;
+      const hasDrawSnapshot = Boolean(ctx && winGlobal && typeof winGlobal.drawSnapshot === "function");
+      if (!hasDrawWindow && !hasDrawSnapshot) return null;
+
+      const rootEl = doc.documentElement || doc.body;
+      const hadVeilClass = Boolean(rootEl && rootEl.classList && rootEl.classList.contains("aa-zotero-privacy-veil-active"));
+      if (rootEl && rootEl.classList && typeof rootEl.classList.add === "function") {
+        rootEl.classList.add("aa-zotero-privacy-veil-active");
+      }
+      const blurred = [];
+      if (typeof doc.querySelectorAll === "function") {
+        doc.querySelectorAll(ZOTERO_PRIVACY_VEIL_SELECTORS).forEach((n) => {
+          if (!n || !n.style) return;
+          if (typeof n.closest === "function" && n.closest("#aa-zcart-backdrop, #aa-zdoc-backdrop")) return;
+          blurred.push([n, n.style.filter]);
+          n.style.filter = "blur(7px)";
+        });
+      }
+      let dataUrl = "";
+      try {
+        if (hasDrawWindow) {
+          if (typeof ctx.save === "function") ctx.save();
+          if (dpr !== 1 && typeof ctx.scale === "function") ctx.scale(dpr, dpr);
+          ctx.drawWindow(win, sx, sy, w, hPx, "rgb(14,18,26)");
+          if (typeof ctx.restore === "function") ctx.restore();
+          dataUrl = cvs.toDataURL("image/png");
+        } else if (hasDrawSnapshot) {
+          const RectCtor = (win && win.DOMRect) || (typeof DOMRect === "function" ? DOMRect : null);
+          const rectArg = RectCtor ? new RectCtor(sx, sy, w, hPx) : { x: sx, y: sy, width: w, height: hPx };
+          const bmp = await winGlobal.drawSnapshot(rectArg, dpr, "rgb(14,18,26)");
+          if (bmp) {
+            ctx.drawImage(bmp, 0, 0, cvs.width, cvs.height);
+            try { if (typeof bmp.close === "function") bmp.close(); } catch (_) {}
+            dataUrl = cvs.toDataURL("image/png");
+          }
+        }
+      } finally {
+        cvs.width = 0;
+        cvs.height = 0;
+        if (!hadVeilClass && rootEl && rootEl.classList && typeof rootEl.classList.remove === "function") {
+          rootEl.classList.remove("aa-zotero-privacy-veil-active");
+        }
+        for (const [n, prev] of blurred) {
+          try { n.style.filter = prev; } catch (_) {}
+        }
+      }
+      if (!dataUrl || !dataUrl.startsWith("data:image/")) return null;
+      const st = getZoteroCaptureCartStore(win);
+      const slug = String(sourcePluginName || "zotero").replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase().slice(0, 32);
+      return {
+        id: "zcap-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+        filename: `${String(st.items.length + 1).padStart(2, "0")}_${slug}.png`,
+        sourcePluginName: sourcePluginName || "Zotero Companion",
+        caption: "",
+        isImage: true,
+        redacted: true,
+        blurVeilApplied: true,
+        rects: [],
+        smartHintRects,
+        naturalWidth: Math.round(w * dpr),
+        naturalHeight: Math.round(hPx * dpr),
+        origDataUrl: dataUrl,
+        redactedDataUrl: dataUrl,
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function renderZoteroTrueRatioBlackoutCanvas(doc, win, host, cartItem, onRedacted, opts) {
+    const core = getCore();
+    const o = opts && typeof opts === "object" ? opts : {};
+    if (!doc || !host || !cartItem || !cartItem.origDataUrl || typeof Image !== "function") return null;
+
+    const panel = h(doc, "div", "aa-zcart-redactor");
+    const rHead = h(doc, "div", "aa-zcart-redactor-head");
+    const titleSpan = h(doc, "span", "aa-zcart-redactor-title", `⬛ Blackout · ${cartItem.filename}`);
+    rHead.appendChild(titleSpan);
+
+    const rActs = h(doc, "div", "aa-zcart-redactor-acts");
+    const smartBtn = h(doc, "button", "aa-zdoc-cart-btn is-smart", "✨ Smart Black-out ($0 Local)");
+    smartBtn.setAttribute("type", "button");
+    smartBtn.setAttribute("title", "Scan image locally ($0.00, 0 pixels sent off-device) for text, data rows & sensitive fields — always review manually");
+    const undoBtn = h(doc, "button", "aa-zdoc-tab", "Undo Bar");
+    undoBtn.setAttribute("type", "button");
+    const clearBtn = h(doc, "button", "aa-zdoc-tab", "Clear Bars");
+    clearBtn.setAttribute("type", "button");
+    const doneBtn = h(doc, "button", "aa-zdoc-send-btn aa-zcart-done-btn", "Done");
+    doneBtn.setAttribute("type", "button");
+    rActs.append(smartBtn, undoBtn, clearBtn, doneBtn);
+    rHead.appendChild(rActs);
+    panel.appendChild(rHead);
+
+    const zoomBar = h(doc, "div", "aa-zcart-zoom-bar");
+    const zoomControls = h(doc, "div", "aa-zcart-zoom-controls");
+    const zoomOutBtn = h(doc, "button", "aa-zdoc-tab aa-zcart-zoom-btn", "−");
+    zoomOutBtn.setAttribute("type", "button");
+    zoomOutBtn.setAttribute("title", "Zoom out (- key or mouse wheel down)");
+    const zoomReadoutBtn = h(doc, "button", "aa-zdoc-tab aa-zcart-zoom-readout", "100%");
+    zoomReadoutBtn.setAttribute("type", "button");
+    zoomReadoutBtn.setAttribute("title", "Current zoom — click to reset to Fit");
+    const zoomInBtn = h(doc, "button", "aa-zdoc-tab aa-zcart-zoom-btn", "+");
+    zoomInBtn.setAttribute("type", "button");
+    zoomInBtn.setAttribute("title", "Zoom in (+ key or mouse wheel up)");
+    const zoomFitBtn = h(doc, "button", "aa-zdoc-tab is-active", "Fit");
+    zoomFitBtn.setAttribute("type", "button");
+    zoomFitBtn.setAttribute("title", "Fit image inside editor window (0 key)");
+    const zoomNativeBtn = h(doc, "button", "aa-zdoc-tab", "1:1");
+    zoomNativeBtn.setAttribute("type", "button");
+    zoomNativeBtn.setAttribute("title", "Zoom to 1:1 native pixel resolution");
+    zoomControls.append(zoomOutBtn, zoomReadoutBtn, zoomInBtn, zoomFitBtn, zoomNativeBtn);
+    zoomBar.appendChild(zoomControls);
+    zoomBar.appendChild(h(doc, "span", "aa-zcart-zoom-hint", "100% local scan — review bars before sharing · Wheel zoom · Space+drag pan · Ctrl+Z undo · Right-click removes bar"));
+    panel.appendChild(zoomBar);
+
+    const stage = h(doc, "div", "aa-zcart-canvas-stage");
+    stage.setAttribute("tabindex", "0");
+    const cvs = h(doc, "canvas", "aa-zdoc-canvas");
+    stage.appendChild(cvs);
+    panel.appendChild(stage);
+
+    const resizeHandle = h(doc, "div", "aa-zcart-stage-resizer", "⇕ Drag to resize Edit Image window");
+    resizeHandle.setAttribute("title", "Drag vertically to make the Edit Image window taller or shorter");
+    panel.appendChild(resizeHandle);
+    host.appendChild(panel);
+
+    const ctx = cvs.getContext("2d");
+    const im = new Image();
+    let natW = 640;
+    let natH = 360;
+    let fitScale = 1;
+    let zoomFactor = 1;
+    let isFitMode = true;
+    let isNativeOneToOne = false;
+    let dispW = 360;
+    let dispH = 240;
+
+    let drag = false;
+    let panning = false;
+    let spaceHeld = false;
+    let panStartX = 0, panStartY = 0, panScrollL = 0, panScrollT = 0;
+    let sx = 0, sy = 0, cx = 0, cy = 0;
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    const setActive = (btn, on) => {
+      if (!btn || !btn.classList) return;
+      if (on && typeof btn.classList.add === "function") btn.classList.add("is-active");
+      else if (!on && typeof btn.classList.remove === "function") btn.classList.remove("is-active");
+    };
+
+    const updateTitleMeta = () => {
+      const n = Array.isArray(cartItem.rects) ? cartItem.rects.length : 0;
+      titleSpan.textContent = `⬛ Blackout · ${natW}×${natH}px${n > 0 ? ` · ${n} bar${n === 1 ? "" : "s"}` : ""}`;
+    };
+
+    const draw = () => {
+      if (!im.complete || !cvs.width || !ctx) return;
+      ctx.clearRect(0, 0, cvs.width, cvs.height);
+      ctx.drawImage(im, 0, 0, cvs.width, cvs.height);
+      ctx.fillStyle = "#090b10";
+      for (const r of (cartItem.rects || [])) {
+        ctx.fillRect(r.x * cvs.width, r.y * cvs.height, r.w * cvs.width, r.h * cvs.height);
+      }
+      if (drag) {
+        ctx.fillStyle = "rgba(9, 11, 16, 0.74)";
+        ctx.strokeStyle = "#10b981";
+        ctx.lineWidth = Math.max(1.5, (cvs.width / Math.max(1, dispW)) * 2);
+        const rx = Math.min(sx, cx);
+        const ry = Math.min(sy, cy);
+        const rw = Math.abs(cx - sx);
+        const rh = Math.abs(cy - sy);
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeRect(rx, ry, rw, rh);
+      }
+    };
+
+    const bakeFullRes = () => {
+      updateTitleMeta();
+      const rectsSnap = Array.isArray(cartItem.rects) ? cartItem.rects.slice() : [];
+      cartItem.redacted = Boolean(cartItem.blurVeilApplied || rectsSnap.length > 0);
+      if (!rectsSnap.length) {
+        cartItem.redactedDataUrl = cartItem.origDataUrl;
+      } else {
+        try {
+          const full = h(doc, "canvas", "");
+          full.width = im.naturalWidth || cvs.width || 560;
+          full.height = im.naturalHeight || cvs.height || 300;
+          const fctx = full.getContext("2d");
+          fctx.drawImage(im, 0, 0, full.width, full.height);
+          fctx.fillStyle = "#090b10";
+          for (const r of rectsSnap) {
+            fctx.fillRect(r.x * full.width, r.y * full.height, r.w * full.width, r.h * full.height);
+          }
+          cartItem.redactedDataUrl = full.toDataURL("image/png");
+          full.width = 0;
+          full.height = 0;
+        } catch (_) {
+          try { cartItem.redactedDataUrl = cvs.toDataURL("image/png"); } catch (_2) {}
+        }
+      }
+      if (typeof onRedacted === "function") onRedacted("update");
+    };
+
+    const getMaxZZoom = () => Math.max(5, 1 / Math.max(0.05, fitScale));
+
+    const applyZoomLayout = (anchorClientX, anchorClientY) => {
+      if (!im.complete) return;
+      const stageRect = typeof stage.getBoundingClientRect === "function" ? stage.getBoundingClientRect() : null;
+      const stageW = Math.max(220, ((stageRect && stageRect.width) || stage.clientWidth || (o.wideDefault ? 640 : 380)) - 16);
+      const stageH = Math.max(160, ((stageRect && stageRect.height) || stage.clientHeight || Number(cartItem._stageHeightPx) || 340) - 16);
+      fitScale = Math.min(1, stageW / Math.max(1, natW), stageH / Math.max(1, natH));
+      if (fitScale <= 0 || !Number.isFinite(fitScale)) fitScale = 1;
+
+      const prevDispW = dispW || Math.round(natW * fitScale);
+      const prevDispH = dispH || Math.round(natH * fitScale);
+      let relX = 0.5, relY = 0.5, localX = stageW / 2, localY = stageH / 2;
+      if (stageRect && typeof anchorClientX === "number" && typeof anchorClientY === "number") {
+        localX = clamp(anchorClientX - stageRect.left, 0, stageRect.width || stageW);
+        localY = clamp(anchorClientY - stageRect.top, 0, stageRect.height || stageH);
+        relX = clamp(((stage.scrollLeft || 0) + localX) / Math.max(1, prevDispW), 0, 1);
+        relY = clamp(((stage.scrollTop || 0) + localY) / Math.max(1, prevDispH), 0, 1);
+      } else if (prevDispW > 0 && prevDispH > 0) {
+        relX = clamp(((stage.scrollLeft || 0) + stageW / 2) / prevDispW, 0, 1);
+        relY = clamp(((stage.scrollTop || 0) + stageH / 2) / prevDispH, 0, 1);
+      }
+
+      let viewScale = fitScale;
+      if (isNativeOneToOne) {
+        viewScale = 1;
+        zoomFactor = 1 / Math.max(0.05, fitScale);
+      } else if (!isFitMode) {
+        zoomFactor = clamp(zoomFactor, 0.25, getMaxZZoom());
+        viewScale = fitScale * zoomFactor;
+      } else {
+        zoomFactor = 1;
+        viewScale = fitScale;
+      }
+
+      const minUniformScale = Math.min(1, 24 / Math.max(1, Math.min(natW, natH)));
+      const safeScale = Math.max(viewScale, minUniformScale * 0.25);
+      dispW = Math.max(24, Math.round(natW * safeScale));
+      dispH = Math.max(24, Math.round(natH * safeScale));
+      const dpr = Math.min(2, Math.max(1, (win && win.devicePixelRatio) || 1));
+      const bufRatio = Math.min(dpr, 3200 / Math.max(dispW, dispH, 1));
+      cvs.width = Math.max(24, Math.round(dispW * bufRatio));
+      cvs.height = Math.max(24, Math.round(dispH * bufRatio));
+      cvs.style.width = `${dispW}px`;
+      cvs.style.height = `${dispH}px`;
+
+      const pct = Math.round((viewScale / Math.max(0.01, fitScale)) * 100);
+      zoomReadoutBtn.textContent = isNativeOneToOne ? "1:1" : `${pct}%`;
+      setActive(zoomFitBtn, isFitMode);
+      setActive(zoomNativeBtn, isNativeOneToOne);
+      draw();
+
+      if (!isFitMode && typeof stage.scrollLeft === "number") {
+        stage.scrollLeft = Math.max(0, Math.round(relX * dispW - localX));
+        stage.scrollTop = Math.max(0, Math.round(relY * dispH - localY));
+      }
+    };
+
+    const stepZoom = (mult, clientX, clientY) => {
+      isFitMode = false;
+      isNativeOneToOne = false;
+      zoomFactor = clamp(zoomFactor * mult, 0.25, getMaxZZoom());
+      applyZoomLayout(clientX, clientY);
+    };
+
+    im.onload = () => {
+      natW = Math.max(1, im.naturalWidth || 560);
+      natH = Math.max(1, im.naturalHeight || 300);
+      const defH = Number(cartItem._stageHeightPx) || Number(o.defaultHeightPx) || (natH > natW ? 420 : 320);
+      stage.style.height = `${clamp(defH, 180, 1200)}px`;
+      updateTitleMeta();
+      applyZoomLayout();
+    };
+    im.src = cartItem.origDataUrl;
+
+    zoomInBtn.addEventListener("click", () => stepZoom(1.25));
+    zoomOutBtn.addEventListener("click", () => stepZoom(0.8));
+    zoomReadoutBtn.addEventListener("click", () => { isFitMode = true; isNativeOneToOne = false; zoomFactor = 1; applyZoomLayout(); });
+    zoomFitBtn.addEventListener("click", () => { isFitMode = true; isNativeOneToOne = false; zoomFactor = 1; applyZoomLayout(); });
+    zoomNativeBtn.addEventListener("click", () => { isFitMode = false; isNativeOneToOne = true; applyZoomLayout(); });
+
+    stage.addEventListener("wheel", (ev) => {
+      if (!im.complete) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      stepZoom(ev.deltaY < 0 ? 1.18 : 1 / 1.18, ev.clientX, ev.clientY);
+    }, { passive: false });
+
+    stage.addEventListener("keydown", (ev) => {
+      if (ev.key === " ") {
+        spaceHeld = true;
+        if (stage.classList && typeof stage.classList.add === "function") stage.classList.add("is-pan-ready");
+        ev.preventDefault();
+        return;
+      }
+      if (ev.key === "+" || ev.key === "=") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        stepZoom(1.25);
+      } else if (ev.key === "-" || ev.key === "_") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        stepZoom(0.8);
+      } else if (ev.key === "0") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        isFitMode = true;
+        isNativeOneToOne = false;
+        zoomFactor = 1;
+        applyZoomLayout();
+      } else if ((ev.ctrlKey || ev.metaKey) && String(ev.key || "").toLowerCase() === "z") {
+        if (cartItem.rects && cartItem.rects.length) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          cartItem.rects.pop();
+          draw();
+          bakeFullRes();
+        }
+      }
+    });
+    stage.addEventListener("keyup", (ev) => {
+      if (ev.key === " ") {
+        spaceHeld = false;
+        if (stage.classList && typeof stage.classList.remove === "function") stage.classList.remove("is-pan-ready");
+      }
+    });
+    stage.addEventListener("blur", () => {
+      spaceHeld = false;
+      if (stage.classList && typeof stage.classList.remove === "function") stage.classList.remove("is-pan-ready");
+    });
+
+    let stageDragActive = false;
+    const startStageResize = (ev) => {
+      if (stageDragActive) return;
+      stageDragActive = true;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const startY = ev.clientY;
+      const startH = (stage.getBoundingClientRect && stage.getBoundingClientRect().height) || parseInt(stage.style.height, 10) || 340;
+      const onMove = (mv) => {
+        if (!stageDragActive) return;
+        const nextH = clamp(Math.round(startH + (mv.clientY - startY)), 180, 1200);
+        cartItem._stageHeightPx = nextH;
+        stage.style.height = `${nextH}px`;
+        if (isFitMode) applyZoomLayout();
+      };
+      const onUp = () => {
+        stageDragActive = false;
+        if (win) {
+          win.removeEventListener("pointermove", onMove, true);
+          win.removeEventListener("pointerup", onUp, true);
+          win.removeEventListener("pointercancel", onUp, true);
+          win.removeEventListener("mousemove", onMove, true);
+          win.removeEventListener("mouseup", onUp, true);
+          win.removeEventListener("blur", onUp, true);
+        }
+      };
+      if (typeof o.registerCleanup === "function") o.registerCleanup(onUp);
+      if (win) {
+        win.addEventListener("pointermove", onMove, true);
+        win.addEventListener("pointerup", onUp, true);
+        win.addEventListener("pointercancel", onUp, true);
+        win.addEventListener("mousemove", onMove, true);
+        win.addEventListener("mouseup", onUp, true);
+        win.addEventListener("blur", onUp, true);
+      }
+    };
+    resizeHandle.addEventListener("pointerdown", startStageResize);
+    resizeHandle.addEventListener("mousedown", startStageResize);
+
+    const pt = (ev) => {
+      const b = cvs.getBoundingClientRect();
+      const bw = b.width || cvs.width || 1;
+      const bh = b.height || cvs.height || 1;
+      return {
+        x: clamp(((ev.clientX - b.left) / bw) * cvs.width, 0, cvs.width),
+        y: clamp(((ev.clientY - b.top) / bh) * cvs.height, 0, cvs.height),
+      };
+    };
+
+    const removeBarAt = (px, py) => {
+      if (!Array.isArray(cartItem.rects) || !cartItem.rects.length || !cvs.width || !cvs.height) return false;
+      const nx = px / cvs.width;
+      const ny = py / cvs.height;
+      for (let i = cartItem.rects.length - 1; i >= 0; i--) {
+        const r = cartItem.rects[i];
+        if (nx >= r.x && nx <= r.x + r.w && ny >= r.y && ny <= r.y + r.h) {
+          cartItem.rects.splice(i, 1);
+          draw();
+          bakeFullRes();
+          return true;
+        }
+      }
+      return false;
+    };
+
+    cvs.addEventListener("contextmenu", (ev) => {
+      const p = pt(ev);
+      if (removeBarAt(p.x, p.y)) {
+        ev.preventDefault();
+        ev.stopPropagation();
+      }
+    });
+    cvs.addEventListener("mousedown", (ev) => {
+      try { stage.focus({ preventScroll: true }); } catch (_) {}
+      if (ev.button === 1 || (ev.button === 0 && spaceHeld)) {
+        ev.preventDefault();
+        panning = true;
+        panStartX = ev.clientX;
+        panStartY = ev.clientY;
+        panScrollL = stage.scrollLeft || 0;
+        panScrollT = stage.scrollTop || 0;
+        return;
+      }
+      if (ev.button !== 0) return;
+      const p = pt(ev);
+      if (ev.altKey && removeBarAt(p.x, p.y)) {
+        ev.preventDefault();
+        return;
+      }
+      drag = true;
+      sx = cx = p.x;
+      sy = cy = p.y;
+      draw();
+    });
+    cvs.addEventListener("mousemove", (ev) => {
+      if (panning) {
+        stage.scrollLeft = Math.max(0, panScrollL - (ev.clientX - panStartX));
+        stage.scrollTop = Math.max(0, panScrollT - (ev.clientY - panStartY));
+        return;
+      }
+      if (!drag) return;
+      const p = pt(ev);
+      cx = p.x;
+      cy = p.y;
+      draw();
+    });
+    const endD = () => {
+      if (panning) { panning = false; return; }
+      if (!drag || !cvs.width || !cvs.height) return;
+      drag = false;
+      const rx = clamp(Math.min(sx, cx) / cvs.width, 0, 1);
+      const ry = clamp(Math.min(sy, cy) / cvs.height, 0, 1);
+      const rw = clamp(Math.abs(cx - sx) / cvs.width, 0, 1 - rx);
+      const rh = clamp(Math.abs(cy - sy) / cvs.height, 0, 1 - ry);
+      if (rw > 0.008 && rh > 0.008) {
+        cartItem.rects = Array.isArray(cartItem.rects) ? cartItem.rects : [];
+        cartItem.rects.push({ x: rx, y: ry, w: rw, h: rh });
+        draw();
+        bakeFullRes();
+      } else {
+        draw();
+      }
+    };
+    cvs.addEventListener("mouseup", endD);
+    cvs.addEventListener("mouseleave", endD);
+
+    smartBtn.addEventListener("click", () => {
+      if (!im.complete || !core || typeof core.detectSmartBlackoutRegions !== "function") return;
+      try {
+        const sc = Math.min(1, 420 / Math.max(1, natW, natH));
+        const sw = Math.max(24, Math.round(natW * sc));
+        const sh = Math.max(24, Math.round(natH * sc));
+        const off = h(doc, "canvas", "");
+        off.width = sw;
+        off.height = sh;
+        const octx = off.getContext("2d");
+        octx.drawImage(im, 0, 0, sw, sh);
+        const imgData = octx.getImageData(0, 0, sw, sh);
+        const existing = Array.isArray(cartItem.rects) ? cartItem.rects : [];
+        const detected = core.detectSmartBlackoutRegions(imgData.data, sw, sh, {
+          domHintRects: cartItem.smartHintRects || [],
+          existingRects: existing,
+          maxRegions: 16,
+        });
+        if (detected.length > 0) {
+          cartItem.rects = existing.concat(detected);
+          draw();
+          bakeFullRes();
+          if (typeof o.onSmartNotice === "function") {
+            const capNote = detected.capped ? " (capped at 16 — inspect remaining rows manually)" : "";
+            o.onSmartNotice(`✨ Smart Black-out ($0 Local) placed ${detected.length} starting bar${detected.length === 1 ? "" : "s"}${capNote} — Right-click any bar to remove it.`);
+          }
+        } else if (typeof o.onSmartNotice === "function") {
+          o.onSmartNotice("✨ Smart Black-out: all detected text/data regions are already covered — drag manually to redact additional areas.");
+        }
+      } catch (_) {}
+    });
+
+    undoBtn.addEventListener("click", () => {
+      if (cartItem.rects && cartItem.rects.length) {
+        cartItem.rects.pop();
+        draw();
+        bakeFullRes();
+      }
+    });
+    clearBtn.addEventListener("click", () => {
+      cartItem.rects = [];
+      draw();
+      bakeFullRes();
+    });
+    doneBtn.addEventListener("click", () => {
+      if (typeof onRedacted === "function") onRedacted("done");
+    });
+
+    return panel;
+  }
+
+  function openZoteroImageLightbox(doc, win, item, onStatus) {
+    const dataUrl = item && (item.redactedDataUrl || item.origDataUrl);
+    if (!doc || !dataUrl) return null;
+    const prev = doc.getElementById("aa-zdoc-lightbox-backdrop");
+    if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+    const mountTarget = doc.body || doc.documentElement;
+    if (!mountTarget) return null;
+
+    const backdrop = h(doc, "div", "aa-zdoc-lightbox-backdrop");
+    backdrop.setAttribute("id", "aa-zdoc-lightbox-backdrop");
+    backdrop.style.zIndex = String(nextZoteroBackdropZIndex(doc));
+    if (detectTheme(doc) === "light") backdrop.setAttribute("data-aa-theme", "light");
+
+    const modal = h(doc, "div", "aa-zdoc-lightbox-modal");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-label", `Inspect 1:1 — ${item.filename || "screenshot"}`);
+
+    const close = () => {
+      if (win) win.removeEventListener("keydown", onKey, true);
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    };
+    backdrop.__aaClose = close;
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        if (getTopmostZoteroBackdrop(doc) !== backdrop) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        close();
+      }
+    };
+    if (win) win.addEventListener("keydown", onKey, true);
+    backdrop.addEventListener("click", (ev) => { if (ev.target === backdrop) close(); });
+
+    const bar = h(doc, "div", "aa-zdoc-head");
+    const titleWrap = h(doc, "div", "aa-zdoc-title-line");
+    titleWrap.appendChild(h(doc, "span", "aa-zdoc-card-title", `👁️ 1:1 Inspect — ${item.filename || "capture.png"}`));
+    if (item.redacted) {
+      const bars = Array.isArray(item.rects) ? item.rects.length : 0;
+      titleWrap.appendChild(h(doc, "span", "aa-zdoc-pill is-ok", bars ? `⬛ ${bars} bar${bars === 1 ? "" : "s"} baked` : "⬛ Redacted"));
+    }
+    const acts = h(doc, "div", "aa-zdoc-head-right");
+    const saveBtn = h(doc, "button", "aa-zdoc-act-btn", "💾 Save PNG");
+    saveBtn.setAttribute("type", "button");
+    saveBtn.addEventListener("click", async () => {
+      const res = await saveZoteroImageEntry(doc, win, item);
+      if (res && res.saved && typeof onStatus === "function") {
+        onStatus(`Saved redacted PNG "${res.filename}" — drag & drop it onto GitHub.`, false);
+      }
+    });
+    const cpBtn = h(doc, "button", "aa-zdoc-tab", "📋 Copy PNG");
+    cpBtn.setAttribute("type", "button");
+    cpBtn.addEventListener("click", async () => {
+      const ok = await copyZoteroPngToClipboard(win, item.redactedDataUrl || item.origDataUrl);
+      if (typeof onStatus === "function") {
+        onStatus(
+          ok
+            ? `Copied redacted PNG "${item.filename}" to clipboard — press Ctrl+V on GitHub.`
+            : `Image clipboard unavailable here — click 💾 Save PNG and drag "${item.filename}" onto GitHub.`,
+          !ok
+        );
+      }
+    });
+    const xBtn = h(doc, "button", "aa-zdoc-tab", "✕");
+    xBtn.setAttribute("type", "button");
+    xBtn.setAttribute("aria-label", "Close 1:1 preview");
+    xBtn.addEventListener("click", close);
+    acts.append(saveBtn, cpBtn, xBtn);
+    bar.append(titleWrap, acts);
+
+    const imgWrap = h(doc, "div", "aa-zdoc-lightbox-img-wrap");
+    const img = h(doc, "img", "aa-zdoc-lightbox-img");
+    img.setAttribute("src", dataUrl);
+    img.setAttribute("alt", `Full-resolution redacted screenshot ${item.filename || ""}`);
+    imgWrap.appendChild(img);
+
+    modal.append(bar, imgWrap);
+    backdrop.appendChild(modal);
+    mountTarget.appendChild(backdrop);
+    return { close };
+  }
+
+  function openPipelineGuideDialog(doc, originStageId, initialPage) {
+    const core = getCore();
+    if (!doc || !core) return null;
+    const win = doc.defaultView;
+    const z = getZoteroRef(win);
+    const originStage = core.getPipelineStageById(originStageId);
+    let activePage = initialPage || "overview";
+
+    // Remove any existing overlay before mounting fresh
+    const existing = doc.getElementById("aa-zpipe-backdrop");
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+
+    const mountTarget = doc.body || doc.documentElement;
+    if (!mountTarget) return null;
+    ensureZoteroPipelineStylesheet(doc);
+
+    const backdrop = h(doc, "div", "aa-zpipe-backdrop");
+    backdrop.setAttribute("id", "aa-zpipe-backdrop");
+    backdrop.style.zIndex = String(nextZoteroBackdropZIndex(doc));
+    const modal = h(doc, "div", "aa-zpipe-modal");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-label", "Aporia Atelier — Research Pipeline Guide");
+    backdrop.appendChild(modal);
+
+    const close = () => {
+      if (win) win.removeEventListener("keydown", onKey, true);
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    };
+    backdrop.__aaClose = close;
+
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        if (getTopmostZoteroBackdrop(doc) !== backdrop) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        close();
+      }
+    };
+
+    backdrop.addEventListener("click", (ev) => {
+      if (ev.target === backdrop) close();
+    });
+    if (win) win.addEventListener("keydown", onKey, true);
+
+    const render = () => {
+      const theme = detectTheme(doc);
+      const isLight = theme === "light";
+      backdrop.setAttribute("data-aa-theme", theme);
+      modal.textContent = "";
+
+      // Unified Header (76x46 Bento + micro stage pill under Bento + ALL-CAPS colored title + subtitle)
+      const head = h(doc, "div", "aa-pipe-head aa-uhead is-modal");
+      head.setAttribute("data-aa-tone", "aporia");
+      const logoCol = h(doc, "div", "aa-logo-stage-col aa-uhead-logo-col");
+      const logo = h(doc, "div", "aa-pipe-logo aa-uhead-bento");
+      appendSafeSvg(doc, logo, core.renderPipelineHeaderBentoSVG(theme));
+      logoCol.appendChild(logo);
+      appendStagePill(doc, logoCol, (originStage && originStage.id) || "l0", { micro: true });
+      head.appendChild(logoCol);
+
+      const headCopy = h(doc, "div", "aa-pipe-head-copy aa-uhead-stack");
+      const titleRow = h(doc, "div", "aa-uhead-title-row");
+      titleRow.appendChild(h(doc, "h2", "aa-pipe-title aa-uhead-title", "Aporia Atelier — Research Pipeline Guide"));
+      headCopy.appendChild(titleRow);
+      headCopy.appendChild(
+        h(
+          doc,
+          "div",
+          "aa-pipe-sub aa-uhead-sub",
+          "Click any stage step below to explore its role, workflow handoffs, and companion Zotero + Obsidian plugins."
+        )
+      );
+      head.appendChild(headCopy);
+
+      head.appendChild(
+        createBetaBadge(doc, {
+          stageId: originStage && originStage.id,
+          sourcePluginName: "Aporia Atelier Pipeline Guide",
+        })
+      );
+      head.appendChild(
+        createCaptureCartButton(doc, {
+          compact: true,
+          stageId: originStage && originStage.id,
+          sourcePluginName: "Aporia Atelier Pipeline Guide",
+        })
+      );
+      head.appendChild(
+        createDoctorIconButton(doc, {
+          compact: true,
+          skipCart: true,
+          stageId: originStage && originStage.id,
+          sourcePluginName: "Aporia Atelier Pipeline Guide",
+        })
+      );
+
+      const orbSeal = h(doc, "button", "aa-sguide-orb-btn");
+      orbSeal.setAttribute("type", "button");
+      orbSeal.setAttribute("title", "Aporia Atelier — Jump to Pipeline Overview");
+      orbSeal.setAttribute("aria-label", "Aporia Atelier — Jump to Pipeline Overview");
+      appendSafeSvg(doc, orbSeal, renderAporiaEmblemSvg(theme, 18));
+      orbSeal.addEventListener("click", () => {
+        activePage = "overview";
+        render();
+      });
+      head.appendChild(orbSeal);
+
+      const closeX = h(doc, "button", "aa-zpipe-close", "×");
+      closeX.setAttribute("type", "button");
+      closeX.setAttribute("title", "Close Pipeline Guide (Esc)");
+      closeX.addEventListener("click", close);
+      head.appendChild(closeX);
+      modal.appendChild(head);
+
+      // Stepper
+      const stepper = h(doc, "div", "aa-pipe-stepper");
+      const pages = [
+        { id: "overview", stepLabel: "Overview Table", colorDark: "#a78bfa", colorLight: "#5b21b6" },
+        { id: "chronicle", stepLabel: "Study Chronicle", colorDark: "#818cf8", colorLight: "#4338ca" },
+        ...core.PIPELINE_STAGES,
+      ];
+      for (let i = 0; i < pages.length; i++) {
+        const p = pages[i];
+        const isAct = activePage === p.id;
+        const isOrigin = p.id === originStage.id;
+        const accent = isLight ? p.colorLight : p.colorDark;
+        const btn = h(doc, "button", `aa-pipe-step-btn${isAct ? " is-active" : ""}${isOrigin ? " is-origin" : ""}`);
+        btn.setAttribute("type", "button");
+        btn.setAttribute("title", p.stageName ? `${p.shortLabel}: ${p.stageName}` : p.stepLabel);
+        setCssVar(btn, "--aa-step-c", accent);
+        const dot = h(doc, "span", "aa-pipe-step-dot");
+        setCssVar(dot, "--aa-step-c", accent);
+        btn.appendChild(dot);
+        btn.appendChild(h(doc, "span", "", p.stepLabel));
+        if (isOrigin) btn.appendChild(h(doc, "span", "aa-pipe-here-tag", "HERE"));
+        btn.addEventListener("click", () => {
+          activePage = p.id;
+          render();
+        });
+        stepper.appendChild(btn);
+        if (i < pages.length - 1) stepper.appendChild(h(doc, "span", "aa-pipe-chev", "›"));
+      }
+      modal.appendChild(stepper);
+
+      // Body
+      const body = h(doc, "div", "aa-pipe-body");
+      if (activePage === "overview") {
+        if (typeof core.renderPipelineTelemetryRibbonSVG === "function") {
+          const pulseWrap = h(doc, "div", "aa-pipe-flow-wrap");
+          const summary = collectZoteroPipelineTelemetry(core, z, originStage.id);
+          appendSafeSvg(doc, pulseWrap, core.renderPipelineTelemetryRibbonSVG(summary, theme));
+          body.appendChild(pulseWrap);
+        }
+        if (typeof core.renderChronicleTrafficLightsSVG === "function") {
+          const zRt = getZoteroChronicleRuntime(z, core);
+          const traffic = zRt.getTrafficLights();
+          const lightsWrap = h(doc, "div", "aa-pipe-flow-wrap");
+          appendSafeSvg(doc, lightsWrap, core.renderChronicleTrafficLightsSVG(traffic, theme, { compact: false }));
+          lightsWrap.querySelectorAll(".aa-chron-light-node").forEach((node) => {
+            node.style.cursor = "pointer";
+            node.addEventListener("click", () => {
+              activePage = "chronicle";
+              render();
+            });
+          });
+          body.appendChild(lightsWrap);
+        }
+        const flowWrap = h(doc, "div", "aa-pipe-flow-wrap");
+        appendSafeSvg(doc, flowWrap, core.renderPipelineFlowSVG(originStage.id, theme));
+        flowWrap.querySelectorAll(".aa-pipe-svg-node").forEach((node) => {
+          node.addEventListener("click", () => {
+            const sid = node.getAttribute("data-stage-id");
+            if (sid) {
+              activePage = sid;
+              render();
+            }
+          });
+        });
+        body.appendChild(flowWrap);
+
+        const tblWrap = h(doc, "div", "aa-pipe-table-wrap");
+        const tbl = h(doc, "table", "aa-pipe-table");
+        const thead = h(doc, "thead");
+        const hr = h(doc, "tr");
+        ["Stage", "Role in Pipeline", "Zotero & Obsidian Plugins", "Zotero", "Action"].forEach((col) => {
+          hr.appendChild(h(doc, "th", "", col));
+        });
+        thead.appendChild(hr);
+        tbl.appendChild(thead);
+
+        const tbody = h(doc, "tbody");
+        for (const st of core.PIPELINE_STAGES) {
+          const bind = getZoteroStageBinding(z, st.id);
+          const isOrigin = st.id === originStage.id;
+          const tr = h(doc, "tr", isOrigin ? "is-origin-row" : "");
+
+          const tdPill = h(doc, "td");
+          const pBtn = h(doc, "button", "aa-stage-pill is-table-pill");
+          pBtn.setAttribute("type", "button");
+          applyStagePillColors(pBtn, st, isLight);
+          pBtn.appendChild(h(doc, "span", "aa-stage-dot"));
+          pBtn.appendChild(h(doc, "span", "", st.shortLabel));
+          pBtn.addEventListener("click", () => {
+            activePage = st.id;
+            render();
+          });
+          tdPill.appendChild(pBtn);
+          tr.appendChild(tdPill);
+
+          const tdRole = h(doc, "td");
+          tdRole.appendChild(h(doc, "div", "aa-pipe-cell-strong", st.stageName + (isOrigin ? " (Current)" : "")));
+          tdRole.appendChild(h(doc, "div", "aa-pipe-cell-muted", st.tagline));
+          tr.appendChild(tdRole);
+
+          const tdPlug = h(doc, "td");
+          tdPlug.appendChild(h(doc, "div", "aa-pipe-cell-strong", st.zoteroPluginName));
+          tdPlug.appendChild(h(doc, "div", "aa-pipe-cell-muted", `Obsidian: ${st.obsidianPluginName}`));
+          tr.appendChild(tdPlug);
+
+          const tdStatus = h(doc, "td");
+          const statusCls =
+            bind.kind === "obsidian" ? "aa-pipe-status is-obs" : bind.installed ? "aa-pipe-status is-on" : "aa-pipe-status is-off";
+          const statusTxt =
+            bind.kind === "obsidian" ? "Obsidian" : bind.installed ? "Active" : "Optional";
+          tdStatus.appendChild(h(doc, "span", statusCls, statusTxt));
+          tr.appendChild(tdStatus);
+
+          const tdAct = h(doc, "td");
+          const actRow = h(doc, "div", "aa-pipe-row-acts");
+          const gBtn = h(doc, "button", "aa-pipe-mini-btn", "Guide");
+          gBtn.setAttribute("type", "button");
+          gBtn.addEventListener("click", () => {
+            activePage = st.id;
+            render();
+          });
+          actRow.appendChild(gBtn);
+          if (bind.installed && bind.open) {
+            const oBtn = h(doc, "button", "aa-pipe-mini-btn is-open", "Open");
+            oBtn.setAttribute("type", "button");
+            oBtn.addEventListener("click", () => {
+              close();
+              try {
+                bind.open(win);
+              } catch (_) {}
+            });
+            actRow.appendChild(oBtn);
+          }
+          tdAct.appendChild(actRow);
+          tr.appendChild(tdAct);
+          tbody.appendChild(tr);
+        }
+        tbl.appendChild(tbody);
+        tblWrap.appendChild(tbl);
+        body.appendChild(tblWrap);
+      } else if (activePage === "chronicle") {
+        const zRt = getZoteroChronicleRuntime(z, core);
+        const chron = zRt.getDisplayedChronicle();
+        const traffic = zRt.getTrafficLights(chron);
+        const originSpec = core.getChronicleLevelSpec(originStage.id);
+        const accent = isLight ? "#4338ca" : "#818cf8";
+
+        const hero = h(doc, "div", "aa-pipe-detail-hero");
+        setCssVar(hero, "--aa-stage-c", accent);
+        const heroTop = h(doc, "div", "aa-pipe-detail-top");
+        heroTop.appendChild(
+          h(
+            doc,
+            "h3",
+            "aa-pipe-detail-title",
+            `Study Chronicle — ${chron.studyName} (${zRt.isInspecting() ? "👁️ Inspecting Read-Only" : "⚡ Active Study"})`
+          )
+        );
+        heroTop.appendChild(
+          h(doc, "span", `aa-pipe-status ${traffic.overallStatus === "orange" ? "is-off" : "is-on"}`, `${traffic.overallGlyph} ${traffic.overallLabel}`)
+        );
+        hero.appendChild(heroTop);
+        hero.appendChild(
+          h(
+            doc,
+            "div",
+            "aa-pipe-detail-tag",
+            "Final (9th) tab (📜 Study Chronicle) in Aporia Atelier Command Center: running L0 → L5 project ledger, pinnable 50-run history, surgical Overall & Single-Level .md saves, 1-click /06_Study_Chronicle/ Share Kit staging, disk .md/.zip loading, and toggleable Cross-App Zotero ↔ Obsidian sync."
+          )
+        );
+        body.appendChild(hero);
+
+        if (typeof core.renderChronicleExecutiveFunnelSVG === "function") {
+          const funnelWrap = h(doc, "div", "aa-pipe-flow-wrap");
+          appendSafeSvg(doc, funnelWrap, core.renderChronicleExecutiveFunnelSVG(chron, traffic, theme));
+          body.appendChild(funnelWrap);
+        }
+
+        const handoffs = h(doc, "div", "aa-pipe-handoffs");
+        for (const [kicker, txt] of [
+          [
+            "🟢 / 🟠 / ⚫ STATUS LIGHTS & SENTINEL",
+            "Green = fresh & aligned with upstream inputs. Orange = upstream stage updated (showing metric deltas) OR Library Sentinel flagged cohort staleness (Auto / On / Off). Grey = Unrun.",
+          ],
+          [
+            "💾 SURGICAL .MD & /06_STUDY_CHRONICLE/ KIT",
+            "Copy or save the full L0–L5 Study Chronicle (preserving manual notes outside sync zones), export single stage slices (Study L0.md … L5.md), or click 🎁 + Share Kit / 🎁 + Kit to bundle into your 6-folder Share Kit (.zip).",
+          ],
+          [
+            "👁️ INSPECT, 💻 DISK LOAD & ⚡ MAKE ACTIVE",
+            "Load Chronicles via 💻 Load Chronicle .md From Disk… or paste in safe Read-Only Inspect Mode. Toggle Cross-App Sync OFF anytime to review someone else's study in Zotero without touching your Obsidian study.",
+          ],
+        ]) {
+          const card = h(doc, "div", "aa-pipe-handoff-card");
+          const k = h(doc, "div", "aa-pipe-handoff-kicker", kicker);
+          setCssVar(k, "--aa-stage-c", accent);
+          card.appendChild(k);
+          card.appendChild(h(doc, "div", "aa-pipe-handoff-text", txt));
+          handoffs.appendChild(card);
+        }
+        body.appendChild(handoffs);
+
+        const ctrl = h(doc, "div", "aa-pipe-info-box");
+        ctrl.appendChild(h(doc, "div", "aa-pipe-box-title", `Quick Study Chronicle Actions (Current Stage: ${originSpec.code})`));
+        const actRow = h(doc, "div", "aa-pipe-row-acts");
+        actRow.style.flexWrap = "wrap";
+        actRow.style.gap = "6px";
+
+        const recAllBtn = h(doc, "button", "aa-pipe-mini-btn is-open", "🔄 Snapshot Active Zotero Levels");
+        recAllBtn.setAttribute("type", "button");
+        recAllBtn.addEventListener("click", async () => {
+          await zRt.captureAllInstalledLevels();
+          render();
+        });
+        actRow.appendChild(recAllBtn);
+
+        const recOneBtn = h(doc, "button", "aa-pipe-mini-btn", `📸 Record ${originSpec.code} Only`);
+        recOneBtn.setAttribute("type", "button");
+        recOneBtn.addEventListener("click", async () => {
+          await zRt.captureAndSaveLevel(originSpec.code);
+          render();
+        });
+        actRow.appendChild(recOneBtn);
+
+        const cpFullBtn = h(doc, "button", "aa-pipe-mini-btn", "📋 Copy Overall Chronicle (.md)");
+        cpFullBtn.setAttribute("type", "button");
+        cpFullBtn.addEventListener("click", () => {
+          copyZoteroClipboard(win, core.formatOverallStudyChronicleMD(zRt.getDisplayedChronicle()));
+          cpFullBtn.textContent = "✓ Copied Overall .md";
+        });
+        actRow.appendChild(cpFullBtn);
+
+        const cpSliceBtn = h(doc, "button", "aa-pipe-mini-btn", `📋 Copy ${originSpec.code}.md Slice`);
+        cpSliceBtn.setAttribute("type", "button");
+        cpSliceBtn.addEventListener("click", () => {
+          const cur = zRt.getDisplayedChronicle();
+          const lv = (cur.levels[originSpec.code] && cur.levels[originSpec.code].hasRun)
+            ? cur.levels[originSpec.code]
+            : collectZoteroLiveLevelReport(z, core, originSpec.code);
+          copyZoteroClipboard(win, core.formatSingleLevelChronicleMD(cur, lv));
+          cpSliceBtn.textContent = `✓ Copied ${originSpec.code}.md`;
+        });
+        actRow.appendChild(cpSliceBtn);
+
+        const fullGuideBtn = h(doc, "button", "aa-pipe-mini-btn", "📖 Open Complete 6-Tab Chronicle Guide");
+        fullGuideBtn.setAttribute("type", "button");
+        fullGuideBtn.addEventListener("click", () => {
+          close();
+          openStudyChronicleGuideDialog(doc, "overview");
+        });
+        actRow.appendChild(fullGuideBtn);
+
+        if (z && z.TaxonomyTriage && z.TaxonomyTriage.api && typeof z.TaxonomyTriage.api.openCommandCenterWindow === "function") {
+          const ccBtn = h(doc, "button", "aa-pipe-mini-btn is-open", "🎛️ Open Study Chronicle in Command Center");
+          ccBtn.setAttribute("type", "button");
+          ccBtn.addEventListener("click", () => {
+            close();
+            z.TaxonomyTriage.api.openCommandCenterWindow({ parentWin: win, tab: "chronicle" });
+          });
+          actRow.appendChild(ccBtn);
+        }
+        ctrl.appendChild(actRow);
+        body.appendChild(ctrl);
+      } else {
+        const st = core.getPipelineStageById(activePage);
+        const bind = getZoteroStageBinding(z, st.id);
+        const accent = isLight ? st.colorLight : st.colorDark;
+
+        const hero = h(doc, "div", "aa-pipe-detail-hero");
+        setCssVar(hero, "--aa-stage-c", accent);
+        const heroTop = h(doc, "div", "aa-pipe-detail-top");
+        const badge = h(doc, "span", "aa-stage-pill");
+        applyStagePillColors(badge, st, isLight);
+        badge.appendChild(h(doc, "span", "aa-stage-dot"));
+        badge.appendChild(h(doc, "span", "", st.shortLabel));
+        heroTop.appendChild(badge);
+        heroTop.appendChild(h(doc, "h3", "aa-pipe-detail-title", st.stageName));
+        const stCls =
+          bind.kind === "obsidian" ? "aa-pipe-status is-obs" : bind.installed ? "aa-pipe-status is-on" : "aa-pipe-status is-off";
+        const stTxt =
+          bind.kind === "obsidian" ? "Obsidian Companion" : bind.installed ? "Active in Zotero" : "Optional Zotero Module";
+        heroTop.appendChild(h(doc, "span", stCls, stTxt));
+        hero.appendChild(heroTop);
+        hero.appendChild(h(doc, "div", "aa-pipe-detail-tag", st.tagline));
+        body.appendChild(hero);
+
+        if (st.id === "l5-fleet" && typeof core.renderMcpArchitectureGuideSVG === "function") {
+          const mcpWrap = h(doc, "div", "aa-pipe-flow-wrap");
+          appendSafeSvg(doc, mcpWrap, core.renderMcpArchitectureGuideSVG(theme));
+          body.appendChild(mcpWrap);
+        }
+
+        const handoffs = h(doc, "div", "aa-pipe-handoffs");
+        for (const [kicker, txt] of [
+          ["← RECEIVES FROM", st.receivesFrom],
+          ["◆ WHAT YOU DO HERE", st.doesHere],
+          ["HANDS OFF TO →", st.handsOffTo],
+        ]) {
+          const card = h(doc, "div", "aa-pipe-handoff-card");
+          const k = h(doc, "div", "aa-pipe-handoff-kicker", kicker);
+          setCssVar(k, "--aa-stage-c", accent);
+          card.appendChild(k);
+          card.appendChild(h(doc, "div", "aa-pipe-handoff-text", txt));
+          handoffs.appendChild(card);
+        }
+        body.appendChild(handoffs);
+
+        const lower = h(doc, "div", "aa-pipe-lower");
+        const comp = h(doc, "div", "aa-pipe-info-box");
+        comp.appendChild(h(doc, "div", "aa-pipe-box-title", "Suite Plugins in This Stage"));
+        comp.appendChild(h(doc, "div", "aa-pipe-cell-strong", `Zotero / Companion: ${st.zoteroPluginName}`));
+        comp.appendChild(h(doc, "div", "aa-pipe-cell-muted", `Obsidian: ${st.obsidianPluginName}`));
+        comp.appendChild(
+          h(
+            doc,
+            "div",
+            "aa-pipe-cell-muted",
+            "Every Aporia Atelier plugin works 100% standalone offline and automatically upgrades when neighboring Zotero or Obsidian stages are installed."
+          )
+        );
+        const zStageGuideMap = {
+          l0: "library-sentinel",
+          l1: "taxonomy-notetaker",
+          l1_5: "qualitative-studio",
+          l2: "research-radar",
+          l3: "taxonomy-constellation",
+          l3_5: "evidence-loom",
+          l4: "citation-provenance",
+          "l5-ai": "atelier-organon",
+          "l5-fleet": "vault-fleet-sync",
+        };
+        const mappedZGuideId = zStageGuideMap[st.id];
+        if (mappedZGuideId && typeof core.getStudioGuideSpec === "function") {
+          const zgRow = h(doc, "div", "aa-pipe-row-acts");
+          zgRow.style.marginTop = "8px";
+          const zgBtn = h(doc, "button", "aa-pipe-mini-btn is-open", "Open Stage Visual Guide");
+          zgBtn.setAttribute("type", "button");
+          zgBtn.addEventListener("click", () => {
+            openStudioGuideDialog(doc, mappedZGuideId);
+          });
+          zgRow.appendChild(zgBtn);
+          comp.appendChild(zgRow);
+        }
+        lower.appendChild(comp);
+
+        const wf = h(doc, "div", "aa-pipe-info-box");
+        wf.appendChild(h(doc, "div", "aa-pipe-box-title", "Core Researcher Workflows"));
+        const ul = h(doc, "ul", "aa-pipe-wf-list");
+        for (const item of st.workflows || []) ul.appendChild(h(doc, "li", "", item));
+        wf.appendChild(ul);
+        lower.appendChild(wf);
+        body.appendChild(lower);
+
+        if (st.methodsNote) {
+          const methCard = h(doc, "div", "aa-pipe-info-box");
+          methCard.style.marginTop = "10px";
+          const mHead = h(doc, "div", "aa-pipe-row-acts");
+          mHead.style.justifyContent = "space-between";
+          mHead.appendChild(h(doc, "div", "aa-pipe-box-title", "🎓 Methodological Transparency Note (Chapter 3 / Peer Review)"));
+          const cpM = h(doc, "button", "aa-pipe-mini-btn", "Copy Methods Note");
+          cpM.setAttribute("type", "button");
+          cpM.insertBefore(createCopySheetsSvg(doc, 12), cpM.firstChild);
+          cpM.addEventListener("click", () => {
+            copyZoteroClipboard(win, st.methodsNote);
+            cpM.textContent = "✓ Copied Methods Note";
+          });
+          mHead.appendChild(cpM);
+          methCard.appendChild(mHead);
+          methCard.appendChild(h(doc, "div", "aa-pipe-cell-muted", st.methodsNote));
+          body.appendChild(methCard);
+        }
+
+        if (typeof core.getChronicleLevelSpec === "function") {
+          const spec = core.getChronicleLevelSpec(st.id);
+          const chronCard = h(doc, "div", "aa-pipe-info-box");
+          chronCard.style.marginTop = "10px";
+          chronCard.appendChild(h(doc, "div", "aa-pipe-box-title", `Study Chronicle — ${spec.code} Stage Reporting & Run Memory`));
+          chronCard.appendChild(
+            h(
+              doc,
+              "div",
+              "aa-pipe-cell-muted",
+              `Records ${spec.code} (${spec.title}) metrics, run history, standalone "${spec.code}.md" slices, and /06_Study_Chronicle/ Share Kits.`
+            )
+          );
+          const cActs = h(doc, "div", "aa-pipe-row-acts");
+          cActs.style.marginTop = "8px";
+          cActs.style.flexWrap = "wrap";
+          cActs.style.gap = "6px";
+          const snapBtn = h(doc, "button", "aa-pipe-mini-btn is-open", `📸 Record ${spec.code}`);
+          snapBtn.setAttribute("type", "button");
+          snapBtn.addEventListener("click", async () => {
+            const zRt = getZoteroChronicleRuntime(z, core);
+            await zRt.captureAndSaveLevel(spec.code);
+            activePage = "chronicle";
+            render();
+          });
+          cActs.appendChild(snapBtn);
+          const cpSliceBtn = h(doc, "button", "aa-pipe-mini-btn", `📋 Copy ${spec.code}.md`);
+          cpSliceBtn.setAttribute("type", "button");
+          cpSliceBtn.addEventListener("click", () => {
+            const zRt = getZoteroChronicleRuntime(z, core);
+            const cur = zRt.getDisplayedChronicle();
+            const lv = (cur.levels[spec.code] && cur.levels[spec.code].hasRun)
+              ? cur.levels[spec.code]
+              : collectZoteroLiveLevelReport(z, core, spec.code);
+            copyZoteroClipboard(win, core.formatSingleLevelChronicleMD(cur, lv));
+            cpSliceBtn.textContent = `✓ Copied ${spec.code}.md`;
+          });
+          cActs.appendChild(cpSliceBtn);
+          const viewChronBtn = h(doc, "button", "aa-pipe-mini-btn", "Open Study Chronicle Page");
+          viewChronBtn.setAttribute("type", "button");
+          viewChronBtn.addEventListener("click", () => {
+            activePage = "chronicle";
+            render();
+          });
+          cActs.appendChild(viewChronBtn);
+          chronCard.appendChild(cActs);
+          body.appendChild(chronCard);
+        }
+      }
+      modal.appendChild(body);
+
+      // Footer
+      const footer = h(doc, "div", "aa-pipe-footer");
+      const curIdx = pages.findIndex((x) => x.id === activePage);
+      const prevBtn = h(doc, "button", "aa-pipe-nav-btn", "← Previous");
+      prevBtn.setAttribute("type", "button");
+      prevBtn.disabled = curIdx <= 0;
+      prevBtn.addEventListener("click", () => {
+        if (curIdx > 0) {
+          activePage = pages[curIdx - 1].id;
+          render();
+        }
+      });
+      footer.appendChild(prevBtn);
+
+      const nextBtn = h(doc, "button", "aa-pipe-nav-btn", "Next Stage →");
+      nextBtn.setAttribute("type", "button");
+      nextBtn.disabled = curIdx < 0 || curIdx >= pages.length - 1;
+      nextBtn.addEventListener("click", () => {
+        if (curIdx >= 0 && curIdx < pages.length - 1) {
+          activePage = pages[curIdx + 1].id;
+          render();
+        }
+      });
+      footer.appendChild(nextBtn);
+
+      footer.appendChild(h(doc, "div", "aa-pipe-footer-spacer"));
+
+      if (activePage !== "overview") {
+        const ovBtn = h(doc, "button", "aa-pipe-nav-btn", "Overview Table");
+        ovBtn.setAttribute("type", "button");
+        ovBtn.addEventListener("click", () => {
+          activePage = "overview";
+          render();
+        });
+        footer.appendChild(ovBtn);
+
+        if (activePage !== "chronicle") {
+          const st = core.getPipelineStageById(activePage);
+          if (typeof core.getRecommendedNextStage === "function") {
+            const nextRec = core.getRecommendedNextStage(st.id);
+            if (nextRec && nextRec.id !== st.id) {
+              const recBtn = h(doc, "button", "aa-pipe-nav-btn", `Next Handoff: ${nextRec.stepLabel} →`);
+              recBtn.setAttribute("type", "button");
+              recBtn.addEventListener("click", () => {
+                activePage = nextRec.id;
+                render();
+              });
+              footer.appendChild(recBtn);
+            }
+          }
+          const bind = getZoteroStageBinding(z, st.id);
+          if (bind.installed && bind.open) {
+            const openBtn = h(doc, "button", "aa-pipe-nav-btn is-accent", `Open ${st.zoteroPluginName}`);
+            openBtn.setAttribute("type", "button");
+            openBtn.addEventListener("click", () => {
+              close();
+              try {
+                bind.open(win);
+              } catch (_) {}
+            });
+            footer.appendChild(openBtn);
+          }
+        }
+      }
+
+      const doneBtn = h(doc, "button", "aa-pipe-nav-btn is-primary", "Got it");
+      doneBtn.setAttribute("type", "button");
+      doneBtn.addEventListener("click", close);
+      footer.appendChild(doneBtn);
+      modal.appendChild(footer);
+    };
+
+    render();
+    mountTarget.appendChild(backdrop);
+    return { close };
+  }
+
+  function appendStagePill(doc, parent, stageId, opts) {
+    const core = getCore();
+    if (!doc || !parent || !core) return null;
+    const o = opts && typeof opts === "object" ? opts : {};
+    const stage = core.getPipelineStageById(stageId);
+    const isLight = detectTheme(doc) === "light";
+    const isMicro = Boolean(o.micro);
+    const btn = h(doc, "button", `aa-stage-pill${o.compact ? " is-compact" : ""}${isMicro ? " is-micro" : ""}`);
+    btn.setAttribute("type", "button");
+    applyStagePillColors(btn, stage, isLight, o.tone);
+    if (isMicro) {
+      const parts = String(stage.shortLabel || "").split(/\s*·\s*/);
+      const microName = o.microLabel || (stage.id === "l5-ai" ? "ORGANON" : parts[1] || "");
+      btn.appendChild(h(doc, "span", "aa-micro-code", parts[0] || stage.layerCode));
+      if (microName) btn.appendChild(h(doc, "span", "aa-micro-name", microName));
+    } else {
+      btn.appendChild(h(doc, "span", "aa-stage-dot"));
+      btn.appendChild(h(doc, "span", "", stage.shortLabel));
+    }
+    const tip = `${stage.shortLabel} — ${stage.stageName}: ${stage.tagline} · Click to open Aporia Atelier Pipeline Guide`;
+    btn.setAttribute("title", tip);
+    btn.setAttribute("aria-label", tip);
+    const targetStageId = stage.guidePageId || stage.id;
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openPipelineGuideDialog(doc, targetStageId, o.initialPage || "overview");
+    });
+    parent.appendChild(btn);
+    bindF4DoctorShortcut(doc, { stageId: targetStageId });
+    return btn;
+  }
+
+  function createZoteroSuiteDockIconSvg(doc, kind) {
+    const SVG_NS_URI = "http://www.w3.org/2000/svg";
+    const svg = doc.createElementNS(SVG_NS_URI, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "13");
+    svg.setAttribute("height", "13");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2.1");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const addPath = (d) => {
+      const p = doc.createElementNS(SVG_NS_URI, "path");
+      p.setAttribute("d", d);
+      svg.appendChild(p);
+    };
+    const addCircle = (cx, cy, r) => {
+      const c = doc.createElementNS(SVG_NS_URI, "circle");
+      c.setAttribute("cx", String(cx));
+      c.setAttribute("cy", String(cy));
+      c.setAttribute("r", String(r));
+      svg.appendChild(c);
+    };
+    if (kind === "sentinel") {
+      addPath("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z");
+      addPath("m9 12 2 2 4-4");
+    } else if (kind === "notetaker") {
+      addPath("m9 11-6 6v3h9l3-3");
+      addPath("m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4");
+    } else if (kind === "cc") {
+      addPath("M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z");
+    } else if (kind === "constellation") {
+      addPath("m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z");
+    } else if (kind === "shield") {
+      addPath("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z");
+      addPath("m9 12 2 2 4-4");
+    } else {
+      addCircle(12, 12, 10);
+      addPath("m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z");
+    }
+    return svg;
+  }
+
+  function renderZoteroSuiteCompanionDock(doc, host, opts) {
+    if (!doc || !host) return null;
+    ensureZoteroPipelineStylesheet(doc);
+    const o = opts && typeof opts === "object" ? opts : {};
+    const win = doc.defaultView;
+    const z = getZoteroRef(win);
+    if (!z) return null;
+    const selfTarget = String(o.selfTarget || "").trim().toLowerCase();
+    const defs = [
+      { target: "library-sentinel", stageId: "l0", tone: "sentinel", label: "L0 · Library Sentinel — Open Hygiene & Citation Chaser" },
+      { target: "taxonomy-notetaker", stageId: "l1", tone: "notetaker", label: "L1 · Taxonomy Note-Taker — Open Nested Tag Tree & Digest" },
+      { target: "command-center", stageId: "l2", tone: "cc", label: "L2 · Taxonomy Triage — Open Aporia Atelier Command" },
+      { target: "taxonomy-constellation", stageId: "l3", tone: "constellation", label: "L3 · Taxonomy Constellation — Open Epistemic Graph" },
+      { target: "citation-provenance", stageId: "l4", tone: "shield", label: "L4 · Citation Provenance — Open Quote & Retraction Auditor" },
+      { target: "atelier-organon", stageId: "l5-ai", tone: "organon", label: "L5 · Atelier Organon — Open Multi-Model AI Workbench" },
+    ];
+    const items = [];
+    for (const d of defs) {
+      if (d.target === selfTarget) continue;
+      const b = getZoteroStageBinding(z, d.stageId);
+      if (b && b.installed && typeof b.open === "function") {
+        items.push(Object.assign({}, d, { open: b.open }));
+      }
+    }
+    if (!items.length) return null;
+    if (o.includeSeparator) {
+      host.appendChild(h(doc, "span", "aa-zsuite-dock-sep"));
+    }
+    const dock = h(doc, "div", `aa-zsuite-dock${o.compact ? " is-compact" : ""}`);
+    for (const it of items) {
+      const btn = h(doc, "button", `aa-zsuite-btn is-dock-${it.tone}`);
+      btn.setAttribute("type", "button");
+      btn.setAttribute("data-suite-target", it.target);
+      btn.setAttribute("title", it.label);
+      btn.setAttribute("aria-label", it.label);
+      btn.appendChild(createZoteroSuiteDockIconSvg(doc, it.tone));
+      btn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        try {
+          it.open(win);
+        } catch (_) {}
+      });
+      dock.appendChild(btn);
+    }
+    host.appendChild(dock);
+    return dock;
+  }
+
+  // ── Suite Doctor (F4) & Privacy-First GitHub Issue Reporter for Zotero 7–10 ──
+
+  const ZOTERO_STAGE_TO_PLUGIN = {
+    "l0": { id: "zotero-library-sentinel@asstrole", repo: "zotero-library-sentinel", name: "Library Sentinel (Zotero)", platform: "zotero", layer: "L0" },
+    "l1": { id: "zotero-taxonomy-notetaker@asstrole", repo: "zotero-taxonomy-notetaker", name: "Taxonomy Note-Taker (Zotero)", platform: "zotero", layer: "L1" },
+    "l2": { id: "zotero-taxonomy-triage@asstrole", repo: "zotero-taxonomy-triage", name: "Taxonomy Triage (Zotero)", platform: "zotero", layer: "L2" },
+    "l3": { id: "zotero-taxonomy-constellation@asstrole", repo: "zotero-taxonomy-constellation", name: "Taxonomy Constellation (Zotero)", platform: "zotero", layer: "L3" },
+    "l4": { id: "zotero-citation-provenance@asstrole", repo: "zotero-citation-provenance", name: "Citation Provenance (Zotero)", platform: "zotero", layer: "L4" },
+    "l5-ai": { id: "zotero-atelier-organon@asstrole", repo: "zotero-atelier-organon", name: "Atelier Organon (Zotero)", platform: "zotero", layer: "L5" },
+  };
+
+  const ZOTERO_FALLBACK_SUITE_REPOS = [
+    ZOTERO_STAGE_TO_PLUGIN["l0"],
+    ZOTERO_STAGE_TO_PLUGIN["l1"],
+    ZOTERO_STAGE_TO_PLUGIN["l2"],
+    ZOTERO_STAGE_TO_PLUGIN["l3"],
+    ZOTERO_STAGE_TO_PLUGIN["l4"],
+    ZOTERO_STAGE_TO_PLUGIN["l5-ai"],
+    { id: "taxonomy-zotero-sync", repo: "obsidian-taxonomy-zotero-sync", name: "Zotero Desk", platform: "obsidian", layer: "L0" },
+    { id: "taxonomy-notetaker", repo: "obsidian-taxonomy-notetaker", name: "Taxonomy Note-Taker", platform: "obsidian", layer: "L1" },
+    { id: "qualitative-studio", repo: "obsidian-qualitative-studio", name: "Qualitative Studio", platform: "obsidian", layer: "L1.5" },
+    { id: "taxonomy-pdf-triage", repo: "obsidian-taxonomy-triage", name: "Taxonomy Triage & Command Center", platform: "obsidian", layer: "L2" },
+    { id: "taxonomy-constellation", repo: "obsidian-taxonomy-constellation", name: "Taxonomy Constellation", platform: "obsidian", layer: "L3" },
+    { id: "evidence-loom", repo: "obsidian-evidence-loom", name: "Evidence Loom", platform: "obsidian", layer: "L3.5" },
+    { id: "citation-provenance", repo: "obsidian-citation-provenance", name: "Citation Provenance Auditor", platform: "obsidian", layer: "L4" },
+    { id: "atelier-organon", repo: "obsidian-atelier-organon", name: "Atelier Organon", platform: "obsidian", layer: "L5" },
+    { id: "vault-fleet-sync", repo: "obsidian-vault-fleet-sync", name: "Vault Fleet Sync", platform: "obsidian", layer: "L5" },
+    { id: "aporia-atelier-mcp", repo: "aporia-atelier-mcp", name: "Aporia Atelier MCP", platform: "mcp", layer: "L5" },
+  ];
+
+  function resolveZoteroDoctorPlugin(opts, catalog) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const list = Array.isArray(catalog) && catalog.length ? catalog : ZOTERO_FALLBACK_SUITE_REPOS;
+    if (o.sourcePluginId) {
+      const needle = String(o.sourcePluginId).trim().toLowerCase();
+      for (const st of list) {
+        if (st && (String(st.id || "").toLowerCase() === needle || String(st.repo || "").toLowerCase() === needle)) return st;
+      }
+    }
+    if (o.stageId && ZOTERO_STAGE_TO_PLUGIN[o.stageId]) {
+      return ZOTERO_STAGE_TO_PLUGIN[o.stageId];
+    }
+    return ZOTERO_STAGE_TO_PLUGIN["l5-ai"];
+  }
+
+  const UNIFIED_ZOTERO_IRB_SCHEMA_RE =
+    /aporia-irb-shield-v1|peekRealNamesLocally|"schemaVersion"\s*:\s*"irb-key|"pseudonyms"\s*:\s*\[|"(?:real|realName|original)"\s*:\s*"[^"]+"\s*,\s*"(?:pseudonym|token|code)"\s*:/i;
+
+  function loadZoteroIrbShieldSync(z) {
+    try {
+      const keyPath =
+        z && z.Prefs && typeof z.Prefs.get === "function"
+          ? String(z.Prefs.get("extensions.taxonomy-triage.irb.keyPath", true) || "").trim()
+          : "";
+      if (!keyPath) return { active: false, store: null, error: "" };
+      let raw = "";
+      if (typeof Components !== "undefined" && Components && Components.classes && Components.interfaces) {
+        const f = Components.classes["@mozilla.org/file/local;1"].createInstance(Components.interfaces.nsIFile);
+        f.initWithPath(keyPath);
+        if (!f.exists()) return { active: true, store: null, error: "Configured IRB key file not found on disk." };
+        const fis = Components.classes["@mozilla.org/network/file-input-stream;1"].createInstance(Components.interfaces.nsIFileInputStream);
+        fis.init(f, 0x01, 0o444, 0);
+        const cis = Components.classes["@mozilla.org/intl/converter-input-stream;1"].createInstance(Components.interfaces.nsIConverterInputStream);
+        cis.init(fis, "UTF-8", 16384, 0xFFFD);
+        const out = {};
+        while (cis.readString(16384, out) !== 0) raw += out.value;
+        cis.close();
+      } else {
+        return { active: false, store: null, error: "" };
+      }
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return { active: true, store: null, error: "IRB key file JSON must be a plain object." };
+      }
+      if (parsed.entries !== undefined && !Array.isArray(parsed.entries)) {
+        return { active: true, store: null, error: "IRB key file 'entries' must be an array." };
+      }
+      const irbMod = typeof globalThis !== "undefined" ? globalThis.AporiaIrbShieldCore : null;
+      if (irbMod && typeof irbMod.normalizePseudonymStore === "function") {
+        const norm = irbMod.normalizePseudonymStore(parsed);
+        return { active: Boolean(norm.enabled && norm.entries.length), store: norm, error: "" };
+      }
+      const entries = (Array.isArray(parsed.entries) ? parsed.entries : [])
+        .filter((e) => e && typeof e === "object")
+        .map((e) => ({
+          real: String(e.real || e.original || "").normalize("NFC").trim(),
+          pseudonym: String(e.pseudonym || e.token || "[REDACTED]").trim(),
+        }))
+        .filter((e) => e.real.length >= 2)
+        .sort((a, b) => b.real.length - a.real.length);
+      return { active: parsed.enabled !== false && entries.length > 0, store: { enabled: parsed.enabled !== false, entries }, error: "" };
+    } catch (err) {
+      return { active: true, store: null, error: String((err && err.message) || err || "Unreadable IRB key file") };
+    }
+  }
+
+  function applyZoteroIrbScrub(str, irbRes) {
+    let out = String(str == null ? "" : str);
+    if (!irbRes || !irbRes.active || !irbRes.store || !out) return out;
+    const irbMod = typeof globalThis !== "undefined" ? globalThis.AporiaIrbShieldCore : null;
+    if (irbMod && typeof irbMod.scrubTextWithShield === "function") {
+      const res = irbMod.scrubTextWithShield(out, irbRes.store);
+      if (res && typeof res.text === "string") return res.text;
+    }
+    out = out.normalize("NFC");
+    for (const ent of irbRes.store.entries || []) {
+      const pat = ent.real
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        .replace(/[\s_]+/g, "[\\s_]+")
+        .replace(/['\u2018\u2019]/g, "['\\u2018\\u2019]");
+      out = out.replace(new RegExp(pat, "giu"), () => ent.pseudonym);
+    }
+    return out;
+  }
+
+  function scrubZoteroText(raw) {
+    return String(raw || "")
+      .replace(/(^|[^A-Za-z0-9])(?:AIza[0-9A-Za-z_-]{20,}|sk-(?:ant-(?:api\d+-)?|proj-|or-v1-|live-|test-)?[0-9A-Za-z_-]{16,}|gsk_[0-9A-Za-z_]{20,}|(?:xai|pplx)-[0-9A-Za-z_-]{20,}|hf_[0-9A-Za-z]{20,}|(?:AKIA|ASIA)[0-9A-Z]{16})\b/g, "$1<REDACTED_API_KEY>")
+      .replace(/(^|[^A-Za-z0-9])(?:gh[pousr]_[0-9A-Za-z_]{20,}|github_pat_[0-9A-Za-z_]{20,})\b/g, "$1<REDACTED_TOKEN>")
+      .replace(/(^|[^A-Za-z0-9])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, "$1<REDACTED_JWT>")
+      .replace(/(Bearer\s+)[0-9A-Za-z._~+/=-]{16,}/gi, "$1<REDACTED_TOKEN>")
+      .replace(/(["']?(?:api[_-]?key|token|secret|password|zoteroApiKey|frontierApiKey|fastApiKey)["']?\s*[:=]\s*["']?)[^\s"',}\]]{8,}/gi, "$1<REDACTED>")
+      .replace(/obsidian:\/\/[^\s"'`<>|)]+/gi, "<REDACTED_OBSIDIAN_URI>")
+      .replace(/"(?:file:\/\/\/|\/(?:var\/home|home|Users|root|run\/media|media|mnt)\/|~\/|[A-Za-z]:[\\/](?![\\/])|\\\\[A-Za-z0-9._-]+\\)[^"\r\n]+"/g, '"<LOCAL_PATH>"')
+      .replace(/'(?:file:\/\/\/|\/(?:var\/home|home|Users|root|run\/media|media|mnt)\/|~\/|[A-Za-z]:[\\/](?![\\/])|\\\\[A-Za-z0-9._-]+\\)[^'\r\n]+'/g, "'<LOCAL_PATH>'")
+      .replace(/`(?:file:\/\/\/|\/(?:var\/home|home|Users|root|run\/media|media|mnt)\/|~\/|[A-Za-z]:[\\/](?![\\/])|\\\\[A-Za-z0-9._-]+\\)[^`\r\n]+`/g, "`<LOCAL_PATH>`")
+      .replace(/file:\/\/\/(?:[^\s/"'`<>|,);\]}]+(?:[ \t]+[^\s/"'`<>|,);\]}]+){0,4}\/)*[^\s/"'`<>|,);\]}]+(?:(?:[ \t]+[^\s/"'`<>|,);\]}]+){1,5}\.[A-Za-z0-9]{1,8})?/gi, "<LOCAL_PATH>")
+      .replace(/\/(?:var\/home|home|Users|root|run\/media|media|mnt)\/(?:[^\s/"'`<>|,);\]}{}]+(?:[ \t]+[^\s/"'`<>|,);\]}{}]+){0,4}\/)*[^\s/"'`<>|,);\]}{}]+(?:(?:[ \t]+[^\s/"'`<>|,);\]}{}]+){1,5}\.[A-Za-z0-9]{1,8})?/g, "<LOCAL_PATH>")
+      .replace(/((?:^|[\s"'`(<\[=]))~\/(?:[^\s/"'`<>|,);\]}{}]+(?:[ \t]+[^\s/"'`<>|,);\]}{}]+){0,4}\/)*[^\s/"'`<>|,);\]}{}]+(?:(?:[ \t]+[^\s/"'`<>|,);\]}{}]+){1,5}\.[A-Za-z0-9]{1,8})?/g, "$1<LOCAL_PATH>")
+      .replace(/((?:^|[\s"'`(<\[=]))[A-Za-z]:[\\/](?![\\/])(?:[^\s\\/"'`<>|,);\]}{}*?]+(?:[ \t]+[^\s\\/"'`<>|,);\]}{}*?]+){0,5}[\\/])*[^\s\\/"'`<>|,);\]}{}*?]+(?:(?:[ \t]+[^\s\\/"'`<>|,);\]}{}*?]+){1,5}\.[A-Za-z0-9]{1,8})?/g, "$1<LOCAL_PATH>")
+      .replace(/((?:^|[\s"'`(<\[=]))\\\\[A-Za-z0-9._-]+\\(?:[^\s\\/"'`<>|,);\]}{}*?]+(?:[ \t]+[^\s\\/"'`<>|,);\]}{}*?]+){0,5}\\)*[^\s\\/"'`<>|,);\]}{}*?]+(?:(?:[ \t]+[^\s\\/"'`<>|,);\]}{}*?]+){1,5}\.[A-Za-z0-9]{1,8})?/g, "$1<LOCAL_PATH>")
+      .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "<REDACTED_EMAIL>")
+      .replace(/(zotero:\/\/[a-z_-]+\/(?:users|groups)\/|zotero\.org\/(?:users|groups)\/)\d+/gi, "$1<LIB_ID>")
+      .replace(/(\/(?:users|groups)\/)\d+(?=\/items\b|\/collections\b|\/searches\b|\/tags\b|[/?#]|$)/gi, "$1<LIB_ID>")
+      .replace(/([?&](?:libraryID|userId|userID|groupId|groupID)=)\d+/gi, "$1<LIB_ID>")
+      .replace(/(["']?(?:libraryID|userId|userID|groupId|groupID)["']?\s*[:=]\s*)\d+/g, "$1<LIB_ID>");
+  }
+
+  function collectZoteroLiveSnapshot(win, opts) {
+    const z = getZoteroRef(win);
+    const meta = resolveZoteroDoctorPlugin(opts);
+    const installedPlugins = [];
+    const checks = [
+      { id: "zotero-library-sentinel@asstrole", name: "Library Sentinel", mod: z && z.LibrarySentinel },
+      { id: "zotero-taxonomy-notetaker@asstrole", name: "Taxonomy Note-Taker", mod: z && z.TaxonomyNotetaker },
+      { id: "zotero-taxonomy-triage@asstrole", name: "Taxonomy Triage", mod: z && z.TaxonomyTriage },
+      { id: "zotero-taxonomy-constellation@asstrole", name: "Taxonomy Constellation", mod: z && z.TaxonomyConstellation },
+      { id: "zotero-citation-provenance@asstrole", name: "Citation Provenance", mod: z && z.CitationProvenance },
+      { id: "zotero-atelier-organon@asstrole", name: "Atelier Organon", mod: z && z.AtelierOrganon },
+    ];
+    for (const c of checks) {
+      if (c.mod) {
+        installedPlugins.push({
+          id: c.id,
+          name: c.name,
+          version: String((c.mod && (c.mod.version || c.mod.api?.version)) || "installed"),
+          enabled: true,
+          platform: "zotero",
+        });
+      }
+    }
+    let localApiEnabled = null;
+    try {
+      if (z && z.Prefs && typeof z.Prefs.get === "function") {
+        localApiEnabled = Boolean(z.Prefs.get("httpServer.localAPI.enabled", true));
+      }
+    } catch (_) {}
+    const writeBridgeOnline = Boolean(z && z.Server && z.Server.Endpoints && z.Server.Endpoints["/aporia-atelier/sync-write"]);
+    const suiteEndpointOnline = Boolean(z && z.Server && z.Server.Endpoints && z.Server.Endpoints["/aporia-atelier/suite"]);
+    const osFamily = (() => {
+      try {
+        if (z && z.isMac) return "macOS";
+        if (z && z.isWin) return "Windows";
+        if (z && z.isLinux) return "Linux";
+      } catch (_) {}
+      return "Desktop";
+    })();
+
+    let studyChronicle = null;
+    try {
+      const chronRt = (z && z.AporiaStudyChronicle) || null;
+      if (chronRt && typeof chronRt.getTrafficLights === "function") {
+        const tl = chronRt.getTrafficLights();
+        const activeChron =
+          typeof chronRt.getDisplayedChronicle === "function"
+            ? chronRt.getDisplayedChronicle()
+            : typeof chronRt.getActiveChronicle === "function"
+            ? chronRt.getActiveChronicle()
+            : null;
+        if (tl && typeof tl === "object") {
+          const stages = Array.isArray(tl.stages) ? tl.stages : [];
+          const staleLevels = stages
+            .filter((s) => s && s.light === "orange")
+            .map((s) => s.levelCode || s.code)
+            .filter(Boolean);
+          const orangeCount = Number(tl.orangeCount != null ? tl.orangeCount : staleLevels.length) || 0;
+          const greenCount = Number(
+            tl.greenCount != null ? tl.greenCount : stages.filter((s) => s && s.light === "green").length
+          ) || 0;
+          const scrubbedStudyName = scrubZoteroText(
+            String((activeChron && activeChron.studyName) || tl.studyName || "Active Research Study")
+          );
+          const studyName = scrubbedStudyName.slice(0, 64);
+          studyChronicle = {
+            studyName,
+            orangeCount,
+            greenCount,
+            staleLevels,
+          };
+        }
+      }
+    } catch (_) {}
+
+    return {
+      platform: "zotero",
+      hostVersion: String((z && z.version) || ""),
+      osFamily,
+      isMobile: false,
+      sourcePluginId: meta.id,
+      sourcePluginName: (opts && opts.sourcePluginName) || meta.name,
+      activeTab: (opts && opts.activeTab) || "",
+      activeIssue: scrubZoteroText((opts && opts.activeIssue) || ""),
+      installedPlugins,
+      liveSync: {
+        localPort: 23119,
+        localApiEnabled,
+        zoteroLocalOnline: localApiEnabled,
+        writeBridgeOnline,
+        suiteEndpointOnline,
+        pendingCount: 0,
+      },
+      studyChronicle,
+      handymanTotal: Number(opts && opts.handymanTotal) || 0,
+      handymanCategories: Array.isArray(opts && opts.handymanCategories) ? opts.handymanCategories : [],
+      recentErrors: [],
+    };
+  }
+
+  function copyZoteroClipboard(win, text) {
+    try {
+      if (win && win.navigator && win.navigator.clipboard && typeof win.navigator.clipboard.writeText === "function") {
+        win.navigator.clipboard.writeText(String(text || ""));
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const CcRef = typeof Components !== "undefined" ? Components.classes : (win && win.Components && win.Components.classes);
+      const CiRef = typeof Components !== "undefined" ? Components.interfaces : (win && win.Components && win.Components.interfaces);
+      if (CcRef && CiRef) {
+        const helper = CcRef["@mozilla.org/widget/clipboardhelper;1"].getService(CiRef.nsIClipboardHelper);
+        helper.copyString(String(text || ""));
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function openExternalUrl(win, url) {
+    const targetUrl = String(url || "").trim();
+    if (!targetUrl || !/^https:\/\//i.test(targetUrl)) return false;
+    const z = getZoteroRef(win);
+    try {
+      if (z && typeof z.launchURL === "function") {
+        z.launchURL(targetUrl);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      if (win && typeof win.open === "function") {
+        win.open(targetUrl, "_blank", "noopener,noreferrer");
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function createDoctorIconSvg(doc, size) {
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const px = String(size || 14);
+    const svg = doc.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", px);
+    svg.setAttribute("height", px);
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2.15");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const p1 = doc.createElementNS(SVG_NS, "path");
+    p1.setAttribute("d", "M3.5 3.5h2.5 M12 3.5h2.5 M4.8 3.5v4.7a4.2 4.2 0 0 0 8.4 0V3.5");
+    svg.appendChild(p1);
+    const p2 = doc.createElementNS(SVG_NS, "path");
+    p2.setAttribute("d", "M9 12.4v3.1a4.8 4.8 0 0 0 9.6 0v-2.7");
+    svg.appendChild(p2);
+    const c = doc.createElementNS(SVG_NS, "circle");
+    c.setAttribute("cx", "18.6");
+    c.setAttribute("cy", "10.2");
+    c.setAttribute("r", "2.3");
+    svg.appendChild(c);
+    return svg;
+  }
+
+  function renderSuiteDoctorBentoSvg(theme) {
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b111c";
+    const cell = isLight ? "#ffffff" : "#111a2b";
+    const stroke = isLight ? "#cbd5e1" : "#1e3a4c";
+    const emerald = isLight ? "#059669" : "#10b981";
+    const teal = isLight ? "#0d9488" : "#2dd4bf";
+    const violet = isLight ? "#6d28d9" : "#a78bfa";
+    const muted = isLight ? "#64748b" : "#94a3b8";
+    const gradId = "aa-zdoc-hub-" + (isLight ? "l" : "d") + "-" + Math.floor(Math.random() * 1e6);
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 38" width="60" height="36" role="img" aria-label="Organon Suite Doctor logo">`,
+      `<defs><linearGradient id="${gradId}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#059669"/><stop offset="0.58" stop-color="#0d9488"/><stop offset="1" stop-color="#4f46e5"/></linearGradient></defs>`,
+      `<rect x="0.5" y="0.5" width="63" height="37" rx="8.5" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+      `<rect x="4" y="4" width="24" height="30" rx="6" fill="url(#${gradId})"/>`,
+      `<circle cx="9.6" cy="11.2" r="1.2" fill="#ffffff"/>`,
+      `<circle cx="16.4" cy="11.2" r="1.2" fill="#ffffff"/>`,
+      `<path d="M9.8 11.6 V16.0 A3.2 3.2 0 0 0 16.2 16.0 V11.6" fill="none" stroke="#ffffff" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>`,
+      `<path d="M13.0 19.2 V22.4 A4.2 4.2 0 0 0 21.4 22.4 V19.7" fill="none" stroke="#ffffff" stroke-opacity="0.96" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/>`,
+      `<circle cx="21.4" cy="17.0" r="2.8" fill="#ffffff" fill-opacity="0.18" stroke="#ffffff" stroke-width="1.55"/>`,
+      `<circle cx="21.4" cy="17.0" r="1.05" fill="#a7f3d0"/>`,
+      `<path d="M28 13.5 C31 13.5 31 11 34 11 M28 24.5 C31 24.5 31 27 34 27" fill="none" stroke="${teal}" stroke-width="1.2" stroke-linecap="round" opacity="0.9"/>`,
+      `<circle cx="31" cy="19" r="1.25" fill="${emerald}"/>`,
+      `<rect x="34" y="4.5" width="26" height="13" rx="3.5" fill="${cell}" stroke="${emerald}" stroke-opacity="0.62"/>`,
+      `<rect x="37.5" y="9.2" width="13.5" height="2.6" rx="1.3" fill="${emerald}" opacity="0.85"/>`,
+      `<circle cx="55.5" cy="10.5" r="2.1" fill="${teal}"/>`,
+      `<rect x="34" y="20.5" width="26" height="13" rx="3.5" fill="${cell}" stroke="${violet}" stroke-opacity="0.58"/>`,
+      `<rect x="37.5" y="25.2" width="12" height="2.6" rx="1.3" fill="${muted}" opacity="0.78"/>`,
+      `<circle cx="55.5" cy="26.5" r="2.1" fill="${violet}"/>`,
+      `</svg>`,
+    ].join("");
+  }
+
+  let _activeZoteroShutterCtx = null;
+
+  function playZoteroShutterSound(win) {
+    try {
+      const AC = (win && (win.AudioContext || win.webkitAudioContext)) || (typeof AudioContext !== "undefined" ? AudioContext : null);
+      if (!AC) return false;
+      if (_activeZoteroShutterCtx && _activeZoteroShutterCtx.state !== "closed") {
+        try { void _activeZoteroShutterCtx.close(); } catch (_) {}
+        _activeZoteroShutterCtx = null;
+      }
+      const ctx = new AC();
+      _activeZoteroShutterCtx = ctx;
+      if (ctx.state === "suspended" && typeof ctx.resume === "function") {
+        try { void ctx.resume().catch(() => {}); } catch (_) {}
+      }
+      const now = ctx.currentTime;
+      const sr = ctx.sampleRate || 44100;
+      const fire = (off, fHz, peak, dur) => {
+        const len = Math.max(64, Math.floor(sr * dur));
+        const buf = ctx.createBuffer(1, len, sr);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.5);
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = "bandpass";
+        bp.frequency.setValueAtTime(fHz, now + off);
+        bp.Q.setValueAtTime(1.4, now + off);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(peak, now + off);
+        g.gain.exponentialRampToValueAtTime(0.001, now + off + dur);
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(ctx.destination);
+        src.start(now + off);
+        src.stop(now + off + dur);
+      };
+      fire(0.0, 2600, 0.22, 0.028);
+      fire(0.054, 1950, 0.17, 0.032);
+      const timerFn = (win && win.setTimeout) || (typeof setTimeout === "function" ? setTimeout : null);
+      if (timerFn) {
+        timerFn(() => {
+          if (_activeZoteroShutterCtx === ctx) _activeZoteroShutterCtx = null;
+          try { if (ctx.state !== "closed") void ctx.close(); } catch (_) {}
+        }, 240);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ── Shared Zotero Reactive Capture Cart Store, Drawer & Component Picker ──
+
+  function resolveMainZoteroCompartment(win, z) {
+    try {
+      if (z && typeof z.getMainWindow === "function") {
+        const mw = z.getMainWindow();
+        if (mw && !mw.closed) return mw;
+      }
+    } catch (_) {}
+    try {
+      const svc = (win && win.Services) || (typeof Services !== "undefined" ? Services : null);
+      if (svc && svc.wm && typeof svc.wm.getMostRecentWindow === "function") {
+        const mw = svc.wm.getMostRecentWindow("navigator:browser");
+        if (mw && !mw.closed) return mw;
+      }
+    } catch (_) {}
+    try {
+      if (win && win.opener && !win.opener.closed) return win.opener;
+    } catch (_) {}
+    return win || (typeof globalThis !== "undefined" ? globalThis : null);
+  }
+
+  function wrapReactiveZoteroCartArray(rawArr, holderRef, hostWin) {
+    let base = [];
+    try {
+      if (Array.isArray(rawArr)) {
+        if (rawArr.__aaIsCartProxy) return rawArr;
+        base = rawArr;
+      }
+    } catch (_) {
+      base = [];
+    }
+    const ProxyCtor = (hostWin && typeof hostWin.Proxy === "function" && hostWin.Proxy) || (typeof Proxy === "function" ? Proxy : null);
+    if (!ProxyCtor) return base;
+    let scheduled = false;
+    let notifyEpoch = 0;
+    if (holderRef && typeof holderRef === "object") {
+      holderRef._aaCancelPendingCartNotify = () => {
+        notifyEpoch++;
+        scheduled = false;
+      };
+    }
+    const scheduleNotify = () => {
+      if (scheduled) return;
+      scheduled = true;
+      const myEpoch = notifyEpoch;
+      const defer = typeof queueMicrotask === "function" ? queueMicrotask : (fn) => Promise.resolve().then(fn);
+      defer(() => {
+        scheduled = false;
+        if (myEpoch !== notifyEpoch) return;
+        try {
+          if (holderRef && typeof holderRef._aaCartNotifyFn === "function") {
+            holderRef._aaCartNotifyFn();
+          }
+        } catch (_) {}
+      });
+    };
+    return new ProxyCtor(base, {
+      get(target, prop, receiver) {
+        if (prop === "__aaIsCartProxy") return true;
+        if (prop === "__aaRawArray") return target;
+        return Reflect.get(target, prop, receiver);
+      },
+      set(target, prop, value, receiver) {
+        const prevLen = target.length;
+        const prevVal = target[prop];
+        const ok = Reflect.set(target, prop, value, receiver);
+        if (prop === "length" ? target.length !== prevLen : (prevVal !== value || Number.isInteger(Number(prop)))) {
+          scheduleNotify();
+        }
+        return ok;
+      },
+      defineProperty(target, prop, descriptor) {
+        const ok = Reflect.defineProperty(target, prop, descriptor);
+        if (ok && (prop === "length" || Number.isInteger(Number(prop)))) {
+          scheduleNotify();
+        }
+        return ok;
+      },
+      deleteProperty(target, prop) {
+        const had = Object.prototype.hasOwnProperty.call(target, prop);
+        const ok = Reflect.deleteProperty(target, prop);
+        if (had) scheduleNotify();
+        return ok;
+      },
+    });
+  }
+
+  function getZoteroCaptureCartStore(win) {
+    const z = getZoteroRef(win);
+    const holder = z || win || (typeof globalThis !== "undefined" ? globalThis : {});
+    const mainWin = resolveMainZoteroCompartment(win, z);
+    const ArrCtor = (mainWin && typeof mainWin.Array === "function" && mainWin.Array) || Array;
+    const SetCtor = (mainWin && typeof mainWin.Set === "function" && mainWin.Set) || Set;
+
+    let cartDead = false;
+    try {
+      const cur = holder._aaDoctorCaptureCart;
+      if (!cur || !Array.isArray(cur)) {
+        cartDead = true;
+      } else {
+        void cur.length;
+        if (cur.__aaIsCartProxy) void cur[0];
+      }
+    } catch (_) {
+      cartDead = true;
+    }
+    if (cartDead) {
+      holder._aaDoctorCaptureCart = new ArrCtor();
+    }
+    holder._aaCartNotifyFn = () => notifyZoteroCaptureCartChanged(resolveMainZoteroCompartment(win, z));
+    let isProxied = false;
+    try { isProxied = Boolean(holder._aaDoctorCaptureCart.__aaIsCartProxy); } catch (_) { isProxied = false; }
+    if (!isProxied) {
+      let cloned = new ArrCtor();
+      try {
+        for (let i = 0; i < holder._aaDoctorCaptureCart.length; i++) {
+          cloned.push(holder._aaDoctorCaptureCart[i]);
+        }
+      } catch (_) {}
+      holder._aaDoctorCaptureCart = wrapReactiveZoteroCartArray(cloned, holder, mainWin);
+    }
+
+    let listenersDead = false;
+    try {
+      const ls = holder._aaDoctorCaptureCartListeners;
+      if (!ls || typeof ls.add !== "function" || typeof ls.forEach !== "function") {
+        listenersDead = true;
+      } else {
+        void ls.size;
+      }
+    } catch (_) {
+      listenersDead = true;
+    }
+    if (listenersDead) {
+      holder._aaDoctorCaptureCartListeners = new SetCtor();
+    }
+    return {
+      items: holder._aaDoctorCaptureCart,
+      listeners: holder._aaDoctorCaptureCartListeners,
+    };
+  }
+
+  function notifyZoteroCaptureCartChanged(win) {
+    const z = getZoteroRef(win);
+    const holder = z || win || (typeof globalThis !== "undefined" ? globalThis : {});
+    try {
+      if (typeof holder._aaCancelPendingCartNotify === "function") holder._aaCancelPendingCartNotify();
+    } catch (_) {}
+    const st = getZoteroCaptureCartStore(win);
+    const painted = new Set();
+    let listenersCopy = [];
+    try { listenersCopy = Array.from(st.listeners); } catch (_) { listenersCopy = []; }
+    for (const fn of listenersCopy) {
+      try {
+        if (fn && fn._win && fn._win.closed) {
+          st.listeners.delete(fn);
+          continue;
+        }
+        if (fn && fn._btn) {
+          const bw = fn._btn.ownerDocument && fn._btn.ownerDocument.defaultView;
+          if ((bw && bw.closed) || fn._btn.isConnected === false) {
+            st.listeners.delete(fn);
+            continue;
+          }
+          painted.add(fn._btn);
+        }
+        fn(st.items);
+      } catch (_) {
+        // Prune dead-compartment callbacks from closed/unloaded windows
+        try { st.listeners.delete(fn); } catch (_2) {}
+      }
+    }
+    try {
+      const wins = new Set();
+      if (win) wins.add(win);
+      try { if (win && win.opener && !win.opener.closed) wins.add(win.opener); } catch (_) {}
+      const svc = (win && win.Services) || (typeof Services !== "undefined" ? Services : null);
+      if (svc && svc.wm && typeof svc.wm.getEnumerator === "function") {
+        const en = svc.wm.getEnumerator(null);
+        while (en && en.hasMoreElements && en.hasMoreElements()) {
+          try {
+            const w = en.getNext();
+            if (w && !w.closed) wins.add(w);
+          } catch (_) {}
+        }
+      }
+      for (const w of wins) {
+        try {
+          if (!w || w.closed) continue;
+          const d = w.document;
+          if (!d || typeof d.querySelectorAll !== "function") continue;
+          const btns = d.querySelectorAll("button.aa-zcart-icon-btn");
+          for (let i = 0; i < btns.length; i++) {
+            const b = btns[i];
+            if (b && !painted.has(b) && typeof b.__aaPaintCartBtn === "function") {
+              painted.add(b);
+              try { b.__aaPaintCartBtn(); } catch (_) {}
+            }
+          }
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  function createCaptureCartButton(doc, opts) {
+    const core = getCore();
+    const o = opts && typeof opts === "object" ? opts : {};
+    const win = doc && doc.defaultView;
+    const st = getZoteroCaptureCartStore(win);
+    const cls = ["aa-zcart-icon-btn"];
+    if (o.compact) cls.push("is-compact");
+    if (st.items.length > 0) cls.push("has-items");
+    const btn = h(doc, "button", cls.join(" "));
+    btn.setAttribute("type", "button");
+
+    const paint = () => {
+      const liveSt = getZoteroCaptureCartStore(win);
+      while (btn.firstChild && typeof btn.removeChild === "function") btn.removeChild(btn.firstChild);
+      const n = liveSt.items.length;
+      if (btn.classList) {
+        if (n > 0 && typeof btn.classList.add === "function") btn.classList.add("has-items");
+        else if (n === 0 && typeof btn.classList.remove === "function") btn.classList.remove("has-items");
+      }
+      const theme = detectTheme(doc);
+      if (core && typeof core.renderCaptureCartSkeuomorphSVG === "function") {
+        appendSafeSvg(
+          doc,
+          btn,
+          core.renderCaptureCartSkeuomorphSVG(n, {
+            theme,
+            variant: o.compact ? "compact" : "button",
+          })
+        );
+      } else {
+        btn.textContent = n > 0 ? `🛒 ${n}` : "🛒";
+      }
+      const tip = `Organon Capture Cart (${n}/12) — Click to inspect & redact screenshots across Zotero`;
+      btn.setAttribute("title", tip);
+      btn.setAttribute("aria-label", tip);
+    };
+    btn.__aaPaintCartBtn = paint;
+    paint();
+
+    // Prune listeners from closed windows or dead XUL compartments
+    try {
+      for (const fn of Array.from(st.listeners)) {
+        try {
+          const b = fn && fn._btn;
+          const bw = (fn && fn._win) || (b && b.ownerDocument && b.ownerDocument.defaultView);
+          if ((bw && bw.closed) || (b && b._aaEverConnected && b.isConnected === false) || (b && b.isConnected === false && b._aaCreatedAt && Date.now() - b._aaCreatedAt > 2000)) {
+            st.listeners.delete(fn);
+          }
+        } catch (_) {
+          try { st.listeners.delete(fn); } catch (_2) {}
+        }
+      }
+    } catch (_) {}
+    btn._aaCreatedAt = Date.now();
+    if (btn.isConnected === true) btn._aaEverConnected = true;
+    const onUpdate = () => {
+      if (btn.isConnected === true) btn._aaEverConnected = true;
+      const bw = btn.ownerDocument && btn.ownerDocument.defaultView;
+      if ((bw && bw.closed) || (btn._aaEverConnected && btn.isConnected === false)) {
+        try { st.listeners.delete(onUpdate); } catch (_) {}
+        return;
+      }
+      if (btn.isConnected === false && btn._aaCreatedAt && Date.now() - btn._aaCreatedAt > 2000) {
+        try { st.listeners.delete(onUpdate); } catch (_) {}
+        return;
+      }
+      paint();
+    };
+    onUpdate._btn = btn;
+    onUpdate._win = win;
+    st.listeners.add(onUpdate);
+
+    let mql = null;
+    const onSchemeChange = () => {
+      try {
+        if (btn.isConnected !== false) paint();
+      } catch (_) {}
+    };
+    if (win && typeof win.matchMedia === "function") {
+      try {
+        mql = win.matchMedia("(prefers-color-scheme: light)");
+        if (mql && typeof mql.addEventListener === "function") mql.addEventListener("change", onSchemeChange);
+      } catch (_) {}
+    }
+    if (win && typeof win.addEventListener === "function") {
+      try {
+        win.addEventListener(
+          "unload",
+          () => {
+            try { st.listeners.delete(onUpdate); } catch (_) {}
+            try { if (mql && typeof mql.removeEventListener === "function") mql.removeEventListener("change", onSchemeChange); } catch (_) {}
+          },
+          { once: true }
+        );
+      } catch (_) {}
+    }
+
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const ctx = typeof o.getContext === "function" ? Object.assign({}, o, o.getContext() || {}) : o;
+      openZoteroCaptureCartDrawer(doc, Object.assign({ toggle: true }, ctx));
+    });
+    return btn;
+  }
+
+  function renumberZoteroCartItems(items) {
+    if (!Array.isArray(items)) return items;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (!it || typeof it.filename !== "string") continue;
+      const prefix = String(i + 1).padStart(2, "0") + "_";
+      it.filename = /^\d{2}_/.test(it.filename) ? it.filename.replace(/^\d{2}_/, prefix) : prefix + it.filename;
+    }
+    return items;
+  }
+
+  async function autoSmartBlackoutZoteroCartItems(items, doc, win) {
+    const core = getCore();
+    const list = Array.isArray(items) ? items : [];
+    const ImgCtor = (win && win.Image) || (typeof Image === "function" ? Image : null);
+    if (!list.length || !doc || !ImgCtor || !core || typeof core.detectSmartBlackoutRegions !== "function") {
+      return 0;
+    }
+    let redactedCount = 0;
+    for (const ci of list) {
+      if (!ci || !ci.isImage || !ci.origDataUrl || ci.blurVeilApplied) continue;
+      if (Array.isArray(ci.rects) && ci.rects.length > 0) continue;
+      if (/\.svg$/i.test(String(ci.filename || ""))) continue;
+      const im = await new Promise((resolve) => {
+        const img = new ImgCtor();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = ci.origDataUrl;
+      });
+      if (!im) continue;
+      try {
+        const nw = im.naturalWidth || im.width || 0;
+        const nh = im.naturalHeight || im.height || 0;
+        if (nw <= 0 || nh <= 0) continue;
+        const sc = Math.min(1, 420 / Math.max(1, nw, nh));
+        const sw = Math.max(24, Math.round(nw * sc));
+        const sh = Math.max(24, Math.round(nh * sc));
+        const off = h(doc, "canvas", "");
+        off.width = sw;
+        off.height = sh;
+        const octx = off.getContext("2d");
+        octx.drawImage(im, 0, 0, sw, sh);
+        const imgData = octx.getImageData(0, 0, sw, sh);
+        const detected = core.detectSmartBlackoutRegions(imgData.data, sw, sh, {
+          domHintRects: ci.smartHintRects || [],
+          existingRects: [],
+          maxRegions: 16,
+        });
+        if (detected && detected.length > 0) {
+          ci.rects = detected.slice();
+          ci.redacted = true;
+          const full = h(doc, "canvas", "");
+          full.width = nw;
+          full.height = nh;
+          const fctx = full.getContext("2d");
+          fctx.drawImage(im, 0, 0, nw, nh);
+          fctx.fillStyle = "#090b10";
+          for (const r of ci.rects) {
+            fctx.fillRect(r.x * nw, r.y * nh, r.w * nw, r.h * nh);
+          }
+          ci.redactedDataUrl = full.toDataURL("image/png");
+          redactedCount += 1;
+        }
+      } catch (_) {}
+    }
+    return redactedCount;
+  }
+
+  function openZoteroCaptureCartDrawer(doc, opts) {
+    const core = getCore();
+    if (!doc) return null;
+    const o = opts && typeof opts === "object" ? opts : {};
+    const win = doc.defaultView;
+    const existing = doc.getElementById("aa-zcart-backdrop");
+    if (existing && existing.parentNode) {
+      if (o.toggle) {
+        if (typeof existing.__aaCartClose === "function") existing.__aaCartClose();
+        else existing.parentNode.removeChild(existing);
+        return null;
+      }
+      if (typeof existing.__aaCartClose === "function") existing.__aaCartClose();
+      else existing.parentNode.removeChild(existing);
+    }
+    const mountTarget = doc.body || doc.documentElement;
+    if (!mountTarget) return null;
+
+    const st = getZoteroCaptureCartStore(win);
+    const zHolder = getZoteroRef(win) || win || {};
+    let editingId = null;
+    let cartNotice = "";
+    let suppressNextStoreRender = false;
+    let wideBtnRef = null;
+    const drawerCleanups = new Set();
+    const flushDrawerCleanups = () => {
+      for (const fn of Array.from(drawerCleanups)) {
+        try { fn(); } catch (_) {}
+      }
+      drawerCleanups.clear();
+    };
+
+    const backdrop = h(doc, "div", "aa-zcart-backdrop");
+    backdrop.setAttribute("id", "aa-zcart-backdrop");
+    backdrop.style.zIndex = String(nextZoteroBackdropZIndex(doc));
+    const drawer = h(doc, "div", "aa-zcart-drawer");
+    drawer.setAttribute("role", "dialog");
+    drawer.setAttribute("aria-modal", "true");
+    drawer.setAttribute("aria-label", "Organon Workflow Capture Cart");
+    backdrop.appendChild(drawer);
+
+    const syncWideToggleBtn = () => {
+      if (!wideBtnRef) return;
+      const curW = (drawer.getBoundingClientRect && drawer.getBoundingClientRect().width) || zHolder._aaCartDrawerWidthPx || 420;
+      const wide = curW >= 620;
+      wideBtnRef.textContent = wide ? "⤡" : "⤢";
+      wideBtnRef.setAttribute("title", wide ? "Restore compact drawer width" : "Expand drawer width (or drag left edge)");
+    };
+
+    const applyDrawerWidth = (px) => {
+      if (!px || !drawer || !drawer.style) return;
+      const maxW = Math.max(300, Math.round(((win && win.innerWidth) || 1200) * 0.94));
+      const minW = Math.min(360, maxW);
+      const clamped = Math.max(minW, Math.min(maxW, Math.round(px)));
+      zHolder._aaCartDrawerWidthPx = clamped;
+      drawer.style.width = `${clamped}px`;
+      syncWideToggleBtn();
+    };
+    if (zHolder._aaCartDrawerWidthPx) applyDrawerWidth(zHolder._aaCartDrawerWidthPx);
+
+    const ALLOWED_EXT = /\.(png|jpe?g|webp|gif|svg|pdf|md|txt|json|log|csv)$/i;
+    const IRB_TEXT_SCHEMA_RE = UNIFIED_ZOTERO_IRB_SCHEMA_RE;
+    let reservedSlots = 0;
+
+    const addDataUrlImage = (dataUrl, tag) => {
+      if (!isValidZoteroRasterDataUrl(dataUrl) || st.items.length + reservedSlots >= 12) return null;
+      const slug = String(o.sourcePluginName || "zotero").replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase().slice(0, 28);
+      const fn = `${String(st.items.length + 1).padStart(2, "0")}_${slug}_${tag || "clipboard"}.png`;
+      const entry = {
+        id: "zatt-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+        filename: fn,
+        sourcePluginId: o.sourcePluginId || "zotero-atelier-organon@asstrole",
+        sourcePluginName: o.sourcePluginName || "Zotero Companion",
+        caption: "",
+        isImage: true,
+        redacted: false,
+        rects: [],
+        origDataUrl: dataUrl,
+        redactedDataUrl: dataUrl,
+      };
+      st.items.push(entry);
+      editingId = entry.id;
+      cartNotice = `📋 Added "${fn}" — use ✨ Smart Black-out ($0 Local) or drag bars below.`;
+      playZoteroShutterSound(win);
+      notifyZoteroCaptureCartChanged(win);
+      return entry;
+    };
+
+    const ingestZoteroFiles = (fileList, tag) => {
+      const items = st.items;
+      let needRender = false;
+      for (const f of Array.from(fileList || [])) {
+        const rawName = String((f && f.name) || "");
+        const mime = String((f && f.type) || "").toLowerCase();
+        const isMimeImg = ZOTERO_ALLOWED_RASTER_MIMES.has(mime);
+        const effName = rawName || (isMimeImg ? `${tag || "pasted"}.png` : "capture.png");
+        if (isBlockedZoteroIrbFile(f) || ZOTERO_BLOCKED_IRB_RE.test(effName)) {
+          cartNotice = `Blocked "${effName}" — local IRB pseudonym/key files must never enter the Capture Cart.`;
+          needRender = true;
+          continue;
+        }
+        if (!isMimeImg && !ALLOWED_EXT.test(effName)) {
+          cartNotice = `Skipped "${effName}" — unsupported file type.`;
+          needRender = true;
+          continue;
+        }
+        if (f && typeof f.size === "number" && f.size > ZOTERO_MAX_CART_BYTES) {
+          cartNotice = `Skipped "${effName}" (> 12 MB limit).`;
+          needRender = true;
+          continue;
+        }
+        if (items.length + reservedSlots >= 12) {
+          cartNotice = "Workflow Capture Cart limit (12 items) reached.";
+          needRender = true;
+          break;
+        }
+        const isSvg = /\.svg$/i.test(effName) || mime.includes("svg");
+        const isRaster = !isSvg && (isMimeImg || /\.(png|jpe?g|webp|gif)$/i.test(effName));
+        const slotIdx = items.length + reservedSlots + 1;
+        const fn =
+          rawName && rawName !== "image.png"
+            ? `${String(slotIdx).padStart(2, "0")}_${rawName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 48)}`
+            : `${String(slotIdx).padStart(2, "0")}_zotero_${tag || "pasted"}.png`;
+        if (isRaster && typeof FileReader === "function") {
+          reservedSlots += 1;
+          const r = new FileReader();
+          r.onerror = () => {
+            reservedSlots = Math.max(0, reservedSlots - 1);
+            cartNotice = `Could not read "${effName}".`;
+            if (backdrop.isConnected) render();
+          };
+          r.onload = () => {
+            reservedSlots = Math.max(0, reservedSlots - 1);
+            const url = String(r.result || "");
+            if (!isValidZoteroRasterDataUrl(url)) {
+              cartNotice = `Skipped "${effName}" — invalid or unrecognized raster image signature.`;
+              if (backdrop.isConnected) render();
+              return;
+            }
+            if (items.length >= 12) {
+              cartNotice = "Workflow Capture Cart limit (12 items) reached.";
+              if (backdrop.isConnected) render();
+              return;
+            }
+            const entry = {
+              id: "zatt-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+              filename: fn,
+              sourcePluginId: o.sourcePluginId || "zotero-atelier-organon@asstrole",
+              sourcePluginName: o.sourcePluginName || "Zotero Companion",
+              caption: "",
+              isImage: true,
+              redacted: false,
+              rects: [],
+              origDataUrl: url,
+              redactedDataUrl: url,
+            };
+            items.push(entry);
+            editingId = entry.id;
+            cartNotice = `📋 Added "${fn}" to Capture Cart.`;
+            playZoteroShutterSound(win);
+            notifyZoteroCaptureCartChanged(win);
+          };
+          r.readAsDataURL(f);
+        } else if (/\.(json|md|txt|csv|log|svg)$/i.test(effName) && typeof FileReader === "function") {
+          reservedSlots += 1;
+          const tr = new FileReader();
+          tr.onerror = () => {
+            reservedSlots = Math.max(0, reservedSlots - 1);
+            if (backdrop.isConnected) render();
+          };
+          tr.onload = () => {
+            reservedSlots = Math.max(0, reservedSlots - 1);
+            const sample = String(tr.result || "").slice(0, 65536);
+            if (IRB_TEXT_SCHEMA_RE.test(sample)) {
+              cartNotice = `Blocked "${effName}" — detected IRB pseudonym key schema inside file.`;
+              if (backdrop.isConnected) render();
+              return;
+            }
+            if (items.length >= 12) {
+              cartNotice = "Workflow Capture Cart limit (12 items) reached.";
+              if (backdrop.isConnected) render();
+              return;
+            }
+            items.push({
+              id: "zatt-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+              filename: fn,
+              sourcePluginId: o.sourcePluginId || "zotero-atelier-organon@asstrole",
+              sourcePluginName: o.sourcePluginName || "Zotero Companion",
+              caption: "",
+              isImage: false,
+              redacted: false,
+            });
+            cartNotice = `📎 Added "${fn}" to Capture Cart.`;
+            notifyZoteroCaptureCartChanged(win);
+          };
+          try {
+            tr.readAsText(typeof f.slice === "function" ? f.slice(0, 65536) : f);
+          } catch (_) {
+            reservedSlots = Math.max(0, reservedSlots - 1);
+          }
+        } else {
+          items.push({
+            id: "zatt-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+            filename: fn,
+            sourcePluginId: o.sourcePluginId || "zotero-atelier-organon@asstrole",
+            sourcePluginName: o.sourcePluginName || "Zotero Companion",
+            caption: "",
+            isImage: false,
+            redacted: false,
+          });
+          cartNotice = `📎 Added "${fn}" to Capture Cart.`;
+          notifyZoteroCaptureCartChanged(win);
+        }
+      }
+      if (needRender && backdrop.isConnected) render();
+    };
+
+    const onPaste = (ev) => {
+      if (!ev || !ev.clipboardData) return;
+      if (getTopmostZoteroBackdrop(doc) !== backdrop) return;
+      const types = Array.from(ev.clipboardData.types || []);
+      const hasText = types.includes("text/plain") && Boolean(ev.clipboardData.getData && ev.clipboardData.getData("text/plain"));
+      if (isEditableZoteroTarget(ev.target) && hasText) return;
+      const files = [];
+      const dtItems = ev.clipboardData.items;
+      if (dtItems && dtItems.length) {
+        for (let i = 0; i < dtItems.length; i++) {
+          const it = dtItems[i];
+          if (it && ((it.type && ZOTERO_ALLOWED_RASTER_MIMES.has(it.type.toLowerCase())) || it.kind === "file")) {
+            const f = typeof it.getAsFile === "function" ? it.getAsFile() : null;
+            if (f && (ZOTERO_ALLOWED_RASTER_MIMES.has(String(f.type || "").toLowerCase()) || ALLOWED_EXT.test(f.name || ""))) files.push(f);
+          }
+        }
+      }
+      if (!files.length && ev.clipboardData.files && ev.clipboardData.files.length) {
+        for (const f of Array.from(ev.clipboardData.files)) {
+          if (f && (ZOTERO_ALLOWED_RASTER_MIMES.has(String(f.type || "").toLowerCase()) || ALLOWED_EXT.test(f.name || ""))) files.push(f);
+        }
+      }
+      if (files.length) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        ingestZoteroFiles([files[0]], "pasted");
+      }
+    };
+
+    const close = () => {
+      flushDrawerCleanups();
+      st.listeners.delete(onStoreChange);
+      if (win) {
+        win.removeEventListener("keydown", onKey, true);
+        win.removeEventListener("paste", onPaste, true);
+      }
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    };
+    backdrop.__aaCartClose = close;
+    backdrop.__aaClose = close;
+
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        if (getTopmostZoteroBackdrop(doc) !== backdrop) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        close();
+      }
+    };
+    if (win) {
+      win.addEventListener("keydown", onKey, true);
+      win.addEventListener("paste", onPaste, true);
+    }
+    backdrop.addEventListener("click", (ev) => {
+      if (ev.target === backdrop) close();
+    });
+
+    const render = () => {
+      flushDrawerCleanups();
+      const theme = detectTheme(doc);
+      backdrop.setAttribute("data-aa-theme", theme);
+      drawer.textContent = "";
+      if (zHolder._aaCartDrawerWidthPx) applyDrawerWidth(zHolder._aaCartDrawerWidthPx);
+      const items = st.items;
+
+      const widthResizer = h(doc, "div", "aa-zcart-drawer-resizer");
+      widthResizer.setAttribute("title", "Drag left or right to resize Capture Cart width");
+      widthResizer.style.touchAction = "none";
+      const startWidthDrag = (ev) => {
+        if (ev.button !== undefined && ev.button !== 0) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const startX = ev.clientX;
+        const startW = (drawer.getBoundingClientRect && drawer.getBoundingClientRect().width) || zHolder._aaCartDrawerWidthPx || 420;
+        const pid = ev.pointerId;
+        if (pid !== undefined && typeof widthResizer.setPointerCapture === "function") {
+          try { widthResizer.setPointerCapture(pid); } catch (_) {}
+        }
+        const onMove = (mv) => applyDrawerWidth(startW + (startX - mv.clientX));
+        const cleanup = () => {
+          drawerCleanups.delete(cleanup);
+          if (pid !== undefined && typeof widthResizer.releasePointerCapture === "function") {
+            try { widthResizer.releasePointerCapture(pid); } catch (_) {}
+          }
+          if (win) {
+            win.removeEventListener("pointermove", onMove, true);
+            win.removeEventListener("pointerup", cleanup, true);
+            win.removeEventListener("pointercancel", cleanup, true);
+            win.removeEventListener("mousemove", onMove, true);
+            win.removeEventListener("mouseup", cleanup, true);
+            win.removeEventListener("blur", cleanup, true);
+          }
+        };
+        drawerCleanups.add(cleanup);
+        if (win) {
+          win.addEventListener("pointermove", onMove, true);
+          win.addEventListener("pointerup", cleanup, true);
+          win.addEventListener("pointercancel", cleanup, true);
+          win.addEventListener("mousemove", onMove, true);
+          win.addEventListener("mouseup", cleanup, true);
+          win.addEventListener("blur", cleanup, true);
+        }
+      };
+      widthResizer.addEventListener("pointerdown", startWidthDrag);
+      drawer.appendChild(widthResizer);
+
+      const head = h(doc, "div", "aa-zcart-head");
+      const hero = h(doc, "div", "aa-zcart-hero");
+      if (core && typeof core.renderCaptureCartSkeuomorphSVG === "function") {
+        appendSafeSvg(doc, hero, core.renderCaptureCartSkeuomorphSVG(items.length, { theme, variant: "hero" }));
+      }
+      head.appendChild(hero);
+      const copy = h(doc, "div", "aa-zcart-head-copy");
+      copy.appendChild(h(doc, "div", "aa-zcart-kicker", "SUITE-WIDE VISUAL CAPTURE CART"));
+      copy.appendChild(h(doc, "div", "aa-zcart-title", `Screen Capture Cart (${items.length}/12)`));
+      copy.appendChild(h(doc, "div", "aa-zcart-sub", "Snap blurred windows, paste clipboard screenshots (Ctrl+V), redact locally, and send to GitHub."));
+      head.appendChild(copy);
+
+      const wideBtn = h(doc, "button", "aa-zpipe-close", "");
+      wideBtn.setAttribute("type", "button");
+      wideBtnRef = wideBtn;
+      syncWideToggleBtn();
+      wideBtn.addEventListener("click", () => {
+        const curW = (drawer.getBoundingClientRect && drawer.getBoundingClientRect().width) || zHolder._aaCartDrawerWidthPx || 420;
+        applyDrawerWidth(curW >= 620 ? 420 : 720);
+        render();
+      });
+      head.appendChild(wideBtn);
+
+      const xBtn = h(doc, "button", "aa-zpipe-close", "×");
+      xBtn.setAttribute("type", "button");
+      xBtn.addEventListener("click", close);
+      head.appendChild(xBtn);
+      drawer.appendChild(head);
+
+      let pasteZoneRef = null;
+      const tryPasteNow = async (fallbackToPicker) => {
+        if (items.length >= 12) {
+          cartNotice = "Workflow Capture Cart limit (12 items) reached.";
+          render();
+          return;
+        }
+        const url = await readZoteroPngFromClipboard(win);
+        if (url) {
+          addDataUrlImage(url, "clipboard");
+          return;
+        }
+        if (fallbackToPicker && fIn) {
+          cartNotice = "Clipboard empty — opened file picker (or copy a screenshot and press Ctrl+V).";
+          render();
+          fIn.click();
+          return;
+        }
+        if (pasteZoneRef) {
+          try { pasteZoneRef.focus(); } catch (_) {}
+          if (pasteZoneRef.classList && typeof pasteZoneRef.classList.add === "function") pasteZoneRef.classList.add("is-armed");
+        }
+        cartNotice = "No image detected on system clipboard — copy a screenshot first, press Ctrl+V / Cmd+V, or click 📂 Browse Images…";
+        render();
+      };
+
+      const track = h(doc, "div", "aa-zcart-track");
+      const snapBtn = h(doc, "button", "aa-zdoc-send-btn", "📸 Snap Window");
+      snapBtn.setAttribute("type", "button");
+      snapBtn.setAttribute("title", "Capture a privacy-blurred PNG of this Zotero window into the Capture Cart");
+      snapBtn.addEventListener("click", async () => {
+        if (items.length >= 12) {
+          cartNotice = "Workflow Capture Cart limit (12 items) reached.";
+          render();
+          return;
+        }
+        backdrop.style.visibility = "hidden";
+        let captured = null;
+        try {
+          captured = await captureZoteroBlurredWindowPng(doc, win, o.sourcePluginName || "Zotero Companion");
+        } finally {
+          backdrop.style.visibility = "";
+        }
+        if (captured) {
+          items.push(captured);
+          editingId = captured.id;
+          cartNotice = `📸 Captured "${captured.filename}" into Capture Cart.`;
+          playZoteroShutterSound(win);
+          notifyZoteroCaptureCartChanged(win);
+        } else {
+          cartNotice = "Direct window snapshot unavailable here — use 📋 Paste (Ctrl+V) or 📎 Attach.";
+          render();
+        }
+      });
+
+      const pasteBtn = h(doc, "button", "aa-zdoc-tab", "📋 Paste");
+      pasteBtn.setAttribute("type", "button");
+      pasteBtn.setAttribute("title", "Paste screenshot image from system clipboard (or press Ctrl+V / Cmd+V)");
+      pasteBtn.addEventListener("click", () => { void tryPasteNow(false); });
+
+      const fIn = h(doc, "input", "");
+      fIn.setAttribute("type", "file");
+      fIn.setAttribute("multiple", "true");
+      fIn.setAttribute("accept", ".png,.jpg,.jpeg,.webp,.gif,.svg,.pdf,.md,.txt,.json,.log,.csv");
+      fIn.style.display = "none";
+      fIn.addEventListener("change", () => {
+        ingestZoteroFiles(fIn.files, "attached");
+        fIn.value = "";
+      });
+      const attBtn = h(doc, "button", "aa-zdoc-tab", "📎 Attach");
+      attBtn.setAttribute("type", "button");
+      attBtn.addEventListener("click", () => fIn.click());
+      track.append(fIn, snapBtn, pasteBtn, attBtn);
+
+      const unredactedImgs = items.filter(
+        (ci) => ci && ci.isImage && ci.origDataUrl && !ci.blurVeilApplied && (!Array.isArray(ci.rects) || ci.rects.length === 0) && !/\.svg$/i.test(String(ci.filename || ""))
+      );
+      if (unredactedImgs.length > 0) {
+        const smartBatchBtn = h(doc, "button", "aa-zdoc-tab is-active", `✨ Smart Black-out (${unredactedImgs.length})`);
+        smartBatchBtn.setAttribute("type", "button");
+        smartBatchBtn.setAttribute("title", "Scan all unredacted pasted/attached screenshots locally ($0.00, 0 pixels sent off-device) and place starting blackout bars");
+        smartBatchBtn.addEventListener("click", async () => {
+          const count = await autoSmartBlackoutZoteroCartItems(unredactedImgs, doc, win);
+          cartNotice = count > 0
+            ? `✨ Smart Black-out ($0 Local) placed blackout bars on ${count} image(s) — verify with 👁️ 1:1.`
+            : "No dense text regions detected — click ⬛ Blackout to drag manual bars.";
+          notifyZoteroCaptureCartChanged(win);
+        });
+        track.appendChild(smartBatchBtn);
+      }
+
+      const isGrid = items.length >= 2 && (zHolder._aaCartViewMode || "grid") === "grid";
+      if (isGrid && !zHolder._aaCartGridAutoWidened && (!zHolder._aaCartDrawerWidthPx || zHolder._aaCartDrawerWidthPx < 520)) {
+        zHolder._aaCartGridAutoWidened = true;
+        applyDrawerWidth(580);
+      }
+      if (items.length >= 2) {
+        const viewBtn = h(doc, "button", "aa-zdoc-tab" + (isGrid ? " is-active" : ""), isGrid ? "⊞ 2-Col" : "☰ List");
+        viewBtn.setAttribute("type", "button");
+        viewBtn.setAttribute("title", isGrid ? "Switch Capture Cart to single-column detail list" : "Switch Capture Cart to compact 2-column grid");
+        viewBtn.addEventListener("click", () => {
+          zHolder._aaCartViewMode = isGrid ? "list" : "grid";
+          if (zHolder._aaCartViewMode === "grid" && (!zHolder._aaCartDrawerWidthPx || zHolder._aaCartDrawerWidthPx < 520)) {
+            applyDrawerWidth(580);
+          }
+          render();
+        });
+        track.appendChild(viewBtn);
+      }
+
+      if (items.length > 0) {
+        const clrBtn = h(doc, "button", "aa-zdoc-tab", "Clear");
+        clrBtn.setAttribute("type", "button");
+        clrBtn.addEventListener("click", () => {
+          items.length = 0;
+          editingId = null;
+          cartNotice = "";
+          notifyZoteroCaptureCartChanged(win);
+        });
+        track.appendChild(clrBtn);
+      }
+      drawer.appendChild(track);
+
+      if (cartNotice) {
+        drawer.appendChild(h(doc, "div", "aa-zcart-notice", cartNotice));
+      }
+
+      const body = h(doc, "div", "aa-zcart-body");
+      body.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        if (pasteZoneRef && pasteZoneRef.classList && typeof pasteZoneRef.classList.add === "function") pasteZoneRef.classList.add("is-dragover");
+      });
+      body.addEventListener("dragleave", () => {
+        if (pasteZoneRef && pasteZoneRef.classList && typeof pasteZoneRef.classList.remove === "function") pasteZoneRef.classList.remove("is-dragover");
+      });
+      body.addEventListener("drop", (ev) => {
+        ev.preventDefault();
+        if (pasteZoneRef && pasteZoneRef.classList && typeof pasteZoneRef.classList.remove === "function") pasteZoneRef.classList.remove("is-dragover");
+        if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length) {
+          ingestZoteroFiles(ev.dataTransfer.files, "dropped");
+        }
+      });
+
+      if (items.length < 12) {
+        pasteZoneRef = h(doc, "div", "aa-zcart-paste-zone");
+        pasteZoneRef.setAttribute("tabindex", "0");
+        pasteZoneRef.appendChild(h(doc, "div", "aa-zcart-paste-title", "📋 + Add Screenshot or Drop Files Here"));
+        pasteZoneRef.appendChild(h(doc, "div", "aa-zcart-paste-sub", "Paste clipboard screenshot (Ctrl+V / Cmd+V), browse files, or drag & drop up to 12 items (12 MB max)"));
+        const pzActs = h(doc, "div", "aa-zdoc-actions");
+        pzActs.style.justifyContent = "center";
+        pzActs.style.marginTop = "6px";
+        const pzPasteBtn = h(doc, "button", "aa-zdoc-cart-btn", "📋 Paste Clipboard");
+        pzPasteBtn.setAttribute("type", "button");
+        pzPasteBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          void tryPasteNow(false);
+        });
+        const pzBrowseBtn = h(doc, "button", "aa-zdoc-cart-btn", "📂 Browse Images…");
+        pzBrowseBtn.setAttribute("type", "button");
+        pzBrowseBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          fIn.click();
+        });
+        pzActs.append(pzPasteBtn, pzBrowseBtn);
+        pasteZoneRef.appendChild(pzActs);
+        pasteZoneRef.addEventListener("click", () => { void tryPasteNow(true); });
+        pasteZoneRef.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            void tryPasteNow(true);
+          }
+        });
+        body.appendChild(pasteZoneRef);
+      }
+
+      if (!items.length) {
+        const emp = h(doc, "div", "aa-zcart-empty");
+        if (core && typeof core.renderCaptureCartSkeuomorphSVG === "function") {
+          const big = h(doc, "div", "aa-zcart-empty-svg");
+          appendSafeSvg(doc, big, core.renderCaptureCartSkeuomorphSVG(0, { theme, variant: "hero" }));
+          emp.appendChild(big);
+        }
+        emp.appendChild(h(doc, "div", "aa-zdoc-card-title", "Your Capture Cart is empty"));
+        emp.appendChild(h(doc, "div", "aa-zdoc-sub", "Snap blurred Zotero windows, paste clipboard screenshots (Ctrl+V), redact locally with Smart Black-out, and send to Organon Suite Doctor."));
+        body.appendChild(emp);
+      } else {
+        const isCiProtected = (ci) =>
+          Boolean(ci && (ci.blurVeilApplied || ci.redacted || (Array.isArray(ci.rects) && ci.rects.length > 0)));
+        const formatCiBadge = (ci) => {
+          const nBars = Array.isArray(ci.rects) ? ci.rects.length : 0;
+          if (ci.blurVeilApplied && nBars > 0) return `Blurred + ${nBars}⬛ ✓`;
+          if (ci.blurVeilApplied) return "Blurred ✓";
+          if (nBars > 0) return `Redacted (${nBars}) ✓`;
+          if (ci.redacted) return "Redacted ✓";
+          return "⚠️ Unredacted";
+        };
+        const syncCiBadge = (badgeEl, ci) => {
+          if (!badgeEl) return;
+          const prot = isCiProtected(ci);
+          badgeEl.textContent = formatCiBadge(ci);
+          badgeEl.className = prot ? "aa-zdoc-pill is-ok" : "aa-zdoc-pill is-warn is-unredacted";
+          badgeEl.style.display = prot || ci.isImage ? "" : "none";
+        };
+        const gridHost = h(doc, "div", "aa-zcart-grid" + (isGrid ? " is-grid-view" : ""));
+        items.forEach((ci, idx) => {
+          const spec = core && typeof core.resolveComponentVisualSpec === "function"
+            ? core.resolveComponentVisualSpec(ci.sourcePluginId || o.sourcePluginId || "zotero-atelier-organon@asstrole", theme)
+            : { accent: "#10b981", layer: "L5" };
+          const card = h(doc, "div", "aa-zcart-card" + (editingId === ci.id ? " is-editing" : ""));
+          setCssVar(card, "--aa-zitem-c", spec.accent);
+          const row = h(doc, "div", "aa-zcart-card-head");
+          row.appendChild(h(doc, "span", "aa-zdoc-pill is-ok", `#${idx + 1} · ${spec.layer}`));
+          row.appendChild(h(doc, "span", "aa-zcart-fn", ci.filename));
+          const safeBadge = h(doc, "span", "aa-zdoc-pill is-ok", formatCiBadge(ci));
+          safeBadge.setAttribute(
+            "title",
+            isCiProtected(ci)
+              ? "Privacy blur or local blackout bars applied"
+              : "External pasted/attached screenshot has no auto-blur or blackout bars yet — use ✨ Smart Black-out or ⬛ Blackout"
+          );
+          syncCiBadge(safeBadge, ci);
+          row.appendChild(safeBadge);
+          if (items.length > 1) {
+            const moveStep = (delta) => {
+              const targetIdx = idx + delta;
+              if (targetIdx < 0 || targetIdx >= items.length) return;
+              const tmp = items[idx];
+              items[idx] = items[targetIdx];
+              items[targetIdx] = tmp;
+              renumberZoteroCartItems(items);
+              notifyZoteroCaptureCartChanged(win);
+            };
+            if (idx > 0) {
+              const upB = h(doc, "button", "aa-zdoc-cart-mv", "▲");
+              upB.setAttribute("type", "button");
+              upB.setAttribute("title", "Move capture step earlier");
+              upB.addEventListener("click", () => moveStep(-1));
+              row.appendChild(upB);
+            }
+            if (idx < items.length - 1) {
+              const dnB = h(doc, "button", "aa-zdoc-cart-mv", "▼");
+              dnB.setAttribute("type", "button");
+              dnB.setAttribute("title", "Move capture step later");
+              dnB.addEventListener("click", () => moveStep(1));
+              row.appendChild(dnB);
+            }
+          }
+          const rm = h(doc, "button", "aa-zdoc-cart-rm", "×");
+          rm.setAttribute("type", "button");
+          rm.addEventListener("click", () => {
+            items.splice(idx, 1);
+            renumberZoteroCartItems(items);
+            if (editingId === ci.id) editingId = null;
+            notifyZoteroCaptureCartChanged(win);
+          });
+          row.appendChild(rm);
+          card.appendChild(row);
+
+          let im = null;
+          if (ci.isImage && (ci.redactedDataUrl || ci.origDataUrl)) {
+            const imgWrap = h(doc, "div", "aa-zcart-thumb-wrap");
+            im = h(doc, "img", "aa-zcart-thumb");
+            im.setAttribute("src", ci.redactedDataUrl || ci.origDataUrl);
+            im.setAttribute("alt", ci.filename);
+            im.addEventListener("click", () => {
+              editingId = editingId === ci.id ? null : ci.id;
+              render();
+            });
+            imgWrap.appendChild(im);
+            card.appendChild(imgWrap);
+
+            const capIn = h(doc, "input", "aa-zdoc-input");
+            capIn.setAttribute("type", "text");
+            capIn.setAttribute("placeholder", "Step note (auto-fills bug repro steps)…");
+            capIn.value = ci.caption || "";
+            capIn.addEventListener("input", () => { ci.caption = capIn.value; });
+            card.appendChild(capIn);
+
+            const acts = h(doc, "div", "aa-zdoc-actions");
+            const bBrush = h(doc, "button", "aa-zdoc-cart-btn", editingId === ci.id ? "Hide Brush" : "⬛ Blackout");
+            bBrush.setAttribute("type", "button");
+            bBrush.addEventListener("click", () => {
+              editingId = editingId === ci.id ? null : ci.id;
+              render();
+            });
+            const bCopy = h(doc, "button", "aa-zdoc-cart-btn", "📋 Copy PNG");
+            bCopy.setAttribute("type", "button");
+            bCopy.addEventListener("click", async () => {
+              const ok = await copyZoteroPngToClipboard(win, ci.redactedDataUrl || ci.origDataUrl);
+              cartNotice = ok ? `📸 Copied "${ci.filename}" — press Ctrl+V on GitHub.` : "Use 💾 Save PNG to download.";
+              render();
+            });
+            const bView = h(doc, "button", "aa-zdoc-cart-btn", "👁️ 1:1");
+            bView.setAttribute("type", "button");
+            bView.addEventListener("click", () => openZoteroImageLightbox(doc, win, ci));
+            const bSave = h(doc, "button", "aa-zdoc-cart-btn", "💾 Save PNG");
+            bSave.setAttribute("type", "button");
+            bSave.addEventListener("click", () => void saveZoteroImageEntry(doc, win, ci));
+            acts.append(bBrush, bCopy, bView, bSave);
+            card.appendChild(acts);
+
+            if (editingId === ci.id && ci.origDataUrl) {
+              renderZoteroTrueRatioBlackoutCanvas(
+                doc,
+                win,
+                card,
+                ci,
+                (evtType) => {
+                  if (evtType === "update") {
+                    if (im && ci.redactedDataUrl) im.setAttribute("src", ci.redactedDataUrl);
+                    syncCiBadge(safeBadge, ci);
+                    suppressNextStoreRender = true;
+                    notifyZoteroCaptureCartChanged(win);
+                    suppressNextStoreRender = false;
+                  } else if (evtType === "done") {
+                    editingId = null;
+                    notifyZoteroCaptureCartChanged(win);
+                  }
+                },
+                {
+                  onSmartNotice: (msg) => {
+                    cartNotice = msg;
+                  },
+                }
+              );
+            }
+          }
+          gridHost.appendChild(card);
+        });
+        body.appendChild(gridHost);
+      }
+      drawer.appendChild(body);
+
+      const foot = h(doc, "div", "aa-zcart-foot");
+      for (const [mId, mLbl] of [["bug", "🐛 Bug Report"], ["feature", "✨ Feature"], ["suggestion", "💡 Suggestion"]]) {
+        const b = h(doc, "button", mId === "bug" ? "aa-zdoc-send-btn" : "aa-zdoc-act-btn", mLbl);
+        b.setAttribute("type", "button");
+        b.addEventListener("click", () => {
+          close();
+          openSuiteDoctorDialog(doc, Object.assign({}, o, { initialTab: "issue", issueType: mId }));
+        });
+        foot.appendChild(b);
+      }
+      drawer.appendChild(foot);
+    };
+
+    const onStoreChange = () => {
+      if (!backdrop.isConnected) {
+        st.listeners.delete(onStoreChange);
+        return;
+      }
+      if (suppressNextStoreRender) return;
+      render();
+    };
+    st.listeners.add(onStoreChange);
+    render();
+    mountTarget.appendChild(backdrop);
+    return { close };
+  }
+
+  function openZoteroComponentPickerDialog(doc, opts) {
+    const core = getCore();
+    if (!doc || !core || !Array.isArray(core.SUITE_COMPONENT_VISUAL_CATALOG)) return null;
+    const o = opts && typeof opts === "object" ? opts : {};
+    const win = doc.defaultView;
+    const prev = doc.getElementById("aa-zcomp-backdrop");
+    if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+    const mountTarget = doc.body || doc.documentElement;
+    if (!mountTarget) return null;
+
+    let platformFilter = "all";
+    let query = "";
+    const selectedId = String(o.selectedId || "");
+    const detectedId = String(o.detectedId || "");
+
+    const backdrop = h(doc, "div", "aa-zpipe-backdrop");
+    backdrop.setAttribute("id", "aa-zcomp-backdrop");
+    backdrop.style.zIndex = String(nextZoteroBackdropZIndex(doc));
+    const modal = h(doc, "div", "aa-zpipe-modal aa-zcomp-modal");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-label", "Choose Aporia Atelier Component");
+    backdrop.appendChild(modal);
+
+    const close = () => {
+      if (win) win.removeEventListener("keydown", onKey, true);
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    };
+    backdrop.__aaClose = close;
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        if (getTopmostZoteroBackdrop(doc) !== backdrop) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        close();
+      }
+    };
+    if (win) win.addEventListener("keydown", onKey, true);
+    backdrop.addEventListener("click", (ev) => {
+      if (ev.target === backdrop) close();
+    });
+
+    const render = () => {
+      const theme = detectTheme(doc);
+      backdrop.setAttribute("data-aa-theme", theme);
+      modal.textContent = "";
+      const catalog = core.SUITE_COMPONENT_VISUAL_CATALOG;
+
+      const head = h(doc, "div", "aa-pipe-head aa-uhead is-modal");
+      head.setAttribute("data-aa-tone", "aporia");
+      const logoCol = h(doc, "div", "aa-logo-stage-col aa-uhead-logo-col");
+      const logo = h(doc, "div", "aa-pipe-logo aa-uhead-bento");
+      appendSafeSvg(doc, logo, core.renderPipelineHeaderBentoSVG(theme));
+      logoCol.appendChild(logo);
+      appendStagePill(doc, logoCol, "l5-ai", { micro: true, microLabel: "SUITE" });
+      head.appendChild(logoCol);
+      const copy = h(doc, "div", "aa-pipe-head-copy aa-uhead-stack");
+      const titleRow = h(doc, "div", "aa-uhead-title-row");
+      titleRow.appendChild(h(doc, "h2", "aa-pipe-title aa-uhead-title", "Choose Aporia Atelier Component"));
+      copy.appendChild(titleRow);
+      copy.appendChild(h(doc, "div", "aa-pipe-sub aa-uhead-sub", "Color-keyed across L0 → L5 Research Pipeline stages across Zotero, Obsidian, and CLI / MCP."));
+      head.appendChild(copy);
+      head.appendChild(createBetaBadge(doc, { compact: true, stageId: "l5-ai", sourcePluginId: selectedId || detectedId }));
+      const orbSeal = h(doc, "button", "aa-sguide-orb-btn");
+      orbSeal.setAttribute("type", "button");
+      orbSeal.setAttribute("title", "Aporia Atelier — Open Interactive Research Pipeline Guide");
+      orbSeal.setAttribute("aria-label", "Aporia Atelier — Open Interactive Research Pipeline Guide");
+      appendSafeSvg(doc, orbSeal, renderAporiaEmblemSvg(theme, 18));
+      orbSeal.addEventListener("click", () => {
+        openPipelineGuideDialog(doc, "l5-ai", "overview");
+      });
+      head.appendChild(orbSeal);
+      const closeX = h(doc, "button", "aa-zpipe-close", "×");
+      closeX.setAttribute("type", "button");
+      closeX.addEventListener("click", close);
+      head.appendChild(closeX);
+      modal.appendChild(head);
+
+      const bar = h(doc, "div", "aa-zcomp-bar");
+      const tabs = h(doc, "div", "aa-zunderline-tabs");
+      for (const [tId, tLbl] of [
+        ["all", `All (${catalog.length})`],
+        ["zotero", `Zotero 7–10 (${catalog.filter((c) => c.platform === "zotero").length})`],
+        ["obsidian", `Obsidian (${catalog.filter((c) => c.platform === "obsidian").length})`],
+        ["mcp", `CLI & MCP (${catalog.filter((c) => c.platform === "mcp").length})`],
+      ]) {
+        const tb = h(doc, "button", `aa-zunderline-tab${platformFilter === tId ? " is-active" : ""}`, tLbl);
+        tb.setAttribute("type", "button");
+        tb.addEventListener("click", () => {
+          platformFilter = tId;
+          render();
+        });
+        tabs.appendChild(tb);
+      }
+      const search = h(doc, "input", "aa-zdoc-input aa-zcomp-search");
+      search.setAttribute("type", "search");
+      search.setAttribute("placeholder", "Filter by name, L0..L5, or role…");
+      search.value = query;
+      bar.append(tabs, search);
+      modal.appendChild(bar);
+
+      const gridWrap = h(doc, "div", "aa-pipe-body");
+      let firstCardBtn = null;
+      const drawGrid = () => {
+        gridWrap.textContent = "";
+        firstCardBtn = null;
+        const q = query.trim().toLowerCase();
+        const filtered = catalog.filter((c) => {
+          if (platformFilter !== "all" && c.platform !== platformFilter) return false;
+          if (q) {
+            const hay = `${c.name} ${c.layer} ${c.pillLabel} ${c.platformLabel} ${c.repo} ${c.role}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+        if (!filtered.length) {
+          gridWrap.appendChild(h(doc, "div", "aa-zdoc-sub", `No components match "${query.trim()}". Clear the search or switch platform tab.`));
+          return;
+        }
+        const grid = h(doc, "div", "aa-zcomp-grid");
+        for (const item of filtered) {
+          const spec = core.resolveComponentVisualSpec(item.id, theme);
+          const isSel = item.id.toLowerCase() === selectedId.toLowerCase() || item.repo.toLowerCase() === selectedId.toLowerCase();
+          const isDet = detectedId && (item.id.toLowerCase() === detectedId.toLowerCase() || item.repo.toLowerCase() === detectedId.toLowerCase());
+          const card = h(doc, "button", `aa-zcomp-card${isSel ? " is-selected" : ""}`);
+          card.setAttribute("type", "button");
+          if (!firstCardBtn) firstCardBtn = card;
+          setCssVar(card, "--aa-zcomp-c", spec.accent);
+          setCssVar(card, "--aa-zcomp-bg", spec.bg);
+          setCssVar(card, "--aa-zcomp-bd", spec.border);
+
+          const ico = h(doc, "div", "aa-zcomp-ico");
+          appendSafeSvg(doc, ico, core.renderComponentLevelIconSVG(item.id, { theme, size: 28 }));
+          card.appendChild(ico);
+
+          const col = h(doc, "div", "aa-zcomp-col");
+          const top = h(doc, "div", "aa-zcomp-top");
+          const pill = h(doc, "span", "aa-zcomp-pill", item.pillLabel);
+          setCssVar(pill, "--aa-zcomp-c", spec.accent);
+          setCssVar(pill, "--aa-zcomp-bg", spec.bg);
+          setCssVar(pill, "--aa-zcomp-bd", spec.border);
+          top.appendChild(pill);
+          top.appendChild(h(doc, "span", "aa-zcomp-plat", item.platformLabel));
+          if (isDet) top.appendChild(h(doc, "span", "aa-zcomp-det", "Active Window"));
+          if (isSel) top.appendChild(h(doc, "span", "aa-zcomp-sel", "✓"));
+          col.appendChild(top);
+          col.appendChild(h(doc, "div", "aa-zcomp-name", item.name));
+          col.appendChild(h(doc, "div", "aa-zcomp-role", item.role));
+          card.appendChild(col);
+
+          card.addEventListener("click", () => {
+            if (typeof o.onSelect === "function") o.onSelect(item);
+            close();
+          });
+          grid.appendChild(card);
+        }
+        gridWrap.appendChild(grid);
+      };
+      search.addEventListener("input", () => {
+        query = search.value;
+        drawGrid();
+      });
+      search.addEventListener("keydown", (ev) => {
+        if (ev.key === "ArrowDown" && firstCardBtn && typeof firstCardBtn.focus === "function") {
+          ev.preventDefault();
+          firstCardBtn.focus();
+        } else if (ev.key === "Enter" && firstCardBtn) {
+          ev.preventDefault();
+          firstCardBtn.click();
+        }
+      });
+      drawGrid();
+      modal.appendChild(gridWrap);
+
+      const foot = h(doc, "div", "aa-pipe-footer");
+      foot.appendChild(h(doc, "div", "aa-pipe-footer-spacer"));
+      const cancelBtn = h(doc, "button", "aa-pipe-nav-btn", "Cancel");
+      cancelBtn.setAttribute("type", "button");
+      cancelBtn.addEventListener("click", close);
+      foot.appendChild(cancelBtn);
+      modal.appendChild(foot);
+    };
+
+    render();
+    mountTarget.appendChild(backdrop);
+    return { close };
+  }
+
+  function createZoteroComponentTriggerButton(doc, opts) {
+    const core = getCore();
+    const o = opts && typeof opts === "object" ? opts : {};
+    const btn = h(doc, "button", "aa-zcomp-trigger");
+    btn.setAttribute("type", "button");
+    let currentId = String(o.selectedId || "zotero-atelier-organon@asstrole");
+
+    const paint = (idOrRepo) => {
+      currentId = String(idOrRepo || currentId);
+      btn.textContent = "";
+      const theme = detectTheme(doc);
+      const spec = core && typeof core.resolveComponentVisualSpec === "function"
+        ? core.resolveComponentVisualSpec(currentId, theme)
+        : { id: currentId, name: currentId, pillLabel: "L5 · AI", platformLabel: "Zotero 7–10", accent: "#c084fc", bg: "rgba(192,132,252,0.14)", border: "rgba(192,132,252,0.42)" };
+      setCssVar(btn, "--aa-zcomp-c", spec.accent);
+      setCssVar(btn, "--aa-zcomp-bg", spec.bg);
+      setCssVar(btn, "--aa-zcomp-bd", spec.border);
+
+      if (core && typeof core.renderComponentLevelIconSVG === "function") {
+        const ico = h(doc, "span", "aa-zcomp-ico");
+        appendSafeSvg(doc, ico, core.renderComponentLevelIconSVG(spec.id, { theme, size: 22 }));
+        btn.appendChild(ico);
+      }
+      const mid = h(doc, "span", "aa-zcomp-trigger-mid");
+      const pill = h(doc, "span", "aa-zcomp-pill", spec.pillLabel);
+      setCssVar(pill, "--aa-zcomp-c", spec.accent);
+      setCssVar(pill, "--aa-zcomp-bg", spec.bg);
+      setCssVar(pill, "--aa-zcomp-bd", spec.border);
+      mid.appendChild(pill);
+      mid.appendChild(h(doc, "span", "aa-zcomp-name", spec.name));
+      mid.appendChild(h(doc, "span", "aa-zcomp-plat", spec.platformLabel));
+      btn.appendChild(mid);
+      btn.appendChild(h(doc, "span", "aa-zcomp-chev", "Choose ▾"));
+    };
+    paint(currentId);
+
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openZoteroComponentPickerDialog(doc, {
+        selectedId: currentId,
+        detectedId: o.detectedId || "",
+        onSelect: (chosen) => {
+          paint(chosen.id);
+          if (typeof o.onSelect === "function") o.onSelect(chosen);
+        },
+      });
+    });
+    return btn;
+  }
+
+  function openSuiteDoctorDialog(doc, opts) {
+    if (!doc) return null;
+    const core = getCore();
+    const o = opts && typeof opts === "object" ? opts : {};
+    const win = doc.defaultView;
+    const z = getZoteroRef(win);
+    const existing = doc.getElementById("aa-zdoc-backdrop");
+    if (existing && existing.parentNode) {
+      if (o.toggle) {
+        if (typeof existing.__aaDoctorClose === "function") existing.__aaDoctorClose();
+        else existing.parentNode.removeChild(existing);
+        return null;
+      }
+      if ((o.fromBetaBadge || o.initialTab === "issue") && typeof existing.__aaDoctorSwitchToIssue === "function") {
+        existing.style.zIndex = String(nextZoteroBackdropZIndex(doc));
+        existing.__aaDoctorSwitchToIssue();
+        return existing.__aaDoctorHandle || { close: existing.__aaDoctorClose || (() => {}) };
+      }
+      if (typeof existing.__aaDoctorClose === "function") existing.__aaDoctorClose();
+      else existing.parentNode.removeChild(existing);
+    }
+
+    const mountTarget = doc.body || doc.documentElement;
+    if (!mountTarget) return null;
+    ensureZoteroPipelineStylesheet(doc, o);
+
+    const orgCore =
+      (z && z.AtelierOrganon && (z.AtelierOrganon.oCore || z.AtelierOrganon.core)) ||
+      (win && (win.OrganonCore || win.AtelierOrganonCore)) ||
+      (typeof globalThis !== "undefined" && (globalThis.OrganonCore || globalThis.AtelierOrganonCore)) ||
+      null;
+    const repoCatalog =
+      orgCore && Array.isArray(orgCore.SUITE_REPO_CATALOG) && orgCore.SUITE_REPO_CATALOG.length
+        ? orgCore.SUITE_REPO_CATALOG
+        : ZOTERO_FALLBACK_SUITE_REPOS;
+
+    let snapshot = collectZoteroLiveSnapshot(win, o);
+    const zHolderRef = z || win || {};
+    const savedDraft = (zHolderRef._aaDoctorDraftState && typeof zHolderRef._aaDoctorDraftState === "object")
+      ? zHolderRef._aaDoctorDraftState
+      : null;
+    let activeTab = o.initialTab === "issue" ? "issue" : "doctor";
+    let showDoctorHelp = false;
+    let issueType = o.issueType === "feature" || o.issueType === "suggestion"
+      ? o.issueType
+      : (savedDraft && savedDraft.issueType) || "bug";
+    const resolvedMeta = resolveZoteroDoctorPlugin(o, repoCatalog);
+    let issueRepoId = o.sourcePluginId ? resolvedMeta.id : (savedDraft && savedDraft.issueRepoId) || resolvedMeta.id;
+    let issueTitle = snapshot.activeIssue
+      ? `[${resolvedMeta.name}] ${snapshot.activeIssue.slice(0, 72)}`
+      : (savedDraft && savedDraft.issueTitle) || "";
+    let issueSummary = snapshot.activeIssue || (savedDraft && savedDraft.issueSummary) || "";
+    let issueSteps = (savedDraft && savedDraft.issueSteps) || "";
+    let issueContextTags = (savedDraft && Array.isArray(savedDraft.issueContextTags)) ? savedDraft.issueContextTags.slice() : [];
+    const persistZoteroDraft = () => {
+      zHolderRef._aaDoctorDraftState = {
+        issueRepoId,
+        issueType,
+        issueTitle,
+        issueSummary,
+        issueSteps,
+        issueContextTags: issueContextTags.slice(),
+      };
+    };
+    const clearZoteroDraft = () => {
+      issueTitle = "";
+      issueSummary = "";
+      issueSteps = "";
+      issueContextTags = [];
+      zHolderRef._aaDoctorDraftState = null;
+    };
+    let statusMsg = "";
+    let statusWarn = false;
+    const cart = (z && Array.isArray(z._aaDoctorCaptureCart))
+      ? z._aaDoctorCaptureCart
+      : (z ? (z._aaDoctorCaptureCart = []) : []);
+    let editingCartId = null;
+    let copiedSingleImageId = null;
+
+    const runDiag = (question, overrideOpts) => {
+      snapshot = collectZoteroLiveSnapshot(win, Object.assign({}, o, { sourcePluginId: issueRepoId }, overrideOpts || {}));
+      if (orgCore && typeof orgCore.runOfflineSuiteDoctor === "function") {
+        return orgCore.runOfflineSuiteDoctor(snapshot, question || "");
+      }
+      const findings = [];
+      const recs = [];
+      const acts = [];
+      if (snapshot.liveSync.localApiEnabled === false) {
+        findings.push("Zotero Local HTTP API (`extensions.zotero.httpServer.localAPI.enabled`) is disabled.");
+        recs.push("Enable Local API so Obsidian Zotero Desk & MCP can connect.");
+        acts.push({ action: "enable-zotero-local-api", label: "Enable Zotero Local API" });
+      }
+      if (!snapshot.liveSync.writeBridgeOnline) {
+        findings.push("Write Bridge (`/aporia-atelier/sync-write`) is not registered.");
+        recs.push("Ensure Zotero Taxonomy Triage v1.32.0+ is installed and restart Zotero once.");
+      }
+      if (snapshot.studyChronicle && snapshot.studyChronicle.orangeCount > 0) {
+        const sc = snapshot.studyChronicle;
+        const lvStr = sc.staleLevels && sc.staleLevels.length ? ` (${sc.staleLevels.join(", ")})` : "";
+        findings.push(`Study Chronicle "${sc.studyName || "Active Research Study"}" has ${sc.orangeCount} stale stage(s)${lvStr} requiring refresh.`);
+        recs.push("Open Command Center → Study Chronicle to inspect stale upstream fingerprints or Library Sentinel cohort alerts.");
+        acts.push({ action: "open-command-center", label: "Open Study Chronicle", tab: "chronicle" });
+      }
+      if (!findings.length) {
+        findings.push(`No blocking Zotero faults detected (${snapshot.installedPlugins.length} suite plugin(s) active).`);
+      }
+      acts.push({ action: "prepare-github-issue", label: "Prepare GitHub Issue" });
+      return { findings, recommendations: recs, suggestedActions: acts };
+    };
+
+    let lastDiag = runDiag(o.initialPrompt || snapshot.activeIssue || "");
+
+    const backdrop = h(doc, "div", "aa-zdoc-backdrop");
+    backdrop.setAttribute("id", "aa-zdoc-backdrop");
+    backdrop.style.zIndex = String(nextZoteroBackdropZIndex(doc));
+    if (detectTheme(doc) === "light") backdrop.setAttribute("data-aa-theme", "light");
+    const modal = h(doc, "div", "aa-zdoc-modal");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-label", "Organon Suite Doctor");
+    backdrop.appendChild(modal);
+
+    const onDoctorPaste = (ev) => {
+      if (!ev || !ev.clipboardData || activeTab !== "issue" || showDoctorHelp) return;
+      if (getTopmostZoteroBackdrop(doc) !== backdrop) return;
+      const types = Array.from(ev.clipboardData.types || []);
+      const hasText = types.includes("text/plain") && Boolean(ev.clipboardData.getData && ev.clipboardData.getData("text/plain"));
+      if (isEditableZoteroTarget(ev.target) && hasText) return;
+      const dtItems = ev.clipboardData.items;
+      let imgFile = null;
+      if (dtItems && dtItems.length) {
+        for (let i = 0; i < dtItems.length; i++) {
+          const it = dtItems[i];
+          if (it && it.type && ZOTERO_ALLOWED_RASTER_MIMES.has(it.type.toLowerCase())) {
+            imgFile = typeof it.getAsFile === "function" ? it.getAsFile() : null;
+            if (imgFile) break;
+          }
+        }
+      }
+      if (!imgFile && ev.clipboardData.files && ev.clipboardData.files.length) {
+        for (const f of Array.from(ev.clipboardData.files)) {
+          if (f && ZOTERO_ALLOWED_RASTER_MIMES.has(String(f.type || "").toLowerCase())) { imgFile = f; break; }
+        }
+      }
+      if (!imgFile) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+      if (cart.length >= 12) {
+        statusWarn = true;
+        statusMsg = "Workflow Capture Cart limit (12 items) reached.";
+        render();
+        return;
+      }
+      if (imgFile.size && imgFile.size > ZOTERO_MAX_CART_BYTES) {
+        statusWarn = true;
+        statusMsg = "Pasted image exceeds 12 MB limit.";
+        render();
+        return;
+      }
+      if (typeof FileReader === "function") {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const url = String(reader.result || "");
+          if (!isValidZoteroRasterDataUrl(url) || cart.length >= 12) return;
+          const fn = `${String(cart.length + 1).padStart(2, "0")}_zotero_pasted.png`;
+          const entry = {
+            id: "zatt-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+            filename: fn,
+            sourcePluginName: snapshot.sourcePluginName,
+            caption: "",
+            isImage: true,
+            redacted: false,
+            rects: [],
+            origDataUrl: url,
+            redactedDataUrl: url,
+          };
+          cart.push(entry);
+          editingCartId = entry.id;
+          copiedSingleImageId = null;
+          statusWarn = false;
+          statusMsg = `📋 Pasted "${fn}" into Capture Cart — use ✨ Smart Black-out ($0 Local) or drag bars below.`;
+          playZoteroShutterSound(win);
+          notifyZoteroCaptureCartChanged(win);
+          if (backdrop.isConnected) render();
+        };
+        reader.readAsDataURL(imgFile);
+      }
+    };
+
+    const close = () => {
+      if (win) {
+        win.removeEventListener("keydown", onKey, true);
+        win.removeEventListener("paste", onDoctorPaste, true);
+      }
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    };
+    backdrop.__aaClose = close;
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        if (getTopmostZoteroBackdrop(doc) !== backdrop) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        if (showDoctorHelp) {
+          showDoctorHelp = false;
+          render();
+          return;
+        }
+        close();
+      }
+    };
+    if (win) {
+      win.addEventListener("keydown", onKey, true);
+      win.addEventListener("paste", onDoctorPaste, true);
+    }
+    backdrop.addEventListener("click", (ev) => {
+      if (ev.target === backdrop) close();
+    });
+
+    const formatVisibleRepoLabel = (draft) => {
+      const cleanRepo = String((draft && draft.repo) || (draft && draft.repoFull) || "").replace(/^Asstrole\//i, "");
+      if (draft && draft.pluginName && cleanRepo) return `${draft.pluginName} (${cleanRepo})`;
+      return cleanRepo || "GitHub issue tracker";
+    };
+
+    const buildDraft = (draftOpts) => {
+      const dOpts = draftOpts && typeof draftOpts === "object" ? draftOpts : {};
+      const clipboardImageReady = Boolean(dOpts.clipboardImageReady);
+      const irbRes = loadZoteroIrbShieldSync(z);
+      const scrubAllZotero = (val) => applyZoteroIrbScrub(scrubZoteroText(String(val == null ? "" : val)), irbRes);
+      const doctorNotes = scrubAllZotero((lastDiag.findings || []).concat(lastDiag.recommendations || []).join("\n"));
+      const neutralizeZoteroBreakouts = (input) =>
+        String(input == null ? "" : input)
+          .replace(/`{3,}/g, "` ` `")
+          .replace(/~{3,}/g, "~ ~ ~")
+          .replace(/<!--/g, "&lt;!--")
+          .replace(/-->/g, "-- >")
+          .replace(/\]\(\s*</g, "]&#40;&lt;")
+          .replace(/\]\(\s*\/\//g, "]&#40;/&#47;")
+          .replace(/\]\(\s*(&#[xX]?[0-9a-fA-F]+;|[a-zA-Z][a-zA-Z0-9+.\-\t\r\n ]*:)/gi, "]&#40;$1")
+          .replace(/(^|[\r\n])([ \t]{0,3}\[[^\]]{1,120}\]:[ \t]*)(?=[^\r\n])/g, "$1\\$2")
+          .replace(/<(\/?[a-zA-Z][a-zA-Z0-9:-]*)(?=[\s/>])/g, (full, tag) => {
+            if (/^(?:REDACTED(?:_[A-Z0-9]+)*|LOCAL_PATH|LIB_ID)$/.test(tag)) return full;
+            return "&lt;" + tag;
+          })
+          .replace(/(^|[\r\n]\s{0,3})(#{1,6})(?=\s)/g, "$1\\$2")
+          .replace(/(\s)(#{2,6})(?=\s)/g, "$1\\$2");
+      const cleanAttr = (val) => neutralizeZoteroBreakouts(scrubAllZotero(val)).replace(/[\r\n`]+/g, " ").trim();
+      const attMeta = cart.map((c, idx) => ({
+        index: idx + 1,
+        filename: cleanAttr(c.filename || "attachment"),
+        sourcePluginName: cleanAttr(c.sourcePluginName || snapshot.sourcePluginName),
+        activeTab: cleanAttr(c.activeTab || ""),
+        caption: cleanAttr(c.caption || ""),
+        isImage: Boolean(c.isImage),
+        redacted: Boolean(c.redacted || (c.rects && c.rects.length)),
+      }));
+      if (orgCore && typeof orgCore.buildRedactedGitHubIssueDraft === "function") {
+        const res = orgCore.buildRedactedGitHubIssueDraft({
+          issueType,
+          sourcePluginId: issueRepoId,
+          title: scrubAllZotero(issueTitle),
+          summary: scrubAllZotero(issueSummary),
+          steps: scrubAllZotero(issueSteps),
+          contextTags: issueContextTags.map((tg) => scrubAllZotero(tg)),
+          doctorNotes,
+          attachments: attMeta,
+          clipboardImageReady,
+          snapshot,
+        });
+        if (res) {
+          res.irbBlockedError = irbRes.error || "";
+          if (irbRes.active && !irbRes.error) {
+            if (typeof res.title === "string") res.title = applyZoteroIrbScrub(res.title, irbRes);
+            if (typeof res.body === "string") res.body = applyZoteroIrbScrub(res.body, irbRes);
+          }
+        }
+        if (res && !clipboardImageReady && typeof res.body === "string" && res.body.indexOf("Press Ctrl+V here to attach your redacted screenshot") !== -1) {
+          const fixedBody = res.body.replace(
+            /<!--\s*Press Ctrl\+V here to attach your redacted screenshot \(([^)]+)\)\s*-->/g,
+            "<!-- Drag & drop your saved redacted screenshot ($1) here -->"
+          );
+          res.body = fixedBody;
+          if (typeof orgCore.buildGitHubNewIssueUrl === "function") {
+            const urlInfo = orgCore.buildGitHubNewIssueUrl(res.repo, res.title, fixedBody, res.labels);
+            res.url = urlInfo.url;
+            res.urlTruncated = urlInfo.truncated;
+          }
+        }
+        return res;
+      }
+      const meta = resolveZoteroDoctorPlugin({ sourcePluginId: issueRepoId }, repoCatalog);
+      const lbl = issueType === "feature" ? "enhancement,organon-doctor" : issueType === "suggestion" ? "suggestion,organon-doctor" : "bug,organon-doctor";
+      const prefix = issueType === "feature" ? "[Feature] " : issueType === "suggestion" ? "[Suggestion] " : "";
+      const t = neutralizeZoteroBreakouts(scrubAllZotero(issueTitle || `${prefix}[${meta.name}] Report`));
+      const sumHead = issueType === "feature" ? "### Problem / Research Workflow Need" : issueType === "suggestion" ? "### Idea / UI or UX Refinement" : "### Summary";
+      const attLines = [];
+      if (attMeta.length) {
+        attLines.push("", "### Visual Workflow & Attachments");
+        for (const a of attMeta) {
+          const flags = a.isImage ? (a.redacted ? " _(privacy-redacted screenshot)_" : " _(image)_") : " _(file)_";
+          attLines.push(`${a.index}. \`${a.filename}\`${a.caption ? `: ${neutralizeZoteroBreakouts(scrubAllZotero(a.caption))}` : ""}${flags}`);
+        }
+        if (attMeta.length === 1 && attMeta[0].isImage) {
+          attLines.push(
+            "",
+            clipboardImageReady
+              ? `<!-- Press Ctrl+V here to attach your redacted screenshot (${attMeta[0].filename}) -->`
+              : `<!-- Drag & drop your saved redacted screenshot (${attMeta[0].filename}) here -->`
+          );
+        } else {
+          attLines.push("", "<!-- Drag & drop your saved attachment files here -->");
+        }
+      }
+      const autoStepsFromCart =
+        !String(issueSteps || "").trim() && issueType === "bug" && attMeta.some((a) => a.caption)
+          ? attMeta
+              .filter((a) => a.caption)
+              .map((a, idx) => `${idx + 1}. ${neutralizeZoteroBreakouts(scrubAllZotero(a.caption))} _(\`${a.filename}\`)_`)
+              .join("\n")
+          : "";
+      const ctxLine = issueContextTags.length ? [`- **Context Tags:** ${issueContextTags.map((tg) => neutralizeZoteroBreakouts(scrubAllZotero(tg))).join(" · ")}`] : [];
+      const body = [
+        sumHead,
+        neutralizeZoteroBreakouts(scrubAllZotero(issueSummary || "(Describe what happened or what you'd like)")),
+        "",
+        "### Details / Steps",
+        neutralizeZoteroBreakouts(scrubAllZotero(issueSteps || autoStepsFromCart || "1. Open " + meta.name)),
+        ...attLines,
+        "",
+        "### Environment (Privacy-Scrubbed)",
+        `- **Plugin:** ${meta.name} (\`${meta.id}\`)`,
+        `- **Host:** Zotero ${snapshot.hostVersion} · ${snapshot.osFamily}`,
+        `- **Local API:** ${snapshot.liveSync.localApiEnabled ? "enabled" : "disabled"} · **Write Bridge:** ${snapshot.liveSync.writeBridgeOnline ? "active" : "inactive"}`,
+        ...ctxLine,
+        "",
+        "_Generated via Organon Suite Doctor (Zotero) · Privacy Scrubbed._",
+      ].join("\n");
+      const base = `https://github.com/Asstrole/${meta.repo}/issues/new?title=${encodeURIComponent(t)}&labels=${encodeURIComponent(lbl)}`;
+      const fullUrl = `${base}&body=${encodeURIComponent(body)}`;
+      const urlTruncated = fullUrl.length > 6200;
+      const url = urlTruncated
+        ? `${base}&body=${encodeURIComponent("(Full privacy-scrubbed report copied to your clipboard — press Ctrl+V / Cmd+V here.)")}`
+        : fullUrl;
+      return {
+        issueType,
+        repo: meta.repo,
+        repoFull: `Asstrole/${meta.repo}`,
+        pluginId: meta.id,
+        pluginName: meta.name,
+        title: t,
+        body,
+        url,
+        urlTruncated,
+        scrubbedCount: 0,
+        irbBlockedError: irbRes.error || "",
+      };
+    };
+
+    const ZOTERO_ALLOWED_ACTIONS = [
+      "run-handyman-sweep",
+      "open-handyman",
+      "open-sync-settings",
+      "flush-zotero-queue",
+      "open-plugin-settings",
+      "open-command-center",
+      "enable-zotero-local-api",
+      "open-quick-guide",
+      "prepare-github-issue",
+      "copy-redacted-bug-report",
+    ];
+
+    const runAction = (act) => {
+      if (!act || !act.action || !ZOTERO_ALLOWED_ACTIONS.includes(String(act.action))) return;
+      statusWarn = false;
+      if (act.action === "enable-zotero-local-api") {
+        try {
+          if (z && z.Prefs && typeof z.Prefs.set === "function") {
+            z.Prefs.set("httpServer.localAPI.enabled", true, true);
+            statusMsg = "Enabled Zotero Local HTTP API (localhost:23119).";
+            lastDiag = runDiag("");
+            render();
+            return;
+          }
+        } catch (_) {}
+      }
+      if (act.action === "open-handyman" || act.action === "run-handyman-sweep" || act.action === "open-command-center" || act.action === "open-sync-settings") {
+        if (act.tab && z && z.TaxonomyTriage && z.TaxonomyTriage.api && typeof z.TaxonomyTriage.api.openCommandCenterWindow === "function") {
+          close();
+          z.TaxonomyTriage.api.openCommandCenterWindow({ parentWin: win, tab: act.tab });
+          return;
+        }
+        const b = getZoteroStageBinding(z, "l2");
+        if (b && b.open) {
+          close();
+          b.open(win);
+          return;
+        }
+        statusMsg = "Install or enable Taxonomy Triage (Zotero) to open Command Center & Handyman.";
+        render();
+        return;
+      }
+      if (act.action === "open-plugin-settings") {
+        try {
+          if (z && z.Utilities && z.Utilities.Internal && typeof z.Utilities.Internal.openPreferences === "function") {
+            close();
+            z.Utilities.Internal.openPreferences(act.pluginId || issueRepoId);
+            return;
+          }
+        } catch (_) {}
+        statusMsg = "Open Zotero → Edit / Tools → Settings to review companion preferences.";
+        render();
+        return;
+      }
+      if (act.action === "open-quick-guide") {
+        if (core && typeof core.getStudioGuideSpec === "function") {
+          openStudioGuideDialog(doc, "suite-doctor", {
+            sourcePluginId: issueRepoId,
+            sourcePluginName: snapshot.sourcePluginName,
+          });
+          return;
+        }
+        showDoctorHelp = true;
+        render();
+        return;
+      }
+      if (act.action === "flush-zotero-queue") {
+        statusMsg = "Pending 2-way local queue flushes from Obsidian Zotero Desk once Local API (:23119) is online.";
+        render();
+        return;
+      }
+      if (act.action === "prepare-github-issue") {
+        activeTab = "issue";
+        render();
+        return;
+      }
+      if (act.action === "copy-redacted-bug-report") {
+        const d = buildDraft({ clipboardImageReady: false });
+        if (d && d.irbBlockedError) {
+          statusWarn = true;
+          statusMsg = `⛔ Blocked by fail-closed IRB Shield: ${d.irbBlockedError}`;
+          render();
+          return;
+        }
+        statusMsg = copyZoteroClipboard(win, d.body) ? `Copied privacy-scrubbed report for ${formatVisibleRepoLabel(d)}.` : "Clipboard unavailable.";
+        render();
+      }
+    };
+
+    const ALLOWED_CART_EXT_RE = /\.(png|jpe?g|webp|gif|svg|pdf|md|txt|json|log|csv)$/i;
+    const BLOCKED_IRB_FILE_RE = /(_IRB_Key_Local_Only|pseudonym[-_]?map|irb[-_]?key|pseudonyms\.json)/i;
+
+    const render = () => {
+      while (modal.firstChild) modal.removeChild(modal.firstChild);
+      const theme = detectTheme(doc);
+      const head = h(doc, "div", "aa-zdoc-head aa-uhead is-modal");
+      head.setAttribute("data-aa-tone", "doctor");
+      const hLeft = h(doc, "div", "aa-zdoc-head-left aa-uhead-left");
+      const logoCol = h(doc, "div", "aa-logo-stage-col aa-uhead-logo-col");
+      const bentoBox = h(doc, "div", "aa-zdoc-bento aa-uhead-bento");
+      appendSafeSvg(
+        doc,
+        bentoBox,
+        core && typeof core.renderStudioGuideBentoLogoSVG === "function"
+          ? core.renderStudioGuideBentoLogoSVG("suite-doctor", theme)
+          : renderSuiteDoctorBentoSvg(theme)
+      );
+      logoCol.appendChild(bentoBox);
+      appendStagePill(doc, logoCol, "l5-doctor", { micro: true });
+      hLeft.appendChild(logoCol);
+      const tWrap = h(doc, "div", "aa-zdoc-title-wrap aa-uhead-stack");
+      const tLine = h(doc, "div", "aa-zdoc-title-line aa-uhead-title-row");
+      tLine.appendChild(h(doc, "span", "aa-zdoc-title aa-uhead-title", "Organon Suite Doctor"));
+      tLine.appendChild(h(doc, "span", "aa-zdoc-kbd aa-uhead-kbd", "F4"));
+      tWrap.appendChild(tLine);
+      tWrap.appendChild(h(doc, "div", "aa-zdoc-sub aa-uhead-sub", `${snapshot.sourcePluginName} · Zotero ${snapshot.hostVersion || "7–10"}`));
+      hLeft.appendChild(tWrap);
+      head.appendChild(hLeft);
+
+      const hRight = h(doc, "div", "aa-zdoc-head-right");
+      const betaPill = createBetaBadge(doc, {
+        stageId: o.stageId || "l5-ai",
+        sourcePluginId: issueRepoId,
+        sourcePluginName: snapshot.sourcePluginName,
+        onClick: () => {
+          showDoctorHelp = false;
+          activeTab = "issue";
+          render();
+        },
+      });
+      const cartBtn = createCaptureCartButton(doc, {
+        compact: true,
+        stageId: o.stageId || "l5-ai",
+        sourcePluginId: issueRepoId,
+        sourcePluginName: snapshot.sourcePluginName,
+      });
+      const helpBtn = createGuideIconButton(doc, {
+        compact: true,
+        active: showDoctorHelp,
+        title: "Open Organon Suite Doctor Multi-Tab Visual Guide",
+        onClick: () => {
+          if (core && typeof core.getStudioGuideSpec === "function") {
+            openStudioGuideDialog(doc, "suite-doctor", {
+              sourcePluginId: issueRepoId,
+              sourcePluginName: snapshot.sourcePluginName,
+            });
+            return;
+          }
+          showDoctorHelp = !showDoctorHelp;
+          render();
+        },
+      });
+
+      const orbBtn = h(doc, "button", "aa-zdoc-orb-btn");
+      orbBtn.setAttribute("type", "button");
+      orbBtn.setAttribute("title", "Aporia Atelier — Open Interactive Research Pipeline Guide");
+      orbBtn.setAttribute("aria-label", "Aporia Atelier Pipeline Guide");
+      appendSafeSvg(doc, orbBtn, renderAporiaEmblemSvg(theme, 18));
+      orbBtn.addEventListener("click", () => openPipelineGuideDialog(doc, o.stageId || "l5-ai", "overview"));
+
+      const closeBtn = h(doc, "button", "aa-zdoc-tab", "✕");
+      closeBtn.setAttribute("type", "button");
+      closeBtn.setAttribute("aria-label", "Close Organon Suite Doctor");
+      closeBtn.addEventListener("click", close);
+      hRight.append(betaPill, cartBtn, helpBtn, orbBtn, closeBtn);
+      head.appendChild(hRight);
+      modal.appendChild(head);
+
+      const navRow = h(doc, "div", "aa-zdoc-tab-strip");
+      const leftTabs = h(doc, "div", "aa-zunderline-tabs");
+      const tDoc = h(doc, "button", "aa-zunderline-tab" + (activeTab === "doctor" && !showDoctorHelp ? " is-active" : ""), "");
+      tDoc.setAttribute("type", "button");
+      const tDocIcon = h(doc, "span", "", "");
+      tDocIcon.style.display = "inline-flex";
+      tDocIcon.style.alignItems = "center";
+      tDocIcon.style.marginRight = "5px";
+      tDocIcon.style.color = "#10b981";
+      tDocIcon.appendChild(createDoctorIconSvg(doc, 13));
+      tDoc.appendChild(tDocIcon);
+      tDoc.appendChild(doc.createTextNode("1 · Get Help"));
+      tDoc.addEventListener("click", () => { showDoctorHelp = false; activeTab = "doctor"; render(); });
+      leftTabs.appendChild(tDoc);
+
+      for (const [mId, mLbl] of [["bug", "🐛 Report Bug"], ["feature", "✨ Feature Request"], ["suggestion", "💡 Suggestion"]]) {
+        const mb = h(doc, "button", "aa-zunderline-tab" + (activeTab === "issue" && !showDoctorHelp && issueType === mId ? " is-active" : ""), mLbl);
+        mb.setAttribute("type", "button");
+        mb.addEventListener("click", () => {
+          showDoctorHelp = false;
+          activeTab = "issue";
+          issueType = mId;
+          persistZoteroDraft();
+          render();
+        });
+        leftTabs.appendChild(mb);
+      }
+
+      const rightTools = h(doc, "div", "aa-zdoc-nav-tools");
+      const recheckBtn = h(doc, "button", "aa-zdoc-cart-btn", "↻ Re-Check");
+      recheckBtn.setAttribute("type", "button");
+      recheckBtn.setAttribute("title", "Re-scan live Zotero Local API, Write Bridge, Study Chronicle, and active companion health");
+      recheckBtn.addEventListener("click", () => {
+        lastDiag = runDiag("");
+        statusWarn = false;
+        statusMsg = "↻ Refreshed live Zotero suite telemetry.";
+        render();
+      });
+      const quickSnapBtn = h(doc, "button", "aa-zdoc-cart-btn", cart.length ? `📸 Snap (${cart.length})` : "📸 Snap");
+      quickSnapBtn.setAttribute("type", "button");
+      quickSnapBtn.setAttribute("title", "Capture a privacy-blurred PNG of the underlying Zotero window into the Capture Cart");
+      quickSnapBtn.addEventListener("click", async () => {
+        if (cart.length >= 12) {
+          statusWarn = true;
+          statusMsg = "Workflow Capture Cart limit (12 items) reached.";
+          render();
+          return;
+        }
+        backdrop.style.visibility = "hidden";
+        let captured = null;
+        try {
+          captured = await captureZoteroBlurredWindowPng(doc, win, snapshot.sourcePluginName);
+        } finally {
+          backdrop.style.visibility = "";
+        }
+        if (captured) {
+          cart.push(captured);
+          editingCartId = captured.id;
+          copiedSingleImageId = null;
+          activeTab = "issue";
+          statusWarn = false;
+          statusMsg = `📸 Captured "${captured.filename}" into Capture Cart.`;
+          playZoteroShutterSound(win);
+          notifyZoteroCaptureCartChanged(win);
+        } else {
+          statusWarn = true;
+          statusMsg = "Window canvas snapshot unavailable here — use 📋 Paste Image or 📎 Attach.";
+        }
+        render();
+      });
+      rightTools.append(recheckBtn, quickSnapBtn);
+      navRow.append(leftTabs, rightTools);
+      modal.appendChild(navRow);
+
+      const strip = h(doc, "div", "aa-zdoc-telemetry");
+      strip.appendChild(h(doc, "span", "aa-zdoc-pill is-ok", `Suite: ${snapshot.installedPlugins.length} active`));
+      strip.appendChild(h(doc, "span", "aa-zdoc-pill " + (snapshot.liveSync.localApiEnabled === false ? "is-warn" : "is-ok"), `Local API: ${snapshot.liveSync.localApiEnabled === false ? "Off" : "On"}`));
+      strip.appendChild(h(doc, "span", "aa-zdoc-pill " + (snapshot.liveSync.writeBridgeOnline ? "is-ok" : "is-warn"), `Write Bridge: ${snapshot.liveSync.writeBridgeOnline ? "Ready" : "Inactive"}`));
+      if (snapshot.studyChronicle && snapshot.studyChronicle.orangeCount > 0) {
+        const sc = snapshot.studyChronicle;
+        const lvTxt = sc.staleLevels && sc.staleLevels.length ? ` (${sc.staleLevels.join(", ")})` : "";
+        strip.appendChild(h(doc, "span", "aa-zdoc-pill is-warn", `Chronicle: ${sc.orangeCount} stale${lvTxt}`));
+      }
+      if (cart.length > 0) {
+        strip.appendChild(h(doc, "span", "aa-zdoc-pill is-ok", `🛒 Cart: ${cart.length}`));
+      }
+      strip.appendChild(h(doc, "span", "aa-zdoc-pill is-ok", "Privacy Scrubbed ✓"));
+      strip.appendChild(h(doc, "span", "aa-zdoc-track-kicker", "LIVE TELEMETRY"));
+      modal.appendChild(strip);
+
+      if (statusMsg) {
+        modal.appendChild(h(doc, "div", "aa-zdoc-status" + (statusWarn ? " is-warn" : ""), statusMsg));
+      }
+
+      if (showDoctorHelp) {
+        const gWrap = h(doc, "div", "aa-zdoc-guide-wrap");
+        const gHead = h(doc, "div", "aa-zdoc-guide-hero");
+        gHead.appendChild(h(doc, "div", "aa-zdoc-card-title", "Organon Suite Doctor — Quick Guide (Zotero 7–10)"));
+        gHead.appendChild(h(doc, "div", "aa-zdoc-sub", "Instant $0.00 offline diagnostics, Study Chronicle staleness checks, local blackout redaction, and privacy-scrubbed GitHub reporting across all 16 suite repos."));
+        gWrap.appendChild(gHead);
+        const gGrid = h(doc, "div", "aa-zdoc-guide-grid");
+        const guideCards = [
+          ["1. Scoped $0.00 Help & Pre-Flight (1 · Get Help)", "Use SCOPE: to inspect any of the 16 suite components, check Zotero Local API (:23119), Write Bridge (/aporia-atelier/sync-write), Study Chronicle (🟠 stale stages), and active companions offline at $0.00."],
+          ["2. 100+ Selector Blur Veil & Capture Cart v2", "Click 📸 Snap for automatic privacy-veiled window captures, or 📋 Paste (Ctrl+V) / attach up to 12 files (12 MB cap). Toggle ⊞ 2-Col Grid, reorder steps with ▲/▼ (01_..NN_), and review ⚠️ Unredacted cues."],
+          ["3. Batch ✨ Smart Black-out & 👁️ 1:1 Lightbox", "Run 1-click batch ✨ Smart Black-out (N) ($0.00 local scan) across unredacted screenshots, refine bars on the 25%–500% zoom canvas with 👁 Peek, and inspect full-resolution pixels in 👁️ 1:1."],
+          ["4. Zero-Login 3-Mode GitHub, Quick Tags & .md Save", "Scrubs 26 privacy vectors + breakouts, preserves drafts across Esc, auto-synthesizes repro steps from Cart captions, and supports 📋 #1..#N PNG quick-copy, 💾 Save PNG(s), and 💾 Save Report (.md)."],
+        ];
+        for (const [ct, cd] of guideCards) {
+          const gc = h(doc, "div", "aa-zdoc-card");
+          gc.appendChild(h(doc, "div", "aa-zdoc-card-title", ct));
+          gc.appendChild(h(doc, "div", "aa-zdoc-sub", cd));
+          gGrid.appendChild(gc);
+        }
+        gWrap.appendChild(gGrid);
+        const gFoot = h(doc, "div", "aa-zdoc-actions");
+        const backBtn = h(doc, "button", "aa-zdoc-send-btn", "Got it — Back to Doctor");
+        backBtn.setAttribute("type", "button");
+        backBtn.addEventListener("click", () => { showDoctorHelp = false; render(); });
+        gFoot.appendChild(backBtn);
+        gWrap.appendChild(gFoot);
+        modal.appendChild(gWrap);
+        return;
+      }
+
+      if (activeTab === "doctor") {
+        const body = h(doc, "div", "aa-zdoc-body");
+        const scopeBar = h(doc, "div", "aa-zdoc-scope-bar");
+        const scopeLeft = h(doc, "div", "aa-zdoc-scope-left");
+        scopeLeft.appendChild(h(doc, "span", "aa-zdoc-track-kicker", "SCOPE:"));
+        scopeLeft.appendChild(
+          createZoteroComponentTriggerButton(doc, {
+            selectedId: issueRepoId,
+            detectedId: resolvedMeta.id,
+            onSelect: (chosen) => {
+              issueRepoId = chosen.id;
+              persistZoteroDraft();
+              lastDiag = runDiag("", { sourcePluginId: chosen.id, sourcePluginName: chosen.name });
+              statusWarn = false;
+              statusMsg = `Scoped diagnostics to ${chosen.name}.`;
+              render();
+            },
+          })
+        );
+        scopeBar.appendChild(scopeLeft);
+        scopeBar.appendChild(h(doc, "span", "aa-zdoc-pill is-ok", "⚡ $0.00 Offline Rules Engine (0 network calls)"));
+        body.appendChild(scopeBar);
+
+        const fBox = h(doc, "div", "aa-zdoc-card");
+        fBox.appendChild(h(doc, "div", "aa-zdoc-card-title", "Live Diagnostic Findings ($0.00 Offline)"));
+        const ul = h(doc, "ul", "aa-zdoc-list");
+        for (const f of (lastDiag.findings || [])) {
+          const li = h(doc, "li", "");
+          appendFormattedInlineCode(doc, li, f);
+          ul.appendChild(li);
+        }
+        for (const r of (lastDiag.recommendations || [])) {
+          const li = h(doc, "li", "");
+          appendFormattedInlineCode(doc, li, r);
+          ul.appendChild(li);
+        }
+        fBox.appendChild(ul);
+
+        const aRow = h(doc, "div", "aa-zdoc-actions");
+        for (const act of (lastDiag.suggestedActions || [])) {
+          const ab = h(doc, "button", "aa-zdoc-act-btn" + (act.action === "prepare-github-issue" ? " is-issue" : ""), act.label);
+          ab.setAttribute("type", "button");
+          ab.addEventListener("click", () => runAction(act));
+          aRow.appendChild(ab);
+        }
+        fBox.appendChild(aRow);
+        body.appendChild(fBox);
+
+        const comp = h(doc, "div", "aa-zdoc-composer");
+        const inp = h(doc, "input", "aa-zdoc-input");
+        inp.setAttribute("type", "text");
+        inp.setAttribute("placeholder", `Describe a ${snapshot.sourcePluginName} or Zotero sync issue… (Enter to diagnose)`);
+        const runQ = () => {
+          const v = inp.value.trim();
+          if (!v) return;
+          issueSummary = issueSummary || v;
+          lastDiag = runDiag(v);
+          statusWarn = false;
+          statusMsg = "Updated offline diagnosis for your query.";
+          render();
+        };
+        inp.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter") { ev.preventDefault(); runQ(); }
+        });
+        const askBtn = h(doc, "button", "aa-zdoc-send-btn", "Diagnose");
+        askBtn.setAttribute("type", "button");
+        askBtn.addEventListener("click", runQ);
+        comp.append(inp, askBtn);
+        body.appendChild(comp);
+        modal.appendChild(body);
+      } else {
+        const form = h(doc, "div", "aa-zdoc-form");
+        const compTrigger = createZoteroComponentTriggerButton(doc, {
+          selectedId: issueRepoId,
+          detectedId: resolvedMeta.id,
+          onSelect: (chosen) => {
+            issueRepoId = chosen.id;
+            refreshPrev();
+          },
+        });
+
+        const compRow = h(doc, "div", "aa-zdoc-scope-bar");
+        compRow.appendChild(compTrigger);
+        if (issueTitle || issueSummary || issueSteps || issueContextTags.length) {
+          const rstBtn = h(doc, "button", "aa-zdoc-cart-btn", "Reset Draft");
+          rstBtn.setAttribute("type", "button");
+          rstBtn.setAttribute("title", "Clear saved draft fields & context tags");
+          rstBtn.addEventListener("click", () => {
+            clearZoteroDraft();
+            render();
+          });
+          compRow.appendChild(rstBtn);
+        }
+
+        const chipBar = h(doc, "div", "aa-zdoc-chip-bar");
+        chipBar.appendChild(h(doc, "span", "aa-zdoc-track-kicker", "QUICK TAGS:"));
+        const chipChoices = issueType === "bug"
+          ? ["Always Reproducible", "Intermittent", "After Update / Reload", "Dark Mode", "Light Mode", "Reader / Item Pane"]
+          : ["UI / Ergonomics", "Zotero ↔ Obsidian Parity", "Export / Citations", "Keyboard / Accessibility", "Performance"];
+        for (const cTag of chipChoices) {
+          const isOn = issueContextTags.includes(cTag);
+          const cb = h(doc, "button", "aa-zdoc-ctx-chip" + (isOn ? " is-active" : ""), (isOn ? "✓ " : "+ ") + cTag);
+          cb.setAttribute("type", "button");
+          cb.addEventListener("click", () => {
+            const idx = issueContextTags.indexOf(cTag);
+            if (idx >= 0) issueContextTags.splice(idx, 1);
+            else issueContextTags.push(cTag);
+            persistZoteroDraft();
+            const nowOn = idx < 0;
+            cb.className = "aa-zdoc-ctx-chip" + (nowOn ? " is-active" : "");
+            cb.textContent = (nowOn ? "✓ " : "+ ") + cTag;
+            refreshPrev();
+          });
+          chipBar.appendChild(cb);
+        }
+
+        const tIn = h(doc, "input", "aa-zdoc-input");
+        tIn.setAttribute("type", "text");
+        tIn.setAttribute("placeholder", issueType === "feature" ? "Feature title…" : issueType === "suggestion" ? "Suggestion title…" : "Issue title…");
+        tIn.value = issueTitle;
+        const sTa = h(doc, "textarea", "aa-zdoc-textarea aa-zdoc-textarea-comfort");
+        sTa.setAttribute("rows", "4");
+        sTa.setAttribute("placeholder", issueType === "feature" ? "What workflow problem does this solve?" : issueType === "suggestion" ? "Share your UI/UX suggestion…" : "What happened and what you expected…");
+        sTa.value = issueSummary;
+        const stepsTa = h(doc, "textarea", "aa-zdoc-textarea aa-zdoc-textarea-comfort");
+        stepsTa.setAttribute("rows", "3");
+        stepsTa.setAttribute("placeholder", issueType === "feature" ? "Proposed workflow or mockup notes (optional)…" : issueType === "suggestion" ? "Affected window, tab, or dialog…" : "Steps to reproduce (1. Open… 2. Click… 3. Observe…)");
+        stepsTa.value = issueSteps;
+
+        // Attachment & Redaction Cart row
+        const cartBar = h(doc, "div", "aa-zdoc-actions");
+        const fIn = h(doc, "input", "");
+        fIn.setAttribute("type", "file");
+        fIn.setAttribute("multiple", "true");
+        fIn.setAttribute("accept", ".png,.jpg,.jpeg,.webp,.gif,.svg,.pdf,.md,.txt,.json,.log,.csv");
+        fIn.style.display = "none";
+        let docReservedSlots = 0;
+        const DOC_IRB_SCHEMA_RE = UNIFIED_ZOTERO_IRB_SCHEMA_RE;
+        fIn.addEventListener("change", () => {
+          const fl = Array.from(fIn.files || []);
+          let needRender = false;
+          for (const f of fl) {
+            const rawName = String((f && f.name) || "attachment");
+            if (isBlockedZoteroIrbFile(f) || BLOCKED_IRB_FILE_RE.test(rawName)) {
+              statusWarn = true;
+              statusMsg = `Blocked "${rawName}" — local IRB pseudonym/key files must never be attached to GitHub issues.`;
+              needRender = true;
+              continue;
+            }
+            if (!ALLOWED_CART_EXT_RE.test(rawName)) {
+              statusWarn = true;
+              statusMsg = `Skipped "${rawName}" — unsupported file type. Allowed: png, jpg, webp, gif, svg, pdf, md, txt, json, log, csv.`;
+              needRender = true;
+              continue;
+            }
+            if (cart.length + docReservedSlots >= 12) {
+              statusWarn = true;
+              statusMsg = "Workflow Capture Cart limit (12 items) reached.";
+              needRender = true;
+              break;
+            }
+            if (f.size && f.size > ZOTERO_MAX_CART_BYTES) {
+              statusWarn = true;
+              statusMsg = `Skipped ${rawName} (> 12 MB limit).`;
+              needRender = true;
+              continue;
+            }
+            const mime = String((f && f.type) || "").toLowerCase();
+            const isSvg = /\.svg$/i.test(rawName) || mime.includes("svg");
+            const isRasterImg = !isSvg && (ZOTERO_ALLOWED_RASTER_MIMES.has(mime) || /\.(png|jpe?g|webp|gif)$/i.test(rawName));
+            const fn = `${String(cart.length + docReservedSlots + 1).padStart(2, "0")}_${rawName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 48)}`;
+            if (isRasterImg && typeof FileReader === "function") {
+              docReservedSlots += 1;
+              const reader = new FileReader();
+              reader.onerror = () => {
+                docReservedSlots = Math.max(0, docReservedSlots - 1);
+                statusWarn = true;
+                statusMsg = `Could not read "${rawName}".`;
+                if (backdrop.isConnected) render();
+              };
+              reader.onload = () => {
+                docReservedSlots = Math.max(0, docReservedSlots - 1);
+                const url = String(reader.result || "");
+                if (!isValidZoteroRasterDataUrl(url)) {
+                  statusWarn = true;
+                  statusMsg = `Skipped "${rawName}" — invalid raster image signature.`;
+                  if (backdrop.isConnected) render();
+                  return;
+                }
+                if (cart.length >= 12) {
+                  statusWarn = true;
+                  statusMsg = "Workflow Capture Cart limit (12 items) reached.";
+                  if (backdrop.isConnected) render();
+                  return;
+                }
+                const entry = {
+                  id: "zatt-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+                  filename: fn,
+                  sourcePluginName: snapshot.sourcePluginName,
+                  caption: "",
+                  isImage: true,
+                  redacted: false,
+                  rects: [],
+                  origDataUrl: url,
+                  redactedDataUrl: url,
+                };
+                cart.push(entry);
+                editingCartId = entry.id;
+                copiedSingleImageId = null;
+                statusWarn = false;
+                playZoteroShutterSound(win);
+                notifyZoteroCaptureCartChanged(win);
+                if (backdrop.isConnected) render();
+              };
+              reader.readAsDataURL(f);
+            } else if (/\.(json|md|txt|csv|log|svg)$/i.test(rawName) && typeof FileReader === "function") {
+              docReservedSlots += 1;
+              const tr = new FileReader();
+              tr.onerror = () => {
+                docReservedSlots = Math.max(0, docReservedSlots - 1);
+              };
+              tr.onload = () => {
+                docReservedSlots = Math.max(0, docReservedSlots - 1);
+                if (DOC_IRB_SCHEMA_RE.test(String(tr.result || "").slice(0, 65536))) {
+                  statusWarn = true;
+                  statusMsg = `Blocked "${rawName}" — detected IRB pseudonym key schema inside file.`;
+                  if (backdrop.isConnected) render();
+                  return;
+                }
+                if (cart.length >= 12) return;
+                cart.push({
+                  id: "zatt-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+                  filename: fn,
+                  sourcePluginName: snapshot.sourcePluginName,
+                  caption: "",
+                  isImage: false,
+                  redacted: false,
+                });
+                copiedSingleImageId = null;
+                notifyZoteroCaptureCartChanged(win);
+                if (backdrop.isConnected) render();
+              };
+              try {
+                tr.readAsText(typeof f.slice === "function" ? f.slice(0, 65536) : f);
+              } catch (_) {
+                docReservedSlots = Math.max(0, docReservedSlots - 1);
+              }
+            } else {
+              cart.push({
+                id: "zatt-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+                filename: fn,
+                sourcePluginName: snapshot.sourcePluginName,
+                caption: "",
+                isImage: false,
+                redacted: false,
+              });
+              copiedSingleImageId = null;
+              notifyZoteroCaptureCartChanged(win);
+              needRender = true;
+            }
+          }
+          fIn.value = "";
+          if (needRender) render();
+        });
+        const snapWinBtn = h(doc, "button", "aa-zdoc-act-btn", "📸 Snap Blurred Window");
+        snapWinBtn.setAttribute("type", "button");
+        snapWinBtn.setAttribute("title", "Capture a privacy-blurred PNG of the underlying Zotero window into the Capture Cart");
+        snapWinBtn.addEventListener("click", async () => {
+          if (cart.length >= 12) {
+            statusWarn = true;
+            statusMsg = "Workflow Capture Cart limit (12 items) reached.";
+            render();
+            return;
+          }
+          backdrop.style.visibility = "hidden";
+          let captured = null;
+          try {
+            captured = await captureZoteroBlurredWindowPng(doc, win, snapshot.sourcePluginName);
+          } finally {
+            backdrop.style.visibility = "";
+          }
+          if (captured) {
+            cart.push(captured);
+            editingCartId = captured.id;
+            copiedSingleImageId = null;
+            statusWarn = false;
+            statusMsg = `Captured "${captured.filename}" into Capture Cart — drag black redaction bars below if needed.`;
+            playZoteroShutterSound(win);
+            notifyZoteroCaptureCartChanged(win);
+          } else {
+            statusWarn = true;
+            statusMsg = "Window canvas snapshot unavailable here — click 📎 Attach Image / Mockup to add a screenshot.";
+          }
+          render();
+        });
+        const pasteImgBtn = h(doc, "button", "aa-zdoc-act-btn", "📋 Paste Image");
+        pasteImgBtn.setAttribute("type", "button");
+        pasteImgBtn.setAttribute("title", "Paste screenshot directly from your system clipboard (or press Ctrl+V / Cmd+V)");
+        pasteImgBtn.addEventListener("click", async () => {
+          if (cart.length >= 12) {
+            statusWarn = true;
+            statusMsg = "Workflow Capture Cart limit (12 items) reached.";
+            render();
+            return;
+          }
+          const url = await readZoteroPngFromClipboard(win);
+          if (!url || !isValidZoteroRasterDataUrl(url)) {
+            statusWarn = true;
+            statusMsg = "No image detected on system clipboard — copy a screenshot first or press Ctrl+V / Cmd+V.";
+            render();
+            return;
+          }
+          const fn = `${String(cart.length + 1).padStart(2, "0")}_zotero_pasted.png`;
+          const entry = {
+            id: "zatt-" + Date.now() + "-" + Math.random().toString(36).slice(2, 7),
+            filename: fn,
+            sourcePluginName: snapshot.sourcePluginName,
+            caption: "",
+            isImage: true,
+            redacted: false,
+            rects: [],
+            origDataUrl: url,
+            redactedDataUrl: url,
+          };
+          cart.push(entry);
+          editingCartId = entry.id;
+          copiedSingleImageId = null;
+          statusWarn = false;
+          statusMsg = `📋 Pasted "${fn}" into Capture Cart — use ✨ Smart Black-out ($0 Local) or drag bars below.`;
+          playZoteroShutterSound(win);
+          notifyZoteroCaptureCartChanged(win);
+          render();
+        });
+        const attBtn = h(doc, "button", "aa-zdoc-act-btn", `📎 Attach Image / Mockup (${cart.length})`);
+        attBtn.setAttribute("type", "button");
+        attBtn.addEventListener("click", () => fIn.click());
+        const openDrawerBtn = h(doc, "button", "aa-zdoc-act-btn", `🛒 Open Capture Cart (${cart.length})`);
+        openDrawerBtn.setAttribute("type", "button");
+        openDrawerBtn.setAttribute("title", "Open the slide-out Capture Cart Drawer to inspect, caption, download, or copy captured screenshots");
+        openDrawerBtn.addEventListener("click", () => {
+          openZoteroCaptureCartDrawer(doc, {
+            stageId: snapshot.stageId,
+            sourcePluginId: issueRepoId,
+            sourcePluginName: snapshot.sourcePluginName,
+          });
+        });
+        cartBar.append(fIn, snapWinBtn, pasteImgBtn, attBtn, openDrawerBtn);
+        const unredactedDocImgs = cart.filter(
+          (ci) => ci && ci.isImage && ci.origDataUrl && !ci.blurVeilApplied && (!Array.isArray(ci.rects) || ci.rects.length === 0) && !/\.svg$/i.test(String(ci.filename || ""))
+        );
+        if (unredactedDocImgs.length > 0) {
+          const smartDocBtn = h(doc, "button", "aa-zdoc-act-btn is-issue", `✨ Smart Black-out Unredacted (${unredactedDocImgs.length})`);
+          smartDocBtn.setAttribute("type", "button");
+          smartDocBtn.setAttribute("title", "Scan all unredacted pasted/attached images locally ($0.00, 0 pixels sent off-device) and place starting blackout bars");
+          smartDocBtn.addEventListener("click", async () => {
+            const count = await autoSmartBlackoutZoteroCartItems(unredactedDocImgs, doc, win);
+            copiedSingleImageId = null;
+            notifyZoteroCaptureCartChanged(win);
+            statusWarn = count === 0;
+            statusMsg = count > 0
+              ? `✨ Smart Black-out ($0 Local) redacted ${count} pasted image(s) — verify with 👁️ 1:1 before submitting.`
+              : "No dense text regions detected — click any item below to drag manual blackout bars.";
+            render();
+          });
+          cartBar.appendChild(smartDocBtn);
+        }
+        const imgItems = cart.filter((ci) => ci && ci.isImage && (ci.redactedDataUrl || ci.origDataUrl));
+        if (imgItems.length > 0) {
+          const dlAllBtn = h(doc, "button", "aa-zdoc-act-btn", `💾 Save PNG(s) (${imgItems.length})`);
+          dlAllBtn.setAttribute("type", "button");
+          dlAllBtn.setAttribute("title", "Save captured/redacted PNG(s) locally for GitHub drag-and-drop");
+          dlAllBtn.addEventListener("click", async () => {
+            let savedCount = 0;
+            for (const entry of imgItems) {
+              const res = await saveZoteroImageEntry(doc, win, entry);
+              if (res && res.saved) savedCount += 1;
+              else if (res && res.cancelled) break;
+            }
+            if (savedCount > 0) {
+              statusWarn = false;
+              statusMsg = `Saved ${savedCount} redacted PNG(s) — drag & drop onto GitHub.`;
+              render();
+            }
+          });
+          cartBar.appendChild(dlAllBtn);
+        }
+        if (cart.length > 0) {
+          const clrBtn = h(doc, "button", "aa-zdoc-tab", "Clear Cart");
+          clrBtn.setAttribute("type", "button");
+          clrBtn.addEventListener("click", () => { cart.length = 0; editingCartId = null; copiedSingleImageId = null; statusMsg = ""; statusWarn = false; notifyZoteroCaptureCartChanged(win); render(); });
+          cartBar.appendChild(clrBtn);
+        }
+
+        const prevHead = h(doc, "div", "aa-zdoc-preview-head", "");
+        const pre = h(doc, "pre", "aa-zdoc-pre");
+        const isSingleImageCopied = () =>
+          Boolean(copiedSingleImageId && cart.length === 1 && cart[0].isImage && cart[0].id === copiedSingleImageId);
+        const refreshPrev = (draftOpts) => {
+          const effectiveOpts = Object.assign({ clipboardImageReady: isSingleImageCopied() }, draftOpts || {});
+          const d = buildDraft(effectiveOpts);
+          prevHead.textContent = `Privacy-Scrubbed Preview (${issueType}) → ${formatVisibleRepoLabel(d)}`;
+          pre.textContent = d.body;
+          return d;
+        };
+        tIn.addEventListener("input", () => { issueTitle = tIn.value; persistZoteroDraft(); refreshPrev(); });
+        sTa.addEventListener("input", () => { issueSummary = sTa.value; persistZoteroDraft(); refreshPrev(); });
+        stepsTa.addEventListener("input", () => { issueSteps = stepsTa.value; persistZoteroDraft(); refreshPrev(); });
+        refreshPrev();
+
+        const foot = h(doc, "div", "aa-zdoc-actions");
+        const ghBtn = h(doc, "button", "aa-zdoc-send-btn", "↗ Open Pre-Filled on GitHub");
+        ghBtn.setAttribute("type", "button");
+        ghBtn.addEventListener("click", async () => {
+          const probe = buildDraft({ clipboardImageReady: false });
+          if (probe && probe.irbBlockedError) {
+            statusWarn = true;
+            statusMsg = `⛔ Blocked by fail-closed IRB Shield: ${probe.irbBlockedError}`;
+            render();
+            return;
+          }
+          let imgCopied = false;
+          if (!probe.urlTruncated && cart.length === 1 && cart[0].isImage && (cart[0].redactedDataUrl || cart[0].origDataUrl)) {
+            imgCopied = await copyZoteroPngToClipboard(win, cart[0].redactedDataUrl || cart[0].origDataUrl);
+            copiedSingleImageId = imgCopied ? cart[0].id : null;
+          } else {
+            copiedSingleImageId = null;
+          }
+          const d = refreshPrev({ clipboardImageReady: imgCopied });
+          if (d.urlTruncated) {
+            copiedSingleImageId = null;
+            copyZoteroClipboard(win, d.body);
+          }
+          openExternalUrl(win, d.url);
+          const visTarget = formatVisibleRepoLabel(d);
+          if (d.urlTruncated && cart.length > 0) {
+            statusWarn = true;
+            statusMsg = `Opened ${visTarget} — full report copied to clipboard (Ctrl+V). Click 💾 Save PNG below and drag & drop your redacted image(s) onto GitHub.`;
+          } else if (d.urlTruncated) {
+            statusWarn = false;
+            statusMsg = `Opened ${visTarget} (full report copied to clipboard — press Ctrl+V).`;
+          } else if (imgCopied) {
+            statusWarn = false;
+            statusMsg = `Opened ${visTarget} — redacted PNG copied to clipboard (press Ctrl+V on GitHub, or click 💾 Save PNG below).`;
+          } else if (cart.length > 0) {
+            statusWarn = true;
+            statusMsg = `Opened ${visTarget} — click 💾 Save PNG on your redacted image(s) below and drag & drop them onto GitHub.`;
+          } else {
+            statusWarn = false;
+            statusMsg = `Opened pre-filled GitHub form for ${visTarget}.`;
+          }
+          render();
+        });
+        const cpBtn = h(doc, "button", "aa-zdoc-act-btn", "📋 Copy Markdown Report");
+        cpBtn.setAttribute("type", "button");
+        cpBtn.addEventListener("click", () => {
+          copiedSingleImageId = null;
+          const d = refreshPrev({ clipboardImageReady: false });
+          if (d && d.irbBlockedError) {
+            statusWarn = true;
+            statusMsg = `⛔ Blocked by fail-closed IRB Shield: ${d.irbBlockedError}`;
+            render();
+            return;
+          }
+          statusWarn = false;
+          statusMsg = copyZoteroClipboard(win, d.body)
+            ? `Copied scrubbed report for ${formatVisibleRepoLabel(d)}.`
+            : "Clipboard unavailable.";
+          render();
+        });
+        const saveMdBtn = h(doc, "button", "aa-zdoc-act-btn", "💾 Save Report (.md)");
+        saveMdBtn.setAttribute("type", "button");
+        saveMdBtn.setAttribute("title", "Download this privacy-scrubbed diagnostic Markdown report as a local .md file");
+        saveMdBtn.addEventListener("click", () => {
+          const d = refreshPrev({ clipboardImageReady: false });
+          if (d && d.irbBlockedError) {
+            statusWarn = true;
+            statusMsg = `⛔ Blocked by fail-closed IRB Shield: ${d.irbBlockedError}`;
+            render();
+            return;
+          }
+          const cleanRepo = String(d.repo || "aporia-atelier").replace(/^Asstrole\//i, "");
+          const fn = `${cleanRepo}_${issueType}_report.md`;
+          try {
+            const blob = new Blob([d.body], { type: "text/markdown;charset=utf-8" });
+            const urlApi = (win && win.URL) || (typeof URL !== "undefined" ? URL : null);
+            if (urlApi && typeof urlApi.createObjectURL === "function") {
+              const href = urlApi.createObjectURL(blob);
+              const a = h(doc, "a", "");
+              a.setAttribute("href", href);
+              a.setAttribute("download", fn);
+              a.style.display = "none";
+              (doc.body || doc.documentElement).appendChild(a);
+              a.click();
+              if (a.parentNode) a.parentNode.removeChild(a);
+              const timer = (win && win.setTimeout) || setTimeout;
+              timer(() => { try { urlApi.revokeObjectURL(href); } catch (_) {} }, 1500);
+              statusWarn = false;
+              statusMsg = `💾 Saved "${fn}".`;
+              render();
+              return;
+            }
+          } catch (_) {}
+          copyZoteroClipboard(win, d.body);
+          statusWarn = false;
+          statusMsg = "Copied Markdown report to clipboard.";
+          render();
+        });
+        foot.append(ghBtn, cpBtn, saveMdBtn);
+        form.append(compRow, chipBar, tIn, sTa, stepsTa, cartBar);
+
+        if (cart.length > 0) {
+          const hintTxt =
+            cart.length === 1 && cart[0].isImage
+              ? "Next step: Click 💾 Save PNG (or 📋 Copy PNG) to attach your locally redacted screenshot on GitHub — images are never uploaded to any server."
+              : "Next step: Click 💾 Save PNG on redacted images below, then drag & drop your attachments onto the GitHub issue form.";
+          form.appendChild(h(doc, "div", "aa-zdoc-cart-hint", hintTxt));
+
+          const cList = h(doc, "div", "aa-zdoc-cart-list");
+          cart.forEach((ci, idx) => {
+            const isProt = Boolean(ci.blurVeilApplied || ci.redacted || (Array.isArray(ci.rects) && ci.rects.length > 0));
+            const chipWrap = h(doc, "div", "aa-zdoc-cart-item" + (editingCartId === ci.id ? " is-active" : ""));
+            const chip = h(doc, "button", "aa-zdoc-tab" + (editingCartId === ci.id ? " is-active" : ""), `#${idx + 1} ${ci.filename}${isProt ? " ⬛" : ""}`);
+            chip.setAttribute("type", "button");
+            chip.addEventListener("click", () => {
+              editingCartId = editingCartId === ci.id ? null : ci.id;
+              render();
+            });
+            chipWrap.appendChild(chip);
+            if (ci.isImage && !isProt) {
+              const warnB = h(doc, "span", "aa-zdoc-pill is-warn is-unredacted", "⚠️ Unredacted");
+              warnB.setAttribute("title", "External pasted/attached image has no auto-blur or blackout bars yet — click to redact or use ✨ Smart Black-out");
+              chipWrap.appendChild(warnB);
+            }
+            if (cart.length > 1) {
+              const mv = (delta) => {
+                const targetIdx = idx + delta;
+                if (targetIdx < 0 || targetIdx >= cart.length) return;
+                const tmp = cart[idx];
+                cart[idx] = cart[targetIdx];
+                cart[targetIdx] = tmp;
+                renumberZoteroCartItems(cart);
+                notifyZoteroCaptureCartChanged(win);
+                render();
+              };
+              if (idx > 0) {
+                const upB = h(doc, "button", "aa-zdoc-cart-mv", "▲");
+                upB.setAttribute("type", "button");
+                upB.setAttribute("title", "Move step earlier");
+                upB.addEventListener("click", () => mv(-1));
+                chipWrap.appendChild(upB);
+              }
+              if (idx < cart.length - 1) {
+                const dnB = h(doc, "button", "aa-zdoc-cart-mv", "▼");
+                dnB.setAttribute("type", "button");
+                dnB.setAttribute("title", "Move step later");
+                dnB.addEventListener("click", () => mv(1));
+                chipWrap.appendChild(dnB);
+              }
+            }
+
+            if (ci.isImage && (ci.redactedDataUrl || ci.origDataUrl)) {
+              const saveBtn = h(doc, "button", "aa-zdoc-cart-btn", "💾 Save PNG");
+              saveBtn.setAttribute("type", "button");
+              saveBtn.setAttribute("title", `Save redacted PNG "${ci.filename}" to disk for GitHub drag-and-drop`);
+              saveBtn.addEventListener("click", async () => {
+                const res = await saveZoteroImageEntry(doc, win, ci);
+                if (res && res.saved) {
+                  statusWarn = false;
+                  statusMsg = `Saved redacted PNG "${res.filename}" — drag & drop it onto GitHub.`;
+                  render();
+                } else if (!res || !res.cancelled) {
+                  statusWarn = true;
+                  statusMsg = `Could not save "${ci.filename}" automatically.`;
+                  render();
+                }
+              });
+              const copyImgBtn = h(doc, "button", "aa-zdoc-cart-btn", "📋 Copy PNG");
+              copyImgBtn.setAttribute("type", "button");
+              copyImgBtn.setAttribute("title", `Copy redacted PNG "${ci.filename}" to clipboard`);
+              copyImgBtn.addEventListener("click", async () => {
+                const ok = await copyZoteroPngToClipboard(win, ci.redactedDataUrl || ci.origDataUrl);
+                copiedSingleImageId = ok && cart.length === 1 && cart[0].id === ci.id ? ci.id : null;
+                statusWarn = !ok;
+                statusMsg = ok
+                  ? `Copied redacted PNG "${ci.filename}" to clipboard — press Ctrl+V on GitHub.`
+                  : `Image clipboard unavailable here — click 💾 Save PNG and drag "${ci.filename}" onto GitHub.`;
+                render();
+              });
+              const viewBtn = h(doc, "button", "aa-zdoc-cart-btn", "👁️ 1:1");
+              viewBtn.setAttribute("type", "button");
+              viewBtn.setAttribute("title", `Inspect full-resolution 1:1 redacted PNG "${ci.filename}"`);
+              viewBtn.addEventListener("click", () => {
+                openZoteroImageLightbox(doc, win, ci, (msg, isW) => {
+                  statusMsg = msg;
+                  statusWarn = Boolean(isW);
+                  render();
+                });
+              });
+              chipWrap.append(saveBtn, copyImgBtn, viewBtn);
+            }
+
+            const rmBtn = h(doc, "button", "aa-zdoc-cart-rm", "×");
+            rmBtn.setAttribute("type", "button");
+            rmBtn.setAttribute("title", `Remove ${ci.filename}`);
+            rmBtn.setAttribute("aria-label", `Remove ${ci.filename}`);
+            rmBtn.addEventListener("click", () => {
+              const rmIdx = cart.findIndex((item) => item.id === ci.id);
+              if (rmIdx >= 0) cart.splice(rmIdx, 1);
+              renumberZoteroCartItems(cart);
+              if (editingCartId === ci.id) editingCartId = null;
+              if (copiedSingleImageId === ci.id || cart.length !== 1) copiedSingleImageId = null;
+              notifyZoteroCaptureCartChanged(win);
+              render();
+            });
+            chipWrap.appendChild(rmBtn);
+            cList.appendChild(chipWrap);
+          });
+          form.appendChild(cList);
+
+          const ed = cart.find((c) => c.id === editingCartId && c.isImage && c.origDataUrl);
+          if (ed && typeof Image === "function") {
+            const rWrap = h(doc, "div", "aa-zdoc-card");
+            renderZoteroTrueRatioBlackoutCanvas(
+              doc,
+              win,
+              rWrap,
+              ed,
+              (evtType) => {
+                if (copiedSingleImageId === ed.id) copiedSingleImageId = null;
+                notifyZoteroCaptureCartChanged(win);
+                refreshPrev();
+                if (evtType === "done") {
+                  editingCartId = null;
+                  render();
+                }
+              },
+              {
+                wideDefault: true,
+                defaultHeightPx: 420,
+                onSmartNotice: (msg) => {
+                  statusWarn = false;
+                  statusMsg = msg;
+                },
+              }
+            );
+            form.appendChild(rWrap);
+          }
+        }
+        form.append(prevHead, pre, foot);
+        modal.appendChild(form);
+      }
+    };
+
+    const handle = { close };
+    backdrop.__aaDoctorClose = close;
+    backdrop.__aaDoctorHandle = handle;
+    backdrop.__aaDoctorSwitchToIssue = () => {
+      showDoctorHelp = false;
+      activeTab = "issue";
+      render();
+    };
+
+    render();
+    mountTarget.appendChild(backdrop);
+    return handle;
+  }
+
+  function bindF4DoctorShortcut(docOrWin, maybeDocOrOpts, maybeOpts) {
+    let doc = docOrWin;
+    let opts = maybeDocOrOpts;
+    if (docOrWin && docOrWin.document && maybeDocOrOpts && maybeDocOrOpts.nodeType === 9) {
+      doc = maybeDocOrOpts;
+      opts = maybeOpts;
+    } else if (docOrWin && docOrWin.document && !docOrWin.nodeType) {
+      doc = docOrWin.document;
+    }
+    if (!doc) return;
+    const win = doc.defaultView || (docOrWin && docOrWin.addEventListener ? docOrWin : null);
+    if (!win || typeof win.addEventListener !== "function") return;
+    win.__aaF4DoctorDoc = doc;
+    win.__aaF4DoctorOpts = Object.assign({}, opts || {});
+    if (win.__aaF4DoctorBound) return;
+    win.__aaF4DoctorBound = true;
+    const onF4Key = (ev) => {
+      if (ev.key === "F4" && !ev.ctrlKey && !ev.metaKey && !ev.altKey && !ev.shiftKey) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const activeDoc = win.__aaF4DoctorDoc || win.document || doc;
+        openSuiteDoctorDialog(activeDoc, Object.assign({}, win.__aaF4DoctorOpts || {}, { toggle: true }));
+      }
+    };
+    win.__aaF4DoctorHandler = onF4Key;
+    win.addEventListener("keydown", onF4Key);
+  }
+
+  const ZOTERO_OVERLAY_IDS = [
+    "aa-zws-floating-popover",
+    "aa-zdoc-lightbox-backdrop",
+    "aa-zpipe-backdrop",
+    "aa-zcart-backdrop",
+    "aa-zcomp-backdrop",
+    "aa-zdoc-backdrop",
+    "aa-zchron-guide-backdrop",
+    "aa-zsguide-backdrop",
+  ];
+
+  function teardownZoteroWindowOverlays(winOrDoc, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const doc = winOrDoc && winOrDoc.nodeType === 9 ? winOrDoc : (winOrDoc && winOrDoc.document) || null;
+    const win =
+      (winOrDoc && (typeof winOrDoc.addEventListener === "function" || typeof winOrDoc.removeEventListener === "function")
+        ? winOrDoc
+        : null) ||
+      (doc && doc.defaultView) ||
+      null;
+    if (doc) {
+      for (const id of ZOTERO_OVERLAY_IDS) {
+        try {
+          const el = doc.getElementById(id);
+          if (!el) continue;
+          if (typeof el.__aaClose === "function") el.__aaClose();
+          else if (typeof el.__aaCartClose === "function") el.__aaCartClose();
+          else if (typeof el.__aaDoctorClose === "function") el.__aaDoctorClose();
+          else if (el.parentNode) el.parentNode.removeChild(el);
+        } catch (_) {}
+      }
+      if (o.removeSharedStyles !== false) {
+        try {
+          const z = getZoteroRef(win);
+          const remaining = z
+            ? [z.LibrarySentinel, z.TaxonomyNotetaker, z.TaxonomyTriage, z.TaxonomyConstellation, z.CitationProvenance, z.AtelierOrganon].filter(Boolean).length
+            : 0;
+          if (o.forceRemoveStyles || remaining <= 1) {
+            const link = doc.getElementById("aa-zpipe-dyn-css");
+            if (link && link.parentNode) link.parentNode.removeChild(link);
+          }
+        } catch (_) {}
+      }
+    }
+    if (win) {
+      try {
+        if (win.__aaF4DoctorHandler && typeof win.removeEventListener === "function") {
+          win.removeEventListener("keydown", win.__aaF4DoctorHandler);
+        }
+        delete win.__aaF4DoctorHandler;
+        delete win.__aaF4DoctorBound;
+        delete win.__aaF4DoctorOpts;
+        delete win.__aaF4DoctorDoc;
+      } catch (_) {}
+      try {
+        const z = getZoteroRef(win);
+        if (z && z._aaDoctorCaptureCartListeners && typeof z._aaDoctorCaptureCartListeners.delete === "function") {
+          for (const fn of Array.from(z._aaDoctorCaptureCartListeners)) {
+            let shouldPrune = false;
+            try {
+              if (!fn) {
+                shouldPrune = true;
+              } else if (fn._win && fn._win === win) {
+                shouldPrune = true;
+              } else if (fn._btn && fn._btn.isConnected === false) {
+                shouldPrune = true;
+              }
+            } catch (_) {
+              shouldPrune = true;
+            }
+            if (shouldPrune) {
+              try { z._aaDoctorCaptureCartListeners.delete(fn); } catch (_) {}
+            }
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  function ensureZoteroWorkspaceFloatingAppsStyle(doc) {
+    const STYLE_ID = "aa-zws-floating-apps-style";
+    if (!doc || typeof doc.getElementById !== "function" || doc.getElementById(STYLE_ID)) return;
+    const target = doc.head || doc.documentElement;
+    if (!target || typeof doc.createElementNS !== "function") return;
+    const style = doc.createElementNS(XHTML_NS, "style");
+    style.setAttribute("id", STYLE_ID);
+    style.textContent = [
+      ".aa-zws-title-row { display:flex; align-items:center; gap:7px; width:auto; max-width:100%; flex-wrap:nowrap; min-width:0; }",
+      "button.aa-zws-apps-cue { appearance:none; box-sizing:border-box; flex-shrink:0; height:19px; margin:0; padding:0 6.5px; border-radius:5px; border:1px solid rgba(148,163,184,0.3); background:rgba(15,23,42,0.48); color:#cbd5e1; font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace; font-size:8.8px; font-weight:750; letter-spacing:0.035em; line-height:1; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }",
+      "[data-theme='light'] button.aa-zws-apps-cue, [data-aa-theme='light'] button.aa-zws-apps-cue { background:rgba(241,245,249,0.95); border-color:#cbd5e1; color:#334155; }",
+      "button.aa-zws-apps-cue:hover, button.aa-zws-apps-cue.is-open { border-color:var(--aa-uh-title-c, #a78bfa); color:var(--aa-uh-title-c, #e2e8f0); background:rgba(124,58,237,0.15); }",
+      ".aa-zws-floating-popover { position:fixed; right:auto; bottom:auto; z-index:950; display:inline-flex; align-items:center; box-sizing:border-box; width:max-content; max-width:calc(100vw - 16px); padding:6px 9px; border-radius:9px; border:1px solid rgba(148,163,184,0.34); border-top:2px solid var(--aa-uh-title-c, #a78bfa); background:rgba(10,15,27,0.97); box-shadow:0 12px 28px rgba(2,6,23,0.54), inset 0 1px 0 rgba(255,255,255,0.06); backdrop-filter:blur(12px); }",
+      ".aa-zws-floating-popover[data-aa-theme='light'] { background:rgba(255,255,255,0.98); border-color:#cbd5e1; border-top:2px solid var(--aa-uh-title-c, #6d28d9); box-shadow:0 10px 24px rgba(15,23,42,0.16), inset 0 1px 0 #ffffff; }",
+      ".aa-zws-floating-popover::before { content:''; position:absolute; left:-88px; right:-22px; top:-22px; height:22px; }",
+      ".aa-zws-floating-popover::after { content:''; position:absolute; left:-18px; right:-22px; bottom:-24px; height:24px; }",
+      ".aa-zws-floating-popover .aa-floating-suite-bar { display:inline-flex; align-items:center; gap:4px; flex-wrap:nowrap; }",
+      ".aa-zws-floating-popover .aa-zws-nav-cluster { display:inline-flex; align-items:center; gap:3px; }",
+      ".aa-zws-floating-popover button.aa-zws-nav-btn { width:22px; height:22px; min-width:22px; min-height:22px; padding:0; margin:0; border-radius:5px; border:1px solid rgba(148,163,184,0.24); background:rgba(15,23,42,0.36); color:#cbd5e1; font-size:11px; display:inline-flex; align-items:center; justify-content:center; }",
+      ".aa-zws-floating-popover[data-aa-theme='light'] button.aa-zws-nav-btn { background:rgba(241,245,249,0.92); border-color:rgba(15,23,42,0.16); color:#334155; }",
+      ".aa-zws-floating-popover button.aa-zws-nav-btn:disabled { opacity:0.42; }",
+    ].join("\n");
+    if (!existing) target.appendChild(style);
+  }
+
+  function stackWorkspaceTitleAndStagePill(doc, titleEl, stageId, opts) {
+    if (!doc || !titleEl) return null;
+    ensureZoteroPipelineStylesheet(doc);
+    ensureZoteroWorkspaceFloatingAppsStyle(doc);
+    const core = getCore();
+    const o = opts && typeof opts === "object" ? opts : {};
+    const tone =
+      o.tone ||
+      (core && typeof core.resolveHeaderTone === "function"
+        ? core.resolveHeaderTone(o.selfTarget || stageId || titleEl.textContent)
+        : "triage");
+    titleEl.classList.add("aa-zws-title", "aa-uhead-title");
+    const p1 = titleEl.parentNode;
+    const p2 = p1 && p1.parentNode;
+    let stack =
+      (p1 && p1.classList && p1.classList.contains("aa-zws-title-stack") ? p1 : null) ||
+      (p2 && p2.classList && p2.classList.contains("aa-zws-title-stack") ? p2 : null);
+    if (!stack && titleEl.parentNode) {
+      stack = h(doc, "div", "aa-zws-title-stack aa-uhead-stack");
+      titleEl.parentNode.insertBefore(stack, titleEl);
+      stack.appendChild(titleEl);
+    } else if (stack) {
+      stack.classList.add("aa-uhead-stack");
+    }
+    if (!stack) return null;
+    const detectedTheme = detectTheme(doc);
+    stack.setAttribute("data-aa-tone", tone);
+    stack.setAttribute("data-aa-theme", detectedTheme);
+
+    // Locate the header brand row (walking up 1-2 wrapper ancestors when a title/subtitle div wraps the stack)
+    // and wrap any sibling Bento logo + micro stage pill inside .aa-logo-stage-col
+    const hasLogoChild = (node) => {
+      if (!node || !node.children) return false;
+      return Array.from(node.children).some((ch) => {
+        if (!ch || ch === stack || (ch.contains && ch.contains(stack))) return false;
+        const tn = String(ch.tagName || "").toUpperCase();
+        const cn = String(ch.className || "");
+        if (tn === "IMG" || tn === "SVG") return true;
+        if (/(?:logo|bento|graphic)/i.test(cn)) return true;
+        if (ch.querySelector && ch.querySelector("svg, img")) return true;
+        return false;
+      });
+    };
+    let brandContainer = stack.parentNode || null;
+    if (brandContainer && !hasLogoChild(brandContainer)) {
+      if (brandContainer.parentNode && hasLogoChild(brandContainer.parentNode)) {
+        brandContainer = brandContainer.parentNode;
+      } else if (
+        brandContainer.parentNode &&
+        brandContainer.parentNode.parentNode &&
+        hasLogoChild(brandContainer.parentNode.parentNode)
+      ) {
+        brandContainer = brandContainer.parentNode.parentNode;
+      }
+    }
+    if (brandContainer && brandContainer.setAttribute) {
+      brandContainer.setAttribute("data-aa-tone", tone);
+      brandContainer.setAttribute("data-aa-theme", detectedTheme);
+      if (brandContainer.classList) brandContainer.classList.add("aa-uhead-host");
+    }
+    let logoCol = brandContainer && brandContainer.querySelector ? brandContainer.querySelector(".aa-logo-stage-col") : null;
+    if (!logoCol && brandContainer && brandContainer.children) {
+      const logoCand = Array.from(brandContainer.children).find((ch) => {
+        if (!ch || ch === stack || (ch.contains && ch.contains(stack))) return false;
+        const tn = String(ch.tagName || "").toUpperCase();
+        const cn = String(ch.className || "");
+        if (tn === "IMG" || tn === "SVG") return true;
+        if (/(?:logo|bento|graphic)/i.test(cn)) return true;
+        if (ch.querySelector && ch.querySelector("svg, img")) return true;
+        return false;
+      });
+      if (logoCand && logoCand.parentNode) {
+        logoCol = h(doc, "div", "aa-logo-stage-col aa-uhead-logo-col");
+        logoCand.classList.add("aa-uhead-bento");
+        logoCand.parentNode.insertBefore(logoCol, logoCand);
+        logoCol.appendChild(logoCand);
+      }
+    }
+    // Remove any stale inline/stacked stage pills before mounting micro pill under Bento logo
+    if (brandContainer && brandContainer.querySelectorAll) {
+      Array.from(brandContainer.querySelectorAll(".aa-stage-pill")).forEach((p) => {
+        if (!logoCol || !logoCol.contains(p)) {
+          if (p.parentNode) p.parentNode.removeChild(p);
+        }
+      });
+    }
+    if (logoCol) {
+      if (!logoCol.querySelector(".aa-stage-pill")) {
+        appendStagePill(doc, logoCol, stageId, { micro: true, tone, initialPage: o.initialPage });
+      }
+    } else if (!stack.querySelector(".aa-stage-pill")) {
+      appendStagePill(doc, stack, stageId, { micro: true, tone, initialPage: o.initialPage });
+    }
+
+    if (o.showWorkspaceRow) {
+      if (typeof stack.__aaDestroyZwsFloating === "function") {
+        try { stack.__aaDestroyZwsFloating(); } catch (_) {}
+        stack.__aaDestroyZwsFloating = null;
+      }
+      const oldSubrow = stack.querySelector(".aa-uhead-subrow");
+      if (oldSubrow && oldSubrow.parentNode) {
+        oldSubrow.parentNode.removeChild(oldSubrow);
+      }
+      if (o.floatingDock === false) {
+        const subrow = h(doc, "div", "aa-uhead-subrow");
+        stack.appendChild(subrow);
+        if (o.showNav !== false) {
+          subrow.appendChild(createWorkspaceNavCluster(doc, o.selfTarget || ""));
+        }
+        renderZoteroSuiteCompanionDock(doc, subrow, {
+          selfTarget: o.selfTarget || "",
+          includeSeparator: o.showNav !== false,
+        });
+      } else {
+        let titleRow =
+          titleEl.parentNode &&
+          titleEl.parentNode.classList &&
+          titleEl.parentNode.classList.contains("aa-uhead-title-row")
+            ? titleEl.parentNode
+            : null;
+        if (!titleRow) {
+          titleRow = h(doc, "div", "aa-uhead-title-row aa-zws-title-row");
+          stack.insertBefore(titleRow, titleEl);
+          titleRow.appendChild(titleEl);
+        } else {
+          titleRow.classList.add("aa-zws-title-row");
+          Array.from(titleRow.querySelectorAll(".aa-uhead-apps-cue")).forEach((oldCue) => {
+            if (oldCue.parentNode) oldCue.parentNode.removeChild(oldCue);
+          });
+        }
+
+        const appsCueEl = h(doc, "button", "aa-uhead-apps-cue is-workspace-cue aa-zws-apps-cue", "Apps ▾");
+        appsCueEl.setAttribute("type", "button");
+        appsCueEl.setAttribute("aria-haspopup", "toolbar");
+        appsCueEl.setAttribute("aria-expanded", "false");
+        appsCueEl.setAttribute("aria-pressed", "false");
+        appsCueEl.setAttribute("title", "Hover or click to toggle companion Aporia Atelier Zotero workspaces & navigate history");
+        appsCueEl.setAttribute("aria-label", "Toggle Aporia Atelier companion apps & workspace navigation");
+        titleRow.appendChild(appsCueEl);
+
+        const win = doc.defaultView;
+        const setTimer = (fn, ms) => ((win && win.setTimeout) || setTimeout)(fn, ms);
+        const clrTimer = (id) => ((win && win.clearTimeout) || clearTimeout)(id);
+        const pinnedStore = getZoteroPinnedSuiteBarKeys(doc);
+        const pinKey = `zws:${String(o.selfTarget || stageId || tone || "").trim().toLowerCase()}:${String((titleEl && titleEl.textContent) || "").trim().toLowerCase()}`;
+        const isPinned = () => Boolean(pinnedStore.has(pinKey));
+        let closeTimer = null;
+        let popEl = null;
+        let suppressHoverUntil = 0;
+        let lastPointerType = "mouse";
+        const boundListeners = [];
+        const addBound = (target, evt, fn, capture) => {
+          if (!target || typeof target.addEventListener !== "function") return;
+          target.addEventListener(evt, fn, Boolean(capture));
+          boundListeners.push([target, evt, fn, Boolean(capture)]);
+        };
+
+        const syncCueState = () => {
+          const p = isPinned();
+          const open = Boolean(popEl && popEl.isConnected !== false && popEl.parentNode);
+          appsCueEl.textContent = p ? "Apps ▴" : "Apps ▾";
+          appsCueEl.setAttribute("aria-pressed", p ? "true" : "false");
+          appsCueEl.setAttribute("aria-expanded", open ? "true" : "false");
+          appsCueEl.classList.toggle("is-pinned", p);
+          appsCueEl.classList.toggle("is-open", open);
+          if (popEl && popEl.classList) {
+            popEl.classList.toggle("is-pinned", p);
+          }
+          if (brandContainer && brandContainer.classList) {
+            brandContainer.classList.toggle("is-floating-dock-open", open);
+            brandContainer.classList.toggle("is-floating-dock-pinned", p);
+          }
+          stack.classList.toggle("is-floating-dock-open", open);
+          stack.classList.toggle("is-floating-dock-pinned", p);
+        };
+        const setPinned = (next) => {
+          if (next) pinnedStore.add(pinKey);
+          else pinnedStore.delete(pinKey);
+          syncCueState();
+        };
+
+        const cancelClose = () => {
+          if (closeTimer) {
+            clrTimer(closeTimer);
+            closeTimer = null;
+          }
+        };
+
+        let activePopCleanup = null;
+        const destroyPop = (destroyOpts) => {
+          const dOpts = destroyOpts && typeof destroyOpts === "object" ? destroyOpts : {};
+          if (dOpts.unpin) pinnedStore.delete(pinKey);
+          cancelClose();
+          if (typeof activePopCleanup === "function") {
+            const fn = activePopCleanup;
+            activePopCleanup = null;
+            try { fn(); } catch (_) {}
+          }
+          if (popEl && popEl.parentNode) {
+            try { popEl.parentNode.removeChild(popEl); } catch (_) {}
+          }
+          popEl = null;
+          syncCueState();
+        };
+
+        const scheduleClose = (delayMs = 200) => {
+          if (isPinned()) {
+            cancelClose();
+            return;
+          }
+          cancelClose();
+          closeTimer = setTimer(() => {
+            closeTimer = null;
+            if (!isPinned()) destroyPop();
+          }, delayMs);
+        };
+
+        const hotzones = [logoCol, titleRow, titleEl, appsCueEl].filter(Boolean);
+        const isInsideHotzone = (node) => {
+          if (!node) return false;
+          if (popEl && typeof popEl.contains === "function" && popEl.contains(node)) return true;
+          for (const z of hotzones) {
+            if (z === node || (typeof z.contains === "function" && z.contains(node))) return true;
+          }
+          return false;
+        };
+
+        const openPop = (openOpts) => {
+          const oo = openOpts && typeof openOpts === "object" ? openOpts : {};
+          if (!oo.force && !isPinned() && Date.now() < suppressHoverUntil) return;
+          cancelClose();
+          let mountTarget = doc.body || null;
+          if (!mountTarget) {
+            let cur = stack;
+            while (
+              cur &&
+              cur.parentNode &&
+              cur.parentNode !== doc &&
+              cur.parentNode !== doc.documentElement &&
+              String(cur.parentNode.namespaceURI || "").indexOf("xul") === -1
+            ) {
+              cur = cur.parentNode;
+            }
+            mountTarget = (cur && cur !== stack ? cur : null) || doc.documentElement;
+          }
+          if (!mountTarget || stack.isConnected === false) return;
+          if (popEl && popEl.isConnected !== false && popEl.parentNode) {
+            syncCueState();
+            if (oo.focusFirst && typeof popEl.querySelector === "function") {
+              const fb = popEl.querySelector("button.aa-zws-nav-btn:not(:disabled), button.aa-zsuite-btn:not(:disabled)");
+              if (fb && typeof fb.focus === "function") {
+                try { fb.focus(); } catch (_) {}
+              }
+            }
+            return;
+          }
+
+          const existingPop = doc.getElementById("aa-zws-floating-popover");
+          if (existingPop) {
+            if (typeof existingPop.__aaClose === "function") existingPop.__aaClose({ keepPinned: true });
+            else if (existingPop.parentNode) existingPop.parentNode.removeChild(existingPop);
+          }
+
+          const curTheme = detectTheme(doc);
+          const pop = h(
+            doc,
+            "div",
+            `aa-floating-suite-popover is-workspace-pop aa-zws-floating-popover${isPinned() ? " is-pinned" : ""}`
+          );
+          pop.setAttribute("id", "aa-zws-floating-popover");
+          pop.setAttribute("data-aa-tone", tone);
+          pop.setAttribute("data-aa-theme", curTheme);
+          pop.setAttribute("role", "toolbar");
+          pop.setAttribute("aria-label", "Aporia Atelier companion apps");
+          pop.__aaClose = destroyPop;
+
+          const barEl = h(doc, "div", "aa-floating-suite-bar");
+          if (o.showNav !== false) {
+            barEl.appendChild(createWorkspaceNavCluster(doc, o.selfTarget || ""));
+          }
+          renderZoteroSuiteCompanionDock(doc, barEl, {
+            selfTarget: o.selfTarget || "",
+            includeSeparator: o.showNav !== false,
+          });
+          pop.appendChild(barEl);
+          mountTarget.appendChild(pop);
+
+          const titleRect = typeof titleRow.getBoundingClientRect === "function" ? titleRow.getBoundingClientRect() : null;
+          const logoRect = logoCol && typeof logoCol.getBoundingClientRect === "function" ? logoCol.getBoundingClientRect() : null;
+          const vw = (win && win.innerWidth) || 1100;
+          const vh = (win && win.innerHeight) || 720;
+          const popW = pop.offsetWidth || 280;
+          const popH = pop.offsetHeight || 36;
+          const rawLeft = Math.round((titleRect && titleRect.width > 0 ? titleRect.left : ((logoRect && logoRect.right) || 16)));
+          const leftPx = Math.max(6, Math.min(rawLeft, Math.max(6, vw - popW - 6)));
+          const anchorBottom = (titleRect && titleRect.height > 0)
+            ? Math.round(titleRect.bottom + 5)
+            : Math.round(((logoRect && logoRect.bottom) || 52) + 2);
+          const topPx = (anchorBottom + popH > vh - 6)
+            ? Math.max(6, Math.round(((titleRect && titleRect.top) || 36) - popH - 4))
+            : anchorBottom;
+          pop.style.left = leftPx + "px";
+          pop.style.top = topPx + "px";
+
+          pop.addEventListener("mouseenter", cancelClose);
+          pop.addEventListener("mouseleave", () => scheduleClose(240));
+          pop.addEventListener("click", (ev) => {
+            const btn = ev && ev.target && typeof ev.target.closest === "function" ? ev.target.closest("button") : null;
+            if (btn) {
+              if (btn.disabled) return;
+              if (!isPinned()) scheduleClose(25);
+              return;
+            }
+            if (
+              ev &&
+              typeof appsCueEl.getBoundingClientRect === "function" &&
+              typeof ev.clientX === "number" &&
+              typeof ev.clientY === "number"
+            ) {
+              const cr = appsCueEl.getBoundingClientRect();
+              if (cr && cr.width > 0 && ev.clientX >= cr.left - 2 && ev.clientX <= cr.right + 2 && ev.clientY >= cr.top - 2 && ev.clientY <= cr.bottom + 2) {
+                togglePop(ev, false);
+              }
+            }
+          });
+          pop.addEventListener("keydown", (kev) => {
+            if (kev.key === "ArrowRight" || kev.key === "ArrowLeft" || kev.key === "Home" || kev.key === "End") {
+              const btns = Array.from(pop.querySelectorAll("button.aa-zws-nav-btn:not(:disabled), button.aa-zsuite-btn:not(:disabled)"));
+              if (!btns.length) return;
+              const curI = btns.indexOf(doc.activeElement);
+              let nextI = 0;
+              if (kev.key === "ArrowRight") nextI = curI >= 0 ? (curI + 1) % btns.length : 0;
+              else if (kev.key === "ArrowLeft") nextI = curI > 0 ? curI - 1 : btns.length - 1;
+              else if (kev.key === "End") nextI = btns.length - 1;
+              kev.preventDefault();
+              try { btns[nextI].focus(); } catch (_) {}
+            }
+          });
+
+          const onDocPointer = (pev) => {
+            if (isPinned()) return;
+            if (isInsideHotzone(pev && pev.target)) return;
+            destroyPop();
+          };
+          const onWinKey = (kev) => {
+            if (kev.key === "Escape") {
+              if (getTopmostZoteroBackdrop(doc)) {
+                if (!isPinned()) destroyPop();
+                return;
+              }
+              kev.preventDefault();
+              kev.stopPropagation();
+              setPinned(false);
+              suppressHoverUntil = Date.now() + 220;
+              destroyPop();
+              try { appsCueEl.focus(); } catch (_) {}
+            }
+          };
+          doc.addEventListener("pointerdown", onDocPointer, true);
+          doc.addEventListener("mousedown", onDocPointer, true);
+          if (win && typeof win.addEventListener === "function") {
+            win.addEventListener("keydown", onWinKey, true);
+          }
+          activePopCleanup = () => {
+            try { doc.removeEventListener("pointerdown", onDocPointer, true); } catch (_) {}
+            try { doc.removeEventListener("mousedown", onDocPointer, true); } catch (_) {}
+            if (win && typeof win.removeEventListener === "function") {
+              try { win.removeEventListener("keydown", onWinKey, true); } catch (_) {}
+            }
+          };
+
+          popEl = pop;
+          syncCueState();
+          if (oo.focusFirst && typeof pop.querySelector === "function") {
+            const fb = pop.querySelector("button.aa-zws-nav-btn:not(:disabled), button.aa-zsuite-btn:not(:disabled)");
+            if (fb && typeof fb.focus === "function") {
+              try { fb.focus(); } catch (_) {}
+            }
+          }
+        };
+
+        const togglePop = (ev, focusFirst) => {
+          if (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+          }
+          if (isPinned()) {
+            setPinned(false);
+            suppressHoverUntil = Date.now() + 240;
+            destroyPop();
+          } else {
+            setPinned(true);
+            suppressHoverUntil = 0;
+            openPop({ force: true, focusFirst: Boolean(focusFirst) });
+          }
+        };
+
+        addBound(appsCueEl, "pointerdown", (ev) => {
+          lastPointerType = (ev && ev.pointerType) || "mouse";
+        });
+        addBound(appsCueEl, "click", (ev) => {
+          togglePop(ev, Boolean(ev && ev.detail === 0));
+        });
+        addBound(appsCueEl, "keydown", (ev) => {
+          if (ev.key === "ArrowDown") {
+            ev.preventDefault();
+            ev.stopPropagation();
+            suppressHoverUntil = 0;
+            openPop({ force: true, focusFirst: true });
+          } else if (ev.key === "Enter" || ev.key === " ") {
+            togglePop(ev, true);
+          }
+        });
+        for (const z of [logoCol, titleRow].filter(Boolean)) {
+          addBound(z, "pointerdown", (ev) => {
+            lastPointerType = (ev && ev.pointerType) || "mouse";
+          });
+          addBound(z, "mouseenter", () => {
+            if (lastPointerType === "touch" || lastPointerType === "pen") return;
+            openPop();
+          });
+          addBound(z, "mouseleave", () => scheduleClose(220));
+        }
+        if (win && typeof win.addEventListener === "function") {
+          addBound(win, "unload", () => destroyPop({ keepPinned: true }));
+        }
+
+        syncCueState();
+        if (isPinned()) {
+          setTimer(() => {
+            if (stack.isConnected !== false && isPinned()) {
+              openPop({ force: true });
+            }
+          }, 0);
+        }
+
+        stack.__aaDestroyZwsFloating = () => {
+          destroyPop({ keepPinned: true });
+          for (const [t, evt, fn, cap] of boundListeners) {
+            try { t.removeEventListener(evt, fn, cap); } catch (_) {}
+          }
+          boundListeners.length = 0;
+        };
+      }
+    }
+    return stack;
+  }
+
+  function getZoteroPinnedSuiteBarKeys(doc) {
+    const win = (doc && doc.defaultView) || (typeof window !== "undefined" ? window : null);
+    const zot =
+      (typeof Zotero !== "undefined" && Zotero) ||
+      (win && win.Zotero) ||
+      (win && win.opener && win.opener.Zotero) ||
+      null;
+    const host = zot || win;
+    if (!host) return new Set();
+    const existing = host.__aaPinnedSuiteBarKeys;
+    if (existing && typeof existing.has === "function" && typeof existing.add === "function" && typeof existing.delete === "function") {
+      return existing;
+    }
+    const s = new Set(Array.isArray(existing) ? existing : []);
+    host.__aaPinnedSuiteBarKeys = s;
+    return s;
+  }
+
+  function getZoteroNavHistoryStore(doc) {
+    const win = (doc && doc.defaultView) || (typeof window !== "undefined" ? window : null);
+    const zot =
+      (typeof Zotero !== "undefined" && Zotero) ||
+      (win && win.Zotero) ||
+      (win && win.opener && win.opener.Zotero) ||
+      null;
+    const host = zot || win;
+    if (!host) return { entries: [], index: -1, restoring: false, listeners: new Set() };
+    if (!host.__aaZwsNavHistory) {
+      host.__aaZwsNavHistory = { entries: [], index: -1, restoring: false, listeners: new Set() };
+    }
+    if (!host.__aaZwsNavHistory.listeners) host.__aaZwsNavHistory.listeners = new Set();
+    return host.__aaZwsNavHistory;
+  }
+
+  function notifyZoteroNavListeners(st) {
+    if (!st || !st.listeners) return;
+    for (const fn of Array.from(st.listeners)) {
+      try {
+        if (fn() === false) st.listeners.delete(fn);
+      } catch (_) {
+        st.listeners.delete(fn);
+      }
+    }
+  }
+
+  function recordZoteroWorkspaceNav(docOrKey, stateKeyOrFn, maybeRestoreFn) {
+    let doc = docOrKey;
+    let stateKey = stateKeyOrFn;
+    let restoreFn = maybeRestoreFn;
+    if (typeof docOrKey === "string" && typeof stateKeyOrFn === "function") {
+      doc = typeof document !== "undefined" ? document : null;
+      stateKey = docOrKey;
+      restoreFn = stateKeyOrFn;
+    }
+    const st = getZoteroNavHistoryStore(doc);
+    if (st.restoring || !stateKey || typeof restoreFn !== "function") return;
+    const ownerWin = (doc && doc.defaultView) || null;
+    const safeRestore = () => {
+      if (ownerWin && ownerWin.closed) return false;
+      if (ownerWin && typeof ownerWin.focus === "function") {
+        try { ownerWin.focus(); } catch (_) {}
+      }
+      restoreFn();
+      return true;
+    };
+    const cur = st.entries[st.index];
+    if (cur && cur.key === String(stateKey)) {
+      cur.restore = safeRestore;
+      cur.win = ownerWin;
+      notifyZoteroNavListeners(st);
+      return;
+    }
+    st.entries = st.entries.slice(0, st.index + 1);
+    st.entries.push({ key: String(stateKey), restore: safeRestore, win: ownerWin });
+    if (st.entries.length > 32) st.entries.shift();
+    st.index = st.entries.length - 1;
+    notifyZoteroNavListeners(st);
+  }
+
+  function createWorkspaceNavCluster(doc) {
+    const st = getZoteroNavHistoryStore(doc);
+    const ownerWin = (doc && doc.defaultView) || null;
+    const wrap = h(doc, "div", "aa-zws-nav-cluster");
+    const backBtn = h(doc, "button", "aa-zws-nav-btn", "←");
+    backBtn.setAttribute("type", "button");
+    backBtn.setAttribute("title", "Navigate Back");
+    backBtn.setAttribute("aria-label", "Navigate Back");
+    const fwdBtn = h(doc, "button", "aa-zws-nav-btn", "→");
+    fwdBtn.setAttribute("type", "button");
+    fwdBtn.setAttribute("title", "Navigate Forward");
+    fwdBtn.setAttribute("aria-label", "Navigate Forward");
+    const syncDisabled = () => {
+      if (ownerWin && ownerWin.closed) return false;
+      backBtn.disabled = st.index <= 0;
+      fwdBtn.disabled = st.index < 0 || st.index >= st.entries.length - 1;
+      return true;
+    };
+    syncDisabled();
+    if (st.listeners) st.listeners.add(syncDisabled);
+    if (ownerWin && typeof ownerWin.addEventListener === "function") {
+      ownerWin.addEventListener("unload", () => {
+        if (st.listeners) st.listeners.delete(syncDisabled);
+      }, { once: true });
+    }
+    const stepHistory = (dir) => {
+      let probe = st.index + dir;
+      while (probe >= 0 && probe < st.entries.length) {
+        const cand = st.entries[probe];
+        if (cand && cand.win && cand.win.closed) {
+          st.entries.splice(probe, 1);
+          if (probe <= st.index) st.index = Math.max(0, st.index - 1);
+          if (dir > 0) continue;
+          probe -= 1;
+          continue;
+        }
+        st.index = probe;
+        if (cand && typeof cand.restore === "function") {
+          st.restoring = true;
+          try { cand.restore(); } finally { st.restoring = false; }
+        }
+        notifyZoteroNavListeners(st);
+        return;
+      }
+      notifyZoteroNavListeners(st);
+    };
+    backBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (st.index <= 0) return;
+      stepHistory(-1);
+    });
+    fwdBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (st.index >= st.entries.length - 1) return;
+      stepHistory(1);
+    });
+    wrap.append(backBtn, fwdBtn);
+    return wrap;
+  }
+
+  function enhancePreferenceBrandRow(doc, opts) {
+    if (!doc) return;
+    const o = opts && typeof opts === "object" ? opts : {};
+    const row = o.rowEl || (o.rowSelector ? doc.querySelector(o.rowSelector) : null);
+    if (!row) return;
+    const h2 = row.querySelector("h2, h1");
+    if (h2 && o.stageId) {
+      stackWorkspaceTitleAndStagePill(doc, h2, o.stageId, { compact: true });
+    }
+    const textMark = o.textMarkId ? doc.getElementById(o.textMarkId) : row.querySelector("[class*='-aa-mark'], [class*='-aa-btn']");
+    const seal = o.sealId ? doc.getElementById(o.sealId) : row.querySelector("[class*='-aa-corner-seal']");
+    if (textMark && seal && textMark !== seal) {
+      textMark.style.display = "none";
+      textMark.setAttribute("aria-hidden", "true");
+    }
+    let cluster = row.querySelector(".aa-zpref-right-cluster");
+    if (!cluster) {
+      cluster = h(doc, "div", "aa-zpref-right-cluster");
+      if (seal && seal.parentNode === row) {
+        row.insertBefore(cluster, seal);
+        cluster.appendChild(seal);
+      } else {
+        row.appendChild(cluster);
+      }
+    }
+    const docOpts = {
+      compact: true,
+      stageId: o.stageId || "l2",
+      sourcePluginId: o.sourcePluginId || "",
+      sourcePluginName: o.sourcePluginName || (h2 ? h2.textContent : "Zotero Preferences"),
+    };
+    const anchor = seal && seal.parentNode === cluster ? seal : null;
+    if (!cluster.querySelector(".aa-beta-badge")) {
+      cluster.insertBefore(createBetaBadge(doc, docOpts), anchor);
+    }
+    if (!cluster.querySelector(".aa-doctor-icon-btn")) {
+      cluster.insertBefore(createDoctorIconButton(doc, docOpts), anchor);
+    }
+    if (!cluster.querySelector(".aa-guide-icon-btn") && !o.hideGuideButton) {
+      const prefGuideMap = {
+        "zotero-library-sentinel@asstrole": "library-sentinel",
+        "zotero-taxonomy-notetaker@asstrole": "taxonomy-notetaker",
+        "zotero-taxonomy-constellation@asstrole": "taxonomy-constellation",
+        "zotero-citation-provenance@asstrole": "citation-provenance",
+        "zotero-atelier-organon@asstrole": "atelier-organon",
+      };
+      const gId = o.guideId || prefGuideMap[o.sourcePluginId || ""];
+      if (typeof o.onGuideClick === "function" || gId || o.sourcePluginId === "zotero-taxonomy-triage@asstrole") {
+        const gBtn = createGuideIconButton(doc, {
+          compact: true,
+          title: `Open ${docOpts.sourcePluginName} Multi-Tab Visual Guide`,
+          onClick: () => {
+            if (typeof o.onGuideClick === "function") {
+              o.onGuideClick();
+              return;
+            }
+            if (o.sourcePluginId === "zotero-taxonomy-triage@asstrole") {
+              const winRef = doc.defaultView;
+              const zRef = getZoteroRef(winRef);
+              if (zRef && zRef.TaxonomyTriage && zRef.TaxonomyTriage.api && typeof zRef.TaxonomyTriage.api.showQuickStartGuide === "function") {
+                zRef.TaxonomyTriage.api.showQuickStartGuide(winRef);
+                return;
+              }
+              openStudioGuideDialog(doc, "research-radar");
+              return;
+            }
+            if (gId) openStudioGuideDialog(doc, gId);
+          },
+        });
+        cluster.insertBefore(gBtn, anchor);
+      }
+    }
+    bindF4DoctorShortcut(doc, docOpts);
+  }
+
+  function createCopySheetsSvg(doc, size) {
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const px = String(size || 14);
+    const svg = doc.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 20 20");
+    svg.setAttribute("width", px);
+    svg.setAttribute("height", px);
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.75");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const r = doc.createElementNS(SVG_NS, "rect");
+    r.setAttribute("x", "7");
+    r.setAttribute("y", "6");
+    r.setAttribute("width", "9.5");
+    r.setAttribute("height", "11");
+    r.setAttribute("rx", "2");
+    r.setAttribute("fill", "currentColor");
+    r.setAttribute("fill-opacity", "0.14");
+    const p = doc.createElementNS(SVG_NS, "path");
+    p.setAttribute("d", "M5 13.5 H4.2 A1.7 1.7 0 0 1 2.5 11.8 V4.2 A1.7 1.7 0 0 1 4.2 2.5 H10.8 A1.7 1.7 0 0 1 12.5 4.2 V5.2");
+    const l1 = doc.createElementNS(SVG_NS, "line");
+    l1.setAttribute("x1", "9.5"); l1.setAttribute("y1", "9.5"); l1.setAttribute("x2", "14"); l1.setAttribute("y2", "9.5");
+    const l2 = doc.createElementNS(SVG_NS, "line");
+    l2.setAttribute("x1", "9.5"); l2.setAttribute("y1", "12.5"); l2.setAttribute("x2", "13.2"); l2.setAttribute("y2", "12.5");
+    svg.append(r, p, l1, l2);
+    return svg;
+  }
+
+  function createBetaBadge(doc, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const cls = ["aa-beta-badge"];
+    if (o.extraClass) cls.push(o.extraClass);
+    const btn = h(doc, "button", cls.join(" "), "BETA");
+    btn.setAttribute("type", "button");
+    const tip = o.title || "Public Beta — Early release under active refinement; please back up your library. Click to open Organon Suite Doctor (F4) for zero-friction issue reporting";
+    btn.setAttribute("title", tip);
+    btn.setAttribute("aria-label", tip);
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (typeof o.onClick === "function") {
+        o.onClick(ev);
+        return;
+      }
+      openSuiteDoctorDialog(doc, Object.assign({ fromBetaBadge: true }, o));
+    });
+    return btn;
+  }
+
+  function openStudyChronicleGuideDialog(doc, initialTabId) {
+    const core = getCore();
+    if (!doc || !core || !Array.isArray(core.STUDY_CHRONICLE_GUIDE_TABS)) return null;
+    const win = doc.defaultView;
+    const existing = doc.getElementById("aa-zchron-guide-backdrop");
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    const mountTarget = doc.body || doc.documentElement;
+    if (!mountTarget) return null;
+    ensureZoteroPipelineStylesheet(doc);
+
+    const tabs = core.STUDY_CHRONICLE_GUIDE_TABS;
+    let activeTabId = tabs.some((t) => t.id === initialTabId) ? initialTabId : tabs[0].id;
+
+    const backdrop = h(doc, "div", "aa-zpipe-backdrop");
+    backdrop.setAttribute("id", "aa-zchron-guide-backdrop");
+    backdrop.style.zIndex = String(nextZoteroBackdropZIndex(doc));
+    const modal = h(doc, "div", "aa-zpipe-modal aa-zchron-guide-modal");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-label", "Study Chronicle & Research Level Process Guide");
+    backdrop.appendChild(modal);
+
+    const close = () => {
+      if (win) win.removeEventListener("keydown", onKey, true);
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    };
+    backdrop.__aaClose = close;
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        if (getTopmostZoteroBackdrop(doc) !== backdrop) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        close();
+      }
+    };
+    backdrop.addEventListener("click", (ev) => { if (ev.target === backdrop) close(); });
+    if (win) win.addEventListener("keydown", onKey, true);
+
+    const render = () => {
+      const theme = detectTheme(doc);
+      backdrop.setAttribute("data-aa-theme", theme);
+      modal.textContent = "";
+
+      const head = h(doc, "div", "aa-pipe-head aa-uhead is-modal");
+      head.setAttribute("data-aa-tone", "triage");
+      const logoCol = h(doc, "div", "aa-logo-stage-col aa-uhead-logo-col");
+      const logo = h(doc, "div", "aa-pipe-logo aa-uhead-bento");
+      if (typeof core.renderChronicleRailBentoSVG === "function") {
+        appendSafeSvg(doc, logo, core.renderChronicleRailBentoSVG("chronicle", theme));
+      }
+      logoCol.appendChild(logo);
+      appendStagePill(doc, logoCol, "l2", { micro: true });
+      head.appendChild(logoCol);
+
+      const copy = h(doc, "div", "aa-pipe-head-copy aa-uhead-stack");
+      const titleRow = h(doc, "div", "aa-uhead-title-row");
+      titleRow.appendChild(h(doc, "h2", "aa-pipe-title aa-uhead-title", "Study Chronicle & Level Process — Complete Guide"));
+      copy.appendChild(titleRow);
+      copy.appendChild(h(doc, "div", "aa-pipe-sub aa-uhead-sub", "Authoritative reference covering L0–L5 workflow memory, Inspect vs. Active mode, surgical .md sync, traffic lights, and Run History."));
+      head.appendChild(copy);
+
+      head.appendChild(createBetaBadge(doc, { stageId: "l2", sourcePluginName: "Study Chronicle Guide" }));
+      head.appendChild(createCaptureCartButton(doc, { compact: true, stageId: "l2", sourcePluginName: "Study Chronicle Guide" }));
+      head.appendChild(createDoctorIconButton(doc, { compact: true, skipCart: true, stageId: "l2", sourcePluginName: "Study Chronicle Guide" }));
+      const orbSeal = h(doc, "button", "aa-sguide-orb-btn");
+      orbSeal.setAttribute("type", "button");
+      orbSeal.setAttribute("title", "Aporia Atelier — Open Interactive Research Pipeline Guide");
+      orbSeal.setAttribute("aria-label", "Aporia Atelier — Open Interactive Research Pipeline Guide");
+      appendSafeSvg(doc, orbSeal, renderAporiaEmblemSvg(theme, 18));
+      orbSeal.addEventListener("click", () => {
+        openPipelineGuideDialog(doc, "l2", "chronicle");
+      });
+      head.appendChild(orbSeal);
+      const closeX = h(doc, "button", "aa-zpipe-close", "×");
+      closeX.setAttribute("type", "button");
+      closeX.addEventListener("click", close);
+      head.appendChild(closeX);
+      modal.appendChild(head);
+
+      const tabBar = h(doc, "div", "aa-pipe-stepper");
+      for (const t of tabs) {
+        const btn = h(doc, "button", `aa-pipe-step-btn${t.id === activeTabId ? " is-active" : ""}`, t.label);
+        btn.setAttribute("type", "button");
+        btn.addEventListener("click", () => { activeTabId = t.id; render(); });
+        tabBar.appendChild(btn);
+      }
+      modal.appendChild(tabBar);
+
+      const cur = tabs.find((t) => t.id === activeTabId) || tabs[0];
+      const body = h(doc, "div", "aa-pipe-body");
+      const hero = h(doc, "div", "aa-chron-guide-hero");
+      hero.appendChild(h(doc, "div", "aa-chron-guide-kicker", cur.kicker));
+      hero.appendChild(h(doc, "h3", "aa-chron-guide-title", cur.title));
+      hero.appendChild(h(doc, "p", "aa-chron-guide-summary", cur.summary));
+      body.appendChild(hero);
+
+      if (typeof core.renderChronicleGuideDiagramSVG === "function") {
+        const diagBox = h(doc, "div", "aa-pipe-flow-wrap");
+        appendSafeSvg(doc, diagBox, core.renderChronicleGuideDiagramSVG(cur.id, theme));
+        body.appendChild(diagBox);
+      }
+
+      const secGrid = h(doc, "div", "aa-chron-guide-grid");
+      for (const sec of cur.sections || []) {
+        const card = h(doc, "div", "aa-chron-guide-card");
+        card.appendChild(h(doc, "h4", "aa-chron-guide-card-h", sec.heading));
+        const ul = h(doc, "ul", "aa-chron-guide-list");
+        for (const b of sec.bullets || []) {
+          ul.appendChild(h(doc, "li", "", b));
+        }
+        card.appendChild(ul);
+        secGrid.appendChild(card);
+      }
+      body.appendChild(secGrid);
+
+      if (cur.tip) {
+        const tip = h(doc, "div", "aa-chron-guide-tip");
+        tip.appendChild(h(doc, "strong", "", "Pro Tip: "));
+        tip.appendChild(h(doc, "span", "", cur.tip));
+        body.appendChild(tip);
+      }
+      modal.appendChild(body);
+
+      const curIdx = tabs.findIndex((t) => t.id === activeTabId);
+      const foot = h(doc, "div", "aa-pipe-footer");
+      const prevBtn = h(doc, "button", "aa-pipe-nav-btn", "← Previous Page");
+      prevBtn.setAttribute("type", "button");
+      prevBtn.disabled = curIdx <= 0;
+      prevBtn.addEventListener("click", () => { if (curIdx > 0) { activeTabId = tabs[curIdx - 1].id; render(); } });
+      const nextBtn = h(doc, "button", "aa-pipe-nav-btn", "Next Page →");
+      nextBtn.setAttribute("type", "button");
+      nextBtn.disabled = curIdx >= tabs.length - 1;
+      nextBtn.addEventListener("click", () => { if (curIdx < tabs.length - 1) { activeTabId = tabs[curIdx + 1].id; render(); } });
+      const pageCounter = h(doc, "span", "aa-pipe-cell-muted", `Page ${curIdx + 1} of ${tabs.length}`);
+      pageCounter.style.fontSize = "11.5px";
+      const sp = h(doc, "div", "aa-pipe-footer-spacer");
+      const okBtn = h(doc, "button", "aa-pipe-nav-btn is-primary", "Got it");
+      okBtn.setAttribute("type", "button");
+      okBtn.addEventListener("click", close);
+      foot.append(prevBtn, nextBtn, pageCounter, sp, okBtn);
+      modal.appendChild(foot);
+    };
+
+    render();
+    mountTarget.appendChild(backdrop);
+    return { close };
+  }
+
+  function createDoctorIconButton(doc, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const cls = ["aa-doctor-icon-btn"];
+    if (o.compact) cls.push("is-compact");
+    if (o.extraClass) cls.push(o.extraClass);
+    const btn = h(doc, "button", cls.join(" "));
+    btn.setAttribute("type", "button");
+    if (o.id) btn.setAttribute("id", o.id);
+    const tip = o.title || "Organon Suite Doctor (F4) — Troubleshoot or report a privacy-scrubbed GitHub issue";
+    btn.setAttribute("title", tip);
+    btn.setAttribute("aria-label", tip);
+    btn.appendChild(createDoctorIconSvg(doc, o.compact ? 13 : 14));
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const ctx = typeof o.getContext === "function" ? Object.assign({}, o, o.getContext() || {}) : o;
+      openSuiteDoctorDialog(doc, ctx);
+    });
+    if (!o.skipCart) {
+      const mountPairedCart = () => {
+        try {
+          if (!btn.parentNode) return;
+          if (btn.parentNode.querySelector && btn.parentNode.querySelector(".aa-zcart-icon-btn")) return;
+          const cartBtn = createCaptureCartButton(doc, o);
+          btn.parentNode.insertBefore(cartBtn, btn);
+        } catch (_) {}
+      };
+      if (typeof queueMicrotask === "function") queueMicrotask(mountPairedCart);
+      else setTimeout(mountPairedCart, 0);
+    }
+    return btn;
+  }
+
+  function createGuideIconSvg(doc, size) {
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const px = String(size || 13);
+    const svg = doc.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("width", px);
+    svg.setAttribute("height", px);
+    svg.setAttribute("aria-hidden", "true");
+    const txt = doc.createElementNS(SVG_NS, "text");
+    txt.setAttribute("x", "8");
+    txt.setAttribute("y", "12.5");
+    txt.setAttribute("text-anchor", "middle");
+    txt.setAttribute("font-family", "Inter, system-ui, -apple-system, sans-serif");
+    txt.setAttribute("font-size", "13");
+    txt.setAttribute("font-weight", "900");
+    txt.setAttribute("fill", "currentColor");
+    txt.textContent = "?";
+    svg.appendChild(txt);
+    return svg;
+  }
+
+  function createGuideIconButton(doc, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const cls = ["aa-guide-icon-btn"];
+    if (o.compact) cls.push("is-compact");
+    if (o.active) cls.push("is-active");
+    if (o.extraClass) cls.push(o.extraClass);
+    const btn = h(doc, "button", cls.join(" "));
+    btn.setAttribute("type", "button");
+    if (o.id) btn.setAttribute("id", o.id);
+    if (o.title) {
+      btn.setAttribute("title", o.title);
+      btn.setAttribute("aria-label", o.title);
+    }
+    btn.appendChild(createGuideIconSvg(doc, o.compact ? 13 : 14));
+    if (typeof o.onClick === "function") btn.addEventListener("click", o.onClick);
+    return btn;
+  }
+
+  // ── Shared Zotero Study Chronicle Runtime & Live L0..L5 Collector ──────────
+
+  function collectZoteroLiveLevelReport(z, core, levelCode) {
+    const c = core || getCore();
+    if (!c) return null;
+    const spec = c.getChronicleLevelSpec(levelCode);
+    const reg = z && z.ResearcherSuiteRegistry;
+    const regPlug = reg && typeof reg.getPlugin === "function" ? reg.getPlugin(spec.zoteroPluginId) : null;
+    if (regPlug && typeof regPlug.getChronicleLevelReport === "function") {
+      try {
+        const rep = regPlug.getChronicleLevelReport();
+        if (rep && typeof rep === "object") {
+          return c.normalizeChronicleLevelReport(Object.assign({ levelCode: spec.code, hasRun: true, platform: "zotero" }, rep), spec.code);
+        }
+      } catch (_) {}
+    }
+
+    const nowIso = new Date().toISOString();
+    if (spec.code === "L0" && z && z.LibrarySentinel) {
+      const cached = typeof z.LibrarySentinel.getCachedAuditItems === "function" ? z.LibrarySentinel.getCachedAuditItems() : [];
+      const hasActivity = Array.isArray(cached) && cached.length > 0;
+      return c.normalizeChronicleLevelReport({
+        levelCode: "L0",
+        hasRun: hasActivity,
+        runAt: hasActivity ? nowIso : "",
+        pluginId: "zotero-library-sentinel@asstrole",
+        pluginName: "Library Sentinel (Zotero)",
+        platform: "zotero",
+        headline: hasActivity
+          ? `${cached.length} Zotero library item(s) audited by Library Sentinel`
+          : "Zotero Library Sentinel installed — run hygiene scan to record L0",
+        metrics: hasActivity ? { libraryItems: cached.length, sentinelActive: true } : {},
+      }, "L0");
+    }
+    if (spec.code === "L1" && z && z.TaxonomyNotetaker) {
+      const hasActivity = Boolean(z.TaxonomyNotetaker._lastRunAt || z.TaxonomyNotetaker.lastCodedCount > 0);
+      return c.normalizeChronicleLevelReport({
+        levelCode: "L1",
+        hasRun: hasActivity,
+        runAt: hasActivity ? nowIso : "",
+        pluginId: "zotero-taxonomy-notetaker@asstrole",
+        pluginName: "Taxonomy Note-Taker (Zotero)",
+        platform: "zotero",
+        headline: hasActivity ? "Zotero 9-slot PDF annotation & subcode coding recorded" : "No Zotero Note-Taker coding run recorded yet",
+        metrics: hasActivity ? { notetakerActive: true } : {},
+      }, "L1");
+    }
+    if (spec.code === "L2" && z && z.TaxonomyTriage) {
+      let profs = [];
+      let tax = null;
+      try {
+        if (z.TaxonomyTriage.api) {
+          if (typeof z.TaxonomyTriage.api.getResearchProfiles === "function") profs = z.TaxonomyTriage.api.getResearchProfiles() || [];
+          if (typeof z.TaxonomyTriage.api.resolveTaxonomy === "function") tax = z.TaxonomyTriage.api.resolveTaxonomy();
+        }
+      } catch (_) {}
+      const activeProfs = profs.filter((p) => p && p.enabled !== false);
+      const hasActivity = activeProfs.length > 0;
+      return c.normalizeChronicleLevelReport({
+        levelCode: "L2",
+        hasRun: hasActivity,
+        runAt: hasActivity ? nowIso : "",
+        pluginId: "zotero-taxonomy-triage@asstrole",
+        pluginName: "Taxonomy Triage & Command Center (Zotero)",
+        platform: "zotero",
+        headline: `${activeProfs.length} armed Zotero objectives · ${(tax && tax.slots && tax.slots.length) || 9}-slot palette`,
+        metrics: hasActivity
+          ? {
+              armedObjectives: activeProfs.length,
+              activeColorSlots: (tax && tax.slots && tax.slots.filter((s) => s && s.enabled !== false).length) || 9,
+            }
+          : {},
+        rehydration: {
+          paletteName: (tax && tax.name) || "",
+          paletteSlots: (tax && tax.slots) || [],
+          objectiveIds: activeProfs.map((p) => p.id).filter(Boolean),
+          objectiveNames: activeProfs.map((p) => p.name).filter(Boolean),
+        },
+      }, "L2");
+    }
+    if (spec.code === "L3" && z && z.TaxonomyConstellation) {
+      const g = z.TaxonomyConstellation._lastGraph || {};
+      const nCount = Array.isArray(g.nodes) ? g.nodes.length : 0;
+      const hasActivity = nCount > 0;
+      return c.normalizeChronicleLevelReport({
+        levelCode: "L3",
+        hasRun: hasActivity,
+        runAt: hasActivity ? nowIso : "",
+        pluginId: "zotero-taxonomy-constellation@asstrole",
+        pluginName: "Taxonomy Constellation (Zotero)",
+        platform: "zotero",
+        headline: hasActivity ? `${nCount} Zotero Constellation nodes mapped` : "No Zotero Constellation synthesis run recorded yet",
+        metrics: hasActivity ? { graphNodes: nCount } : {},
+      }, "L3");
+    }
+    if (spec.code === "L4" && z && z.CitationProvenance) {
+      const aud = z.CitationProvenance._lastAuditSummary || null;
+      const hasActivity = Boolean(aud);
+      return c.normalizeChronicleLevelReport({
+        levelCode: "L4",
+        hasRun: hasActivity,
+        runAt: hasActivity ? nowIso : "",
+        pluginId: "zotero-citation-provenance@asstrole",
+        pluginName: "Citation Provenance (Zotero)",
+        platform: "zotero",
+        headline: aud ? `Integrity Score ${aud.score}/100` : "No Zotero Citation Provenance audit recorded yet",
+        metrics: aud ? { integrityScore: aud.score } : {},
+      }, "L4");
+    }
+    if (spec.code === "L5" && z && z.AtelierOrganon) {
+      const hasActivity = Boolean(z.AtelierOrganon._lastRunAt);
+      return c.normalizeChronicleLevelReport({
+        levelCode: "L5",
+        hasRun: hasActivity,
+        runAt: hasActivity ? nowIso : "",
+        pluginId: "zotero-atelier-organon@asstrole",
+        pluginName: "Atelier Organon (Zotero)",
+        platform: "zotero",
+        headline: hasActivity ? "Zotero Atelier Organon synthesis recorded" : "No Zotero Atelier Organon run recorded yet",
+        metrics: hasActivity ? { organonActive: true } : {},
+      }, "L5");
+    }
+    return c.normalizeChronicleLevelReport({ levelCode: spec.code, hasRun: false, platform: "zotero" }, spec.code);
+  }
+
+  function getZoteroChronicleRuntime(zRef, coreRef) {
+    const core = coreRef || getCore();
+    const z = zRef || (typeof Zotero !== "undefined" ? Zotero : null);
+    if (z && z.AporiaStudyChronicle && z.AporiaStudyChronicle._schema === "aa-zotero-chronicle-rt-v1") {
+      return z.AporiaStudyChronicle;
+    }
+
+    let store = core.createEmptyChronicleStore();
+    let loaded = false;
+    let loadPromise = null;
+    let writeChain = Promise.resolve();
+    const enqueueWrite = (fn) => {
+      const next = writeChain.then(fn, fn);
+      writeChain = next.catch(() => {});
+      return next;
+    };
+
+    const getStoreFilePath = () => {
+      try {
+        if (z && z.DataDirectory && z.DataDirectory.dir && typeof PathUtils !== "undefined" && PathUtils.join) {
+          return PathUtils.join(z.DataDirectory.dir, "aporia-study-chronicle.json");
+        }
+      } catch (_) {}
+      return "";
+    };
+
+    const scrubLegacyZeroActivity = (targetStore) => {
+      if (!targetStore || !targetStore.studies || typeof core.isZeroActivityLegacyReport !== "function") return false;
+      let cleaned = false;
+      for (const st of Object.values(targetStore.studies)) {
+        if (!st || !st.levels) continue;
+        for (const sp of core.CHRONICLE_LEVEL_SPECS) {
+          const lv = st.levels[sp.code];
+          if (lv && core.isZeroActivityLegacyReport(lv)) {
+            st.levels[sp.code] = core.normalizeChronicleLevelReport({ levelCode: sp.code, hasRun: false, platform: "zotero" }, sp.code);
+            cleaned = true;
+          }
+        }
+      }
+      return cleaned;
+    };
+
+    const ensureLoaded = () => {
+      if (loaded) return Promise.resolve(store);
+      if (!loadPromise) {
+        loadPromise = (async () => {
+          try {
+            const fp = getStoreFilePath();
+            if (fp && typeof IOUtils !== "undefined" && IOUtils.exists && (await IOUtils.exists(fp))) {
+              const raw = await IOUtils.readUTF8(fp);
+              if (raw) store = core.normalizeChronicleStore(JSON.parse(raw));
+            } else if (z && z.Prefs && typeof z.Prefs.get === "function") {
+              const rawPref = z.Prefs.get("extensions.taxonomy-triage.studyChronicleStore", true);
+              if (rawPref) store = core.normalizeChronicleStore(JSON.parse(String(rawPref)));
+            }
+            if (scrubLegacyZeroActivity(store)) {
+              void persistStore();
+            }
+          } catch (_) {}
+          loaded = true;
+          return store;
+        })();
+      }
+      return loadPromise;
+    };
+
+    const persistStore = () =>
+      enqueueWrite(async () => {
+        try {
+          const fp = getStoreFilePath();
+          const json = JSON.stringify(store, null, 2);
+          if (fp && typeof IOUtils !== "undefined" && IOUtils.writeUTF8) {
+            await IOUtils.writeUTF8(fp, json);
+          } else if (z && z.Prefs && typeof z.Prefs.set === "function") {
+            z.Prefs.set("extensions.taxonomy-triage.studyChronicleStore", json, true);
+          }
+        } catch (_) {}
+      });
+
+    const evaluateSentinel = (chron, isAct) => {
+      try {
+        const sCore = (z && z.LibrarySentinel && (z.LibrarySentinel.core || z.LibrarySentinel.SentinelCore)) ||
+          (typeof globalThis !== "undefined" && globalThis.SentinelCore);
+        const items = z && z.LibrarySentinel && typeof z.LibrarySentinel.getCachedAuditItems === "function"
+          ? z.LibrarySentinel.getCachedAuditItems()
+          : [];
+        if (sCore && typeof sCore.evaluateStudyChronicleStaleness === "function" && items.length > 0) {
+          return sCore.evaluateStudyChronicleStaleness(chron, items, {
+            mode: store.settings.sentinelStaleMode,
+            isActiveStudy: isAct,
+          });
+        }
+      } catch (_) {}
+      return null;
+    };
+
+    const rt = {
+      _schema: "aa-zotero-chronicle-rt-v1",
+      core,
+      ensureLoaded,
+      getStore: () => store,
+      updateSettings: async (patch) => {
+        await ensureLoaded();
+        store.settings = core.normalizeChronicleSettings(Object.assign({}, store.settings, patch || {}));
+        await persistStore();
+        return store.settings;
+      },
+      isInspecting: () => Boolean(store.inspectingMode && store.inspectingStudyId && store.studies[store.inspectingStudyId]),
+      getActiveChronicle: () => store.studies[store.activeStudyId] || Object.values(store.studies)[0],
+      getDisplayedChronicle: () => {
+        if (store.inspectingMode && store.inspectingStudyId && store.studies[store.inspectingStudyId]) {
+          return store.studies[store.inspectingStudyId];
+        }
+        return store.studies[store.activeStudyId] || Object.values(store.studies)[0];
+      },
+      getTrafficLights: (targetChron) => {
+        const chron = targetChron || rt.getDisplayedChronicle();
+        const isAct = chron.studyId === store.activeStudyId && !rt.isInspecting();
+        const sentinelReport = evaluateSentinel(chron, isAct);
+        return core.computeChronicleTrafficLights(chron, {
+          sentinelReport,
+          sentinelStaleMode: store.settings.sentinelStaleMode,
+          isActiveStudy: isAct,
+        });
+      },
+      createNewStudy: async (studyName, makeActive) => {
+        await ensureLoaded();
+        const chron = core.createEmptyStudyChronicle(studyName, { folder: store.settings.chronicleVaultFolder });
+        store.studies[chron.studyId] = chron;
+        if (makeActive !== false) {
+          store.activeStudyId = chron.studyId;
+          store.inspectingMode = false;
+          store.inspectingStudyId = "";
+        } else {
+          store.inspectingStudyId = chron.studyId;
+          store.inspectingMode = true;
+        }
+        await persistStore();
+        return chron;
+      },
+      selectForInspect: async (studyId) => {
+        await ensureLoaded();
+        if (!store.studies[studyId]) return null;
+        if (studyId === store.activeStudyId) {
+          store.inspectingMode = false;
+          store.inspectingStudyId = "";
+        } else {
+          store.inspectingStudyId = studyId;
+          store.inspectingMode = true;
+        }
+        await persistStore();
+        return rt.getDisplayedChronicle();
+      },
+      recordLevelReport: async (levelReport, opts) => {
+        await ensureLoaded();
+        const rec = core.recordChronicleRunToStore(store, levelReport, opts);
+        store = rec.store;
+        await persistStore();
+        return rec;
+      },
+      captureAndSaveLevel: async (levelCode) => {
+        await ensureLoaded();
+        const rep = collectZoteroLiveLevelReport(z, core, levelCode);
+        rep.hasRun = true;
+        return await rt.recordLevelReport(rep, { forceRecord: true });
+      },
+      captureAllInstalledLevels: async () => {
+        await ensureLoaded();
+        let capturedCount = 0;
+        const activeBefore = rt.getActiveChronicle();
+        for (const sp of core.CHRONICLE_LEVEL_SPECS) {
+          const rep = collectZoteroLiveLevelReport(z, core, sp.code);
+          if (rep && rep.hasRun) {
+            const rec = core.recordChronicleRunToStore(store, rep, { forceRecord: true });
+            store = rec.store;
+            capturedCount++;
+          } else if (
+            activeBefore &&
+            activeBefore.levels &&
+            activeBefore.levels[sp.code] &&
+            typeof core.isZeroActivityLegacyReport === "function" &&
+            core.isZeroActivityLegacyReport(activeBefore.levels[sp.code])
+          ) {
+            activeBefore.levels[sp.code] = core.normalizeChronicleLevelReport({ levelCode: sp.code, hasRun: false, platform: "zotero" }, sp.code);
+          }
+        }
+        await persistStore();
+        return { capturedCount, chronicle: rt.getActiveChronicle() };
+      },
+      importMarkdownText: async (markdownText, opts) => {
+        await ensureLoaded();
+        const res = core.importChronicleToStore(store, markdownText, opts);
+        if (res.ok) {
+          store = res.store;
+          await persistStore();
+        }
+        return res;
+      },
+      activateStudyOrLevels: async (studyId, levelCodes, currentWorkspaceSnapshot) => {
+        await ensureLoaded();
+        const res = core.planChronicleActivation(store, studyId || rt.getDisplayedChronicle().studyId, {
+          levelCodes,
+          currentWorkspaceSnapshot: currentWorkspaceSnapshot || null,
+        });
+        if (res.ok) {
+          store = res.store;
+          await persistStore();
+          if (z && z.ResearcherSuiteRegistry) {
+            z.ResearcherSuiteRegistry.activeStudyChronicle = res.activationPayload;
+          }
+        }
+        return res;
+      },
+      undoLastActivation: async () => {
+        await ensureLoaded();
+        const res = core.undoLastChronicleActivation(store);
+        if (res.ok) {
+          store = res.store;
+          await persistStore();
+        }
+        return res;
+      },
+      togglePinRun: async (runId) => {
+        await ensureLoaded();
+        const res = core.togglePinChronicleRun(store, runId);
+        store = res.store;
+        await persistStore();
+        return res;
+      },
+      handleIncomingCrossAppSync: async (remoteChronicle, remoteEnabled) => {
+        await ensureLoaded();
+        if (!store.settings.chronicleCrossAppSync || remoteEnabled === false) {
+          return {
+            ok: true,
+            merged: false,
+            crossAppSyncEnabled: store.settings.chronicleCrossAppSync,
+            reason: "cross-app-sync-disabled",
+            chronicle: null,
+          };
+        }
+        const remNorm = remoteChronicle && typeof remoteChronicle === "object" ? core.normalizeStudyChronicle(remoteChronicle) : null;
+        if (!remNorm || !remNorm.studyId) {
+          return {
+            ok: true,
+            merged: false,
+            crossAppSyncEnabled: store.settings.chronicleCrossAppSync,
+            reason: "no-remote-chronicle",
+            chronicle: null,
+          };
+        }
+        const curActive = rt.getActiveChronicle();
+        const curRunCount = Object.values((curActive && curActive.levels) || {}).filter((lv) => lv && lv.hasRun).length;
+        const hasOwnStudy = Object.prototype.hasOwnProperty.call(store.studies, remNorm.studyId);
+        let targetLocal = hasOwnStudy
+          ? store.studies[remNorm.studyId]
+          : core.createEmptyStudyChronicle(remNorm.studyName, { studyId: remNorm.studyId });
+        const merged = core.mergeCrossAppChronicles(targetLocal, remNorm, {
+          localSyncEnabled: store.settings.chronicleCrossAppSync,
+          remoteSyncEnabled: remoteEnabled !== false,
+          requireSameStudyId: true,
+        });
+        if (!hasOwnStudy) {
+          store.studies[remNorm.studyId] = merged.chronicle;
+          if (curActive && curActive.studyId === "active-research-study" && curRunCount === 0) {
+            store.activeStudyId = remNorm.studyId;
+          }
+          await persistStore();
+        } else if (merged.merged) {
+          store.studies[merged.chronicle.studyId] = merged.chronicle;
+          await persistStore();
+        }
+        return {
+          ok: true,
+          merged: merged.merged,
+          updatedLevels: merged.updatedLevels,
+          reason: !hasOwnStudy ? "stored-isolated-study" : merged.reason,
+          crossAppSyncEnabled: store.settings.chronicleCrossAppSync,
+          chronicle: merged.chronicle,
+        };
+      },
+    };
+
+    if (z) z.AporiaStudyChronicle = rt;
+    void ensureLoaded();
+    return rt;
+  }
+
+  function appendStudyChronicleButton(doc, parent, stageId, opts) {
+    const core = getCore();
+    if (!doc || !parent || !core) return null;
+    const o = opts && typeof opts === "object" ? opts : {};
+    const spec = core.getChronicleLevelSpec(stageId);
+    const stage = core.getPipelineStageById(spec.stageId);
+    const isLight = detectTheme(doc) === "light";
+    const btn = h(doc, "button", `aa-stage-pill${o.compact ? " is-compact" : ""}`);
+    btn.setAttribute("type", "button");
+    applyStagePillColors(btn, stage, isLight);
+    btn.appendChild(h(doc, "span", "", o.iconOnly ? "📜" : `📜 ${spec.code} Chronicle`));
+    const tip = `Study Chronicle (${spec.code}) — Inspect run memory, copy ${spec.code}.md or Overall Chronicle, and view project status lights`;
+    btn.setAttribute("title", tip);
+    btn.setAttribute("aria-label", tip);
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      openPipelineGuideDialog(doc, spec.stageId, "chronicle");
+    });
+    parent.appendChild(btn);
+    return btn;
+  }
+
+  function appendZoteroGuideRichText(doc, parent, rawText) {
+    const core = getCore();
+    if (!doc || !parent) return;
+    const tokens = core && typeof core.tokenizeGuideRichText === "function"
+      ? core.tokenizeGuideRichText(rawText)
+      : [{ type: "text", value: String(rawText == null ? "" : rawText) }];
+    for (const tok of tokens) {
+      if (!tok || !tok.value) continue;
+      if (tok.type === "kbd") {
+        parent.appendChild(h(doc, "kbd", "aa-sguide-kbd", tok.value));
+      } else if (tok.type === "code") {
+        parent.appendChild(h(doc, "code", "aa-sguide-code", tok.value));
+      } else if (tok.type === "strong") {
+        parent.appendChild(h(doc, "strong", "", tok.value));
+      } else if (typeof doc.createTextNode === "function") {
+        parent.appendChild(doc.createTextNode(tok.value));
+      } else {
+        parent.appendChild(h(doc, "span", "", tok.value));
+      }
+    }
+  }
+
+  function normalizeZoteroStudioGuideCards(curTab) {
+    if (!curTab) return [];
+    if (Array.isArray(curTab.cards) && curTab.cards.length) {
+      return curTab.cards.map((c, idx) => ({
+        num: c.num != null ? c.num : idx + 1,
+        heading: c.heading || c.title || `Step ${idx + 1}`,
+        body: c.body || c.detail || "",
+        bullets: Array.isArray(c.bullets) ? c.bullets : [],
+      }));
+    }
+    if (Array.isArray(curTab.steps) && curTab.steps.length) {
+      return curTab.steps.map((s, idx) => ({
+        num: s.num != null ? s.num : idx + 1,
+        heading: s.title || s.heading || `Step ${idx + 1}`,
+        body: s.detail || s.body || "",
+        bullets: Array.isArray(s.bullets) ? s.bullets : [],
+      }));
+    }
+    if (Array.isArray(curTab.sections) && curTab.sections.length) {
+      return curTab.sections.map((sec, idx) => ({
+        num: idx + 1,
+        heading: sec.heading || sec.title || `Section ${idx + 1}`,
+        body: sec.body || "",
+        bullets: Array.isArray(sec.bullets) ? sec.bullets : [],
+      }));
+    }
+    return [];
+  }
+
+  function openStudioGuideDialog(doc, guideIdOrSpec, opts) {
+    const core = getCore();
+    if (!doc || !core) return null;
+    const o = opts && typeof opts === "object" ? opts : {};
+    const spec = typeof guideIdOrSpec === "string"
+      ? core.getStudioGuideSpec(guideIdOrSpec)
+      : (guideIdOrSpec || core.getStudioGuideSpec("library-sentinel"));
+    if (!spec || !Array.isArray(spec.tabs) || !spec.tabs.length) return null;
+
+    const win = doc.defaultView;
+    const existing = doc.getElementById("aa-zsguide-backdrop");
+    if (existing && existing.parentNode) {
+      if (typeof existing.__aaClose === "function") existing.__aaClose();
+      else existing.parentNode.removeChild(existing);
+    }
+    const mountTarget = doc.body || doc.documentElement;
+    if (!mountTarget) return null;
+    ensureZoteroPipelineStylesheet(doc, o);
+
+    const tabs = spec.tabs;
+    const initialResolved = typeof core.resolveStudioGuideTab === "function"
+      ? core.resolveStudioGuideTab(spec, o.initialTab)
+      : tabs[0];
+    let activeTabId = (initialResolved && initialResolved.id) || tabs[0].id;
+
+    const backdrop = h(doc, "div", "aa-zpipe-backdrop aa-zsguide-backdrop");
+    backdrop.setAttribute("id", "aa-zsguide-backdrop");
+    backdrop.style.zIndex = String(nextZoteroBackdropZIndex(doc));
+    const modal = h(doc, "div", "aa-zpipe-modal aa-sguide-modal");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-label", o.titleOverride || spec.title);
+    backdrop.appendChild(modal);
+
+    const close = () => {
+      if (win) win.removeEventListener("keydown", onKey, true);
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+      if (typeof o.onClose === "function") {
+        try { o.onClose(); } catch (_) {}
+      }
+    };
+    backdrop.__aaClose = close;
+
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        if (getTopmostZoteroBackdrop(doc) !== backdrop) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        close();
+      }
+    };
+    backdrop.addEventListener("click", (ev) => { if (ev.target === backdrop) close(); });
+    if (win) win.addEventListener("keydown", onKey, true);
+
+    const setTab = (tabId) => {
+      const resolved = typeof core.resolveStudioGuideTab === "function"
+        ? core.resolveStudioGuideTab(spec, tabId)
+        : tabs.find((t) => t.id === tabId);
+      if (resolved && resolved.id) {
+        activeTabId = resolved.id;
+        render();
+      }
+    };
+
+    const render = () => {
+      const theme = detectTheme(doc);
+      const isLight = theme === "light";
+      backdrop.setAttribute("data-aa-theme", theme);
+      modal.textContent = "";
+
+      const curIdx = Math.max(0, tabs.findIndex((t) => t.id === activeTabId));
+      const curTab = tabs[curIdx] || tabs[0];
+      activeTabId = curTab.id;
+      const tabAccent = isLight
+        ? (curTab.dotColorLight || spec.accentLight || "#6d28d9")
+        : (curTab.dotColorDark || spec.accentDark || "#a78bfa");
+
+      // Row 1 Unified Branded Header: [76x46 Bento Logo + Micro Stage Pill Underneath] + [ALL-CAPS Colored Title + Subtitle] + [ALPHA/BETA] [Cart] [Doctor] [Orb] [x]
+      const head = h(doc, "div", "aa-pipe-head aa-sguide-head aa-uhead is-modal");
+      const guideTone = core && typeof core.resolveHeaderTone === "function"
+        ? core.resolveHeaderTone(spec.id || spec.stageId)
+        : "aporia";
+      head.setAttribute("data-aa-tone", guideTone);
+      const logoCol = h(doc, "div", "aa-logo-stage-col aa-uhead-logo-col");
+      const logo = h(doc, "div", "aa-pipe-logo aa-sguide-logo aa-uhead-bento");
+      const bentoSvg = typeof spec.customBentoSvg === "function"
+        ? spec.customBentoSvg(theme)
+        : (typeof core.renderStudioGuideBentoLogoSVG === "function"
+          ? core.renderStudioGuideBentoLogoSVG(spec.id, theme)
+          : core.renderPipelineHeaderBentoSVG(theme));
+      appendSafeSvg(doc, logo, bentoSvg);
+      logoCol.appendChild(logo);
+      if (spec.stageId) {
+        appendStagePill(doc, logoCol, spec.stageId, { micro: true });
+      }
+      head.appendChild(logoCol);
+
+      const copy = h(doc, "div", "aa-pipe-head-copy aa-uhead-stack");
+      const titleRow = h(doc, "div", "aa-sguide-title-row aa-uhead-title-row");
+      titleRow.appendChild(h(doc, "h2", "aa-pipe-title aa-uhead-title", o.titleOverride || spec.title));
+      copy.appendChild(titleRow);
+      copy.appendChild(h(doc, "div", "aa-pipe-sub aa-uhead-sub", o.subtitleOverride || spec.subtitle || ""));
+      head.appendChild(copy);
+
+      const docOpts = {
+        compact: true,
+        skipCart: true,
+        stageId: spec.stageId || "l2",
+        sourcePluginId: o.sourcePluginId || spec.zoteroPluginId || spec.pluginId || "",
+        sourcePluginName: o.sourcePluginName || spec.pluginName || spec.title,
+      };
+      head.appendChild(createBetaBadge(doc, docOpts));
+      head.appendChild(createCaptureCartButton(doc, docOpts));
+      head.appendChild(createDoctorIconButton(doc, docOpts));
+      const orbBtn = h(doc, "button", "aa-sguide-orb-btn");
+      orbBtn.setAttribute("type", "button");
+      orbBtn.setAttribute("title", "Aporia Atelier — Open Interactive Research Pipeline Guide");
+      orbBtn.setAttribute("aria-label", "Aporia Atelier — Open Interactive Research Pipeline Guide");
+      appendSafeSvg(doc, orbBtn, renderAporiaEmblemSvg(theme, 18));
+      orbBtn.addEventListener("click", () => {
+        openPipelineGuideDialog(doc, spec.stageId || "l2", spec.stageId || "overview");
+      });
+      head.appendChild(orbBtn);
+
+      const closeX = h(doc, "button", "aa-zpipe-close", "×");
+      closeX.setAttribute("type", "button");
+      closeX.setAttribute("aria-label", "Close guide");
+      closeX.addEventListener("click", close);
+      head.appendChild(closeX);
+      modal.appendChild(head);
+
+      // Multi-Tab Colored-Dot Stepper Bar
+      const tabBar = h(doc, "div", "aa-pipe-stepper aa-sguide-tabs");
+      tabBar.setAttribute("role", "tablist");
+      for (let i = 0; i < tabs.length; i++) {
+        const t = tabs[i];
+        const isAct = t.id === curTab.id;
+        const tColor = isLight
+          ? (t.dotColorLight || spec.accentLight || "#6d28d9")
+          : (t.dotColorDark || spec.accentDark || "#a78bfa");
+        const btn = h(doc, "button", `aa-pipe-step-btn aa-sguide-tab-btn${isAct ? " is-active" : ""}`);
+        btn.setAttribute("type", "button");
+        btn.setAttribute("role", "tab");
+        btn.setAttribute("aria-selected", isAct ? "true" : "false");
+        btn.setAttribute("tabindex", isAct ? "0" : "-1");
+        btn.setAttribute("data-tab-id", t.id);
+        setCssVar(btn, "--aa-step-c", tColor);
+        const dot = h(doc, "span", "aa-pipe-step-dot");
+        setCssVar(dot, "--aa-step-c", tColor);
+        btn.appendChild(dot);
+        btn.appendChild(h(doc, "span", "", t.label));
+        btn.addEventListener("click", () => { activeTabId = t.id; render(); });
+        btn.addEventListener("keydown", (ev) => {
+          let nextI = -1;
+          if (ev.key === "ArrowRight") nextI = (i + 1) % tabs.length;
+          else if (ev.key === "ArrowLeft") nextI = (i - 1 + tabs.length) % tabs.length;
+          else if (ev.key === "Home") nextI = 0;
+          else if (ev.key === "End") nextI = tabs.length - 1;
+          if (nextI >= 0) {
+            ev.preventDefault();
+            activeTabId = tabs[nextI].id;
+            render();
+            const newBtns = modal.querySelectorAll(".aa-sguide-tab-btn");
+            if (newBtns[nextI] && typeof newBtns[nextI].focus === "function") newBtns[nextI].focus();
+          }
+        });
+        tabBar.appendChild(btn);
+      }
+      modal.appendChild(tabBar);
+
+      const ctx = {
+        doc,
+        win,
+        spec,
+        activeTab: curTab,
+        activeIndex: curIdx,
+        theme,
+        isLight,
+        close,
+        setTab,
+      };
+
+      if (typeof o.renderTopStrip === "function") {
+        const stripHost = h(doc, "div", "aa-sguide-top-strip");
+        o.renderTopStrip(stripHost, ctx);
+        modal.appendChild(stripHost);
+      }
+
+      // Scrollable Tab Page Body
+      const body = h(doc, "div", "aa-pipe-body aa-sguide-body");
+      body.setAttribute("role", "tabpanel");
+      setCssVar(body, "--aa-sguide-c", tabAccent);
+
+      const hero = h(doc, "div", "aa-pipe-detail-hero aa-sguide-hero");
+      setCssVar(hero, "--aa-stage-c", tabAccent);
+      const kickerRow = h(doc, "div", "aa-sguide-kicker-row");
+      if (curTab.kicker) {
+        const k = h(doc, "span", "aa-sguide-kicker", curTab.kicker);
+        setCssVar(k, "--aa-sguide-c", tabAccent);
+        kickerRow.appendChild(k);
+      }
+      if (curTab.badge) {
+        const b = h(doc, "span", "aa-sguide-badge", curTab.badge);
+        setCssVar(b, "--aa-sguide-c", tabAccent);
+        kickerRow.appendChild(b);
+      }
+      hero.appendChild(kickerRow);
+      hero.appendChild(h(doc, "h3", "aa-pipe-detail-title aa-sguide-hero-title", curTab.title));
+      if (curTab.summary) {
+        const sumEl = h(doc, "div", "aa-pipe-detail-tag aa-sguide-summary");
+        appendZoteroGuideRichText(doc, sumEl, curTab.summary);
+        hero.appendChild(sumEl);
+      }
+      body.appendChild(hero);
+
+      const svgMarkup = typeof spec.customTabSvg === "function"
+        ? spec.customTabSvg(curTab, theme)
+        : (typeof core.renderStudioGuideTabSVG === "function"
+          ? core.renderStudioGuideTabSVG(spec, curTab.id, theme)
+          : "");
+      let svgWrap = null;
+      if (svgMarkup) {
+        svgWrap = h(doc, "div", "aa-pipe-flow-wrap aa-sguide-svg-box");
+        appendSafeSvg(doc, svgWrap, svgMarkup);
+        body.appendChild(svgWrap);
+      }
+
+      const cards = normalizeZoteroStudioGuideCards(curTab);
+      let cardGrid = null;
+      if (cards.length) {
+        cardGrid = h(doc, "div", "aa-sguide-grid");
+        for (const c of cards) {
+          const stepStr = String(c.num);
+          const card = h(doc, "div", "aa-sguide-card");
+          card.setAttribute("data-guide-step", stepStr);
+          card.setAttribute("tabindex", "0");
+          setCssVar(card, "--aa-sguide-c", tabAccent);
+          const cHead = h(doc, "div", "aa-sguide-card-head");
+          const numBadge = h(doc, "span", "aa-sguide-num", stepStr);
+          setCssVar(numBadge, "--aa-sguide-c", tabAccent);
+          cHead.appendChild(numBadge);
+          cHead.appendChild(h(doc, "h4", "aa-sguide-card-title", c.heading));
+          card.appendChild(cHead);
+          if (c.body) {
+            const cBody = h(doc, "div", "aa-sguide-card-body");
+            appendZoteroGuideRichText(doc, cBody, c.body);
+            card.appendChild(cBody);
+          }
+          if (c.bullets && c.bullets.length) {
+            const ul = h(doc, "ul", "aa-sguide-card-list");
+            for (const bTxt of c.bullets) {
+              const li = h(doc, "li", "");
+              appendZoteroGuideRichText(doc, li, bTxt);
+              ul.appendChild(li);
+            }
+            card.appendChild(ul);
+          }
+          cardGrid.appendChild(card);
+        }
+        body.appendChild(cardGrid);
+      }
+
+      if (svgWrap && cardGrid) {
+        const setStepHighlight = (stepVal, on) => {
+          if (!stepVal) return;
+          svgWrap.querySelectorAll(`[data-guide-step="${stepVal}"]`).forEach((n) => {
+            if (n.classList) n.classList.toggle("is-step-hi", on);
+          });
+          cardGrid.querySelectorAll(`.aa-sguide-card[data-guide-step="${stepVal}"]`).forEach((n) => {
+            if (n.classList) n.classList.toggle("is-step-hi", on);
+          });
+        };
+        svgWrap.querySelectorAll("[data-guide-step]").forEach((node) => {
+          const st = node.getAttribute("data-guide-step");
+          node.addEventListener("mouseenter", () => setStepHighlight(st, true));
+          node.addEventListener("mouseleave", () => setStepHighlight(st, false));
+        });
+        cardGrid.querySelectorAll(".aa-sguide-card[data-guide-step]").forEach((card) => {
+          const st = card.getAttribute("data-guide-step");
+          card.addEventListener("mouseenter", () => setStepHighlight(st, true));
+          card.addEventListener("mouseleave", () => setStepHighlight(st, false));
+          card.addEventListener("focusin", () => setStepHighlight(st, true));
+          card.addEventListener("focusout", () => setStepHighlight(st, false));
+        });
+      }
+
+      if (typeof o.renderExtraTabContent === "function") {
+        o.renderExtraTabContent(body, curTab, ctx);
+      }
+
+      if (curTab.tip) {
+        const tipBox = h(doc, "div", "aa-sguide-tip");
+        setCssVar(tipBox, "--aa-sguide-c", tabAccent);
+        tipBox.appendChild(h(doc, "span", "aa-sguide-tip-kicker", "PRO TIP"));
+        const tipBody = h(doc, "span", "aa-sguide-tip-text");
+        appendZoteroGuideRichText(doc, tipBody, curTab.tip);
+        tipBox.appendChild(tipBody);
+        body.appendChild(tipBox);
+      }
+      modal.appendChild(body);
+
+      // Sticky Footer
+      const foot = h(doc, "div", "aa-pipe-footer aa-sguide-footer");
+      const prevBtn = h(doc, "button", "aa-pipe-nav-btn", "← Previous");
+      prevBtn.setAttribute("type", "button");
+      prevBtn.disabled = curIdx <= 0;
+      prevBtn.addEventListener("click", () => { if (curIdx > 0) { activeTabId = tabs[curIdx - 1].id; render(); } });
+
+      const pagePill = h(doc, "span", "aa-sguide-page-pill", `Page ${curIdx + 1} of ${tabs.length}`);
+
+      const nextBtn = h(doc, "button", "aa-pipe-nav-btn", "Next Page →");
+      nextBtn.setAttribute("type", "button");
+      nextBtn.disabled = curIdx >= tabs.length - 1;
+      nextBtn.addEventListener("click", () => { if (curIdx < tabs.length - 1) { activeTabId = tabs[curIdx + 1].id; render(); } });
+
+      const sp = h(doc, "div", "aa-pipe-footer-spacer");
+      foot.append(prevBtn, pagePill, nextBtn, sp);
+
+      const actions = Array.isArray(o.actions) ? o.actions : [];
+      for (const act of actions) {
+        if (!act || !act.label || typeof act.onClick !== "function") continue;
+        if (typeof act.whenTab === "string" && act.whenTab !== curTab.id) continue;
+        const clsParts = ["aa-pipe-nav-btn"];
+        if (act.accent) clsParts.push("is-accent");
+        if (act.primary) clsParts.push("is-primary");
+        if (act.cls) clsParts.push(act.cls);
+        const aBtn = h(doc, "button", clsParts.join(" "), act.label);
+        aBtn.setAttribute("type", "button");
+        if (act.tooltip) aBtn.setAttribute("title", act.tooltip);
+        aBtn.addEventListener("click", (ev) => {
+          if (act.closeOnClick) close();
+          act.onClick(ctx, ev, aBtn);
+        });
+        foot.appendChild(aBtn);
+      }
+
+      if (spec.stageId && !o.hidePipelineButton) {
+        const pipeBtn = h(doc, "button", "aa-pipe-nav-btn", "Pipeline Guide");
+        pipeBtn.setAttribute("type", "button");
+        pipeBtn.addEventListener("click", () => {
+          openPipelineGuideDialog(doc, spec.stageId, spec.stageId);
+        });
+        foot.appendChild(pipeBtn);
+      }
+
+      const okBtn = h(doc, "button", "aa-pipe-nav-btn is-primary", "Got it");
+      okBtn.setAttribute("type", "button");
+      okBtn.addEventListener("click", close);
+      foot.appendChild(okBtn);
+      modal.appendChild(foot);
+    };
+
+    render();
+    mountTarget.appendChild(backdrop);
+    return { close, setTab };
+  }
+
+  const ZOTERO_FLOATING_APPS_STYLE_ID = "aa-zpane-floating-apps-style";
+  const ZOTERO_FLOATING_APPS_STYLE_REV = "2";
+
+  function ensureZoteroPaneFloatingAppsStyle(doc) {
+    if (!doc || typeof doc.getElementById !== "function") return;
+    const existing = doc.getElementById(ZOTERO_FLOATING_APPS_STYLE_ID);
+    if (existing && typeof existing.getAttribute === "function" && existing.getAttribute("data-aa-rev") === ZOTERO_FLOATING_APPS_STYLE_REV) {
+      return;
+    }
+    const target = doc.head || doc.documentElement;
+    if (!target || typeof doc.createElementNS !== "function") return;
+    const style = existing || doc.createElementNS(XHTML_NS, "style");
+    style.setAttribute("id", ZOTERO_FLOATING_APPS_STYLE_ID);
+    style.setAttribute("data-aa-rev", ZOTERO_FLOATING_APPS_STYLE_REV);
+    style.textContent = [
+      ".aa-zpane-head-float { position:relative; overflow:visible; }",
+      ".aa-zpane-apps-chip { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; gap:2.5px; height:18px; padding:0 5.5px; border-radius:5px; border:1px solid rgba(148,163,184,0.34); background:rgba(15,23,42,0.52); color:#cbd5e1; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.2px; font-weight:750; letter-spacing:0.03em; line-height:1; cursor:pointer; flex:0 0 auto; white-space:nowrap; transition:background 120ms ease, border-color 120ms ease, color 120ms ease; }",
+      "@media (prefers-color-scheme: light) { .aa-zpane-apps-chip { background:#f8fafc; border-color:#cbd5e1; color:#334155; } }",
+      "[data-aa-theme='light'] .aa-zpane-apps-chip { background:#f8fafc; border-color:#cbd5e1; color:#334155; }",
+      "[data-aa-theme='dark'] .aa-zpane-apps-chip { background:rgba(15,23,42,0.56); border-color:rgba(148,163,184,0.34); color:#cbd5e1; }",
+      ".aa-zpane-apps-chip:hover, .aa-zpane-apps-chip.is-open { border-color:var(--aa-zpane-c, #a78bfa); color:var(--aa-zpane-c, #e2e8f0); background:rgba(124,58,237,0.16); }",
+      ".aa-zpane-apps-chip.is-pinned { border-color:var(--aa-zpane-c, #a78bfa); color:var(--aa-zpane-c, #f5f3ff); background:rgba(124,58,237,0.24); }",
+      "@media (prefers-color-scheme: light) { .aa-zpane-apps-chip:hover, .aa-zpane-apps-chip.is-open { background:rgba(124,58,237,0.1); } .aa-zpane-apps-chip.is-pinned { background:rgba(124,58,237,0.16); color:var(--aa-zpane-c, #4c1d95); } }",
+      "[data-aa-theme='light'] .aa-zpane-apps-chip:hover, [data-aa-theme='light'] .aa-zpane-apps-chip.is-open { background:rgba(124,58,237,0.1); }",
+      "[data-aa-theme='light'] .aa-zpane-apps-chip.is-pinned { background:rgba(124,58,237,0.16); color:var(--aa-zpane-c, #4c1d95); }",
+      ".aa-zpane-floating-dock { position:absolute; top:calc(100% - 3px); right:4px; z-index:45; display:none; align-items:center; gap:3.5px; padding:5px 7px; border-radius:8px; border:1px solid rgba(148,163,184,0.34); border-top:2px solid var(--aa-zpane-c, #a78bfa); background:rgba(11,17,29,0.97); color:#e2e8f0; box-shadow:0 12px 26px rgba(2,6,23,0.52), inset 0 1px 0 rgba(255,255,255,0.06); backdrop-filter:blur(10px); }",
+      "@media (prefers-color-scheme: light) { .aa-zpane-floating-dock { background:rgba(255,255,255,0.98); border-color:#cbd5e1; color:#0f172a; box-shadow:0 10px 24px rgba(15,23,42,0.16), inset 0 1px 0 #ffffff; } }",
+      "[data-aa-theme='light'] .aa-zpane-floating-dock { background:rgba(255,255,255,0.98); border-color:#cbd5e1; color:#0f172a; box-shadow:0 10px 24px rgba(15,23,42,0.16), inset 0 1px 0 #ffffff; }",
+      "[data-aa-theme='dark'] .aa-zpane-floating-dock { background:rgba(11,17,29,0.97); border-color:rgba(148,163,184,0.34); color:#e2e8f0; box-shadow:0 12px 26px rgba(2,6,23,0.52), inset 0 1px 0 rgba(255,255,255,0.06); }",
+      ".aa-zpane-floating-dock::before { content:''; position:absolute; top:-7px; left:-14px; right:-8px; height:7px; z-index:-1; }",
+      ".aa-zpane-floating-dock.is-pinned::before { display:none; pointer-events:none; }",
+      ".aa-zpane-floating-dock.is-open { display:inline-flex; }",
+      ".aa-zpane-floating-lbl { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:7.6px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; opacity:0.72; margin-right:2px; user-select:none; }",
+      ".aa-zpane-floating-dock button { width:21px; height:21px; min-width:21px; border-radius:5px; }",
+      ".aa-zpane-floating-dock button svg { width:12px; height:12px; }",
+    ].join("\n");
+    if (!existing) target.appendChild(style);
+  }
+
+  function attachZoteroPaneFloatingAppsBar(doc, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const headEl = o.headEl;
+    const rightClusterEl = o.rightClusterEl;
+    const dockEl = o.dockEl;
+    if (!doc || !headEl || !rightClusterEl || !dockEl) return null;
+    ensureZoteroPaneFloatingAppsStyle(doc);
+    const baseHeadCls = String(headEl.className || "").replace(/\baa-zpane-head-float\b/g, "").trim();
+    const pinnedStore = getZoteroPinnedSuiteBarKeys(doc);
+    const pinKey = `zpane:${String(o.paneKey || o.selfTarget || baseHeadCls || o.accentDark || "pane").trim().toLowerCase()}`;
+    const applyPaneTheme = (preferExplicit) => {
+      const t = preferExplicit && (o.isDark === false || o.isDark === true)
+        ? (o.isDark === false ? "light" : "dark")
+        : detectTheme(doc);
+      headEl.setAttribute("data-aa-theme", t);
+      const accent = t === "light" ? (o.accentLight || "#6d28d9") : (o.accentDark || "#a78bfa");
+      setCssVar(headEl, "--aa-zpane-c", accent);
+      return t;
+    };
+    applyPaneTheme(true);
+    headEl.classList.add("aa-zpane-head-float");
+
+    if (dockEl.parentNode) dockEl.parentNode.removeChild(dockEl);
+    dockEl.className = "aa-zpane-floating-dock";
+    dockEl.setAttribute("role", "toolbar");
+    dockEl.setAttribute("aria-label", "Aporia Atelier Companion Apps");
+    const lbl = h(doc, "span", "aa-zpane-floating-lbl", "SUITE");
+    dockEl.insertBefore(lbl, dockEl.firstChild);
+    headEl.appendChild(dockEl);
+
+    const chip = h(doc, "button", "aa-zpane-apps-chip", "Apps ▾");
+    chip.setAttribute("type", "button");
+    chip.setAttribute("aria-haspopup", "toolbar");
+    chip.setAttribute("aria-expanded", "false");
+    chip.setAttribute("aria-pressed", "false");
+    chip.setAttribute("title", "Hover or click to toggle companion Aporia Atelier Zotero workspaces");
+    rightClusterEl.insertBefore(chip, rightClusterEl.firstChild);
+
+    const win = doc.defaultView;
+    const setTimer = (fn, ms) => ((win && win.setTimeout) || setTimeout)(fn, ms);
+    const clrTimer = (id) => ((win && win.clearTimeout) || clearTimeout)(id);
+    let hideTimer = null;
+    let suppressHoverUntil = 0;
+    let pinned = Boolean(pinnedStore.has(pinKey));
+
+    if (win && typeof win.matchMedia === "function") {
+      try {
+        const mql = win.matchMedia("(prefers-color-scheme: dark)");
+        const onThemeChange = () => {
+          if (headEl.isConnected === false) {
+            if (typeof mql.removeEventListener === "function") mql.removeEventListener("change", onThemeChange);
+            return;
+          }
+          applyPaneTheme(false);
+        };
+        if (mql && typeof mql.addEventListener === "function") {
+          mql.addEventListener("change", onThemeChange);
+        }
+      } catch (_) {}
+    }
+
+    const syncPinUi = (openState) => {
+      chip.textContent = pinned ? "Apps ▴" : "Apps ▾";
+      chip.setAttribute("aria-pressed", pinned ? "true" : "false");
+      chip.classList.toggle("is-pinned", pinned);
+      dockEl.classList.toggle("is-pinned", pinned);
+      dockEl.classList.toggle("is-open", Boolean(openState));
+      chip.classList.toggle("is-open", Boolean(openState));
+      chip.setAttribute("aria-expanded", openState ? "true" : "false");
+    };
+    const setOpen = (next) => {
+      if (next) applyPaneTheme(false);
+      syncPinUi(Boolean(next));
+    };
+    const setPinned = (next) => {
+      pinned = Boolean(next);
+      if (pinned) pinnedStore.add(pinKey);
+      else pinnedStore.delete(pinKey);
+    };
+    const scheduleClose = () => {
+      if (pinned) return;
+      if (hideTimer) clrTimer(hideTimer);
+      hideTimer = setTimer(() => {
+        hideTimer = null;
+        if (!pinned) setOpen(false);
+      }, 240);
+    };
+    const cancelClose = () => {
+      if (!pinned && Date.now() < suppressHoverUntil) return;
+      if (hideTimer) {
+        clrTimer(hideTimer);
+        hideTimer = null;
+      }
+      setOpen(true);
+    };
+
+    headEl.addEventListener("mouseenter", cancelClose);
+    headEl.addEventListener("mouseleave", scheduleClose);
+    dockEl.addEventListener("mouseenter", cancelClose);
+    dockEl.addEventListener("mouseleave", scheduleClose);
+    chip.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (hideTimer) {
+        clrTimer(hideTimer);
+        hideTimer = null;
+      }
+      if (pinned) {
+        setPinned(false);
+        suppressHoverUntil = Date.now() + 240;
+        setOpen(false);
+      } else {
+        setPinned(true);
+        suppressHoverUntil = 0;
+        setOpen(true);
+      }
+    });
+    dockEl.addEventListener("click", () => {
+      if (!pinned) {
+        setOpen(false);
+      }
+    });
+    headEl.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && dockEl.classList.contains("is-open")) {
+        ev.stopPropagation();
+        setPinned(false);
+        suppressHoverUntil = Date.now() + 220;
+        setOpen(false);
+      }
+    });
+    if (pinned) {
+      setOpen(true);
+    } else {
+      syncPinUi(false);
+    }
+    return { chip, dockEl, setOpen, isPinned: () => pinned };
+  }
+
+  return {
+    detectTheme,
+    attachZoteroPaneFloatingAppsBar,
+    appendStagePill,
+    openPipelineGuideDialog,
+    openStudioGuideDialog,
+    appendZoteroGuideRichText,
+    openStudyChronicleGuideDialog,
+    createGuideIconSvg,
+    createGuideIconButton,
+    createDoctorIconSvg,
+    createDoctorIconButton,
+    createCaptureCartButton,
+    renumberZoteroCartItems,
+    autoSmartBlackoutZoteroCartItems,
+    openZoteroCaptureCartDrawer,
+    openZoteroComponentPickerDialog,
+    createZoteroComponentTriggerButton,
+    getZoteroCaptureCartStore,
+    notifyZoteroCaptureCartChanged,
+    createBetaBadge,
+    createCopySheetsSvg,
+    openSuiteDoctorDialog,
+    bindF4DoctorShortcut,
+    teardownZoteroWindowOverlays,
+    initZoteroFilePicker,
+    captureZoteroBlurredWindowPng,
+    readZoteroPngFromClipboard,
+    isBlockedZoteroIrbFile,
+    isValidZoteroRasterDataUrl,
+    stackWorkspaceTitleAndStagePill,
+    renderZoteroSuiteCompanionDock,
+    recordZoteroWorkspaceNav,
+    createWorkspaceNavCluster,
+    enhancePreferenceBrandRow,
+    scrubZoteroText,
+    getZoteroChronicleRuntime,
+    collectZoteroLiveLevelReport,
+    appendStudyChronicleButton,
+    getCore,
+  };
+});

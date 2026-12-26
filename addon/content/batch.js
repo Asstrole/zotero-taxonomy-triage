@@ -124,7 +124,9 @@ window.TaxonomyTriageBatch = (function () {
     const curModel = String(state.model || "").trim();
     const fetched = Array.isArray(fetchedModelsByProvider[prov]) ? fetchedModelsByProvider[prov] : [];
 
-    if (isLocal) {
+    if (prov === "offline") {
+      pushOpt("deterministic-offline-v1", "100% Local Heuristic Triage ($0.00)");
+    } else if (isLocal) {
       // Never mix cloud OpenAI/Groq presets (e.g. llama-3.3-70b-versatile) into a local Ollama dropdown
       if (fetched.length > 0) {
         for (const m of fetched) pushOpt(m.id, m.label || m.id);
@@ -164,8 +166,18 @@ window.TaxonomyTriageBatch = (function () {
     if (targetModel && seen.has(targetModel)) setMenuValue(selModel, targetModel);
     else if (options.length) setMenuValue(selModel, options[0].id);
 
-    io.modelLabel = `${prov} · ${getMenuValue(selModel, targetModel)}`;
+    io.modelLabel = prov === "offline" ? "offline · $0.00 Deterministic" : `${prov} · ${getMenuValue(selModel, targetModel)}`;
     io.providerState = state;
+  }
+
+  function isNearWhiteHex(hex) {
+    const clean = String(hex || "").trim().replace(/^#/, "");
+    const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
+    if (!/^[0-9a-fA-F]{6}$/.test(full)) return false;
+    const r = parseInt(full.slice(0, 2), 16);
+    const g = parseInt(full.slice(2, 4), 16);
+    const b = parseInt(full.slice(4, 6), 16);
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 >= 0.88;
   }
 
   function svgEl(tag, attrs = {}) {
@@ -177,24 +189,34 @@ window.TaxonomyTriageBatch = (function () {
   }
 
   function buildLayoutSchematicSVG(layoutKey) {
+    const isLight = Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches);
+    const cardFill = isLight ? "#ffffff" : "#1e2634";
+    const bannerFill = isLight ? "#eff6ff" : "#263449";
+    const bannerBar = isLight ? "#2563eb" : "#93c5fd";
+    const synthFill = isLight ? "#fef9c3" : "#2f2a15";
+    const hubFill = isLight ? "#e0f2fe" : "#1e3a5f";
+    const hubText = isLight ? "#0369a1" : "#e0f2fe";
+    const slideFrame = isLight ? "#f8fafc" : "#131b26";
+    const textHi = isLight ? "#334155" : "#cbd5e1";
+    const textMuted = isLight ? "#64748b" : "#94a3b8";
     const svg = svgEl("svg", { viewBox: "0 0 150 84", class: "tpt-layout-svg" });
     if (layoutKey === "bento") {
       // Top thesis banner
-      svg.appendChild(svgEl("rect", { x: 6, y: 5, width: 138, height: 13, rx: 3, fill: "#263449", stroke: "#60a5fa", "stroke-width": 1 }));
-      svg.appendChild(svgEl("rect", { x: 12, y: 9, width: 68, height: 4, rx: 2, fill: "#93c5fd" }));
+      svg.appendChild(svgEl("rect", { x: 6, y: 5, width: 138, height: 13, rx: 3, fill: bannerFill, stroke: "#60a5fa", "stroke-width": 1 }));
+      svg.appendChild(svgEl("rect", { x: 12, y: 9, width: 68, height: 4, rx: 2, fill: bannerBar }));
       // 2x3 color-coded Bento grid
       const cells = [
         [6, 22, 43, 21, "#FFD400"], [53, 22, 43, 21, "#F19837"], [100, 22, 44, 21, "#5FB236"],
         [6, 47, 43, 19, "#2EA8E5"], [53, 47, 43, 19, "#A28AE5"], [100, 47, 44, 19, "#E56EEE"],
       ];
       for (const [x, y, w, h, c] of cells) {
-        svg.appendChild(svgEl("rect", { x, y, width: w, height: h, rx: 3, fill: "#1e2634", stroke: c, "stroke-width": 1.1 }));
+        svg.appendChild(svgEl("rect", { x, y, width: w, height: h, rx: 3, fill: cardFill, stroke: c, "stroke-width": 1.1 }));
         svg.appendChild(svgEl("circle", { cx: x + 6, cy: y + 6, r: 2.3, fill: c }));
-        svg.appendChild(svgEl("rect", { x: x + 11, y: y + 4.5, width: w - 16, height: 3, rx: 1.5, fill: "#cbd5e1", opacity: 0.7 }));
-        svg.appendChild(svgEl("rect", { x: x + 5, y: y + 11, width: w - 12, height: 2.2, rx: 1, fill: "#94a3b8", opacity: 0.45 }));
+        svg.appendChild(svgEl("rect", { x: x + 11, y: y + 4.5, width: w - 16, height: 3, rx: 1.5, fill: textHi, opacity: 0.75 }));
+        svg.appendChild(svgEl("rect", { x: x + 5, y: y + 11, width: w - 12, height: 2.2, rx: 1, fill: textMuted, opacity: 0.5 }));
       }
       // Bottom synthesis bar
-      svg.appendChild(svgEl("rect", { x: 6, y: 70, width: 138, height: 9, rx: 2.5, fill: "#2f2a15", stroke: "#eab308", "stroke-width": 1 }));
+      svg.appendChild(svgEl("rect", { x: 6, y: 70, width: 138, height: 9, rx: 2.5, fill: synthFill, stroke: "#eab308", "stroke-width": 1 }));
     } else if (layoutKey === "radial") {
       const cx = 75;
       const cy = 42;
@@ -206,54 +228,54 @@ window.TaxonomyTriageBatch = (function () {
         svg.appendChild(svgEl("line", { x1: cx, y1: cy, x2: nx, y2: ny, stroke: c, "stroke-width": 1.2, opacity: 0.65 }));
       }
       for (const [nx, ny, c] of nodes) {
-        svg.appendChild(svgEl("rect", { x: nx - 18, y: ny - 8, width: 36, height: 16, rx: 3.5, fill: "#1e2634", stroke: c, "stroke-width": 1.2 }));
+        svg.appendChild(svgEl("rect", { x: nx - 18, y: ny - 8, width: 36, height: 16, rx: 3.5, fill: cardFill, stroke: c, "stroke-width": 1.2 }));
         svg.appendChild(svgEl("circle", { cx: nx - 12, cy: ny, r: 2.2, fill: c }));
-        svg.appendChild(svgEl("rect", { x: nx - 7, y: ny - 1.5, width: 20, height: 3, rx: 1.2, fill: "#cbd5e1", opacity: 0.75 }));
+        svg.appendChild(svgEl("rect", { x: nx - 7, y: ny - 1.5, width: 20, height: 3, rx: 1.2, fill: textHi, opacity: 0.78 }));
       }
       // Central hub
-      svg.appendChild(svgEl("rect", { x: cx - 22, y: cy - 11, width: 44, height: 22, rx: 6, fill: "#1e3a5f", stroke: "#38bdf8", "stroke-width": 1.6 }));
-      svg.appendChild(svgEl("rect", { x: cx - 14, y: cy - 2, width: 28, height: 4, rx: 2, fill: "#e0f2fe" }));
+      svg.appendChild(svgEl("rect", { x: cx - 22, y: cy - 11, width: 44, height: 22, rx: 6, fill: hubFill, stroke: "#38bdf8", "stroke-width": 1.6 }));
+      svg.appendChild(svgEl("rect", { x: cx - 14, y: cy - 2, width: 28, height: 4, rx: 2, fill: hubText }));
     } else if (layoutKey === "slides") {
       // 16:9 widescreen Seminar / Committee Slide Deck schematic
-      svg.appendChild(svgEl("rect", { x: 8, y: 5, width: 134, height: 60, rx: 4, fill: "#131b26", stroke: "#38bdf8", "stroke-width": 1.3 }));
+      svg.appendChild(svgEl("rect", { x: 8, y: 5, width: 134, height: 60, rx: 4, fill: slideFrame, stroke: "#38bdf8", "stroke-width": 1.3 }));
       svg.appendChild(svgEl("rect", { x: 8, y: 5, width: 134, height: 4, rx: 1, fill: "#38bdf8" }));
-      svg.appendChild(svgEl("rect", { x: 14, y: 13, width: 58, height: 4, rx: 1.5, fill: "#e2e8f0" }));
-      svg.appendChild(svgEl("rect", { x: 118, y: 12, width: 18, height: 6, rx: 3, fill: "#1e3a5f", stroke: "#38bdf8", "stroke-width": 0.7 }));
-      svg.appendChild(svgEl("rect", { x: 14, y: 22, width: 58, height: 35, rx: 3, fill: "#1e2634", stroke: "#5FB236", "stroke-width": 1.1 }));
+      svg.appendChild(svgEl("rect", { x: 14, y: 13, width: 58, height: 4, rx: 1.5, fill: textHi }));
+      svg.appendChild(svgEl("rect", { x: 118, y: 12, width: 18, height: 6, rx: 3, fill: hubFill, stroke: "#38bdf8", "stroke-width": 0.7 }));
+      svg.appendChild(svgEl("rect", { x: 14, y: 22, width: 58, height: 35, rx: 3, fill: cardFill, stroke: "#5FB236", "stroke-width": 1.1 }));
       svg.appendChild(svgEl("circle", { cx: 20, cy: 28, r: 2.3, fill: "#5FB236" }));
-      svg.appendChild(svgEl("rect", { x: 25, y: 26.5, width: 38, height: 3, rx: 1.2, fill: "#cbd5e1", opacity: 0.8 }));
-      svg.appendChild(svgEl("rect", { x: 18, y: 35, width: 48, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.55 }));
-      svg.appendChild(svgEl("rect", { x: 18, y: 42, width: 42, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.45 }));
-      svg.appendChild(svgEl("rect", { x: 78, y: 22, width: 58, height: 35, rx: 3, fill: "#1e2634", stroke: "#E56EEE", "stroke-width": 1.1 }));
+      svg.appendChild(svgEl("rect", { x: 25, y: 26.5, width: 38, height: 3, rx: 1.2, fill: textHi, opacity: 0.82 }));
+      svg.appendChild(svgEl("rect", { x: 18, y: 35, width: 48, height: 2.4, rx: 1, fill: textMuted, opacity: 0.58 }));
+      svg.appendChild(svgEl("rect", { x: 18, y: 42, width: 42, height: 2.4, rx: 1, fill: textMuted, opacity: 0.48 }));
+      svg.appendChild(svgEl("rect", { x: 78, y: 22, width: 58, height: 35, rx: 3, fill: cardFill, stroke: "#E56EEE", "stroke-width": 1.1 }));
       svg.appendChild(svgEl("circle", { cx: 84, cy: 28, r: 2.3, fill: "#E56EEE" }));
-      svg.appendChild(svgEl("rect", { x: 89, y: 26.5, width: 38, height: 3, rx: 1.2, fill: "#cbd5e1", opacity: 0.8 }));
-      svg.appendChild(svgEl("rect", { x: 82, y: 35, width: 48, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.55 }));
-      svg.appendChild(svgEl("rect", { x: 82, y: 42, width: 40, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.45 }));
+      svg.appendChild(svgEl("rect", { x: 89, y: 26.5, width: 38, height: 3, rx: 1.2, fill: textHi, opacity: 0.82 }));
+      svg.appendChild(svgEl("rect", { x: 82, y: 35, width: 48, height: 2.4, rx: 1, fill: textMuted, opacity: 0.58 }));
+      svg.appendChild(svgEl("rect", { x: 82, y: 42, width: 40, height: 2.4, rx: 1, fill: textMuted, opacity: 0.48 }));
       const dotColors = ["#38bdf8", "#9933FF", "#5FB236", "#E56EEE", "#0D9488"];
       for (let i = 0; i < 5; i++) {
-        svg.appendChild(svgEl("rect", { x: 18 + i * 24, y: 70, width: 18, height: 9, rx: 2, fill: i === 0 ? "#1e3a5f" : "#1e2634", stroke: dotColors[i], "stroke-width": 1 }));
+        svg.appendChild(svgEl("rect", { x: 18 + i * 24, y: 70, width: 18, height: 9, rx: 2, fill: i === 0 ? hubFill : cardFill, stroke: dotColors[i], "stroke-width": 1 }));
       }
     } else {
       // Research Flow (left-to-right pipeline)
-      svg.appendChild(svgEl("rect", { x: 6, y: 5, width: 138, height: 11, rx: 3, fill: "#263449", stroke: "#60a5fa", "stroke-width": 1 }));
+      svg.appendChild(svgEl("rect", { x: 6, y: 5, width: 138, height: 11, rx: 3, fill: bannerFill, stroke: "#60a5fa", "stroke-width": 1 }));
       const cols = [
         [6, "#999999"], [42, "#2EA8E5"], [78, "#5FB236"], [114, "#E56EEE"],
       ];
       for (let i = 0; i < cols.length; i++) {
         const [x, c] = cols[i];
-        svg.appendChild(svgEl("rect", { x, y: 22, width: 30, height: 41, rx: 3, fill: "#1e2634", stroke: c, "stroke-width": 1.2 }));
+        svg.appendChild(svgEl("rect", { x, y: 22, width: 30, height: 41, rx: 3, fill: cardFill, stroke: c, "stroke-width": 1.2 }));
         svg.appendChild(svgEl("circle", { cx: x + 6, cy: 28, r: 2.3, fill: c }));
-        svg.appendChild(svgEl("rect", { x: x + 10, y: 26.5, width: 16, height: 3, rx: 1, fill: "#cbd5e1", opacity: 0.75 }));
-        svg.appendChild(svgEl("rect", { x: x + 4, y: 35, width: 22, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.5 }));
-        svg.appendChild(svgEl("rect", { x: x + 4, y: 42, width: 19, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.45 }));
-        svg.appendChild(svgEl("rect", { x: x + 4, y: 49, width: 21, height: 2.4, rx: 1, fill: "#94a3b8", opacity: 0.4 }));
+        svg.appendChild(svgEl("rect", { x: x + 10, y: 26.5, width: 16, height: 3, rx: 1, fill: textHi, opacity: 0.78 }));
+        svg.appendChild(svgEl("rect", { x: x + 4, y: 35, width: 22, height: 2.4, rx: 1, fill: textMuted, opacity: 0.55 }));
+        svg.appendChild(svgEl("rect", { x: x + 4, y: 42, width: 19, height: 2.4, rx: 1, fill: textMuted, opacity: 0.48 }));
+        svg.appendChild(svgEl("rect", { x: x + 4, y: 49, width: 21, height: 2.4, rx: 1, fill: textMuted, opacity: 0.42 }));
         if (i < cols.length - 1) {
           const ax = x + 31;
           svg.appendChild(svgEl("line", { x1: ax, y1: 42, x2: ax + 9, y2: 42, stroke: "#38bdf8", "stroke-width": 1.4 }));
           svg.appendChild(svgEl("polygon", { points: `${ax + 10},42 ${ax + 6},39.5 ${ax + 6},44.5`, fill: "#38bdf8" }));
         }
       }
-      svg.appendChild(svgEl("rect", { x: 6, y: 68, width: 138, height: 11, rx: 2.5, fill: "#2f2a15", stroke: "#eab308", "stroke-width": 1 }));
+      svg.appendChild(svgEl("rect", { x: 6, y: 68, width: 138, height: 11, rx: 2.5, fill: synthFill, stroke: "#eab308", "stroke-width": 1 }));
     }
     return svg;
   }
@@ -263,6 +285,10 @@ window.TaxonomyTriageBatch = (function () {
     const pop = el("tpt-layout-popover");
     const eyeBtn = el("tpt-layout-preview-btn");
     if (!field || !pop) return;
+    const batchRoot = el("tpt-batch-root");
+    if (batchRoot && pop.parentNode !== batchRoot) {
+      batchRoot.appendChild(pop);
+    }
 
     const specs = [
       { key: "bento", name: "Scholarly Bento", desc: "Structured multi-column grid of color-coded cards. Best for fast scanning & balanced summaries." },
@@ -272,6 +298,32 @@ window.TaxonomyTriageBatch = (function () {
     ];
 
     let hideTimer = null;
+    const hidePop = () => {
+      if (hideTimer) {
+        window.clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+      pop.hidden = true;
+    };
+
+    const positionPopover = () => {
+      const anchor = (eyeBtn || field).getBoundingClientRect();
+      const vw = window.innerWidth || 920;
+      const vh = window.innerHeight || 760;
+      const maxW = Math.min(632, Math.max(280, vw - 24));
+      pop.style.width = `${maxW}px`;
+      const pw = pop.offsetWidth || maxW;
+      const ph = pop.offsetHeight || 204;
+
+      let left = Math.max(12, Math.min(vw - pw - 12, anchor.left - 80));
+      let top = anchor.top - ph - 10;
+      if (top < 12) {
+        top = Math.min(vh - ph - 12, anchor.bottom + 8);
+      }
+      pop.style.left = `${Math.round(left)}px`;
+      pop.style.top = `${Math.round(Math.max(12, top))}px`;
+    };
+
     const renderPopover = () => {
       const cur = getMenuValue(selLayout, "bento");
       while (pop.firstChild) pop.removeChild(pop.firstChild);
@@ -280,6 +332,16 @@ window.TaxonomyTriageBatch = (function () {
       const tSpan = document.createElementNS(NS, "span");
       tSpan.textContent = "Visual Book Diagram Layouts (click any style to select)";
       hdr.appendChild(tSpan);
+      const xBtn = document.createElementNS(NS, "button");
+      xBtn.type = "button";
+      xBtn.className = "tpt-mini-btn";
+      xBtn.textContent = "×";
+      xBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        hidePop();
+      });
+      hdr.appendChild(xBtn);
       pop.appendChild(hdr);
 
       const grid = document.createElementNS(NS, "div");
@@ -300,7 +362,7 @@ window.TaxonomyTriageBatch = (function () {
           if (running) return;
           setMenuValue(selLayout, sp.key);
           renderPopover();
-          pop.hidden = true;
+          hidePop();
         });
         grid.appendChild(card);
       }
@@ -314,28 +376,38 @@ window.TaxonomyTriageBatch = (function () {
       }
       renderPopover();
       pop.hidden = false;
+      positionPopover();
     };
     const scheduleHide = () => {
       if (hideTimer) window.clearTimeout(hideTimer);
       hideTimer = window.setTimeout(() => {
-        pop.hidden = true;
-      }, 180);
+        hidePop();
+      }, 200);
     };
 
-    field.addEventListener("mouseenter", showPop);
-    field.addEventListener("mouseleave", scheduleHide);
-    pop.addEventListener("mouseenter", showPop);
-    pop.addEventListener("mouseleave", scheduleHide);
     if (eyeBtn) {
+      eyeBtn.addEventListener("mouseenter", showPop);
+      eyeBtn.addEventListener("mouseleave", scheduleHide);
       eyeBtn.addEventListener("click", (ev) => {
+        ev.preventDefault();
         ev.stopPropagation();
         if (pop.hidden) showPop();
-        else pop.hidden = true;
+        else hidePop();
       });
+    } else {
+      field.addEventListener("mouseenter", showPop);
+      field.addEventListener("mouseleave", scheduleHide);
     }
+    pop.addEventListener("mouseenter", () => {
+      if (hideTimer) {
+        window.clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+    });
+    pop.addEventListener("mouseleave", scheduleHide);
     if (selLayout) {
-      selLayout.addEventListener("command", () => { if (!pop.hidden) renderPopover(); });
-      selLayout.addEventListener("change", () => { if (!pop.hidden) renderPopover(); });
+      selLayout.addEventListener("command", () => { if (!pop.hidden) { renderPopover(); positionPopover(); } });
+      selLayout.addEventListener("change", () => { if (!pop.hidden) { renderPopover(); positionPopover(); } });
     }
   }
 
@@ -450,10 +522,21 @@ window.TaxonomyTriageBatch = (function () {
     setMenuValue(selTheme, valid.has(prev) ? prev : "dark");
   }
 
+  let activeObjectiveProfiles = [];
+
+  function syncObjectivesCounter() {
+    const objLbl = el("tpt-batch-obj-label");
+    if (objLbl) {
+      objLbl.textContent = `🎯 Research Objectives / Project Lenses (${selectedProfileIds.size}/${activeObjectiveProfiles.length} armed)`;
+    }
+    updatePreflightEstimate();
+  }
+
   function renderObjectivesList(profiles, { autoSelectNew = false, prevIds = null } = {}) {
     const objWrap = el("tpt-batch-objectives");
     if (!objWrap) return;
     const list = (Array.isArray(profiles) ? profiles : []).filter((p) => p && !p.archived);
+    activeObjectiveProfiles = list;
     const validIds = new Set(list.map((p) => String(p.id || "")));
     for (const id of [...selectedProfileIds]) {
       if (!validIds.has(id)) selectedProfileIds.delete(id);
@@ -468,28 +551,39 @@ window.TaxonomyTriageBatch = (function () {
     }
 
     while (objWrap.firstChild) objWrap.removeChild(objWrap.firstChild);
+    syncObjectivesCounter();
     if (!list.length) {
       const hint = document.createElementNS(NS, "span");
       hint.className = "tpt-muted";
-      hint.textContent = "None active — click “⚙️ Manage / Create / Import Objectives…” to add, restore, or import a framework.";
+      hint.textContent = "None active — click “⚙️ Manage…” or “📚 Presets…” to add, restore, or import a framework.";
       objWrap.appendChild(hint);
       return;
     }
     for (const p of list) {
+      const pid = String(p.id || "");
+      const isArmed = selectedProfileIds.has(pid);
       const lbl = document.createElementNS(NS, "label");
-      lbl.className = "tpt-chip";
+      lbl.className = `tpt-chip${isArmed ? " is-armed" : ""}`;
+      lbl.style.setProperty("--tpt-obj-accent", p.color || "#FFD400");
       const cb = document.createElementNS(NS, "input");
       cb.type = "checkbox";
-      cb.checked = selectedProfileIds.has(String(p.id || ""));
+      cb.checked = isArmed;
       cb.disabled = running;
       cb.addEventListener("change", () => {
-        if (cb.checked) selectedProfileIds.add(String(p.id || ""));
-        else selectedProfileIds.delete(String(p.id || ""));
+        if (cb.checked) {
+          selectedProfileIds.add(pid);
+          lbl.classList.add("is-armed");
+        } else {
+          selectedProfileIds.delete(pid);
+          lbl.classList.remove("is-armed");
+        }
+        syncObjectivesCounter();
       });
       lbl.appendChild(cb);
       const sw = document.createElementNS(NS, "span");
-      sw.className = "tpt-swatch";
-      sw.style.backgroundColor = p.color || "#FFD400";
+      const swColor = p.color || "#FFD400";
+      sw.className = "tpt-swatch" + (isNearWhiteHex(swColor) ? " is-near-white" : "");
+      sw.style.backgroundColor = swColor;
       lbl.appendChild(sw);
       const metaBits = [];
       const lensCount = Array.isArray(p.lensEntries) ? p.lensEntries.length : (Array.isArray(p.lenses) ? p.lenses.length : 0);
@@ -746,6 +840,11 @@ window.TaxonomyTriageBatch = (function () {
     if (clearBtn && !running) {
       clearBtn.disabled = checked.length === 0;
     }
+    const qDrop = el("tpt-batch-queue-dropzone");
+    if (qDrop) {
+      if (rows.length > 2) qDrop.classList.add("is-multi-queue");
+      else qDrop.classList.remove("is-multi-queue");
+    }
     renderNoteStyleSample();
     updatePreflightEstimate();
   }
@@ -771,10 +870,11 @@ window.TaxonomyTriageBatch = (function () {
       pagesPerChunk: io.pagesPerChunk || 4,
       provider: prov,
       model: mod,
-      isLocal: prov === "openai" && Boolean(io.providerState?.isLocal),
+      isLocal: prov === "offline" || (prov === "openai" && Boolean(io.providerState?.isLocal)),
       delayMs,
       mode,
       activeProfileCount: selectedProfileIds ? selectedProfileIds.size : 0,
+      wantVisuals: Boolean(el("tpt-batch-pdf")?.checked || el("tpt-batch-svg")?.checked),
     });
     pfEl.textContent = est.summaryText;
   }
@@ -864,17 +964,47 @@ window.TaxonomyTriageBatch = (function () {
     const isOffline = mode === "offline-visuals";
     const isResynth = mode === "resynthesize-objectives";
     const isVisualsOnly = mode === "visuals" || isOffline;
+    const isSummaryOnly = mode === "summary";
 
     const swWrap = el("tpt-batch-model-wrap");
     const modelPill = el("tpt-batch-model");
+    const selModelNode = el("tpt-batch-model-sel");
+    const fetchBtnNode = el("tpt-batch-fetch-models");
+    const curProv = getMenuValue(el("tpt-batch-provider"), io?.providerState?.provider || "gemini");
+    const isOfflineProv = curProv === "offline";
     if (swWrap) swWrap.hidden = isOffline;
+    if (selModelNode) selModelNode.hidden = isOfflineProv;
+    if (fetchBtnNode) fetchBtnNode.hidden = isOfflineProv;
     if (modelPill) {
-      modelPill.hidden = !isOffline;
-      modelPill.textContent = "Offline · Zero AI";
+      modelPill.hidden = !(isOffline || isOfflineProv);
+      modelPill.textContent = isOffline
+        ? "Offline · Zero AI ($0.00)"
+        : "⚡ $0.00 Deterministic Offline · Zero Network";
     }
     const objCard = el("tpt-batch-objectives-card");
     if (objCard) {
-      objCard.hidden = isOffline;
+      if (isOffline) objCard.classList.add("is-mode-muted");
+      else objCard.classList.remove("is-mode-muted");
+    }
+    const visSub = el("tpt-visuals-subcard");
+    const visHint = el("tpt-visuals-mode-hint");
+    if (visSub) {
+      if (isSummaryOnly) visSub.classList.add("is-mode-muted");
+      else visSub.classList.remove("is-mode-muted");
+    }
+    if (visHint) {
+      visHint.hidden = !isSummaryOnly;
+      visHint.textContent = "Optional in Summary-Only";
+    }
+    const delivSub = el("tpt-deliverables-subcard");
+    const delivHint = el("tpt-deliverables-mode-hint");
+    if (delivSub) {
+      if (isOffline) delivSub.classList.add("is-mode-muted");
+      else delivSub.classList.remove("is-mode-muted");
+    }
+    if (delivHint) {
+      delivHint.hidden = !isOffline;
+      delivHint.textContent = "Visual Books only ($0.00)";
     }
     const chkSkip = el("tpt-batch-skip-triaged");
     if (chkSkip && !running) {
@@ -1017,6 +1147,7 @@ window.TaxonomyTriageBatch = (function () {
     if (mode !== "offline-visuals" && typeof io.validateLlm === "function") {
       const errMsg = io.validateLlm();
       if (errMsg) {
+        el("tpt-batch-progress-panel")?.classList?.remove("is-idle-compact");
         const st = el("tpt-batch-status-line");
         if (st) st.textContent = `Configuration needed: ${errMsg}`;
         if (typeof io.onConfigError === "function") io.onConfigError(window, errMsg);
@@ -1029,6 +1160,7 @@ window.TaxonomyTriageBatch = (function () {
       if (chkPdf) chkPdf.checked = true;
     }
 
+    el("tpt-batch-progress-panel")?.classList?.remove("is-idle-compact");
     running = true;
     paused = false;
     cancelled = false;
@@ -1079,6 +1211,7 @@ window.TaxonomyTriageBatch = (function () {
     const btnExpHtmlBrief = el("tpt-batch-export-html-brief");
     const btnExpQaMd = el("tpt-batch-export-qa-md");
     const btnExpQaTsv = el("tpt-batch-export-qa-tsv");
+    const btnExpQaApkg = el("tpt-batch-export-qa-apkg");
     const btnExpQdpx = el("tpt-batch-export-qdpx");
     const btnExpExcerptsCsv = el("tpt-batch-export-excerpts-csv");
     if (btnExpMatrix) btnExpMatrix.hidden = true;
@@ -1087,6 +1220,7 @@ window.TaxonomyTriageBatch = (function () {
     if (btnExpHtmlBrief) btnExpHtmlBrief.hidden = true;
     if (btnExpQaMd) btnExpQaMd.hidden = true;
     if (btnExpQaTsv) btnExpQaTsv.hidden = true;
+    if (btnExpQaApkg) btnExpQaApkg.hidden = true;
     if (btnExpQdpx) btnExpQdpx.hidden = true;
     if (btnExpExcerptsCsv) btnExpExcerptsCsv.hidden = true;
     setOverallProgress(0);
@@ -1421,6 +1555,7 @@ window.TaxonomyTriageBatch = (function () {
       if (btnExpHtmlBrief && doneCount > 0) btnExpHtmlBrief.hidden = false;
       if (btnExpQaMd && doneCount > 0) btnExpQaMd.hidden = false;
       if (btnExpQaTsv && doneCount > 0) btnExpQaTsv.hidden = false;
+      if (btnExpQaApkg && doneCount > 0) btnExpQaApkg.hidden = false;
       if (btnExpQdpx && doneCount > 0) btnExpQdpx.hidden = false;
       if (btnExpExcerptsCsv && doneCount > 0) btnExpExcerptsCsv.hidden = false;
 
@@ -1492,11 +1627,24 @@ window.TaxonomyTriageBatch = (function () {
     const vbOpts = io.visualOpts || {};
     const profiles = Array.isArray(io.researchProfiles) ? io.researchProfiles : [];
 
+    const stripEmoji = (s) => String(s || "").replace(/^[\p{Extended_Pictographic}\u2600-\u27BF\uFE0F\u200D]+\s*/u, "").trim();
     const heading = el("tpt-batch-heading");
     const subtitle = el("tpt-batch-subtitle");
-    if (heading) heading.textContent = io.title || `🧠 Batch Taxonomy Triage (${targets.length} PDFs)`;
+    const rawPassedTitle = stripEmoji(io.title || "");
+    const isOfflineMode = io.modeHint === "offline-visuals";
+    const conciseHeading = isOfflineMode
+      ? "Offline Visual Boards"
+      : targets.length > 1
+      ? "Batch Taxonomy Triage"
+      : "Taxonomy Triage";
+    if (heading) heading.textContent = conciseHeading;
     if (subtitle) {
-      subtitle.textContent = io.subtitle || "Runs sequentially (1 PDF at a time) with verbatim verification, self-audit, retry backoff, and zero tab pileup.";
+      const scopePrefix = rawPassedTitle && rawPassedTitle.toLowerCase() !== conciseHeading.toLowerCase()
+        ? `${rawPassedTitle} · `
+        : "";
+      subtitle.textContent =
+        io.subtitle ||
+        `${scopePrefix}Sequential verbatim verification, self-audit, retry backoff & zero tab pileup.`;
     }
     setWinTitle(io.title ? `${io.title} — Taxonomy Triage` : "Taxonomy Triage — Batch Queue");
 
@@ -1542,9 +1690,16 @@ window.TaxonomyTriageBatch = (function () {
         const nextProv = getMenuValue(selProv, "gemini");
         const st = io.onSwitchProviderModel({ provider: nextProv });
         populateModelMenu(st);
-        if (selDelay) setMenuValue(selDelay, st.isLocal ? "0" : "2000");
+        if (selDelay) setMenuValue(selDelay, st.provider === "offline" || st.isLocal ? "0" : "2000");
+        syncModeUI();
+        updateQueueHeader();
         const stLine = el("tpt-batch-status-line");
-        if (stLine) stLine.textContent = `Switched active provider to ${st.provider} · ${st.model}.`;
+        if (stLine) {
+          stLine.textContent =
+            st.provider === "offline"
+              ? "Switched active engine to ⚡ $0.00 Deterministic Offline (zero network)."
+              : `Switched active provider to ${st.provider} · ${st.model}.`;
+        }
         if (st.provider === "openai" && st.isLocal) {
           fetchAndPopulateModels({ silent: true });
         }
@@ -1599,6 +1754,76 @@ window.TaxonomyTriageBatch = (function () {
     const btnCC = el("tpt-batch-command-center");
     if (btnCC && typeof io.onOpenCommandCenter === "function") {
       btnCC.addEventListener("click", () => io.onOpenCommandCenter(window, "objectives"));
+    }
+    const btnAa = el("tpt-batch-aa-seal") || el("tpt-batch-aa-mark");
+    if (btnAa) {
+      btnAa.addEventListener("click", () => {
+        if (typeof io.onOpenCommandCenter === "function") io.onOpenCommandCenter(window, "objectives");
+        else window.opener?.Zotero?.TaxonomyTriage?.api?.openCommandCenterWindow?.("objectives");
+      });
+    }
+    const brandLeft = document.querySelector(".tpt-batch-brand-left");
+    const brandRight = el("tpt-batch-brand-right") || document.querySelector(".tpt-batch-brand-right");
+    if (typeof window.AporiaPipelineGuideZotero !== "undefined") {
+      if (typeof window.AporiaPipelineGuideZotero.recordZoteroWorkspaceNav === "function") {
+        window.AporiaPipelineGuideZotero.recordZoteroWorkspaceNav(document, "batch-triage", () => {
+          try { window.focus(); } catch (_) {}
+        });
+      }
+      const bTitle = brandLeft && brandLeft.querySelector("h1, h2");
+      if (bTitle && typeof window.AporiaPipelineGuideZotero.stackWorkspaceTitleAndStagePill === "function") {
+        window.AporiaPipelineGuideZotero.stackWorkspaceTitleAndStagePill(document, bTitle, "l2", {
+          compact: true,
+          tone: "triage",
+          selfTarget: "taxonomy-triage",
+          showWorkspaceRow: true,
+        });
+      } else if (brandLeft && typeof window.AporiaPipelineGuideZotero.appendStagePill === "function") {
+        window.AporiaPipelineGuideZotero.appendStagePill(document, brandLeft, "l2");
+      }
+      if (brandRight && btnAa) {
+        const anchorBtn = btnQuickStart && btnQuickStart.parentNode === brandRight ? btnQuickStart : btnAa;
+        if (typeof window.AporiaPipelineGuideZotero.createBetaBadge === "function") {
+          brandRight.insertBefore(
+            window.AporiaPipelineGuideZotero.createBetaBadge(document, {
+              stageId: "l2",
+              sourcePluginId: "zotero-taxonomy-triage@asstrole",
+              sourcePluginName: "Taxonomy Triage Batch Workspace (Zotero)",
+            }),
+            anchorBtn
+          );
+        }
+        if (typeof window.AporiaPipelineGuideZotero.createCaptureCartButton === "function") {
+          brandRight.insertBefore(
+            window.AporiaPipelineGuideZotero.createCaptureCartButton(document, {
+              compact: true,
+              stageId: "l2",
+              sourcePluginId: "zotero-taxonomy-triage@asstrole",
+              sourcePluginName: "Taxonomy Triage Batch Workspace (Zotero)",
+            }),
+            anchorBtn
+          );
+        }
+        if (typeof window.AporiaPipelineGuideZotero.createDoctorIconButton === "function") {
+          brandRight.insertBefore(
+            window.AporiaPipelineGuideZotero.createDoctorIconButton(document, {
+              compact: true,
+              stageId: "l2",
+              sourcePluginId: "zotero-taxonomy-triage@asstrole",
+              sourcePluginName: "Taxonomy Triage Batch Workspace (Zotero)",
+              getContext: () => ({ queueLength: rows.length }),
+            }),
+            anchorBtn
+          );
+        }
+        if (typeof window.AporiaPipelineGuideZotero.bindF4DoctorShortcut === "function") {
+          window.AporiaPipelineGuideZotero.bindF4DoctorShortcut(window, document, {
+            stageId: "l2",
+            sourcePluginId: "zotero-taxonomy-triage@asstrole",
+            sourcePluginName: "Taxonomy Triage Batch Workspace (Zotero)",
+          });
+        }
+      }
     }
 
     const selStudyPack = el("tpt-batch-study-pack");
@@ -1735,13 +1960,14 @@ window.TaxonomyTriageBatch = (function () {
       for (const s of allSlots) {
         const num = String(s.num);
         const hex = s.hex || "#FFD400";
+        const nearW = isNearWhiteHex(hex);
         const btn = document.createElementNS(NS, "button");
         btn.type = "button";
-        btn.className = "tpt-cat-pill";
+        btn.className = "tpt-cat-pill" + (nearW ? " is-near-white" : "");
         btn.style.borderColor = hex;
         btn.title = `${s.name || `Slot ${num}`}${s.label ? ` — ${s.label}` : ""} (click to include/exclude)`;
         const dot = document.createElementNS(NS, "span");
-        dot.className = "tpt-cat-dot";
+        dot.className = "tpt-cat-dot" + (nearW ? " is-near-white" : "");
         dot.style.setProperty("--tpt-dot-color", hex);
         btn.appendChild(dot);
         const txt = document.createElementNS(NS, "span");
@@ -1818,6 +2044,180 @@ window.TaxonomyTriageBatch = (function () {
       selectedProfileIds.add(String(io.activeResearchProfileId));
     }
     renderObjectivesList(profiles);
+    const btnObjAll = el("tpt-obj-all");
+    const btnObjNone = el("tpt-obj-none");
+    if (btnObjAll) {
+      btnObjAll.addEventListener("click", () => {
+        if (running) return;
+        for (const p of activeObjectiveProfiles) selectedProfileIds.add(String(p.id || ""));
+        renderObjectivesList(activeObjectiveProfiles);
+      });
+    }
+    if (btnObjNone) {
+      btnObjNone.addEventListener("click", () => {
+        if (running) return;
+        selectedProfileIds.clear();
+        renderObjectivesList(activeObjectiveProfiles);
+      });
+    }
+
+    const recipeButtons = [
+      {
+        id: "minimal",
+        btn: el("tpt-recipe-minimal"),
+        mode: "summary",
+        wantVisuals: false,
+        baseTitle: "Minimal recipe — AI Summary Note only",
+        matches: () =>
+          getMenuValue(selMode, "highlights+summary") === "summary" &&
+          !chkPdf?.checked &&
+          !chkSvg?.checked &&
+          !chkSaveReport?.checked &&
+          !chkTierTags?.checked &&
+          !chkHtmlBrief?.checked &&
+          !chkDefenseQA?.checked &&
+          !chkRefiQda?.checked,
+        apply: () => {
+          if (selMode) setMenuValue(selMode, "summary");
+          if (chkPdf) chkPdf.checked = false;
+          if (chkSvg) chkSvg.checked = false;
+          if (chkSaveReport) chkSaveReport.checked = false;
+          if (chkTierTags) chkTierTags.checked = false;
+          if (chkHtmlBrief) chkHtmlBrief.checked = false;
+          if (chkDefenseQA) chkDefenseQA.checked = false;
+          if (chkRefiQda) chkRefiQda.checked = false;
+        },
+      },
+      {
+        id: "standard",
+        btn: el("tpt-recipe-standard"),
+        mode: "highlights+summary",
+        wantVisuals: true,
+        baseTitle: "Standard recipe — Verbatim PDF highlights + AI Summary Note + PDF Visual Book + Reading Tier tags",
+        matches: () =>
+          getMenuValue(selMode, "highlights+summary") === "highlights+summary" &&
+          Boolean(chkPdf?.checked) &&
+          !chkSvg?.checked &&
+          Boolean(chkSaveReport?.checked) &&
+          Boolean(chkTierTags?.checked) &&
+          !chkHtmlBrief?.checked &&
+          !chkDefenseQA?.checked &&
+          !chkRefiQda?.checked,
+        apply: () => {
+          if (selMode) setMenuValue(selMode, "highlights+summary");
+          if (chkPdf) chkPdf.checked = true;
+          if (chkSvg) chkSvg.checked = false;
+          if (chkVisKey) chkVisKey.checked = false;
+          if (chkVisBrief) chkVisBrief.checked = false;
+          if (chkSaveReport) chkSaveReport.checked = true;
+          if (chkTierTags) chkTierTags.checked = true;
+          if (chkHtmlBrief) chkHtmlBrief.checked = false;
+          if (chkDefenseQA) chkDefenseQA.checked = false;
+          if (chkRefiQda) chkRefiQda.checked = false;
+        },
+      },
+      {
+        id: "visual",
+        btn: el("tpt-recipe-visual"),
+        mode: "highlights+summary",
+        wantVisuals: true,
+        baseTitle: "Visual Studio recipe — Highlights + Summary + PDF & SVG Visual Books + Advisor Brief HTML",
+        matches: () =>
+          getMenuValue(selMode, "highlights+summary") === "highlights+summary" &&
+          Boolean(chkPdf?.checked) &&
+          Boolean(chkSvg?.checked) &&
+          Boolean(chkHtmlBrief?.checked) &&
+          !chkDefenseQA?.checked &&
+          !chkRefiQda?.checked,
+        apply: () => {
+          if (selMode) setMenuValue(selMode, "highlights+summary");
+          if (chkPdf) chkPdf.checked = true;
+          if (chkSvg) chkSvg.checked = true;
+          if (chkVisKey) chkVisKey.checked = true;
+          if (chkVisBrief) chkVisBrief.checked = true;
+          if (chkSaveReport) chkSaveReport.checked = true;
+          if (chkTierTags) chkTierTags.checked = true;
+          if (chkHtmlBrief) chkHtmlBrief.checked = true;
+          if (chkDefenseQA) chkDefenseQA.checked = false;
+          if (chkRefiQda) chkRefiQda.checked = false;
+        },
+      },
+      {
+        id: "full",
+        btn: el("tpt-recipe-full"),
+        mode: "highlights+summary",
+        wantVisuals: true,
+        baseTitle: "Full Dissertation Suite recipe — All visual books, Advisor Brief, Defense Q&A & REFI-QDA bridge",
+        matches: () =>
+          getMenuValue(selMode, "highlights+summary") === "highlights+summary" &&
+          Boolean(chkPdf?.checked) &&
+          Boolean(chkSvg?.checked) &&
+          Boolean(chkHtmlBrief?.checked) &&
+          Boolean(chkDefenseQA?.checked) &&
+          Boolean(chkRefiQda?.checked),
+        apply: () => {
+          if (selMode) setMenuValue(selMode, "highlights+summary");
+          if (chkPdf) chkPdf.checked = true;
+          if (chkSvg) chkSvg.checked = true;
+          if (chkVisKey) chkVisKey.checked = true;
+          if (chkVisBrief) chkVisBrief.checked = true;
+          if (chkSaveReport) chkSaveReport.checked = true;
+          if (chkTierTags) chkTierTags.checked = true;
+          if (chkHtmlBrief) chkHtmlBrief.checked = true;
+          if (chkDefenseQA) chkDefenseQA.checked = true;
+          if (chkRefiQda) chkRefiQda.checked = true;
+        },
+      },
+    ];
+    const syncActiveRecipeHighlight = () => {
+      const checked = rows.filter((r) => r.checked);
+      const prov = getMenuValue(el("tpt-batch-provider"), io?.providerState?.provider || "gemini");
+      const mod = getMenuValue(el("tpt-batch-model-sel"), io?.providerState?.model || "");
+      for (const rDef of recipeButtons) {
+        if (!rDef.btn) continue;
+        const matched = rDef.matches();
+        rDef.btn.classList.toggle("is-active", matched);
+        rDef.btn.setAttribute("aria-pressed", String(matched));
+        if (typeof io?.estimatePreflight === "function") {
+          const est = io.estimatePreflight({
+            itemCount: Math.max(1, checked.length),
+            pdfCount: Math.max(1, checked.filter((r) => r.target.kind !== "note").length || 1),
+            noteCount: checked.filter((r) => r.target.kind === "note").length,
+            pagesPerChunk: io.pagesPerChunk || 4,
+            provider: prov,
+            model: mod,
+            isLocal: prov === "offline" || (prov === "openai" && Boolean(io.providerState?.isLocal)),
+            delayMs: Number(getMenuValue(el("tpt-batch-delay"), "0") || 0),
+            mode: rDef.mode,
+            activeProfileCount: selectedProfileIds ? selectedProfileIds.size : 0,
+            wantVisuals: rDef.wantVisuals,
+          });
+          rDef.btn.title = `${rDef.baseTitle} (${est.summaryText})`;
+        }
+      }
+    };
+    for (const rDef of recipeButtons) {
+      if (!rDef.btn) continue;
+      rDef.btn.addEventListener("click", () => {
+        if (running) return;
+        rDef.apply();
+        syncModeUI();
+        updateQueueHeader();
+        syncActiveRecipeHighlight();
+      });
+    }
+    for (const ctrl of [selMode, chkPdf, chkSvg, chkVisKey, chkVisBrief, chkSaveReport, chkTierTags, chkHtmlBrief, chkDefenseQA, chkRefiQda]) {
+      if (!ctrl) continue;
+      ctrl.addEventListener("change", () => {
+        updatePreflightEstimate();
+        syncActiveRecipeHighlight();
+      });
+      ctrl.addEventListener("command", () => {
+        updatePreflightEstimate();
+        syncActiveRecipeHighlight();
+      });
+    }
+    syncActiveRecipeHighlight();
 
     const syncFromCommandCenter = () => {
       if (running || typeof io.onGetFreshWorkspace !== "function") return;
@@ -1859,6 +2259,8 @@ window.TaxonomyTriageBatch = (function () {
           if (chkQda && pack.batchDefaults.outputs) chkQda.checked = Boolean(pack.batchDefaults.outputs.refiQdaBridge);
         }
         syncFromCommandCenter();
+        updatePreflightEstimate();
+        syncActiveRecipeHighlight();
         const stLine = el("tpt-batch-status-line");
         if (stLine) stLine.textContent = `📦 Armed Study Pack “${pack.name}” (previous workspace snapshotted).`;
       });
@@ -1872,6 +2274,97 @@ window.TaxonomyTriageBatch = (function () {
     const btnGuide = el("tpt-batch-obj-guide");
     if (btnGuide && typeof io.onShowGuide === "function") {
       btnGuide.addEventListener("click", () => io.onShowGuide(window));
+    }
+
+    // Draggable Research Objectives Resizer + Window Resize Auto-Grow
+    {
+      const objHandle = el("tpt-batch-obj-resizer");
+      const objScroll = el("tpt-batch-objectives");
+      const objCard = el("tpt-batch-objectives-card");
+      if (objHandle && objScroll && objCard) {
+        let manualObjH = null;
+        let activeDragCleanup = null;
+        let lastWinH = window.innerHeight || 0;
+
+        const applyManualH = (px, persist = true) => {
+          const clamped = Math.max(72, Math.min(680, Math.round(px)));
+          manualObjH = clamped;
+          objScroll.style.height = `${clamped}px`;
+          objScroll.style.minHeight = `${clamped}px`;
+          objScroll.style.maxHeight = `${clamped}px`;
+          objScroll.style.flex = `0 0 ${clamped}px`;
+          objCard.style.flex = "0 0 auto";
+          if (persist && typeof io?.setSessionObjHeight === "function") io.setSessionObjHeight(clamped);
+        };
+        const resetObjAuto = () => {
+          manualObjH = null;
+          objScroll.style.height = "";
+          objScroll.style.minHeight = "";
+          objScroll.style.maxHeight = "";
+          objScroll.style.flex = "";
+          objCard.style.flex = "";
+          if (typeof io?.setSessionObjHeight === "function") io.setSessionObjHeight(null);
+        };
+        if (typeof io?.getSessionObjHeight === "function") {
+          const savedH = Number(io.getSessionObjHeight());
+          if (Number.isFinite(savedH) && savedH >= 72) applyManualH(savedH, false);
+        }
+
+        objHandle.addEventListener("pointerdown", (ev) => {
+          if (ev.button !== 0) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (activeDragCleanup) activeDragCleanup();
+          const startY = ev.clientY;
+          const startH = objScroll.getBoundingClientRect().height || 116;
+          const dragPointerId = ev.pointerId;
+          objHandle.classList.add("is-dragging");
+          try {
+            if (typeof objHandle.setPointerCapture === "function" && dragPointerId != null) {
+              objHandle.setPointerCapture(dragPointerId);
+            }
+          } catch (_) {}
+          const onMove = (mev) => applyManualH(startH + (mev.clientY - startY), true);
+          const finish = () => {
+            objHandle.classList.remove("is-dragging");
+            try {
+              if (typeof objHandle.releasePointerCapture === "function" && dragPointerId != null) {
+                objHandle.releasePointerCapture(dragPointerId);
+              }
+            } catch (_) {}
+            window.removeEventListener("pointermove", onMove, true);
+            window.removeEventListener("pointerup", finish, true);
+            window.removeEventListener("pointercancel", finish, true);
+            window.removeEventListener("blur", finish);
+            activeDragCleanup = null;
+            lastWinH = window.innerHeight || 0;
+          };
+          activeDragCleanup = finish;
+          window.addEventListener("pointermove", onMove, true);
+          window.addEventListener("pointerup", finish, true);
+          window.addEventListener("pointercancel", finish, true);
+          window.addEventListener("blur", finish);
+        });
+        objHandle.addEventListener("dblclick", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          resetObjAuto();
+        });
+        const onWinResize = () => {
+          const curH = window.innerHeight || 0;
+          if (!curH) return;
+          if (lastWinH > 0 && manualObjH != null && !activeDragCleanup) {
+            const delta = Math.round(curH - lastWinH);
+            if (Math.abs(delta) >= 2) applyManualH(manualObjH + delta, false);
+          }
+          lastWinH = curH;
+        };
+        window.addEventListener("resize", onWinResize);
+        window.addEventListener("unload", () => {
+          if (activeDragCleanup) activeDragCleanup();
+          window.removeEventListener("resize", onWinResize);
+        });
+      }
     }
     const btnPresetsObj = el("tpt-batch-obj-presets");
     if (btnPresetsObj && typeof io.onBrowsePresets === "function") {
@@ -1936,6 +2429,11 @@ window.TaxonomyTriageBatch = (function () {
       totals.total = rows.length;
       updateTotalsUI();
       updateQueueHeader();
+      syncActiveRecipeHighlight();
+      if (!running) {
+        const stLine = el("tpt-batch-status-line");
+        if (stLine) stLine.textContent = rows.length ? `Ready (${rows.length} in queue)` : "Queue is empty";
+      }
       if (!rows.length && rowsWrap && !rowsWrap.querySelector(".tpt-queue-empty")) {
         const empty = document.createElementNS(NS, "div");
         empty.className = "tpt-muted tpt-queue-empty";
@@ -1983,13 +2481,23 @@ window.TaxonomyTriageBatch = (function () {
       }
       top.appendChild(meta);
 
-      if (t.kind === "note") {
-        const notePill = document.createElementNS(NS, "span");
-        notePill.className = "tpt-badge tpt-badge-note";
-        notePill.textContent = "NOTE";
-        notePill.title = "Zotero Note (inline semantic highlighting)";
-        top.appendChild(notePill);
-      }
+      const detectRowFormat = (tgt) => {
+        if (!tgt) return { label: "PDF", cls: "tpt-badge-pdf", tip: "Zotero PDF attachment" };
+        if (tgt.kind === "note") return { label: "NOTE", cls: "tpt-badge-note", tip: "Zotero Note (inline semantic highlighting)" };
+        const raw = `${tgt.modality || ""} ${tgt.contentType || ""} ${tgt.filename || ""} ${tgt.title || ""}`.toLowerCase();
+        if (raw.includes("epub")) return { label: "EPUB", cls: "tpt-badge-epub", tip: "EPUB e-book attachment" };
+        if (/\.vtt\b|text\/vtt/.test(raw)) return { label: "VTT", cls: "tpt-badge-transcript", tip: "WebVTT transcript attachment" };
+        if (/\.srt\b|subrip/.test(raw)) return { label: "SRT", cls: "tpt-badge-transcript", tip: "SRT transcript attachment" };
+        if (/whisper|transcript/.test(raw)) return { label: "TRANSCRIPT", cls: "tpt-badge-transcript", tip: "Transcript attachment" };
+        if (/\.html?\b|text\/html|snapshot/.test(raw)) return { label: "HTML", cls: "tpt-badge-html", tip: "HTML web snapshot attachment" };
+        return { label: "PDF", cls: "tpt-badge-pdf", tip: "Zotero PDF attachment" };
+      };
+      const fmtBadgeInfo = detectRowFormat(t);
+      const fmtPill = document.createElementNS(NS, "span");
+      fmtPill.className = `tpt-badge ${fmtBadgeInfo.cls}`;
+      fmtPill.textContent = fmtBadgeInfo.label;
+      fmtPill.title = fmtBadgeInfo.tip;
+      top.appendChild(fmtPill);
 
       let badgeEl = null;
       if (t.alreadyTriaged) {
@@ -2184,8 +2692,8 @@ window.TaxonomyTriageBatch = (function () {
           addTargetsToQueue(resolved);
           // If the workspace was opened for 1 PDF and user dragged more, keep the title neutral & accurate
           const h = el("tpt-batch-heading");
-          if (h && rows.length > 1 && /^🧠 Triage PDF:/i.test(h.textContent || "")) {
-            h.textContent = `🧠 Batch Taxonomy Triage (${rows.length} PDFs)`;
+          if (h && rows.length > 1 && /^Triage PDF:/i.test(h.textContent || "")) {
+            h.textContent = `Batch Taxonomy Triage (${rows.length} PDFs)`;
           }
           const singlePrevBtn = el("tpt-batch-single-preview");
           if (singlePrevBtn && rows.length > 1) singlePrevBtn.hidden = true;
@@ -2197,8 +2705,18 @@ window.TaxonomyTriageBatch = (function () {
     }
 
     if (selMode) {
-      selMode.addEventListener("command", syncModeUI);
-      selMode.addEventListener("change", syncModeUI);
+      const clearRecipeActive = () => {
+        for (const rid of ["tpt-recipe-minimal", "tpt-recipe-standard", "tpt-recipe-visual", "tpt-recipe-full"]) {
+          el(rid)?.classList?.remove("is-active");
+        }
+        syncModeUI();
+      };
+      selMode.addEventListener("command", clearRecipeActive);
+      selMode.addEventListener("change", clearRecipeActive);
+    }
+    if (selDelay) {
+      selDelay.addEventListener("command", updatePreflightEstimate);
+      selDelay.addEventListener("change", updatePreflightEstimate);
     }
     if (chkSkip) chkSkip.addEventListener("change", updateQueueHeader);
 
@@ -2220,9 +2738,9 @@ window.TaxonomyTriageBatch = (function () {
         io.onOpenAddToQueuePicker(window, [...new Set(existingKeys)], (newTargets) => {
           const res = addTargetsToQueue(newTargets);
           const h = el("tpt-batch-heading");
-          if (h && rows.length > 1 && /^🧠 Triage (?:PDF|Note):/i.test(h.textContent || "")) {
+          if (h && rows.length > 1 && /^Triage (?:PDF|Note):/i.test(h.textContent || "")) {
             const { plural } = queueItemMetrics();
-            h.textContent = `🧠 Batch Taxonomy Triage (${rows.length} ${plural})`;
+            h.textContent = `Batch Taxonomy Triage (${rows.length} ${plural})`;
           }
           const singlePrevBtn = el("tpt-batch-single-preview");
           if (singlePrevBtn && rows.length > 1) singlePrevBtn.hidden = true;
@@ -2474,6 +2992,20 @@ window.TaxonomyTriageBatch = (function () {
         } catch (e) {
           const st = el("tpt-batch-status-line");
           if (st) st.textContent = `Anki Deck (.tsv) export failed: ${e.message || e}`;
+        }
+      });
+    }
+    const btnExpQaApkgInit = el("tpt-batch-export-qa-apkg");
+    if (btnExpQaApkgInit && typeof io.onExportDefenseQAAnkiAPKG === "function") {
+      btnExpQaApkgInit.addEventListener("click", async () => {
+        if (!lastReportData) return;
+        try {
+          const path = await io.onExportDefenseQAAnkiAPKG(window, lastReportData);
+          const st = el("tpt-batch-status-line");
+          if (path && st) st.textContent = `Exported native Anki Package (.apkg) to ${path}`;
+        } catch (e) {
+          const st = el("tpt-batch-status-line");
+          if (st) st.textContent = `Anki Package (.apkg) export failed: ${e.message || e}`;
         }
       });
     }

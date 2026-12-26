@@ -1,4 +1,4 @@
 taxonomy-triage-radar-header =
-    .label = 📡 Taxonomy Radar
+    .label = Research Radar
 taxonomy-triage-radar-sidenav =
-    .tooltiptext = 📡 Taxonomy Radar
+    .tooltiptext = Research Radar — Ego-Network, 9-Slot Ribbon & Study Chronicle

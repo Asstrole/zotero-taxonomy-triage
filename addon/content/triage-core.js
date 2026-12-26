@@ -108,7 +108,8 @@
     return s;
   }
 
-  function resolveTaxonomy({ external = null, own = null, enabled = null } = {}) {
+  function resolveTaxonomy(opts) {
+    const { external = null, own = null, enabled = null } = opts && typeof opts === "object" ? opts : {};
     const hasExternal = Array.isArray(external);
     const source = hasExternal ? "taxonomy-notetaker" : "built-in";
     const rawList = hasExternal ? external : (Array.isArray(own) ? own : DEFAULT_SLOTS);
@@ -856,13 +857,15 @@
   }
 
   function sortIndexFor(pageIndex, offset, rects, view) {
-    const p = String(Math.max(0, Math.floor(Number(pageIndex) || 0))).padStart(5, "0");
-    const o = String(Math.max(0, Math.floor(Number(offset) || 0))).padStart(6, "0");
+    const pNum = Math.max(0, Math.min(99999, Math.floor(Number(pageIndex) || 0)));
+    const oNum = Math.max(0, Math.min(999999, Math.floor(Number(offset) || 0)));
+    const p = String(pNum).padStart(5, "0");
+    const o = String(oNum).padStart(6, "0");
     const maxY = Array.isArray(rects) && rects.length
-      ? Math.max(...rects.map((r) => r[3]))
+      ? Math.max(...rects.map((r) => (Array.isArray(r) ? Number(r[3]) || 0 : 0)))
       : 0;
-    const viewTop = Array.isArray(view) && view.length >= 4 ? Number(view[3]) : 792;
-    const top = Math.max(0, Math.floor(viewTop - maxY));
+    const viewTop = Array.isArray(view) && view.length >= 4 && Number.isFinite(Number(view[3])) ? Number(view[3]) : 792;
+    const top = Math.max(0, Math.min(99999, Math.floor(viewTop - maxY)));
     const t = String(top).padStart(5, "0");
     return `${p}|${o}|${t}`;
   }
@@ -1005,9 +1008,10 @@
     const s = String(text || "").replace(/\s+/g, " ").trim();
     if (!s) return "too-short";
 
-    // Reject ultra-short proper-noun / heading fragments (< 6 words)
-    const words = s.split(/\s+/).filter((w) => /[A-Za-z0-9\u00C0-\u024F]/.test(w));
-    if (words.length < 6) return "too-short";
+    // Reject ultra-short proper-noun / heading fragments (< 6 words, or < 12 CJK chars for unspaced scripts)
+    const cjkChars = (s.match(/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/g) || []).length;
+    const words = s.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
+    if (cjkChars < 12 && words.length < 6) return "too-short";
 
     // Reject publisher copyright watermarks, COI, funding, and ethics boilerplate
     for (const re of BOILERPLATE_PATTERNS) {
@@ -1057,23 +1061,118 @@
     };
   }
 
+  function inferPrintedPageLabels(pages) {
+    const list = Array.isArray(pages) ? pages : [];
+    if (list.length < 2) return null;
+    const counts = new Map();
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      if (!p) continue;
+      const idx = (p.pageIndex != null ? Number(p.pageIndex) : i) + 1;
+      const edgeParts = [];
+      if (Array.isArray(p.items) && p.items.length) {
+        let minY = Infinity;
+        let maxY = -Infinity;
+        for (const it of p.items) {
+          const y = it && Array.isArray(it.transform) && typeof it.transform[5] === "number" ? it.transform[5] : null;
+          if (y != null) {
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+        if (Number.isFinite(minY) && Number.isFinite(maxY) && maxY > minY) {
+          const band = Math.max(40, (maxY - minY) * 0.14);
+          for (const it of p.items) {
+            const y = it && Array.isArray(it.transform) ? it.transform[5] : null;
+            if (y != null && (y >= maxY - band || y <= minY + band) && it.str) {
+              edgeParts.push(String(it.str));
+            }
+          }
+        }
+      }
+      const text = String(p.text || pageDisplayText(p) || "");
+      if (text) {
+        if (text.includes("\n")) {
+          const nonEmpty = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+          edgeParts.push(...nonEmpty.slice(0, 3), ...nonEmpty.slice(Math.max(0, nonEmpty.length - 3)));
+        } else {
+          edgeParts.push(text.slice(0, 120), text.slice(Math.max(0, text.length - 120)));
+        }
+      }
+      const edge = edgeParts.join(" ");
+      const seenOffsets = new Set();
+      const numRe = /(?:^|\s)(\d{1,4})(?=\s|$)/g;
+      let m;
+      while ((m = numRe.exec(edge))) {
+        const n = parseInt(m[1], 10);
+        if (n < 1 || n > 9999) continue;
+        seenOffsets.add(n - idx);
+      }
+      for (const off of seenOffsets) counts.set(off, (counts.get(off) || 0) + 1);
+    }
+    let bestOffset = null;
+    let bestCount = 0;
+    for (const [off, c] of counts.entries()) {
+      if (c > bestCount) {
+        bestCount = c;
+        bestOffset = off;
+      }
+    }
+    const threshold = Math.max(2, Math.ceil(0.4 * list.length));
+    if (bestOffset === null || bestOffset === 0 || bestCount < threshold) return null;
+    return list.map((p, i) => {
+      const idx = (p && p.pageIndex != null ? Number(p.pageIndex) : i) + 1;
+      const v = idx + bestOffset;
+      return v >= 1 ? String(v) : null;
+    });
+  }
+
+  function applyInferredPrintedPageLabels(pages) {
+    const list = Array.isArray(pages) ? pages : [];
+    if (list.length < 2) return list;
+    const hasCustomExplicitLabel = list.some((p, i) => {
+      const lbl = p && p.label != null ? String(p.label).trim() : "";
+      if (!lbl) return false;
+      const idxStr = String((p.pageIndex != null ? Number(p.pageIndex) : i) + 1);
+      return lbl !== idxStr;
+    });
+    if (hasCustomExplicitLabel) return list;
+    const inferred = inferPrintedPageLabels(list);
+    if (!inferred) return list;
+    return list.map((p, i) =>
+      inferred[i] != null ? Object.assign({}, p, { label: inferred[i], labelSource: "inferred" }) : p
+    );
+  }
+
   function effectiveChunkOpts(cfg, opts = {}) {
     const ppc = Math.max(1, Number(opts.pagesPerChunk) || 4);
     const ov = Math.max(0, opts.overlapPages != null ? Number(opts.overlapPages) : Number(opts.overlap ?? 1));
     const maxC = Math.max(500, Number(opts.maxCharsPerChunk != null ? opts.maxCharsPerChunk : opts.maxChars) || 24000);
     const maxPerPage = Math.max(1, Number(opts.maxPerPage) || 3);
     const skipReferences = opts.skipReferences !== false;
-    const isLocalOllama =
-      cfg &&
-      cfg.provider === "openai" &&
-      /(?:localhost|127\.0\.0\.1|\[::1\]):11434\b/i.test(String(cfg.baseURL || ""));
-    if (!isLocalOllama) {
-      return { pagesPerChunk: ppc, overlapPages: ov, maxCharsPerChunk: maxC, maxPerPage, skipReferences };
+    const provider = String((cfg && cfg.provider) || "").trim().toLowerCase();
+    const baseURL = String((cfg && cfg.baseURL) || "");
+    const isLocalEndpoint =
+      Boolean(cfg) &&
+      (provider === "ollama" ||
+        provider === "local" ||
+        /(?:localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0)(?::\d+)?\b/i.test(baseURL));
+    if (isLocalEndpoint) {
+      const safePpc = Math.min(ppc, 3);
+      const safeMaxC = Math.min(maxC, 10000);
+      const safeOv = Math.min(ov, Math.max(0, safePpc - 1));
+      return { pagesPerChunk: safePpc, overlapPages: safeOv, maxCharsPerChunk: safeMaxC, maxPerPage, skipReferences, adaptiveCloudScaled: false };
     }
-    const safePpc = Math.min(ppc, 3);
-    const safeMaxC = Math.min(maxC, 10000);
-    const safeOv = Math.min(ov, Math.max(0, safePpc - 1));
-    return { pagesPerChunk: safePpc, overlapPages: safeOv, maxCharsPerChunk: safeMaxC, maxPerPage, skipReferences };
+    const isLargeContextCloud =
+      Boolean(cfg) &&
+      /^(?:gemini|google|anthropic|claude|openai|openrouter)$/.test(provider);
+    if (isLargeContextCloud && opts.adaptiveCloudChunking !== false && ppc <= 4) {
+      const cloudPpc = Math.max(ppc, 7);
+      const cloudMaxC = Math.max(maxC, 28000);
+      const cloudOv = Math.min(ov, 1);
+      return { pagesPerChunk: cloudPpc, overlapPages: cloudOv, maxCharsPerChunk: cloudMaxC, maxPerPage, skipReferences, adaptiveCloudScaled: true };
+    }
+    return { pagesPerChunk: ppc, overlapPages: ov, maxCharsPerChunk: maxC, maxPerPage, skipReferences, adaptiveCloudScaled: false };
   }
 
   function chunkPages(pages, { pagesPerChunk = 4, overlap = 1, maxChars = 24000, skipReferences = true } = {}) {
@@ -1140,7 +1239,55 @@
 
   // ── Prompt & Schema Builder ───────────────────────────────────────────────
 
-  function buildPrompt(chunk, taxonomy, { maxPerPage = 3, activeProfiles = null } = {}) {
+  const SCANNED_PDF_FALLBACK_MODES = ["skip", "vision", "ocrmypdf"];
+  const CROSS_LINGUAL_PRESETS = [
+    "match-source",
+    "English",
+    "Portuguese",
+    "Spanish",
+    "French",
+    "German",
+    "Italian",
+    "Chinese (Simplified)",
+    "Japanese",
+    "Korean",
+    "Arabic",
+  ];
+
+  function normalizeOutputLanguage(raw) {
+    const s = String(raw || "match-source").trim();
+    if (!s || /^match[-_\s]?source$|^same$|^auto$/i.test(s)) return "match-source";
+    return s.slice(0, 64);
+  }
+
+  function normalizePromptImages(images) {
+    if (!Array.isArray(images) || !images.length) return [];
+    const out = [];
+    for (let i = 0; i < images.length; i++) {
+      const im = images[i];
+      if (!im || typeof im !== "object") continue;
+      let mimeType = String(im.mimeType || im.mediaType || "image/jpeg").trim();
+      let data = String(im.data || "").trim();
+      if (!data && typeof im.dataUrl === "string") {
+        const m = /^data:([^;,]+);base64,(.+)$/i.exec(im.dataUrl.trim());
+        if (m) {
+          mimeType = m[1].trim();
+          data = m[2].trim();
+        }
+      } else if (data.indexOf("data:") === 0) {
+        const m = /^data:([^;,]+);base64,(.+)$/i.exec(data);
+        if (m) {
+          mimeType = m[1].trim();
+          data = m[2].trim();
+        }
+      }
+      if (!data) continue;
+      out.push({ mimeType: mimeType || "image/jpeg", data });
+    }
+    return out;
+  }
+
+  function buildPrompt(chunk, taxonomy, { maxPerPage = 3, activeProfiles = null, outputLanguage = "match-source", includeGloss = true } = {}) {
     const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [])
       .filter((s) => s.enabled !== false);
     if (!activeSlots.length) {
@@ -1180,11 +1327,27 @@
       }
     }
 
+    const effLang = normalizeOutputLanguage(outputLanguage);
+    const isCrossLingual = effLang !== "match-source";
+    const wantGloss = isCrossLingual && includeGloss !== false;
+    const langRules = isCrossLingual
+      ? [
+          "",
+          `Cross-Lingual Triage Directive (Output Language: ${effLang}):`,
+          `- Keep every \`quote\` 100% character-for-character VERBATIM in the source document's original language (NEVER translate \`quote\`).`,
+          `- Write every \`reason\` and every \`takeaways[].text\` in clear academic ${effLang}.`,
+          ...(wantGloss
+            ? [`- Include \`gloss\`: a concise, faithful ${effLang} translation of the verbatim \`quote\`.`]
+            : []),
+        ]
+      : [];
+
     const system = [
       "You are an academic reading assistant performing a thorough first-pass scholarly triage on PDF page text.",
       "Classify high-signal passages across the entire chunk using ONLY the user's active semantic taxonomy categories listed below:",
       catLines,
       ...focusLines,
+      ...langRules,
       "",
       "Strict rules:",
       "1. Copy quotes character-for-character verbatim from a single page's body prose (1 to 3 complete sentences, 8 to 65 words). Never use ellipses, never paraphrase, never merge text across pages, and never include article titles, author bylines, running headers/footers, publisher copyright notices, COI/funding disclosures, numerical tables, or bibliography entries.",
@@ -1218,6 +1381,7 @@
               slot: { type: "STRING", enum: slotIds },
               quote: { type: "STRING" },
               reason: { type: "STRING" },
+              ...(wantGloss ? { gloss: { type: "STRING" } } : {}),
             },
             required: ["id", "page", "slot", "quote", "reason"],
           },
@@ -1258,6 +1422,11 @@
       "Content-Type": "application/json",
       "x-goog-api-key": String(cfg.apiKey || ""),
     };
+    const imgs = normalizePromptImages(prompt && prompt.images);
+    const userParts = [{ text: prompt.user }];
+    for (let i = 0; i < imgs.length; i++) {
+      userParts.push({ inlineData: { mimeType: imgs[i].mimeType, data: imgs[i].data } });
+    }
     const body = {
       systemInstruction: {
         parts: [{ text: prompt.system }],
@@ -1265,7 +1434,7 @@
       contents: [
         {
           role: "user",
-          parts: [{ text: prompt.user }],
+          parts: userParts,
         },
       ],
       generationConfig: {
@@ -1298,12 +1467,22 @@
     const jsonExample =
       (prompt && typeof prompt.jsonExample === "string" && prompt.jsonExample.trim()) ||
       'Respond ONLY with a single valid JSON object in this exact shape: {"highlights":[{"id":"h1","page":1,"slot":"1","quote":"verbatim sentence from page","reason":"brief explanation"}],"takeaways":[{"slot":"1","text":"synthesized takeaway","highlightIds":["h1"]}]}.';
+    const imgs = normalizePromptImages(prompt && prompt.images);
+    const userContent = imgs.length
+      ? [
+          ...imgs.map((im) => ({
+            type: "image",
+            source: { type: "base64", media_type: im.mimeType, data: im.data },
+          })),
+          { type: "text", text: prompt.user },
+        ]
+      : prompt.user;
     const bodyObj = {
       model: String(cfg.model || DEFAULT_ANTHROPIC_MODEL).trim() || DEFAULT_ANTHROPIC_MODEL,
       max_tokens: 16384,
       system: prompt.system + "\n\n" + jsonExample,
       messages: [
-        { role: "user", content: prompt.user },
+        { role: "user", content: userContent },
       ],
     };
     return { url, method: "POST", headers, body: JSON.stringify(bodyObj) };
@@ -1331,12 +1510,22 @@
     const jsonExample =
       (prompt && typeof prompt.jsonExample === "string" && prompt.jsonExample.trim()) ||
       'Respond ONLY with a single valid JSON object in this exact shape: {"highlights":[{"id":"h1","page":1,"slot":"1","quote":"verbatim sentence from page","reason":"brief explanation"}],"takeaways":[{"slot":"1","text":"synthesized takeaway","highlightIds":["h1"]}]}.';
+    const imgs = normalizePromptImages(prompt && prompt.images);
+    const userContent = imgs.length
+      ? [
+          { type: "text", text: prompt.user },
+          ...imgs.map((im) => ({
+            type: "image_url",
+            image_url: { url: `data:${im.mimeType};base64,${im.data}` },
+          })),
+        ]
+      : prompt.user;
     const bodyObj = {
       model: String(cfg.model || "llama3.1").trim() || "llama3.1",
       temperature: 0.2,
       messages: [
         { role: "system", content: prompt.system + "\n\n" + jsonExample },
-        { role: "user", content: prompt.user },
+        { role: "user", content: userContent },
       ],
     };
     if (cfg.jsonMode) {
@@ -1454,13 +1643,26 @@
       }
       return;
     }
+    const timerFn =
+      typeof setTimeout === "function"
+        ? setTimeout
+        : typeof globalThis !== "undefined" && typeof globalThis.setTimeout === "function"
+        ? globalThis.setTimeout
+        : null;
+    if (!timerFn) {
+      await Promise.resolve();
+      if (typeof isCancelled === "function" && isCancelled()) {
+        throw new Error("Triage cancelled");
+      }
+      return;
+    }
     const deadline = Date.now() + wait;
     while (Date.now() < deadline) {
       if (typeof isCancelled === "function" && isCancelled()) {
         throw new Error("Triage cancelled");
       }
       const slice = Math.min(150, Math.max(1, deadline - Date.now()));
-      await new Promise((r) => setTimeout(r, slice));
+      await new Promise((r) => timerFn(r, slice));
     }
     if (typeof isCancelled === "function" && isCancelled()) {
       throw new Error("Triage cancelled");
@@ -1696,7 +1898,7 @@
   }
 
   async function runTriage({ pages, taxonomy, llm, opts = {}, onProgress = null, isCancelled = null } = {}) {
-    const pageList = Array.isArray(pages) ? pages : [];
+    const pageList = applyInferredPrintedPageLabels(Array.isArray(pages) ? pages : []);
     const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [])
       .filter((s) => s.enabled !== false);
     const activeSlotMap = new Map(activeSlots.map((s) => [String(s.num), s]));
@@ -1734,6 +1936,8 @@
       const basePrompt = buildPrompt(chunk, taxonomy, {
         maxPerPage: opts.maxPerPage,
         activeProfiles: opts.activeProfiles || null,
+        outputLanguage: opts.outputLanguage || "match-source",
+        includeGloss: opts.includeGloss !== false,
       });
       const chunkBodyChars = (Array.isArray(chunk.texts) ? chunk.texts : []).reduce(
         (sum, t) => sum + String(t || "").trim().length,
@@ -1854,6 +2058,7 @@
             rects,
             sortIndex,
             reason: String(h.reason || "").trim(),
+            ...(h.gloss && String(h.gloss).trim() ? { gloss: String(h.gloss).trim() } : {}),
             order: matched.order,
             relocatedFrom,
           };
@@ -2168,7 +2373,7 @@
     );
   }
 
-  function buildSynthesisPrompt({ title = "Document", highlights = [], takeaways = [], taxonomy = null, activeProfile = null, activeProfiles = null } = {}) {
+  function buildSynthesisPrompt({ title = "Document", highlights = [], takeaways = [], taxonomy = null, activeProfile = null, activeProfiles = null, outputLanguage = "match-source" } = {}) {
     const activeSlots = (taxonomy && Array.isArray(taxonomy.slots) ? taxonomy.slots : [])
       .filter((s) => s.enabled !== false);
     const slotIds = activeSlots.length ? activeSlots.map((s) => String(s.num)) : ["1"];
@@ -2180,9 +2385,13 @@
     const hasProfiles = profiles.length > 0;
     const isMultiProfile = profiles.length > 1;
 
+    const effLang = normalizeOutputLanguage(outputLanguage);
     const sysLines = [
       "You are an academic synthesis assistant building a conceptual overview from ALREADY-VERIFIED paper highlights.",
       "Never fabricate claims or quotes about what the target article says. Anchor every claim in the verified highlights and takeaways provided below.",
+      ...(effLang !== "match-source"
+        ? [`Write thesis, diagramTitle, node labels/sublabels, edge labels, and objective bridge text in clear academic ${effLang}.`]
+        : []),
       "",
       "Active taxonomy slots:",
       slotDesc || '- Slot "1": General',
@@ -2489,7 +2698,7 @@
     if (startIdx !== -1 && endIdx !== -1 && endIdx >= startIdx) {
       return s.slice(0, startIdx) + block + s.slice(endIdx + VISUAL_BOOK_LINK_END.length);
     }
-    const fm = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/.exec(s);
+    const fm = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(s);
     if (fm) {
       const rest = s.slice(fm[0].length).replace(/^\r?\n+/, "");
       return `${fm[0]}\n${block}\n\n${rest}`;
@@ -2706,6 +2915,9 @@
       lines.push("> **Verified passages**");
       for (const h of slotHl) {
         lines.push(`> - "${h.text}" — ${mkLink(h)}`);
+        if (h.gloss) {
+          lines.push(`>   - *[Gloss] ${h.gloss}*`);
+        }
         if (h.reason) {
           lines.push(`>   - *[AI] ${h.reason}*`);
         }
@@ -2866,7 +3078,9 @@
         const pageTag = href
           ? `<a href="${escapeHtml(href)}">(p. ${escapeHtml(h.pageLabel)})</a>`
           : `(p. ${escapeHtml(h.pageLabel)})`;
-        const reasonBlock = h.reason ? `<ul><li><p><em>[AI]</em> ${escapeHtml(h.reason)}</p></li></ul>` : "";
+        const glossItem = h.gloss ? `<li><p><em>[Gloss]</em> ${escapeHtml(h.gloss)}</p></li>` : "";
+        const reasonItem = h.reason ? `<li><p><em>[AI]</em> ${escapeHtml(h.reason)}</p></li>` : "";
+        const reasonBlock = glossItem || reasonItem ? `<ul>${glossItem}${reasonItem}</ul>` : "";
         parts.push(`<li><p>“${escapeHtml(h.text)}” ${pageTag}</p>${reasonBlock}</li>`);
       }
       parts.push("</ul></blockquote>");
@@ -3447,7 +3661,7 @@
     }
 
     // 4. Fallback: parse human-authored Markdown Research Objective with YAML frontmatter + ## headings
-    const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---/.exec(plain);
+    const fmMatch = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(plain);
     if (fmMatch || /^#\s+.*Research Objective/im.test(plain)) {
       const fm = fmMatch ? fmMatch[1] : "";
       const getFm = (k) => {
@@ -3517,6 +3731,7 @@
     delayMs = 0,
     mode = "highlights+summary",
     activeProfileCount = 0,
+    wantVisuals,
   } = {}) {
     const nItems = Math.max(0, Number(itemCount) || (Number(pdfCount) + Number(noteCount)));
     const nPdf = Math.max(0, Number(pdfCount) || (noteCount ? 0 : nItems));
@@ -3560,7 +3775,37 @@
       };
     }
 
-    const ppc = Math.max(1, Number(pagesPerChunk) || 4);
+    const provNorm = String(provider || "").trim().toLowerCase();
+    if (provNorm === "offline" || provNorm === "deterministic-offline") {
+      const avgPagesOff =
+        nPdf > 0 && totalBytes > 0
+          ? Math.max(5, Math.min(45, Math.round(totalBytes / nPdf / 85000)))
+          : 14;
+      const estPagesOff = nPdf * avgPagesOff;
+      const sec = Math.max(2, Math.round(nPdf * 2.2 + nNote * 1.1));
+      const scopeOffline =
+        nPdf > 0 && nNote > 0
+          ? `${nPdf} PDF${nPdf === 1 ? "" : "s"} + ${nNote} note${nNote === 1 ? "" : "s"}`
+          : nNote > 0
+          ? `${nNote} note${nNote === 1 ? "" : "s"}`
+          : `${nPdf} PDF${nPdf === 1 ? "" : "s"} (~${estPagesOff} pp)`;
+      return {
+        itemCount: nItems,
+        estPages: estPagesOff,
+        estChunks: 0,
+        estInputTokens: 0,
+        estOutputTokens: 0,
+        estTotalTokens: 0,
+        estSeconds: sec,
+        estTimeLabel: fmtDur(sec),
+        costLabel: "$0.00 (Offline)",
+        summaryText: `⚡ Pre-flight: ${scopeOffline} · 0 API calls · 9 slots × ${activeProfileCount} lens${activeProfileCount === 1 ? "" : "es"} · ${fmtDur(sec)} · $0.00 (Offline)`,
+      };
+    }
+
+    const rawPpc = Math.max(1, Number(pagesPerChunk) || 4);
+    const isLargeCloud = !isLocal && /^(?:gemini|google|anthropic|claude|openai|openrouter)$/i.test(String(provider || "").trim());
+    const ppc = isLargeCloud && rawPpc <= 4 ? 7 : isLocal ? Math.min(rawPpc, 3) : rawPpc;
     const avgPagesPerPdf =
       nPdf > 0 && totalBytes > 0
         ? Math.max(5, Math.min(45, Math.round(totalBytes / nPdf / 85000)))
@@ -3570,7 +3815,13 @@
     const noteChunks = nNote * 2;
     const isResynth = mode === "resynthesize-objectives";
     const pass1Chunks = isResynth ? 0 : pdfChunks + noteChunks;
-    const needsPass2 = mode !== "inline-only" && (mode !== "summary" || activeProfileCount > 0);
+    const hasExplicitVis = typeof wantVisuals === "boolean";
+    const needsPass2 =
+      mode !== "inline-only" &&
+      mode !== "highlights" &&
+      (hasExplicitVis
+        ? Boolean(wantVisuals || activeProfileCount > 0 || mode === "highlights+summary")
+        : mode !== "summary" || activeProfileCount > 0);
     const pass2Calls = isResynth ? nItems : needsPass2 ? nItems : 0;
 
     const estInputTokens = pass1Chunks * 4800 + pass2Calls * (2200 + activeProfileCount * 600);
@@ -3817,7 +4068,7 @@
       title: `Embedded Research Methodology Pack — ${scopeName}`,
       dateISO: dateStr,
     });
-    const packBody = packMd.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
+    const packBody = packMd.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, "").trim();
     lines.push("", "---", "", packBody, "");
     return lines.join("\n");
   }
@@ -4357,7 +4608,8 @@
   }
 
   function csvEscapeField(val, delimiter = ",") {
-    const s = val == null ? "" : String(val);
+    let s = val == null ? "" : String(val);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     if (s.includes(delimiter) || s.includes('"') || s.includes("\n") || s.includes("\r")) {
       return `"${s.replace(/"/g, '""')}"`;
     }
@@ -4466,15 +4718,18 @@
     );
     if (!entries.length) return src;
 
-    const fmRe = /^---(\r?\n)([\s\S]*?)(\r?\n)---(\r?\n|$)/;
+    const fmRe = /^(\uFEFF?)---(\r?\n)([\s\S]*?)(\r?\n)---([ \t]*(?:\r?\n|$))/;
     const m = fmRe.exec(src);
     if (!m) {
+      const bom = src.startsWith("\uFEFF") ? "\uFEFF" : "";
+      const body = bom ? src.slice(1) : src;
       const yamlLines = entries.map(([k, v]) => `${k}: ${formatYamlScalar(v)}`);
-      return `---\n${yamlLines.join("\n")}\n---\n\n${src.replace(/^\r?\n+/, "")}`;
+      return `${bom}---\n${yamlLines.join("\n")}\n---\n\n${body.replace(/^\r?\n+/, "")}`;
     }
 
-    const eol = m[1] || "\n";
-    const bodyLines = m[2].split(/\r?\n/);
+    const bom = m[1] || "";
+    const eol = m[2] || "\n";
+    const bodyLines = m[3].split(/\r?\n/);
     const remaining = new Map(entries);
     const outLines = [];
 
@@ -4493,7 +4748,7 @@
     }
 
     const rest = src.slice(m[0].length);
-    return `---${eol}${outLines.join(eol)}${m[3]}---${m[4]}${rest}`;
+    return `${bom}---${eol}${outLines.join(eol)}${m[4]}---${m[5]}${rest}`;
   }
 
   function stripNotebookLMChrome(text) {
@@ -5010,8 +5265,8 @@
       }
     };
 
-    // 1. YAML frontmatter at start of document
-    const fm = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(src);
+    // 1. YAML frontmatter at start of document (preserving exact offsets with optional UTF-8 BOM)
+    const fm = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(src);
     if (fm) ranges.push([0, fm[0].length]);
 
     // 2. Generated TNT AI summary & visual-book banner blocks
@@ -5025,7 +5280,17 @@
 
     // 4. LaTeX display & inline math
     addRegex(/\$\$[\s\S]*?\$\$/g);
-    addRegex(/(?<!\\)\$(?!\s)[^$\r\n]+?(?<!\s)\$/g);
+    {
+      const inlineMathRe = /\$(?!\s)([^$\r\n]*?[^\s$\\])\$/g;
+      let m;
+      while ((m = inlineMathRe.exec(src)) !== null) {
+        if (m.index > 0 && src[m.index - 1] === "\\") {
+          inlineMathRe.lastIndex = m.index + 1;
+          continue;
+        }
+        ranges.push([m.index, m.index + m[0].length]);
+      }
+    }
 
     // 5. Existing styled tags (preserve manual Note-Taker & ZotFlow highlights intact unless Permit Layering is on) + raw HTML tags
     if (!permitLayeringOnManual) {
@@ -5081,7 +5346,7 @@
     const src = String(text || "");
     const budget = Math.max(1500, Number(maxChars) || 10000);
     let bodyStart = 0;
-    const fm = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(src);
+    const fm = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(src);
     if (fm) bodyStart = fm[0].length;
 
     const summaryIdx = src.indexOf(SUMMARY_START, bodyStart);
@@ -5182,6 +5447,7 @@
       includeSlots = null,
       isWholeNote = false,
       permitLayeringOnManual = false,
+      outputLanguage = "match-source",
     } = {}
   ) {
     const effStyle = MD_HIGHLIGHT_STYLES.includes(String(style || "").toLowerCase())
@@ -5224,8 +5490,12 @@
             'For the 1-3 most pivotal thesis terms, anchor phrases, or standout findings (which may be standalone OR a short crisp phrase nested INSIDE a longer "base" quote!), set "emphasis": "anchor" so it receives BOTH a highlight AND a bright matching-color underline for 2-tier visual hierarchy. Leave "secondarySlot": "".',
           ].join(" ");
 
+    const effLang = normalizeOutputLanguage(outputLanguage);
     const system = [
       "You are an expert scholarly qualitative coder applying a user's custom semantic color taxonomy to Markdown research prose.",
+      ...(effLang !== "match-source"
+        ? [`CROSS-LINGUAL RULE: Keep every \`quote\` 100% VERBATIM in the source language. Write every \`reason\` and \`takeaways[].text\` in clear academic ${effLang}.`]
+        : []),
       "",
       "ACTIVE TAXONOMY SLOTS (use ONLY these slot numbers):",
       ...slotLines,
@@ -5730,6 +6000,7 @@
     includeSlots = null,
     isWholeNote = false,
     permitLayeringOnManual = false,
+    outputLanguage = "match-source",
     onProgress = null,
     isCancelled = null,
     llmOverride = null,
@@ -5780,6 +6051,7 @@
         includeSlots,
         isWholeNote,
         permitLayeringOnManual,
+        outputLanguage,
       });
 
       const raw =
@@ -6115,7 +6387,6 @@
       title: `${pack.name} — Methodology Pack`,
       taxonomy: pack.taxonomy,
       profiles: pack.profiles,
-      pluginVersion: "1.11.0",
     });
   }
 
@@ -6190,7 +6461,7 @@
       "  - cc-by-sandbox",
       "---",
       "",
-      "# 🧪 60-Second Researcher Suite Playground (CC-BY 4.0 Sandbox)",
+      "# 🧪 60-Second Aporia Atelier Playground (CC-BY 4.0 Sandbox)",
       "",
       "> [!tip]+ Try Every Feature Right Here in 60 Seconds (Zero Downloads Required)",
       "> 1. **10s — Manual Palette (`Alt+1..9`):** Highlight any sentence in **Paragraph 1** below to pop up the floating 9-color semantic palette (or press `Alt+6` for Methods, `Alt+4` for Findings, `Alt+7` for Gaps).",
@@ -6225,7 +6496,7 @@
     const h7 = slotHex("7", "#E56EEE").toLowerCase();
 
     return [
-      "<h1>🧪 60-Second Researcher Suite Playground (CC-BY 4.0 Sandbox)</h1>",
+      "<h1>🧪 60-Second Aporia Atelier Playground (CC-BY 4.0 Sandbox)</h1>",
       "<blockquote>",
       "<p><strong>Try Every Feature Right Here in 60 Seconds (Zero Downloads Required):</strong></p>",
       "<ol>",
@@ -6257,15 +6528,140 @@
     return "";
   }
 
+  function decodeSvgHtmlEntities(str) {
+    let out = String(str || "");
+    const named = {
+      amp: "&",
+      lt: "<",
+      gt: ">",
+      quot: "\"",
+      apos: "'",
+      colon: ":",
+      tab: "\t",
+      newline: "\n",
+      sol: "/",
+      num: "#",
+    };
+    for (let pass = 0; pass < 4; pass++) {
+      const next = out
+        .replace(/&#x([0-9a-f]+);?/gi, (_m, hex) => {
+          const cp = parseInt(hex, 16);
+          return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+        })
+        .replace(/&#([0-9]+);?/g, (_m, dec) => {
+          const cp = parseInt(dec, 10);
+          return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+        })
+        .replace(/&([a-z]+);/gi, (m, name) => {
+          const hit = named[name.toLowerCase()];
+          return hit !== undefined ? hit : m;
+        });
+      if (next === out) break;
+      out = next;
+    }
+    return out;
+  }
+
   function sanitizeInlineSvg(raw) {
-    const s = String(raw || "")
+    let s = String(raw || "")
       .replace(/<\?xml[\s\S]*?\?>/gi, "")
       .replace(/<!DOCTYPE[\s\S]*?>/gi, "")
-      .replace(/<script\b[\s\S]*?<\/script>/gi, "")
-      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-      .replace(/\b(?:href|xlink:href)\s*=\s*(?:"(?:https?:|javascript:)[^"]*"|'(?:https?:|javascript:)[^']*')/gi, "")
-      .trim();
-    if (!s.includes("<svg") || !s.includes("</svg>")) return "";
+      .replace(/<!--[\s\S]*?-->/g, "");
+
+    const dangerousPairedRe =
+      /<(script|foreignObject|iframe|object|embed|style|animate|animateTransform|animateMotion|set|handler|feImage|base|meta|link)\b[\s\S]*?<\/\1(?:[\s/][^>]*)?>/gi;
+    const dangerousSingleRe =
+      /<\/?(?:script|foreignObject|iframe|object|embed|style|animate|animateTransform|animateMotion|set|handler|feImage|base|meta|link)(?:[\s/][^>]*)?>/gi;
+
+    const stripDangerousTags = (input) => {
+      let cur = input;
+      for (let outer = 0; outer < 12; outer++) {
+        const beforeOuter = cur;
+        for (let pass = 0; pass < 12; pass++) {
+          const nextPaired = cur.replace(dangerousPairedRe, "");
+          if (nextPaired === cur) break;
+          cur = nextPaired;
+        }
+        cur = cur.replace(dangerousSingleRe, "");
+        if (cur === beforeOuter) break;
+      }
+      return cur;
+    };
+
+    s = stripDangerousTags(s);
+
+    // Slice strictly from the first <svg ...> to its matching </svg>
+    const svgTokenRe = /<(\/?)svg(?=[\s/>])[^>]*>/gi;
+    let firstStart = -1;
+    let matchEnd = -1;
+    let depth = 0;
+    let tok;
+    while ((tok = svgTokenRe.exec(s)) !== null) {
+      const isClose = tok[1] === "/";
+      const isSelfClose = !isClose && /\/\s*>$/.test(tok[0]);
+      if (firstStart === -1) {
+        if (isClose) continue;
+        if (isSelfClose) return "";
+        firstStart = tok.index;
+        depth = 1;
+      } else if (isClose) {
+        depth--;
+        if (depth === 0) {
+          matchEnd = tok.index + tok[0].length;
+          break;
+        }
+      } else if (!isSelfClose) {
+        depth++;
+      }
+    }
+    if (firstStart === -1 || matchEnd <= firstStart) return "";
+    s = s.slice(firstStart, matchEnd).trim();
+
+    // Iteratively sanitize dangerous tags, inline event handlers, dangerous styles, and non-allowlisted hrefs
+    for (let outer = 0; outer < 6; outer++) {
+      const before = s;
+      s = stripDangerousTags(s);
+      s = s.replace(/<[^>]+>/g, (tag) => {
+        if (tag.startsWith("</")) return tag;
+        let t = tag;
+        for (let pass = 0; pass < 10; pass++) {
+          const next = t.replace(/([\s/])on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, (m) =>
+            m.endsWith("/") ? " /" : " "
+          );
+          if (next === t) break;
+          t = next;
+        }
+        // Strip unsafe CSS expressions/URLs inside inline style attributes
+        t = t.replace(/([\s/])style\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (m, _sep, dq, sq, uq) => {
+          const val = dq !== undefined ? dq : sq !== undefined ? sq : uq || "";
+          const decoded = decodeSvgHtmlEntities(val).replace(/[\u0000-\u0020\u007F]+/g, "");
+          if (/(?:javascript:|vbscript:|expression\(|@import|url\()/i.test(decoded)) {
+            return m.endsWith("/") ? " /" : " ";
+          }
+          return m;
+        });
+        // Allowlist ONLY ^#[A-Za-z0-9_-]+$ or ^zotero:// on href / xlink:href; remove all other href/src/action
+        t = t.replace(
+          /([\s/])((?:xlink\s*:\s*)?href|src|action|formaction)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
+          (m, _sep, attrName, dq, sq, uq) => {
+            const hadSelfClose = dq === undefined && sq === undefined && uq !== undefined && uq.endsWith("/");
+            const rawVal = dq !== undefined ? dq : sq !== undefined ? sq : hadSelfClose ? uq.slice(0, -1) : uq || "";
+            const decoded = decodeSvgHtmlEntities(rawVal).replace(/[\u0000-\u001F\u007F]+/g, "").trim();
+            const isHrefAttr = /^(?:xlink\s*:\s*)?href$/i.test(attrName);
+            const allowed =
+              isHrefAttr &&
+              (/^#[A-Za-z0-9_-]+$/.test(decoded) || /^zotero:\/\/[^\s"'<>]+$/i.test(decoded));
+            if (allowed) return m;
+            return hadSelfClose ? " /" : " ";
+          }
+        );
+        return t;
+      });
+      if (s === before) break;
+    }
+
+    s = s.trim();
+    if (!/^<svg(?=[\s/>])/i.test(s) || !/<\/svg\s*>$/i.test(s)) return "";
     return stripFlowerGlyph(s);
   }
 
@@ -7346,7 +7742,8 @@
       return cleanReason.replace(/[.?!]+$/, "");
     }
     // Pick a salient clause or noun phrase from the verbatim quote
-    const firstSentence = cleanText.split(/(?<=[.!?])\s+/)[0] || cleanText;
+    const sMatch = /^[\s\S]*?[.!?](?=\s+|$)/.exec(cleanText);
+    const firstSentence = (sMatch && sMatch[0]) || cleanText;
     if (firstSentence.length <= 110) return firstSentence.replace(/[.?!]+$/, "");
     return firstSentence.slice(0, 100).replace(/\s+\S*$/, "").trim() + "…";
   }
@@ -7696,7 +8093,10 @@
       if (rawIt.status === "error" || rawIt.status === "skipped") continue;
       const plan = rawIt.plan && typeof rawIt.plan === "object" ? rawIt.plan : rawIt;
       const synthesis = rawIt.synthesis && typeof rawIt.synthesis === "object" ? rawIt.synthesis : {};
-      const allHl = Array.isArray(plan.highlights) ? plan.highlights : Array.isArray(rawIt.highlights) ? rawIt.highlights : [];
+      const allHl = (Array.isArray(plan.highlights) ? plan.highlights : Array.isArray(rawIt.highlights) ? rawIt.highlights : [])
+        .map((h) => (h && typeof h === "object" && !h.text && h.quote)
+          ? Object.assign({}, h, { text: h.quote, pageLabel: h.pageLabel != null && String(h.pageLabel).trim() !== "" ? h.pageLabel : String(h.page || "") })
+          : h);
       const validHl = allHl.filter((h) => h && h.id != null && String(h.text || "").trim() && String(h.pageLabel || "").trim());
       if (!validHl.length) continue;
 
@@ -7747,7 +8147,10 @@
           slotName: stripFlowerGlyph(slotMeta.name || `Slot ${slotNum}`),
           slotHex: validHex(slotMeta.hex, "#38BDF8"),
           question: stripFlowerGlyph(question).replace(/\s+/g, " ").trim(),
-          answer: stripFlowerGlyph(answer).replace(/\s+/g, " ").trim(),
+          answer: (
+            stripFlowerGlyph(answer).replace(/\s+/g, " ").trim() +
+            (firstH && firstH.gloss ? ` [Gloss: ${stripFlowerGlyph(firstH.gloss).replace(/\s+/g, " ").trim()}]` : "")
+          ).trim(),
           committeeProbe: stripFlowerGlyph(committeeProbe).replace(/\s+/g, " ").trim(),
           clozeTerm: cloze.clozeTerm,
           clozeText: cloze.clozeText,
@@ -7758,6 +8161,7 @@
             slot: String(h.slot),
             pageLabel: String(h.pageLabel).trim(),
             text: stripFlowerGlyph(h.text || "").trim(),
+            gloss: stripFlowerGlyph(h.gloss || "").trim(),
             reason: stripFlowerGlyph(h.reason || "").trim(),
             backlink: resolveBacklink(h),
           })),
@@ -7977,16 +8381,21 @@
       dateISO = "",
       pdfPath = "",
       includeInlineCloze = true,
+      includeFsrsMetadata = true,
+      desiredRetention = 0.9,
+      includeClozeCards = true,
       tag = "#flashcards/triage",
     } = {}
   ) {
     const tax = taxonomy || resolveTaxonomy();
     const { cards, mode } = resolveDeckCards(deckOrInput, tax, { pdfPath });
     const dateStr = dateISO || new Date().toISOString().slice(0, 10);
+    const retention = Math.max(0.7, Math.min(0.97, Number(desiredRetention) || 0.9));
     const safeScope = stripFlowerGlyph(scopeName || "Defense Prep Deck").trim();
     const uniqueSources = [...new Set(cards.map((c) => c.citekey || c.sourceTitle).filter(Boolean))];
     const deckTag = String(tag || "#flashcards/triage").startsWith("#") ? String(tag || "#flashcards/triage") : `#${tag}`;
     const yamlTag = deckTag.replace(/^#/, "");
+    const fsrsInit = computeFsrsInitialState({ rating: 3, desiredRetention: retention, dateISO: dateStr });
 
     const lines = [
       "---",
@@ -7995,6 +8404,17 @@
       `qa_mode: "${mode}"`,
       `cards_count: ${cards.length}`,
       `sources_count: ${uniqueSources.length}`,
+    ];
+    if (includeFsrsMetadata) {
+      lines.push(
+        `fsrs_scheduler: "FSRS-4.5"`,
+        `fsrs_desired_retention: ${retention.toFixed(2)}`,
+        `sr-due: "${fsrsInit.dueDate}"`,
+        `sr-interval: ${fsrsInit.intervalDays}`,
+        `sr-ease: 250`
+      );
+    }
+    lines.push(
       "tags:",
       `  - ${yamlTag}`,
       "  - defense-prep",
@@ -8004,9 +8424,9 @@
       "",
       `${deckTag}`,
       "",
-      `> **Grounded Study Deck** · ${cards.length} verified card${cards.length === 1 ? "" : "s"} across ${uniqueSources.length} source${uniqueSources.length === 1 ? "" : "s"} · Mode: \`${mode}\` · Every card is strictly anchored to a surviving verbatim Pass 1 highlight ID and printed page number.`,
-      "",
-    ];
+      `> **Grounded Study Deck** · ${cards.length} verified card${cards.length === 1 ? "" : "s"} across ${uniqueSources.length} source${uniqueSources.length === 1 ? "" : "s"} · Mode: \`${mode}\`${includeFsrsMetadata ? ` · Scheduler: \`FSRS-4.5\` (R=${Math.round(retention * 100)}%)` : ""} · Every card is strictly anchored to a surviving verbatim Pass 1 highlight ID and printed page number.`,
+      ""
+    );
 
     if (!cards.length) {
       lines.push("*No verbatim-grounded Q&A cards available yet. Run Taxonomy Triage with verified Pass 1 highlights first.*");
@@ -8018,6 +8438,8 @@
     for (const card of cards) {
       const dot = formatSlotDotHTML(card.slotHex || "#38BDF8");
       const pLink = formatCardPageLinkMD(card, pdfPath);
+      const slotNum = String(card.slot || "1");
+      const cardTag = `${deckTag}/slot-${slotNum}`;
       const qLine = `${dot} **${stripFlowerGlyph(card.archetypeLabel || "Defense Q&A")}** · \`${stripFlowerGlyph(card.authorYear || card.citekey || "Source")}\` — ${stripFlowerGlyph(card.question)}`;
       lines.push(qLine);
       lines.push("?");
@@ -8034,8 +8456,12 @@
         lines.push(`**Committee Probe:** ${stripFlowerGlyph(card.committeeProbe)}`);
       }
       lines.push(
-        `*Source:* \`@${card.citekey || "source"}\` · *Slot:* ${dot} ${stripFlowerGlyph(card.slotName || `Slot ${card.slot}`)} · *Verified IDs:* \`${card.highlightIds.join(", ")}\``
+        `*Source:* \`@${card.citekey || "source"}\` · *Slot:* ${dot} ${stripFlowerGlyph(card.slotName || `Slot ${slotNum}`)} · ${cardTag} · *Verified IDs:* \`${card.highlightIds.join(", ")}\``
       );
+      if (includeFsrsMetadata) {
+        const cFsrs = computeFsrsInitialState({ rating: 3, desiredRetention: retention, dateISO: dateStr, archetype: card.archetype });
+        lines.push(`<!--SR:!${cFsrs.dueDate},${cFsrs.intervalDays},250-->`);
+      }
       lines.push("");
     }
 
@@ -8051,22 +8477,44 @@
       lines.push("");
     }
 
+    if (includeClozeCards) {
+      const clozeLines = [];
+      for (const card of cards) {
+        const q = (Array.isArray(card.quotes) ? card.quotes[0] : null);
+        const rawQuote = q && q.text ? stripFlowerGlyph(q.text).replace(/\r?\n/g, " ").trim() : "";
+        if (rawQuote.length < 24) continue;
+        const mTerm = /\b([A-Za-z][A-Za-z-]{5,}(?:\s+[A-Za-z][A-Za-z-]{4,})?)\b/.exec(rawQuote.slice(Math.min(18, Math.floor(rawQuote.length / 4))));
+        const targetTerm = mTerm ? mTerm[1] : "";
+        if (!targetTerm) continue;
+        const masked = rawQuote.replace(targetTerm, `==${targetTerm}==`);
+        const pLink = formatCardPageLinkMD(card, pdfPath);
+        clozeLines.push(`- ${formatSlotDotHTML(card.slotHex || "#38BDF8")} [${stripFlowerGlyph(card.authorYear || card.citekey || "Source")}] “${masked}” (${pLink})`);
+      }
+      if (clozeLines.length) {
+        lines.push("## 3. Cloze Deletion Active-Recall Cards (`==cloze==` Obsidian SR)", "");
+        lines.push(...clozeLines, "");
+      }
+    }
+
     return stripFlowerGlyph(lines.join("\n").trimEnd()) + "\n";
   }
 
   function formatDefenseQAAnkiTSV(
     deckOrInput,
     taxonomy = null,
-    { includeAnkiDirectives = true, pdfPath = "" } = {}
+    { includeAnkiDirectives = true, pdfPath = "", deckName = "Aporia Atelier::Defense Prep" } = {}
   ) {
     const tax = taxonomy || resolveTaxonomy();
     const { cards } = resolveDeckCards(deckOrInput, tax, { pdfPath });
+    const cleanDeck = String(deckName || "Aporia Atelier::Defense Prep").replace(/[\r\n\t]+/g, " ").trim() || "Aporia Atelier::Defense Prep";
     const lines = [];
     if (includeAnkiDirectives) {
       lines.push("#separator:tab");
       lines.push("#html:true");
       lines.push("#columns:Front\tBack\tSource Citation\tTaxonomy Slot Tag\tSlot Badge");
       lines.push("#tags column:4");
+      lines.push(`#deck:${cleanDeck}`);
+      lines.push("#notetype:Basic");
     }
 
     for (const card of cards) {
@@ -8092,10 +8540,12 @@
       }
       const back = backParts.join(" ");
 
-      const sourceCitation = `${card.citekey ? `@${card.citekey} · ` : ""}${stripFlowerGlyph(card.sourceTitle || "Untitled")}${card.year ? ` (${card.year})` : ""}${pagesStr ? ` [${pagesStr}]` : ""}`;
+      const sourceCitation = escapeHtml(
+        `${card.citekey ? `@${card.citekey} · ` : ""}${stripFlowerGlyph(card.sourceTitle || "Untitled")}${card.year ? ` (${card.year})` : ""}${pagesStr ? ` [${pagesStr}]` : ""}`
+      );
       const slotSlug = sanitizeAnkiTagToken(card.slotName || `slot-${card.slot}`);
       const archSlug = sanitizeAnkiTagToken(card.archetypeTag || card.archetype || "defense");
-      const tagCol = `triage::slot-${card.slot}-${slotSlug} triage::${archSlug} triage::defense-prep`;
+      const tagCol = `triage::slot-${card.slot}-${slotSlug} triage::${archSlug} triage::defense-prep triage::fsrs-ready`;
       const badgeCol = `${dotHtml} ${escapeHtml(stripFlowerGlyph(card.slotName || `Slot ${card.slot}`))}`;
 
       lines.push(
@@ -8104,6 +8554,702 @@
     }
 
     return stripFlowerGlyph(lines.join("\n")) + "\n";
+  }
+
+  // ── Sprint 4: Pure-JS FSRS-4.5 Scheduler & Minimal SQLite 3 Anki `.apkg` Emitter ──
+
+  const FSRS_DEFAULT_WEIGHTS = [
+    0.4872, 1.4003, 3.7145, 13.8206, 5.1618, 1.2298, 0.8975, 0.031,
+    1.6474, 0.1367, 1.0461, 2.1072, 0.0793, 0.3246, 1.587, 0.2272, 2.8755,
+  ];
+  const FSRS_DECAY = -0.5;
+  const FSRS_FACTOR = Math.pow(0.9, 1 / FSRS_DECAY) - 1; // 19 / 81
+
+  function addDaysISO(dateISO, days) {
+    const base = dateISO && /^\d{4}-\d{2}-\d{2}$/.test(dateISO)
+      ? new Date(`${dateISO}T00:00:00Z`)
+      : new Date();
+    const d = new Date(base.getTime() + Math.max(0, Math.round(Number(days) || 0)) * 86400000);
+    return d.toISOString().slice(0, 10);
+  }
+
+  function fsrsIntervalForStability(stability, desiredRetention = 0.9) {
+    const s = Math.max(0.1, Number(stability) || 0.5);
+    const r = Math.max(0.7, Math.min(0.97, Number(desiredRetention) || 0.9));
+    const raw = (s / FSRS_FACTOR) * (Math.pow(r, 1 / FSRS_DECAY) - 1);
+    return Math.max(1, Math.min(36500, Math.round(raw)));
+  }
+
+  function computeFsrsInitialState(opts = {}) {
+    const w = FSRS_DEFAULT_WEIGHTS;
+    const desiredRetention = Math.max(0.7, Math.min(0.97, Number(opts.desiredRetention) || 0.9));
+    const rawRating = Number.isFinite(opts.rating) ? Math.round(opts.rating) : 3;
+    const rating = Math.max(1, Math.min(4, rawRating));
+    const baseDifficulty = w[4] - (rating - 3) * w[5];
+    const difficulty = Math.max(1, Math.min(10, Math.round(baseDifficulty * 100) / 100));
+    const stability = Math.max(0.1, Math.round(w[rating - 1] * 1000) / 1000);
+    const intervalDays = rating === 1 ? 1 : fsrsIntervalForStability(stability, desiredRetention);
+    const dueDate = addDaysISO(opts.dateISO || new Date().toISOString().slice(0, 10), intervalDays);
+    return {
+      scheduler: "FSRS-4.5",
+      desiredRetention,
+      rating,
+      stability,
+      difficulty,
+      intervalDays,
+      dueDate,
+      state: "new",
+    };
+  }
+
+  function projectFsrsNextReview(state, ratingInput, elapsedDays = 1, opts = {}) {
+    const w = FSRS_DEFAULT_WEIGHTS;
+    const r = Math.max(1, Math.min(4, Math.round(Number(ratingInput) || 3)));
+    const s0 = Math.max(0.1, Number(state && state.stability) || w[2]);
+    const d0 = Math.max(1, Math.min(10, Number(state && state.difficulty) || w[4]));
+    const t = Math.max(0, Number(elapsedDays) || 0);
+    const desiredRetention = Math.max(0.7, Math.min(0.97, Number(opts.desiredRetention || (state && state.desiredRetention)) || 0.9));
+    const retrievability = Math.pow(1 + (FSRS_FACTOR * t) / s0, FSRS_DECAY);
+
+    const rawD = d0 - w[6] * (r - 3);
+    const meanRevD = w[7] * (w[4] - Math.exp(w[5] * (4 - 3)) + 1) + (1 - w[7]) * rawD;
+    const difficulty = Math.max(1, Math.min(10, Math.round(meanRevD * 100) / 100));
+
+    let stability;
+    if (r === 1) {
+      stability =
+        w[11] *
+        Math.pow(difficulty, -w[12]) *
+        (Math.pow(s0 + 1, w[13]) - 1) *
+        Math.exp(w[14] * (1 - retrievability));
+    } else {
+      const hardPenalty = r === 2 ? w[15] : 1;
+      const easyBonus = r === 4 ? w[16] : 1;
+      stability =
+        s0 *
+        (Math.exp(w[8]) *
+          (11 - difficulty) *
+          Math.pow(s0, -w[9]) *
+          (Math.exp(w[10] * (1 - retrievability)) - 1) *
+          hardPenalty *
+          easyBonus +
+          1);
+    }
+    stability = Math.max(0.1, Math.round(stability * 1000) / 1000);
+    const intervalDays = fsrsIntervalForStability(stability, desiredRetention);
+    return {
+      stability,
+      difficulty,
+      retrievability: Math.round(retrievability * 10000) / 10000,
+      intervalDays,
+      desiredRetention,
+    };
+  }
+
+  function sha1HexPureJs(input) {
+    const bytes =
+      typeof input === "string"
+        ? utf8EncodeBytes(input)
+        : ArrayBuffer.isView(input)
+        ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+        : Object.prototype.toString.call(input) === "[object ArrayBuffer]"
+        ? new Uint8Array(input)
+        : new Uint8Array(input || 0);
+    const len = bytes.length;
+    const bitLen = BigInt(len) * 8n;
+    const padLen = ((56 - ((len + 1) % 64)) + 64) % 64;
+    const padded = new Uint8Array(len + 1 + padLen + 8);
+    padded.set(bytes, 0);
+    padded[len] = 0x80;
+    const dv = new DataView(padded.buffer);
+    dv.setUint32(padded.length - 8, Number((bitLen >> 32n) & 0xffffffffn), false);
+    dv.setUint32(padded.length - 4, Number(bitLen & 0xffffffffn), false);
+
+    let h0 = 0x67452301;
+    let h1 = 0xefcdab89;
+    let h2 = 0x98badcfe;
+    let h3 = 0x10325476;
+    let h4 = 0xc3d2e1f0;
+    const w = new Uint32Array(80);
+    const rotl = (n, s) => ((n << s) | (n >>> (32 - s))) >>> 0;
+
+    for (let off = 0; off < padded.length; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
+      for (let i = 16; i < 80; i++) w[i] = rotl(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
+      let a = h0;
+      let b = h1;
+      let c = h2;
+      let d = h3;
+      let e = h4;
+      for (let i = 0; i < 80; i++) {
+        let f, k;
+        if (i < 20) { f = (b & c) | (~b & d); k = 0x5a827999; }
+        else if (i < 40) { f = b ^ c ^ d; k = 0x6ed9eba1; }
+        else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8f1bbcdc; }
+        else { f = b ^ c ^ d; k = 0xca62c1d6; }
+        const tmp = (rotl(a, 5) + f + e + k + w[i]) >>> 0;
+        e = d; d = c; c = rotl(b, 30); b = a; a = tmp;
+      }
+      h0 = (h0 + a) >>> 0;
+      h1 = (h1 + b) >>> 0;
+      h2 = (h2 + c) >>> 0;
+      h3 = (h3 + d) >>> 0;
+      h4 = (h4 + e) >>> 0;
+    }
+    return [h0, h1, h2, h3, h4].map((x) => x.toString(16).padStart(8, "0")).join("");
+  }
+
+  function encodeSqliteVarint(valInput) {
+    let v = typeof valInput === "bigint" ? valInput : BigInt(Math.trunc(Number(valInput) || 0));
+    if (v < 0n) v = BigInt.asUintN(64, v);
+    if (v <= 0x7fn) return [Number(v)];
+    if (v > 0x00ffffffffffffffn) {
+      const bytes = new Array(9);
+      bytes[8] = Number(v & 0xffn);
+      v >>= 8n;
+      for (let i = 7; i >= 0; i--) {
+        bytes[i] = Number((v & 0x7fn) | (i < 7 ? 0x80n : 0x80n));
+        v >>= 7n;
+      }
+      return bytes;
+    }
+    const rev = [];
+    rev.push(Number(v & 0x7fn));
+    v >>= 7n;
+    while (v > 0n) {
+      rev.push(Number((v & 0x7fn) | 0x80n));
+      v >>= 7n;
+    }
+    rev.reverse();
+    return rev;
+  }
+
+  function sqliteConcatBytes(chunks) {
+    let total = 0;
+    for (let i = 0; i < chunks.length; i++) total += chunks[i].length;
+    const out = new Uint8Array(total);
+    let pos = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      out.set(chunks[i], pos);
+      pos += chunks[i].length;
+    }
+    return out;
+  }
+
+  function encodeSqliteIntBE(valBig, byteCount) {
+    const out = new Uint8Array(byteCount);
+    let u = BigInt.asUintN(byteCount * 8, valBig);
+    for (let i = byteCount - 1; i >= 0; i--) {
+      out[i] = Number(u & 0xffn);
+      u >>= 8n;
+    }
+    return out;
+  }
+
+  function encodeSqliteRecord(values, intPkIdx = -1) {
+    const typeChunks = [];
+    const bodyChunks = [];
+    for (let i = 0; i < values.length; i++) {
+      if (i === intPkIdx) {
+        typeChunks.push(0);
+        continue;
+      }
+      const val = values[i];
+      if (val === null || val === undefined) {
+        typeChunks.push(0);
+      } else if (typeof val === "bigint" || (typeof val === "number" && Number.isInteger(val))) {
+        const bi = typeof val === "bigint" ? val : BigInt(val);
+        if (bi === 0n) {
+          typeChunks.push(8);
+        } else if (bi === 1n) {
+          typeChunks.push(9);
+        } else if (bi >= -128n && bi <= 127n) {
+          typeChunks.push(1);
+          bodyChunks.push(encodeSqliteIntBE(bi, 1));
+        } else if (bi >= -32768n && bi <= 32767n) {
+          typeChunks.push(2);
+          bodyChunks.push(encodeSqliteIntBE(bi, 2));
+        } else if (bi >= -8388608n && bi <= 8388607n) {
+          typeChunks.push(3);
+          bodyChunks.push(encodeSqliteIntBE(bi, 3));
+        } else if (bi >= -2147483648n && bi <= 2147483647n) {
+          typeChunks.push(4);
+          bodyChunks.push(encodeSqliteIntBE(bi, 4));
+        } else if (bi >= -140737488355328n && bi <= 140737488355327n) {
+          typeChunks.push(5);
+          bodyChunks.push(encodeSqliteIntBE(bi, 6));
+        } else {
+          typeChunks.push(6);
+          bodyChunks.push(encodeSqliteIntBE(bi, 8));
+        }
+      } else if (typeof val === "number") {
+        typeChunks.push(7);
+        const f = new Uint8Array(8);
+        new DataView(f.buffer).setFloat64(0, val, false);
+        bodyChunks.push(f);
+      } else if (ArrayBuffer.isView(val)) {
+        const u8 = new Uint8Array(val.buffer, val.byteOffset, val.byteLength);
+        const st = encodeSqliteVarint(12 + 2 * u8.length);
+        for (let j = 0; j < st.length; j++) typeChunks.push(st[j]);
+        bodyChunks.push(u8);
+      } else {
+        const u8 = utf8EncodeBytes(String(val));
+        const st = encodeSqliteVarint(13 + 2 * u8.length);
+        for (let j = 0; j < st.length; j++) typeChunks.push(st[j]);
+        bodyChunks.push(u8);
+      }
+    }
+    const typeBytesLen = typeChunks.length;
+    let hdrLen = typeBytesLen + 1;
+    let hdrLenVar = encodeSqliteVarint(hdrLen);
+    while (typeBytesLen + hdrLenVar.length !== hdrLen) {
+      hdrLen = typeBytesLen + hdrLenVar.length;
+      hdrLenVar = encodeSqliteVarint(hdrLen);
+    }
+    const header = new Uint8Array(hdrLenVar.length + typeBytesLen);
+    header.set(hdrLenVar, 0);
+    header.set(typeChunks, hdrLenVar.length);
+    return sqliteConcatBytes([header, ...bodyChunks]);
+  }
+
+  function writeU16BE(buf, off, val) {
+    buf[off] = (val >>> 8) & 0xff;
+    buf[off + 1] = val & 0xff;
+  }
+
+  function writeU32BE(buf, off, val) {
+    buf[off] = (val >>> 24) & 0xff;
+    buf[off + 1] = (val >>> 16) & 0xff;
+    buf[off + 2] = (val >>> 8) & 0xff;
+    buf[off + 3] = val & 0xff;
+  }
+
+  /**
+   * Pure-JS minimal SQLite 3 binary database builder (pageSize=4096, UTF-8).
+   * Supports overflow page chains (>4061B rows) and recursive multi-page table B-trees.
+   */
+  function buildMinimalSqlite3Database(tables = []) {
+    const PAGE_SIZE = 4096;
+    const U = PAGE_SIZE;
+    const MAX_LEAF = U - 35; // 4061
+    const MIN_LEAF = Math.floor(((U - 12) * 32) / 255) - 23; // 489
+    const OV_PAYLOAD = U - 4; // 4092
+
+    // Page 1 reserved for header + sqlite_schema; data pages start at page #2 (index 1).
+    const pages = [new Uint8Array(PAGE_SIZE)];
+    const allocPage = () => {
+      const p = new Uint8Array(PAGE_SIZE);
+      pages.push(p);
+      return { pageNum: pages.length, bytes: p };
+    };
+
+    const makeLeafCell = (rowid, payload) => {
+      const pLenV = encodeSqliteVarint(payload.length);
+      const ridV = encodeSqliteVarint(rowid);
+      let localPayload = payload;
+      let firstOv = 0;
+
+      if (payload.length > MAX_LEAF) {
+        const k = MIN_LEAF + ((payload.length - MIN_LEAF) % OV_PAYLOAD);
+        const localLen = k <= MAX_LEAF ? k : MIN_LEAF;
+        localPayload = payload.subarray(0, localLen);
+        let offset = localLen;
+        let prevOv = null;
+        while (offset < payload.length) {
+          const ov = allocPage();
+          if (!firstOv) firstOv = ov.pageNum;
+          if (prevOv) writeU32BE(prevOv.bytes, 0, ov.pageNum);
+          const chunk = payload.subarray(offset, Math.min(payload.length, offset + OV_PAYLOAD));
+          ov.bytes.set(chunk, 4);
+          prevOv = ov;
+          offset += chunk.length;
+        }
+        if (prevOv) writeU32BE(prevOv.bytes, 0, 0);
+      }
+
+      const cellLen = pLenV.length + ridV.length + localPayload.length + (firstOv ? 4 : 0);
+      const cell = new Uint8Array(cellLen);
+      let pos = 0;
+      cell.set(pLenV, pos); pos += pLenV.length;
+      cell.set(ridV, pos); pos += ridV.length;
+      cell.set(localPayload, pos); pos += localPayload.length;
+      if (firstOv) writeU32BE(cell, pos, firstOv);
+      return cell;
+    };
+
+    const writeLeafPage = (bytes, hdrOff, cells) => {
+      bytes[hdrOff] = 0x0d; // leaf table b-tree
+      writeU16BE(bytes, hdrOff + 1, 0);
+      writeU16BE(bytes, hdrOff + 3, cells.length);
+      let contentStart = PAGE_SIZE;
+      for (let i = 0; i < cells.length; i++) {
+        contentStart -= cells[i].length;
+        bytes.set(cells[i], contentStart);
+        writeU16BE(bytes, hdrOff + 8 + i * 2, contentStart);
+      }
+      writeU16BE(bytes, hdrOff + 5, contentStart);
+      bytes[hdrOff + 7] = 0;
+    };
+
+    const writeInteriorPage = (bytes, children) => {
+      // children: [{ pageNum, maxKey }], len >= 2; last child goes in right-most pointer
+      bytes[0] = 0x05; // interior table b-tree
+      writeU16BE(bytes, 1, 0);
+      const cellCount = children.length - 1;
+      writeU16BE(bytes, 3, cellCount);
+      writeU32BE(bytes, 8, children[cellCount].pageNum);
+      let contentStart = PAGE_SIZE;
+      for (let i = 0; i < cellCount; i++) {
+        const keyV = encodeSqliteVarint(children[i].maxKey);
+        const cell = new Uint8Array(4 + keyV.length);
+        writeU32BE(cell, 0, children[i].pageNum);
+        cell.set(keyV, 4);
+        contentStart -= cell.length;
+        bytes.set(cell, contentStart);
+        writeU16BE(bytes, 12 + i * 2, contentStart);
+      }
+      writeU16BE(bytes, 5, contentStart);
+      bytes[7] = 0;
+    };
+
+    const buildInteriorLevels = (children) => {
+      if (children.length === 1) return children[0].pageNum;
+      const parents = [];
+      let cur = [];
+      let used = 12;
+      for (let i = 0; i < children.length; i++) {
+        const ch = children[i];
+        const cellCost = 4 + encodeSqliteVarint(ch.maxKey).length + 2;
+        if (cur.length >= 2 && used + cellCost > PAGE_SIZE) {
+          const p = allocPage();
+          writeInteriorPage(p.bytes, cur);
+          parents.push({ pageNum: p.pageNum, maxKey: cur[cur.length - 1].maxKey });
+          cur = [];
+          used = 12;
+        }
+        cur.push(ch);
+        used += cellCost;
+      }
+      if (cur.length === 1 && parents.length) {
+        // Keep interior pages >= 2 children where possible
+        parents.push(cur[0]);
+      } else if (cur.length > 0) {
+        const p = allocPage();
+        writeInteriorPage(p.bytes, cur);
+        parents.push({ pageNum: p.pageNum, maxKey: cur[cur.length - 1].maxKey });
+      }
+      return buildInteriorLevels(parents);
+    };
+
+    const schemaRows = [];
+    for (let tIdx = 0; tIdx < tables.length; tIdx++) {
+      const tbl = tables[tIdx];
+      const intPkIdx = Number.isInteger(tbl.intPkIdx) ? tbl.intPkIdx : -1;
+      const sortedRows = (Array.isArray(tbl.rows) ? tbl.rows : []).map((row, idx) => {
+        const rid = intPkIdx >= 0 ? BigInt(row[intPkIdx]) : BigInt(idx + 1);
+        return { rid, row };
+      });
+      sortedRows.sort((a, b) => (a.rid < b.rid ? -1 : a.rid > b.rid ? 1 : 0));
+
+      let rootPageNum;
+      if (!sortedRows.length) {
+        const empty = allocPage();
+        writeLeafPage(empty.bytes, 0, []);
+        rootPageNum = empty.pageNum;
+      } else {
+        const leafInfos = [];
+        let curCells = [];
+        let curMaxKey = 0n;
+        let used = 8;
+        for (let i = 0; i < sortedRows.length; i++) {
+          const { rid, row } = sortedRows[i];
+          const rec = encodeSqliteRecord(row, intPkIdx);
+          const cell = makeLeafCell(rid, rec);
+          const needed = cell.length + 2;
+          if (curCells.length > 0 && used + needed > PAGE_SIZE) {
+            const leaf = allocPage();
+            writeLeafPage(leaf.bytes, 0, curCells);
+            leafInfos.push({ pageNum: leaf.pageNum, maxKey: curMaxKey });
+            curCells = [];
+            used = 8;
+          }
+          curCells.push(cell);
+          curMaxKey = rid;
+          used += needed;
+        }
+        const leaf = allocPage();
+        writeLeafPage(leaf.bytes, 0, curCells);
+        leafInfos.push({ pageNum: leaf.pageNum, maxKey: curMaxKey });
+        rootPageNum = buildInteriorLevels(leafInfos);
+      }
+
+      schemaRows.push(["table", tbl.name, tbl.name, rootPageNum, tbl.sql]);
+    }
+
+    // Write Page 1 header + sqlite_schema table leaf B-tree at hdrOff=100
+    const p1 = pages[0];
+    const magic = "SQLite format 3\0";
+    for (let i = 0; i < 16; i++) p1[i] = magic.charCodeAt(i);
+    writeU16BE(p1, 16, PAGE_SIZE);
+    p1[18] = 1; // write version
+    p1[19] = 1; // read version
+    p1[20] = 0; // reserved
+    p1[21] = 64;
+    p1[22] = 32;
+    p1[23] = 32;
+    writeU32BE(p1, 24, 1); // change counter
+    writeU32BE(p1, 28, pages.length); // db size in pages
+    writeU32BE(p1, 40, 1); // schema cookie
+    writeU32BE(p1, 44, 4); // schema format 4
+    writeU32BE(p1, 56, 1); // UTF-8
+    writeU32BE(p1, 92, 1); // version-valid-for
+    writeU32BE(p1, 96, 3045000);
+
+    const schemaCells = schemaRows.map((row, idx) =>
+      makeLeafCell(BigInt(idx + 1), encodeSqliteRecord(row, -1))
+    );
+    writeLeafPage(p1, 100, schemaCells);
+
+    return sqliteConcatBytes(pages);
+  }
+
+  function makeDeterministicAnkiGuid(seedStr) {
+    const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+,-./:;<=>?@[]^_`{|}~";
+    const hex = sha1HexPureJs(seedStr);
+    let out = "";
+    for (let i = 0; i < 10; i++) {
+      const b = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+      out += alphabet[b % alphabet.length];
+    }
+    return out;
+  }
+
+  function buildAnkiCollectionSqliteBytes(cards = [], opts = {}) {
+    const deckName = String(opts.deckName || "Aporia Atelier::Defense Prep").trim() || "Aporia Atelier::Defense Prep";
+    const modelName = String(opts.modelName || "Aporia Atelier Defense Q&A").trim() || "Aporia Atelier Defense Q&A";
+    const desiredRetention = Math.max(0.7, Math.min(0.97, Number(opts.desiredRetention) || 0.9));
+    const tsMs = Number.isFinite(opts.timestampMs) ? Math.trunc(opts.timestampMs) : 1766350000000;
+    const tsSec = Math.floor(tsMs / 1000);
+
+    const deckIdHash = parseInt(sha1HexPureJs(`deck:${deckName}`).slice(0, 10), 16);
+    const modelIdHash = parseInt(sha1HexPureJs(`model:${modelName}`).slice(0, 10), 16);
+    const deckId = Math.max(1000000000, deckIdHash);
+    const modelId = Math.max(1000000000, modelIdHash);
+
+    const cardCss = [
+      ".card { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 16px; line-height: 1.5; color: #1f2937; background: #ffffff; padding: 18px; }",
+      ".nightMode .card { color: #e5e7eb; background: #1e1e24; }",
+      "blockquote { border-left: 3px solid #7c3aed; margin: 10px 0; padding: 6px 12px; opacity: 0.92; }",
+      ".src { font-size: 12px; opacity: 0.72; margin-top: 10px; }",
+    ].join("\n");
+
+    const confObj = {
+      nextPos: cards.length + 1,
+      estTimes: true,
+      activeDecks: [deckId],
+      sortType: "noteFld",
+      timeLim: 0,
+      sortBackwards: false,
+      addToCur: true,
+      curDeck: deckId,
+      newBury: true,
+      newSpread: 0,
+      dueCounts: true,
+      curModel: String(modelId),
+      collapseTime: 1200,
+    };
+
+    const modelsObj = {
+      [String(modelId)]: {
+        id: modelId,
+        name: modelName,
+        type: 0,
+        mod: tsSec,
+        usn: -1,
+        sortf: 0,
+        did: deckId,
+        tmpls: [
+          {
+            name: "Card 1",
+            ord: 0,
+            qfmt: "{{Front}}",
+            afmt: "{{FrontSide}}<hr id=answer>{{Back}}<div class=\"src\">{{Source}} · {{SlotBadge}}</div>",
+            bqfmt: "",
+            bafmt: "",
+            did: null,
+            bfont: "",
+            bsize: 0,
+          },
+        ],
+        flds: [
+          { name: "Front", ord: 0, sticky: false, rtl: false, font: "Arial", size: 18, media: [] },
+          { name: "Back", ord: 1, sticky: false, rtl: false, font: "Arial", size: 16, media: [] },
+          { name: "Source", ord: 2, sticky: false, rtl: false, font: "Arial", size: 12, media: [] },
+          { name: "SlotBadge", ord: 3, sticky: false, rtl: false, font: "Arial", size: 12, media: [] },
+        ],
+        css: cardCss,
+        latexPre: "",
+        latexPost: "",
+        latexsvg: false,
+        req: [[0, "all", [0]]],
+        tags: [],
+        vers: [],
+      },
+    };
+
+    const decksObj = {
+      1: {
+        id: 1, mod: tsSec, name: "Default", usn: 0, lrnToday: [0, 0], revToday: [0, 0],
+        newToday: [0, 0], timeToday: [0, 0], collapsed: false, browserCollapsed: false,
+        desc: "", dyn: 0, conf: 1, extendNew: 10, extendRev: 50,
+      },
+      [String(deckId)]: {
+        id: deckId, mod: tsSec, name: deckName, usn: -1, lrnToday: [0, 0], revToday: [0, 0],
+        newToday: [0, 0], timeToday: [0, 0], collapsed: false, browserCollapsed: false,
+        desc: "Grounded Defense & Exam Prep Q&A Deck (FSRS-ready).", dyn: 0, conf: 1, extendNew: 10, extendRev: 50,
+      },
+    };
+
+    const dconfObj = {
+      1: {
+        id: 1, mod: 0, name: "Default", usn: 0, maxTaken: 60, autoplay: true, timer: 0, replayq: true,
+        new: { bury: false, delays: [1, 10], initialFactor: 2500, ints: [1, 4, 0], order: 1, perDay: 20 },
+        rev: { bury: false, ease4: 1.3, ivlFct: 1, maxIvl: 36500, perDay: 200, hardFactor: 1.2 },
+        lapse: { delays: [10], leechAction: 1, leechFails: 8, minInt: 1, mult: 0 },
+        fsrs: { desiredRetention, weights: FSRS_DEFAULT_WEIGHTS },
+      },
+    };
+
+    const noteRows = [];
+    const cardRows = [];
+    for (let i = 0; i < cards.length; i++) {
+      const card = cards[i];
+      const hex = validHex(card.slotHex, "#38BDF8");
+      const dotHtml = `<span style="color:${hex};">●</span>`;
+      const pagesStr = (Array.isArray(card.pageLabels) ? card.pageLabels : []).map((p) => `p. ${p}`).join(", ");
+      const archLabel = escapeHtml(stripFlowerGlyph(card.archetypeLabel || "Defense Q&A"));
+      const qHtml = escapeHtml(stripFlowerGlyph(card.question));
+      const srcShort = escapeHtml(stripFlowerGlyph(card.authorYear || `@${card.citekey || "source"}`));
+
+      const front = `${dotHtml} <strong>${archLabel}</strong> — ${qHtml} <em>(${srcShort}${pagesStr ? `, ${escapeHtml(pagesStr)}` : ""})</em>`;
+      const backParts = [`<div><strong>Answer:</strong> ${escapeHtml(stripFlowerGlyph(card.answer))}</div>`];
+      for (const q of (Array.isArray(card.quotes) ? card.quotes : []).slice(0, 2)) {
+        const zHref = q.backlink && /^zotero:\/\//i.test(q.backlink) ? q.backlink : "";
+        const pChip = zHref
+          ? `<a href="${escapeHtml(zHref)}">p. ${escapeHtml(q.pageLabel)} ↗</a>`
+          : `p. ${escapeHtml(q.pageLabel)}`;
+        backParts.push(`<blockquote>“${escapeHtml(stripFlowerGlyph(q.text))}” — ${pChip}</blockquote>`);
+      }
+      if (card.committeeProbe) {
+        backParts.push(`<div><strong>Committee Probe:</strong> ${escapeHtml(stripFlowerGlyph(card.committeeProbe))}</div>`);
+      }
+      const back = backParts.join(" ");
+      const sourceCitation = escapeHtml(
+        `${card.citekey ? `@${card.citekey} · ` : ""}${stripFlowerGlyph(card.sourceTitle || "Untitled")}${card.year ? ` (${card.year})` : ""}${pagesStr ? ` [${pagesStr}]` : ""}`
+      );
+      const badgeCol = `${dotHtml} ${escapeHtml(stripFlowerGlyph(card.slotName || `Slot ${card.slot}`))}`;
+
+      const sfld = stripFlowerGlyph(`${card.archetypeLabel || "Defense Q&A"} — ${card.question}`);
+      const csumHex = sha1HexPureJs(sfld).slice(0, 8);
+      const csum = parseInt(csumHex, 16) >>> 0;
+      const slotSlug = sanitizeAnkiTagToken(card.slotName || `slot-${card.slot}`);
+      const archSlug = sanitizeAnkiTagToken(card.archetypeTag || card.archetype || "defense");
+      const tags = ` triage::slot-${card.slot}-${slotSlug} triage::${archSlug} triage::defense-prep triage::fsrs-ready `;
+      const noteId = BigInt(tsMs) + BigInt(i * 2);
+      const cardId = BigInt(tsMs) + BigInt(i * 2 + 1);
+      const guid = makeDeterministicAnkiGuid(`${deckName}:${i}:${sfld}`);
+
+      noteRows.push([
+        noteId, guid, BigInt(modelId), tsSec, -1, tags,
+        [front, back, sourceCitation, badgeCol].join("\x1f"),
+        sfld, csum, 0, "",
+      ]);
+      cardRows.push([
+        cardId, noteId, BigInt(deckId), 0, tsSec, -1,
+        0, 0, i + 1, 0, 2500, 0, 0, 0, 0, 0, 0, "",
+      ]);
+    }
+
+    const sqliteBytes = buildMinimalSqlite3Database([
+      {
+        name: "col",
+        intPkIdx: 0,
+        sql: "CREATE TABLE col (id integer primary key, crt integer not null, mod integer not null, scm integer not null, ver integer not null, dty integer not null, usn integer not null, ls integer not null, conf text not null, models text not null, decks text not null, dconf text not null, tags text not null)",
+        rows: [[
+          1, tsSec, tsMs, tsMs, 11, 0, 0, 0,
+          JSON.stringify(confObj),
+          JSON.stringify(modelsObj),
+          JSON.stringify(decksObj),
+          JSON.stringify(dconfObj),
+          "{}",
+        ]],
+      },
+      {
+        name: "notes",
+        intPkIdx: 0,
+        sql: "CREATE TABLE notes (id integer primary key, guid text not null, mid integer not null, mod integer not null, usn integer not null, tags text not null, flds text not null, sfld integer not null, csum integer not null, flags integer not null, data text not null)",
+        rows: noteRows,
+      },
+      {
+        name: "cards",
+        intPkIdx: 0,
+        sql: "CREATE TABLE cards (id integer primary key, nid integer not null, did integer not null, ord integer not null, mod integer not null, usn integer not null, type integer not null, queue integer not null, due integer not null, ivl integer not null, factor integer not null, reps integer not null, lapses integer not null, left integer not null, odue integer not null, odid integer not null, flags integer not null, data text not null)",
+        rows: cardRows,
+      },
+      {
+        name: "revlog",
+        intPkIdx: 0,
+        sql: "CREATE TABLE revlog (id integer primary key, cid integer not null, usn integer not null, ease integer not null, ivl integer not null, lastIvl integer not null, factor integer not null, time integer not null, type integer not null)",
+        rows: [],
+      },
+      {
+        name: "graves",
+        intPkIdx: -1,
+        sql: "CREATE TABLE graves (usn integer not null, oid integer not null, type integer not null)",
+        rows: [],
+      },
+    ]);
+
+    return { bytes: sqliteBytes, deckId, modelId, cardCount: cards.length };
+  }
+
+  function exportDefenseQAAnkiAPKG(
+    deckOrInput,
+    taxonomy = null,
+    {
+      deckName = "Aporia Atelier::Defense Prep",
+      scopeName = "Defense Prep Deck",
+      dateISO = "",
+      pdfPath = "",
+      desiredRetention = 0.9,
+      timestampMs = null,
+    } = {}
+  ) {
+    const tax = taxonomy || resolveTaxonomy();
+    const { cards } = resolveDeckCards(deckOrInput, tax, { pdfPath });
+    const effDate = dateISO || new Date().toISOString().slice(0, 10);
+    const tsMs = Number.isFinite(timestampMs)
+      ? Math.trunc(timestampMs)
+      : Date.parse(`${effDate}T12:00:00Z`) || 1766350000000;
+    const sqlite = buildAnkiCollectionSqliteBytes(cards, {
+      deckName,
+      desiredRetention,
+      timestampMs: tsMs,
+    });
+    const zipBytes = buildZipBytes([
+      { name: "collection.anki2", data: sqlite.bytes },
+      { name: "media", data: "{}" },
+    ], { date: new Date(tsMs) });
+    const cleanScope = sanitizeFileName(scopeName || "Defense Prep");
+    return {
+      bytes: zipBytes,
+      filename: `Defense Q&A Anki — ${cleanScope} (${effDate}).apkg`,
+      cardCount: sqlite.cardCount,
+      deckName,
+      deckId: sqlite.deckId,
+      modelId: sqlite.modelId,
+      sqliteByteLength: sqlite.bytes.length,
+    };
   }
 
   // ── Wave 4B Output #7: Bidirectional REFI-QDA 1.0 (.qdpx / .qdc) & Qualitative Coded-Excerpt Bridge ──
@@ -8159,7 +9305,11 @@
   }
 
   function utf8DecodeBytes(bytes) {
-    const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
+    const u8 = ArrayBuffer.isView(bytes)
+      ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+      : Object.prototype.toString.call(bytes) === "[object ArrayBuffer]"
+      ? new Uint8Array(bytes)
+      : new Uint8Array(bytes || 0);
     if (typeof TextDecoder !== "undefined") {
       return new TextDecoder("utf-8").decode(u8);
     }
@@ -8209,8 +9359,10 @@
     const u8 =
       typeof data === "string"
         ? utf8EncodeBytes(data)
-        : data instanceof Uint8Array
-        ? data
+        : ArrayBuffer.isView(data)
+        ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+        : Object.prototype.toString.call(data) === "[object ArrayBuffer]"
+        ? new Uint8Array(data)
         : new Uint8Array(data || 0);
     const tbl = getCrc32Table();
     let crc = 0xffffffff;
@@ -8221,7 +9373,7 @@
   }
 
   function toDosDateTime(dateInput) {
-    const d = dateInput instanceof Date && !Number.isNaN(dateInput.getTime())
+    const d = Object.prototype.toString.call(dateInput) === "[object Date]" && !Number.isNaN(dateInput.getTime())
       ? dateInput
       : new Date(Date.UTC(2026, 0, 1, 0, 0, 0));
     const yr = Math.max(1980, Math.min(2107, d.getUTCFullYear()));
@@ -8276,9 +9428,9 @@
       const dataBytes =
         typeof raw.data === "string"
           ? utf8EncodeBytes(raw.data)
-          : raw.data instanceof Uint8Array
-          ? raw.data
-          : raw.data instanceof ArrayBuffer
+          : ArrayBuffer.isView(raw.data)
+          ? new Uint8Array(raw.data.buffer, raw.data.byteOffset, raw.data.byteLength)
+          : Object.prototype.toString.call(raw.data) === "[object ArrayBuffer]"
           ? new Uint8Array(raw.data)
           : new Uint8Array(0);
       const crc = crc32Bytes(dataBytes);
@@ -8433,8 +9585,21 @@
     return { lit: FIXED_LIT_TABLE, dist: FIXED_DIST_TABLE };
   }
 
-  function inflateRawBytes(input) {
-    const src = input instanceof Uint8Array ? input : new Uint8Array(input || 0);
+  const ZIP_MAX_ENTRIES = 4096;
+  const ZIP_MAX_ENTRY_BYTES = 32 * 1024 * 1024;
+  const ZIP_MAX_TOTAL_INFLATED_BYTES = 128 * 1024 * 1024;
+  const ZIP_MAX_EXPANSION_RATIO = 100;
+  const ZIP_EXPANSION_RATIO_MIN_BYTES = 1024 * 1024;
+
+  function inflateRawBytes(input, opts = {}) {
+    const src = ArrayBuffer.isView(input)
+      ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+      : Object.prototype.toString.call(input) === "[object ArrayBuffer]"
+      ? new Uint8Array(input)
+      : new Uint8Array(input || 0);
+    const maxBytes = Math.max(1, Number(opts.maxBytes) || ZIP_MAX_ENTRY_BYTES);
+    const maxRatio = opts.maxExpansionRatio != null ? Number(opts.maxExpansionRatio) : ZIP_MAX_EXPANSION_RATIO;
+    const ratioMinBytes = opts.ratioMinBytes != null ? Number(opts.ratioMinBytes) : ZIP_EXPANSION_RATIO_MIN_BYTES;
     let bytePos = 0;
     let bitBuf = 0;
     let bitCount = 0;
@@ -8462,6 +9627,16 @@
     };
 
     const out = [];
+    const checkLimits = (addLen) => {
+      const nextLen = out.length + addLen;
+      if (nextLen > maxBytes) {
+        throw new Error(`DEFLATE stream exceeds entry safety limit (${maxBytes} bytes)`);
+      }
+      if (maxRatio > 0 && nextLen > ratioMinBytes && src.length > 0 && nextLen / src.length > maxRatio) {
+        throw new Error(`DEFLATE stream exceeds maximum expansion ratio (${maxRatio}x)`);
+      }
+    };
+
     let bfinal = 0;
     while (!bfinal) {
       bfinal = readBits(1);
@@ -8477,6 +9652,7 @@
           throw new Error("Corrupt stored DEFLATE block length");
         }
         if (bytePos + len > src.length) throw new Error("Truncated stored DEFLATE payload");
+        checkLimits(len);
         for (let i = 0; i < len; i++) out.push(src[bytePos++]);
       } else if (btype === 1 || btype === 2) {
         let litTbl;
@@ -8489,6 +9665,9 @@
           const hlit = readBits(5) + 257;
           const hdist = readBits(5) + 1;
           const hclen = readBits(4) + 4;
+          if (hlit > 286 || hdist > 30) {
+            throw new Error("Invalid dynamic Huffman header in DEFLATE stream");
+          }
           const clLens = new Int32Array(19);
           for (let i = 0; i < hclen; i++) {
             clLens[INFLATE_CL_ORDER[i]] = readBits(3);
@@ -8523,6 +9702,7 @@
         while (true) {
           const sym = decodeSym(litTbl);
           if (sym < 256) {
+            checkLimits(1);
             out.push(sym);
           } else if (sym === 256) {
             break;
@@ -8533,6 +9713,7 @@
             if (dSym > 29) throw new Error("Invalid distance symbol in DEFLATE stream");
             const dist = INFLATE_DIST_BASE[dSym] + (INFLATE_DIST_EXTRA[dSym] ? readBits(INFLATE_DIST_EXTRA[dSym]) : 0);
             if (dist <= 0 || dist > out.length) throw new Error("Invalid back-reference distance in DEFLATE stream");
+            checkLimits(len);
             for (let k = 0; k < len; k++) {
               out.push(out[out.length - dist]);
             }
@@ -8549,20 +9730,24 @@
 
   /**
    * Pure-JS zero-dependency ZIP reader supporting STORE (0) and DEFLATE (8)
-   * with full Central Directory parsing and IEEE CRC-32 verification.
+   * with full Central Directory parsing, ZIP-bomb / ZIP-Slip guards, and IEEE CRC-32 verification.
    */
-  function readZipEntries(input) {
+  function readZipEntries(input, opts = {}) {
     const u8 =
-      input instanceof Uint8Array
-        ? input
-        : input instanceof ArrayBuffer
-        ? new Uint8Array(input)
-        : ArrayBuffer.isView(input)
+      ArrayBuffer.isView(input)
         ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+        : Object.prototype.toString.call(input) === "[object ArrayBuffer]"
+        ? new Uint8Array(input)
         : null;
     if (!u8 || u8.length < 22) {
       throw new Error("Invalid ZIP/QDPX archive: file is too small");
     }
+
+    const maxEntries = Math.max(1, Number(opts.maxEntries) || ZIP_MAX_ENTRIES);
+    const maxEntryBytes = Math.max(1, Number(opts.maxEntryBytes) || ZIP_MAX_ENTRY_BYTES);
+    const maxTotalBytes = Math.max(maxEntryBytes, Number(opts.maxTotalInflatedBytes) || ZIP_MAX_TOTAL_INFLATED_BYTES);
+    const maxExpansionRatio = opts.maxExpansionRatio != null ? Number(opts.maxExpansionRatio) : ZIP_MAX_EXPANSION_RATIO;
+    const ratioMinBytes = opts.ratioMinBytes != null ? Number(opts.ratioMinBytes) : ZIP_EXPANSION_RATIO_MIN_BYTES;
 
     // Locate End of Central Directory (EOCD) signature 0x06054b50
     const minOff = Math.max(0, u8.length - 65557);
@@ -8583,15 +9768,23 @@
     const totalEntries = readU16LE(u8, eocdOff + 10);
     const cdSize = readU32LE(u8, eocdOff + 12);
     const cdOffset = readU32LE(u8, eocdOff + 16);
-    if (cdOffset + cdSize > u8.length) {
+    if (totalEntries > maxEntries) {
+      throw new Error(`ZIP archive exceeds maximum entry count (${maxEntries})`);
+    }
+    if (cdOffset + cdSize > u8.length || cdOffset > eocdOff) {
       throw new Error("Invalid ZIP/QDPX archive: Central Directory out of bounds");
     }
 
     const entries = [];
     const byName = new Map();
+    const seenLocalOffsets = new Set();
+    const usedRanges = [];
+    let maxEndSoFar = 0;
+    let totalInflatedBytes = 0;
     let ptr = cdOffset;
+    const cdEnd = cdOffset + cdSize;
     for (let idx = 0; idx < totalEntries; idx++) {
-      if (ptr + 46 > u8.length || readU32LE(u8, ptr) !== 0x02014b50) {
+      if (ptr + 46 > cdEnd || ptr + 46 > u8.length || readU32LE(u8, ptr) !== 0x02014b50) {
         throw new Error(`Invalid ZIP Central Directory header at entry ${idx}`);
       }
       const method = readU16LE(u8, ptr + 10);
@@ -8602,8 +9795,40 @@
       const extraLen = readU16LE(u8, ptr + 30);
       const commentLen = readU16LE(u8, ptr + 32);
       const localOff = readU32LE(u8, ptr + 42);
-      const name = utf8DecodeBytes(u8.subarray(ptr + 46, ptr + 46 + nameLen)).replace(/\\/g, "/");
-      ptr += 46 + nameLen + extraLen + commentLen;
+      const nextPtr = ptr + 46 + nameLen + extraLen + commentLen;
+      if (nextPtr > cdEnd || nextPtr > u8.length) {
+        throw new Error(`Truncated ZIP Central Directory entry at index ${idx}`);
+      }
+      const rawName = utf8DecodeBytes(u8.subarray(ptr + 46, ptr + 46 + nameLen));
+      ptr = nextPtr;
+
+      if (rawName.indexOf("\0") !== -1) {
+        throw new Error("Unsafe ZIP entry path: NUL byte rejected");
+      }
+      const name = rawName.replace(/\\/g, "/");
+      if (
+        name.startsWith("/") ||
+        /^[A-Za-z]:/.test(name) ||
+        name.split("/").some((seg) => seg === "..")
+      ) {
+        throw new Error(`Unsafe ZIP entry path (ZIP-Slip rejected): "${name}"`);
+      }
+
+      if (uncompSize > maxEntryBytes) {
+        throw new Error(`ZIP entry "${name}" exceeds maximum entry size (${maxEntryBytes} bytes)`);
+      }
+      if (totalInflatedBytes + uncompSize > maxTotalBytes) {
+        throw new Error(`ZIP archive exceeds maximum total inflated size (${maxTotalBytes} bytes)`);
+      }
+      if (
+        method === 8 &&
+        maxExpansionRatio > 0 &&
+        uncompSize > ratioMinBytes &&
+        compSize > 0 &&
+        uncompSize / compSize > maxExpansionRatio
+      ) {
+        throw new Error(`ZIP entry "${name}" exceeds maximum expansion ratio (${maxExpansionRatio}x)`);
+      }
 
       if (localOff + 30 > u8.length || readU32LE(u8, localOff) !== 0x04034b50) {
         throw new Error(`Invalid ZIP Local File Header for "${name}"`);
@@ -8612,22 +9837,51 @@
       const lExtraLen = readU16LE(u8, localOff + 28);
       const dataStart = localOff + 30 + lNameLen + lExtraLen;
       const dataEnd = dataStart + compSize;
-      if (dataEnd > u8.length) {
+      if (dataStart < localOff + 30 || dataStart > u8.length || dataEnd > u8.length) {
         throw new Error(`Truncated ZIP entry payload for "${name}"`);
       }
 
+      // Reject overlapping local file headers / payloads (overlapping ZIP bomb defense)
+      if (seenLocalOffsets.has(localOff) || (localOff < cdEnd && dataEnd > cdOffset)) {
+        throw new Error(`Overlapping ZIP entry offset detected for "${name}"`);
+      }
+      if (localOff < maxEndSoFar) {
+        for (let ri = 0; ri < usedRanges.length; ri++) {
+          const rng = usedRanges[ri];
+          if (localOff < rng[1] && dataEnd > rng[0]) {
+            throw new Error(`Overlapping ZIP entry payload detected for "${name}"`);
+          }
+        }
+      } else {
+        maxEndSoFar = dataEnd;
+      }
+      seenLocalOffsets.add(localOff);
+      usedRanges.push([localOff, dataEnd]);
+
       const rawSlice = u8.subarray(dataStart, dataEnd);
+      const remainingBudget = Math.min(maxEntryBytes, maxTotalBytes - totalInflatedBytes);
       let data;
       if (method === 0) {
+        if (rawSlice.length > remainingBudget) {
+          throw new Error(`ZIP entry "${name}" exceeds safety size budget`);
+        }
         data = rawSlice.slice();
       } else if (method === 8) {
-        data = inflateRawBytes(rawSlice);
+        data = inflateRawBytes(rawSlice, {
+          maxBytes: remainingBudget,
+          maxExpansionRatio,
+          ratioMinBytes,
+        });
       } else {
         throw new Error(`Unsupported ZIP compression method (${method}) for "${name}"`);
       }
 
       if (data.length !== uncompSize) {
         throw new Error(`ZIP size mismatch for "${name}" (expected ${uncompSize}, got ${data.length})`);
+      }
+      totalInflatedBytes += data.length;
+      if (totalInflatedBytes > maxTotalBytes) {
+        throw new Error(`ZIP archive exceeds maximum total inflated size (${maxTotalBytes} bytes)`);
       }
       const actualCrc = crc32Bytes(data);
       if (actualCrc !== expectedCrc) {
@@ -8740,7 +9994,7 @@
   }
 
   function formatRefiIsoDateTime(dateInput) {
-    const d = dateInput instanceof Date && !Number.isNaN(dateInput.getTime())
+    const d = Object.prototype.toString.call(dateInput) === "[object Date]" && !Number.isNaN(dateInput.getTime())
       ? dateInput
       : typeof dateInput === "string" && /^\d{4}-\d{2}-\d{2}$/.test(dateInput.trim())
       ? new Date(`${dateInput.trim()}T00:00:00Z`)
@@ -9442,7 +10696,7 @@
 
   function exportRefiQdaQDPX(data = {}, opts = {}) {
     const proj = buildRefiQdaProject(data, opts);
-    const zipDate = opts && opts.date instanceof Date
+    const zipDate = opts && Object.prototype.toString.call(opts.date) === "[object Date]" && !Number.isNaN(opts.date.getTime())
       ? opts.date
       : new Date(proj.creationDateTime);
     const bytes = buildZipBytes(proj.files, { date: zipDate });
@@ -9755,6 +11009,2014 @@
     return includeBom ? "\uFEFF" + body : body;
   }
 
+  // ── Full-Modality Pure-JS Ingest Adapters, Vision OCR & Cross-Lingual (v1.32.0) ──
+
+  function _decodeMarkupEntities(raw) {
+    return String(raw || "")
+      .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+        const cp = parseInt(hex, 16);
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+      })
+      .replace(/&#(\d+);/g, (_, dec) => {
+        const cp = parseInt(dec, 10);
+        return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+      })
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&mdash;/gi, "—")
+      .replace(/&ndash;/gi, "–")
+      .replace(/&hellip;/gi, "…")
+      .replace(/&amp;/gi, "&");
+  }
+
+  function _htmlFragmentToPlainText(rawHtml) {
+    let s = String(rawHtml || "");
+    s = s.replace(/<!--[\s\S]*?-->/g, " ");
+    s = s.replace(/<(script|style|noscript|svg|head|nav)\b[\s\S]*?<\/\1>/gi, " ");
+    s = s.replace(/<br\s*\/?>/gi, "\n");
+    s = s.replace(/<\/(?:p|div|li|tr|h[1-6]|blockquote|section|article|header|footer)>/gi, "\n\n");
+    s = s.replace(/<[^>]+>/g, " ");
+    s = _decodeMarkupEntities(s);
+    s = s
+      .replace(/\r\n?/g, "\n")
+      .replace(/[ \t\f\v]+/g, " ")
+      .replace(/[ \t]*\n[ \t]*/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+    return s;
+  }
+
+  function _resolveZipRelativePath(baseDir, href) {
+    let cleanHref = String(href || "").split("#")[0].split("?")[0].trim();
+    try { cleanHref = decodeURIComponent(cleanHref); } catch (_) {}
+    const combined = (baseDir ? baseDir.replace(/\/+$/, "") + "/" : "") + cleanHref;
+    const parts = combined.replace(/\\/g, "/").split("/");
+    const out = [];
+    for (let i = 0; i < parts.length; i++) {
+      const seg = parts[i];
+      if (!seg || seg === ".") continue;
+      if (seg === "..") {
+        if (out.length) out.pop();
+      } else {
+        out.push(seg);
+      }
+    }
+    return out.join("/");
+  }
+
+  function _splitTextIntoSyntheticChunks(text, maxCharsPerPage) {
+    const cap = Math.max(400, Number(maxCharsPerPage) || 3500);
+    const cleaned = String(text || "").replace(/\r\n?/g, "\n").trim();
+    if (!cleaned) return [];
+    if (cleaned.length <= cap) return [cleaned];
+
+    const paras = cleaned.split(/\n{2,}/);
+    const chunks = [];
+    let cur = "";
+    for (let i = 0; i < paras.length; i++) {
+      const p = paras[i].trim();
+      if (!p) continue;
+      if (p.length > cap) {
+        if (cur) {
+          chunks.push(cur);
+          cur = "";
+        }
+        let start = 0;
+        while (start < p.length) {
+          let end = Math.min(p.length, start + cap);
+          if (end < p.length) {
+            const slice = p.slice(start, end);
+            const sentBreak = Math.max(slice.lastIndexOf(". "), slice.lastIndexOf("! "), slice.lastIndexOf("? "));
+            const spaceBreak = slice.lastIndexOf(" ");
+            if (sentBreak >= Math.floor(cap * 0.5)) end = start + sentBreak + 1;
+            else if (spaceBreak >= Math.floor(cap * 0.5)) end = start + spaceBreak;
+          }
+          const part = p.slice(start, end).trim();
+          if (part) chunks.push(part);
+          start = end;
+        }
+        continue;
+      }
+      const sep = cur ? "\n\n" : "";
+      if (cur && cur.length + sep.length + p.length > cap) {
+        chunks.push(cur);
+        cur = p;
+      } else {
+        cur = cur + sep + p;
+      }
+    }
+    if (cur) chunks.push(cur);
+    return chunks;
+  }
+
+  function _wrapSyntheticLine(line, maxLineChars = 96) {
+    const s = String(line || "").trim();
+    if (!s) return [];
+    if (s.length <= maxLineChars) return [s];
+    const words = s.split(/\s+/);
+    const out = [];
+    let cur = "";
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i];
+      if (!cur) cur = w;
+      else if (cur.length + 1 + w.length <= maxLineChars) cur += " " + w;
+      else {
+        out.push(cur);
+        cur = w;
+      }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+
+  function buildSyntheticPagesFromBlocks(blocks, { modality = "text", maxCharsPerPage = 3500 } = {}) {
+    const list = Array.isArray(blocks) ? blocks : [];
+    const pages = [];
+    for (let bIdx = 0; bIdx < list.length; bIdx++) {
+      const blk = list[bIdx];
+      if (!blk || typeof blk !== "object") continue;
+      const baseLabel = String(blk.label || `${bIdx + 1}`).trim() || `${bIdx + 1}`;
+      const rawText = String(blk.text || "").trim();
+      if (!rawText) continue;
+      const chunks = _splitTextIntoSyntheticChunks(rawText, maxCharsPerPage);
+      for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
+        const chunkText = chunks[cIdx];
+        const label = chunks.length > 1 ? `${baseLabel} (p. ${cIdx + 1})` : baseLabel;
+        const paras = chunkText.split(/\n+/);
+        const rawLines = [];
+        for (let p = 0; p < paras.length; p++) {
+          const wrapped = _wrapSyntheticLine(paras[p], 96);
+          for (let w = 0; w < wrapped.length; w++) rawLines.push(wrapped[w]);
+        }
+        const rawItems = [];
+        let y = 740;
+        for (let li = 0; li < rawLines.length; li++) {
+          const ln = rawLines[li];
+          rawItems.push({
+            str: ln,
+            transform: [1, 0, 0, 12, 54, y],
+            width: Math.max(20, ln.length * 5.2),
+            height: 12,
+            hasEOL: true,
+          });
+          y = Math.max(48, y - 16);
+        }
+        pages.push({
+          pageIndex: pages.length,
+          label,
+          view: [0, 0, 612, 792],
+          items: itemsFromTextContent({ items: rawItems }),
+          modality,
+          meta: blk.meta ? Object.assign({}, blk.meta) : {},
+        });
+      }
+    }
+    return pages;
+  }
+
+  function extractPagesFromEpubBytes(zipBytes, { maxCharsPerPage = 3500 } = {}) {
+    const zip = readZipEntries(zipBytes);
+    const getEntry = (name) => {
+      if (!name) return null;
+      return zip.byName.get(name) || zip.byName.get(name.toLowerCase()) || null;
+    };
+
+    let opfPath = "";
+    const container = getEntry("META-INF/container.xml");
+    if (container) {
+      const cXml = container.text();
+      const rf = /<rootfile\b[^>]*full-path=["']([^"']+)["']/i.exec(cXml);
+      if (rf) opfPath = rf[1].trim();
+    }
+    if (!opfPath) {
+      const firstOpf = zip.entries.find((e) => /\.opf$/i.test(e.name));
+      if (firstOpf) opfPath = firstOpf.name;
+    }
+
+    let title = "";
+    let author = "";
+    let language = "";
+    const spineEntries = [];
+
+    if (opfPath && getEntry(opfPath)) {
+      const opfDir = opfPath.indexOf("/") !== -1 ? opfPath.slice(0, opfPath.lastIndexOf("/")) : "";
+      const opfXml = getEntry(opfPath).text();
+      const titleMatch = /<(?:dc:)?title\b[^>]*>([\s\S]*?)<\/(?:dc:)?title>/i.exec(opfXml);
+      if (titleMatch) title = _decodeMarkupEntities(titleMatch[1].replace(/<[^>]+>/g, "")).trim();
+      const authorMatch = /<(?:dc:)?creator\b[^>]*>([\s\S]*?)<\/(?:dc:)?creator>/i.exec(opfXml);
+      if (authorMatch) author = _decodeMarkupEntities(authorMatch[1].replace(/<[^>]+>/g, "")).trim();
+      const langMatch = /<(?:dc:)?language\b[^>]*>([\s\S]*?)<\/(?:dc:)?language>/i.exec(opfXml);
+      if (langMatch) language = _decodeMarkupEntities(langMatch[1].replace(/<[^>]+>/g, "")).trim();
+
+      const manifestById = new Map();
+      const itemRx = /<item\b([^>]*)\/?>/gi;
+      let im;
+      while ((im = itemRx.exec(opfXml)) !== null) {
+        const attrs = im[1];
+        const idM = /\bid=["']([^"']+)["']/i.exec(attrs);
+        const hrefM = /\bhref=["']([^"']+)["']/i.exec(attrs);
+        const mtM = /\bmedia-type=["']([^"']+)["']/i.exec(attrs);
+        if (idM && hrefM) {
+          manifestById.set(idM[1], {
+            href: _resolveZipRelativePath(opfDir, hrefM[1]),
+            mediaType: mtM ? mtM[1].toLowerCase() : "",
+          });
+        }
+      }
+
+      const refRx = /<itemref\b[^>]*idref=["']([^"']+)["']/gi;
+      let rm;
+      while ((rm = refRx.exec(opfXml)) !== null) {
+        const mItem = manifestById.get(rm[1]);
+        if (!mItem) continue;
+        const entry = getEntry(mItem.href);
+        if (entry && (mItem.mediaType.indexOf("html") !== -1 || /\.(?:x?html?|xml)$/i.test(entry.name))) {
+          spineEntries.push(entry);
+        }
+      }
+    }
+
+    if (!spineEntries.length) {
+      const fallback = zip.entries
+        .filter((e) => /\.(?:x?html?)$/i.test(e.name) && !/(?:^|\/)(?:nav|toc)\.x?html?$/i.test(e.name))
+        .sort((a, b) => a.name.localeCompare(b.name));
+      spineEntries.push(...fallback);
+    }
+
+    const blocks = [];
+    for (let i = 0; i < spineEntries.length; i++) {
+      const html = spineEntries[i].text();
+      const hMatch = /<h[12]\b[^>]*>([\s\S]*?)<\/h[12]>/i.exec(html) || /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+      const chHeading = hMatch
+        ? _decodeMarkupEntities(hMatch[1].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim().slice(0, 48)
+        : "";
+      const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(html);
+      const plain = _htmlFragmentToPlainText(bodyMatch ? bodyMatch[1] : html);
+      if (!plain || plain.length < 20) continue;
+      const idxLabel = blocks.length + 1;
+      blocks.push({
+        label: chHeading ? `Ch. ${idxLabel}: ${chHeading}` : `Ch. ${idxLabel}`,
+        text: plain,
+        meta: { sourceEntry: spineEntries[i].name, chapterIndex: idxLabel },
+      });
+    }
+
+    const pages = buildSyntheticPagesFromBlocks(blocks, { modality: "epub", maxCharsPerPage });
+    return {
+      modality: "epub",
+      title,
+      author,
+      language,
+      chapterCount: blocks.length,
+      pages,
+    };
+  }
+
+  function extractPagesFromHtmlSnapshot(htmlText, { title = "", maxCharsPerPage = 3500 } = {}) {
+    let raw = String(htmlText || "");
+    const langMatch = /<html\b[^>]*\blang=["']([^"']+)["']/i.exec(raw);
+    const language = langMatch ? langMatch[1].trim() : "";
+
+    let docTitle = String(title || "").trim();
+    if (!docTitle) {
+      const tM = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(raw) || /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(raw);
+      if (tM) docTitle = _decodeMarkupEntities(tM[1].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+    }
+
+    raw = raw.replace(/<!--[\s\S]*?-->/g, " ");
+    raw = raw.replace(/data:[^"'\s>)]{64,}/gi, "");
+    raw = raw.replace(/<(script|style|noscript|svg|nav|aside)\b[\s\S]*?<\/\1>/gi, " ");
+
+    const pickRegion = (tag) => {
+      const re = new RegExp(`<${tag}\\b[^>]*>([\\s\\S]*?)<\\/${tag}>`, "gi");
+      let bestHtml = "";
+      let bestLen = 0;
+      let rm;
+      while ((rm = re.exec(raw)) !== null) {
+        const plainLen = _htmlFragmentToPlainText(rm[1]).length;
+        if (plainLen >= 200 && plainLen > bestLen) {
+          bestLen = plainLen;
+          bestHtml = rm[1];
+        }
+      }
+      return bestHtml;
+    };
+    const mainCandidate = pickRegion("article") || pickRegion("main");
+    const bodyRegion = mainCandidate || (() => {
+      const bm = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(raw);
+      const fallbackHtml = bm ? bm[1] : raw;
+      return fallbackHtml.replace(/<(header|footer)\b[\s\S]*?<\/\1>/gi, " ");
+    })();
+
+    const splitRx = /<h([1-3])\b[^>]*>([\s\S]*?)<\/h\1>/gi;
+    const blocks = [];
+    let lastEnd = 0;
+    let curHeading = docTitle ? docTitle.slice(0, 48) : "Section";
+    let m;
+    while ((m = splitRx.exec(bodyRegion)) !== null) {
+      const chunkHtml = bodyRegion.slice(lastEnd, m.index);
+      const plain = _htmlFragmentToPlainText(chunkHtml);
+      if (plain.length >= 20) {
+        blocks.push({ label: `Sec. ${blocks.length + 1}: ${curHeading}`, text: plain });
+      }
+      curHeading = _decodeMarkupEntities(m[2].replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim().slice(0, 48) || "Section";
+      lastEnd = m.index + m[0].length;
+    }
+    const tailPlain = _htmlFragmentToPlainText(bodyRegion.slice(lastEnd));
+    if (tailPlain.length >= 20) {
+      blocks.push({ label: `Sec. ${blocks.length + 1}: ${curHeading}`, text: tailPlain });
+    }
+    if (!blocks.length) {
+      const allPlain = _htmlFragmentToPlainText(bodyRegion);
+      if (allPlain) blocks.push({ label: "Sec. 1", text: allPlain });
+    }
+
+    const pages = buildSyntheticPagesFromBlocks(blocks, { modality: "html-snapshot", maxCharsPerPage });
+    return {
+      modality: "html-snapshot",
+      title: docTitle,
+      language,
+      sectionCount: blocks.length,
+      pages,
+    };
+  }
+
+  function _parseTimestampToSec(ts) {
+    const clean = String(ts || "").trim().replace(",", ".");
+    const parts = clean.split(":").map(Number);
+    if (parts.some((n) => !Number.isFinite(n))) return 0;
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    return parts[0] || 0;
+  }
+
+  function _formatSecondsStamp(sec) {
+    const total = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const pad = (n) => (n < 10 ? "0" + n : String(n));
+    return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+  }
+
+  function parseTranscriptCues(rawText, { format = "auto" } = {}) {
+    const src = String(rawText || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
+    if (!src) return { format: "unknown", cues: [] };
+    let fmt = String(format || "auto").toLowerCase();
+    if (fmt === "auto") {
+      if (src.charAt(0) === "{" || src.charAt(0) === "[") fmt = "whisper-json";
+      else if (/^WEBVTT\b/i.test(src)) fmt = "vtt";
+      else if (/\d{2}:\d{2}:\d{2},\d{3}\s*-->/.test(src)) fmt = "srt";
+      else if (/\d{1,2}:\d{2}(?::\d{2})?\.\d{3}\s*-->/.test(src)) fmt = "vtt";
+      else fmt = "srt";
+    }
+
+    const cues = [];
+    if (fmt === "whisper-json" || fmt === "json") {
+      let obj = null;
+      try { obj = JSON.parse(src); } catch (_) { return { format: "whisper-json", cues: [] }; }
+      const arr = Array.isArray(obj)
+        ? obj
+        : Array.isArray(obj && obj.segments)
+        ? obj.segments
+        : Array.isArray(obj && obj.chunks)
+        ? obj.chunks
+        : [];
+      for (let i = 0; i < arr.length; i++) {
+        const seg = arr[i];
+        if (!seg || typeof seg !== "object") continue;
+        const start = Array.isArray(seg.timestamp) ? Number(seg.timestamp[0]) || 0 : Number(seg.start) || 0;
+        const end = Array.isArray(seg.timestamp) ? Number(seg.timestamp[1]) || start : Number(seg.end) || start;
+        const text = String(seg.text || "").replace(/\s+/g, " ").trim();
+        const speaker = String(seg.speaker || "").trim();
+        if (text) cues.push({ start, end, speaker, text });
+      }
+      return { format: "whisper-json", cues };
+    }
+
+    const timeLineRe = /((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})\s*-->\s*((?:\d{1,2}:)?\d{2}:\d{2}[.,]\d{3})/;
+    const rawBlocks = src.split(/\n[ \t]*\n+/);
+    const blocks = [];
+    for (let i = 0; i < rawBlocks.length; i++) {
+      const blkLines = rawBlocks[i].split("\n").map((l) => l.trim()).filter(Boolean);
+      if (!blkLines.length) continue;
+      const arrowPositions = [];
+      for (let li = 0; li < blkLines.length; li++) {
+        if (timeLineRe.test(blkLines[li])) arrowPositions.push(li);
+      }
+      if (arrowPositions.length <= 1) {
+        blocks.push(blkLines);
+      } else {
+        for (let ai = 0; ai < arrowPositions.length; ai++) {
+          const startIdx = arrowPositions[ai];
+          const nextArrow = ai + 1 < arrowPositions.length ? arrowPositions[ai + 1] : blkLines.length;
+          // Exclude an optional cue-number line immediately preceding the next timestamp
+          let endIdx = nextArrow;
+          if (ai + 1 < arrowPositions.length && endIdx - 1 > startIdx && /^\d+$/.test(blkLines[endIdx - 1])) {
+            endIdx--;
+          }
+          blocks.push(blkLines.slice(startIdx, endIdx));
+        }
+      }
+    }
+    for (let i = 0; i < blocks.length; i++) {
+      const lines = blocks[i];
+      if (!lines.length) continue;
+      if (/^(?:WEBVTT|NOTE\b|STYLE\b|REGION\b)/i.test(lines[0])) continue;
+      const arrowIdx = lines.findIndex((l) => l.indexOf("-->") !== -1);
+      if (arrowIdx === -1) continue;
+      const timeMatch = timeLineRe.exec(lines[arrowIdx]);
+      if (!timeMatch) continue;
+      const start = _parseTimestampToSec(timeMatch[1]);
+      const end = _parseTimestampToSec(timeMatch[2]);
+      let body = lines.slice(arrowIdx + 1).join(" ").trim();
+      let speaker = "";
+      const vMatch = /^<v(?:\.[^>\s]+)?\s+([^>]+)>([\s\S]*?)(?:<\/v>)?$/i.exec(body);
+      if (vMatch) {
+        speaker = vMatch[1].trim();
+        body = vMatch[2].trim();
+      }
+      body = _decodeMarkupEntities(body.replace(/<[^>]+>/g, "")).replace(/\s+/g, " ").trim();
+      if (!speaker) {
+        const spMatch = /^([\p{Lu}\p{Lo}][\p{L}\p{N}_ .'\-]{0,28}):\s+(.+)$/u.exec(body);
+        if (spMatch) {
+          speaker = spMatch[1].trim();
+          body = spMatch[2].trim();
+        }
+      }
+      if (body) cues.push({ start, end, speaker, text: body });
+    }
+    return { format: fmt, cues };
+  }
+
+  function extractPagesFromTranscript(rawText, { format = "auto", title = "", windowSeconds = 120, maxCharsPerPage = 2800 } = {}) {
+    const parsed = parseTranscriptCues(rawText, { format });
+    const cues = parsed.cues;
+    const speakersSet = new Set();
+    let maxEnd = 0;
+    const winSec = Math.max(15, Number(windowSeconds) || 120);
+    const charCap = Math.max(400, Number(maxCharsPerPage) || 2800);
+
+    const blocks = [];
+    let curLines = [];
+    let curChars = 0;
+    let curStart = null;
+    let curEnd = 0;
+
+    const flush = () => {
+      if (!curLines.length) return;
+      const lbl = `${_formatSecondsStamp(curStart || 0)}–${_formatSecondsStamp(curEnd || curStart || 0)}`;
+      blocks.push({
+        label: lbl,
+        text: curLines.join("\n"),
+        meta: { startSec: curStart || 0, endSec: curEnd || curStart || 0 },
+      });
+      curLines = [];
+      curChars = 0;
+      curStart = null;
+      curEnd = 0;
+    };
+
+    for (let i = 0; i < cues.length; i++) {
+      const c = cues[i];
+      if (c.speaker) speakersSet.add(c.speaker);
+      if (c.end > maxEnd) maxEnd = c.end;
+      const line = `[${_formatSecondsStamp(c.start)}] ${c.speaker ? c.speaker + ": " : ""}${c.text}`;
+      if (curStart === null) curStart = c.start;
+      if (curLines.length > 0 && ((c.start - curStart >= winSec) || (curChars + line.length + 1 > charCap))) {
+        flush();
+        curStart = c.start;
+      }
+      curLines.push(line);
+      curChars += line.length + 1;
+      curEnd = Math.max(curEnd, c.end || c.start);
+    }
+    flush();
+
+    const pages = buildSyntheticPagesFromBlocks(blocks, { modality: "transcript", maxCharsPerPage: charCap + 400 });
+    return {
+      modality: "transcript",
+      format: parsed.format,
+      title: String(title || "").trim(),
+      cueCount: cues.length,
+      durationSeconds: Math.round(maxEnd),
+      speakers: Array.from(speakersSet),
+      pages,
+    };
+  }
+
+  function detectScannedPdfPages(pages, { minCharsPerPage = 40, scannedRatioThreshold = 0.65 } = {}) {
+    const list = Array.isArray(pages) ? pages : [];
+    const totalPages = list.length;
+    if (!totalPages) {
+      return { isScannedDoc: false, totalPages: 0, lowTextPages: [], scannedRatio: 0, recommendation: "skip" };
+    }
+    const lowTextPages = [];
+    for (let i = 0; i < list.length; i++) {
+      const txt = pageDisplayText(list[i]).replace(/\s+/g, "").trim();
+      if (txt.length < minCharsPerPage) lowTextPages.push(i);
+    }
+    const scannedRatio = Math.round((lowTextPages.length / totalPages) * 1000) / 1000;
+    const isScannedDoc = scannedRatio >= scannedRatioThreshold;
+    return {
+      isScannedDoc,
+      totalPages,
+      lowTextPages,
+      scannedRatio,
+      recommendation: isScannedDoc ? "vision-or-ocrmypdf" : "native-text",
+    };
+  }
+
+  function buildVisionOcrPrompt(pageSpecs, { sourceLanguage = "auto" } = {}) {
+    const specs = Array.isArray(pageSpecs) ? pageSpecs : [];
+    const images = specs
+      .map((s) => ({ mimeType: s.mimeType || "image/jpeg", data: s.data || "", dataUrl: s.dataUrl || "" }))
+      .filter((s) => s.data || s.dataUrl);
+    const pageNums = specs.map((s, idx) => Number(s.pageNumber || (s.pageIndex != null ? s.pageIndex + 1 : idx + 1)));
+    const langHint = sourceLanguage && sourceLanguage !== "auto" ? ` Primary language hint: ${sourceLanguage}.` : "";
+    return {
+      system: [
+        "You are a faithful academic OCR transcriber.",
+        `Transcribe EVERY visible body paragraph from the attached scanned PDF page image(s) verbatim, preserving original spelling, accents, and punctuation.${langHint}`,
+        "Skip decorative watermarks and page numbers when clearly isolated.",
+        "Return strictly valid JSON: {\"pages\":[{\"page\":1,\"text\":\"full transcribed text\"}]}.",
+      ].join("\n"),
+      user: `Transcribe these scanned pages in order: ${pageNums.join(", ")}.`,
+      images,
+      schema: {
+        type: "OBJECT",
+        properties: {
+          pages: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                page: { type: "INTEGER" },
+                text: { type: "STRING" },
+              },
+              required: ["page", "text"],
+            },
+          },
+        },
+        required: ["pages"],
+      },
+      jsonExample: 'Respond ONLY with valid JSON: {"pages":[{"page":1,"text":"exact transcribed prose"}]}.',
+    };
+  }
+
+  function parseVisionOcrResponse(rawText, pageSpecs = []) {
+    let s = String(rawText || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+    const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(s);
+    if (fence) s = fence[1].trim();
+    let parsed = null;
+    try { parsed = JSON.parse(s); } catch (_) {
+      const first = s.indexOf("{");
+      const last = s.lastIndexOf("}");
+      if (first !== -1 && last > first) {
+        try { parsed = JSON.parse(s.slice(first, last + 1)); } catch (__) {}
+      }
+    }
+    const rawPages = parsed && Array.isArray(parsed.pages) ? parsed.pages : [];
+    const blocks = [];
+    for (let i = 0; i < rawPages.length; i++) {
+      const rp = rawPages[i];
+      if (!rp || typeof rp !== "object") continue;
+      const spec = pageSpecs[i] || null;
+      const pgNum = Number(rp.page || (spec && (spec.pageNumber || (spec.pageIndex + 1))) || (i + 1));
+      const text = String(rp.text || "").trim();
+      if (!text) continue;
+      blocks.push({ label: String(pgNum), text, meta: { ocrSource: "vision", pageNumber: pgNum } });
+    }
+    return buildSyntheticPagesFromBlocks(blocks, { modality: "pdf-vision-ocr", maxCharsPerPage: 8000 });
+  }
+
+  function buildOcrMyPdfArgs(inputPath, outputPath, { language = "eng", deskew = true, skipText = true, sidecarPath = "" } = {}) {
+    const cleanLang = String(language || "eng").replace(/[^A-Za-z0-9_+]/g, "").trim() || "eng";
+    const args = [];
+    if (skipText !== false) args.push("--skip-text");
+    if (deskew !== false) args.push("--deskew");
+    if (sidecarPath && String(sidecarPath).trim()) {
+      args.push("--sidecar", String(sidecarPath).trim());
+    }
+    args.push("-l", cleanLang, String(inputPath || ""), String(outputPath || ""));
+    return args;
+  }
+
+  const OFFLINE_SLOT_LEXICONS = {
+    "1": {
+      role: "Central Thesis & Noteworthy Claims",
+      patterns: [
+        /\b(?:we\s+(?:argue|propose|demonstrate|contend|introduce|posit|advance)|central\s+(?:thesis|argument|claim|contribution)|crucially|notably|importantly|key\s+(?:insight|proposition|contribution)|fundamental(?:ly)?|primary\s+(?:claim|premise))\b/gi,
+      ],
+    },
+    "2": {
+      role: "Dialectical Tension, Ethics, Doubt & Contradiction",
+      patterns: [
+        /\b(?:however|paradox(?:ically)?|tension|contradict(?:s|ion|ory)?|conflict(?:s|ing)?|contested|dilemma|ethical|bias|skeptic(?:ism|al)?|doubt|discrepan(?:cy|t)|debated?|diverg(?:e|ent|ence)|challenge(?:s|d)?|counter(?:intuitive|vailing)?)\b/gi,
+      ],
+    },
+    "3": {
+      role: "Consequential Warnings, Boundary Limits & Imperatives",
+      patterns: [
+        /\b(?:must\s+(?:not|never|always|be)|imperative|caution|hazard|risk(?:s|y)?|critical\s+limitation|limitation(?:s)?\s+(?:of|is|are|include)|shortcoming(?:s)?|pitfall(?:s)?|constraint(?:s)?|failure\s+mode|caveat|vulnerab(?:le|ility)|threat(?:ens?)?|severe(?:ly)?|prohibit(?:ed|s)?|irreversible|consequential|warning)\b/gi,
+      ],
+    },
+    "4": {
+      role: "Empirical Results, Findings & Measured Outcomes",
+      patterns: [
+        /\b(?:results?\s+(?:show|indicate|reveal|confirm|demonstrate)|we\s+found|findings?\s+(?:indicate|reveal|suggest|show)|significant(?:ly)?|p\s*[<=>]\s*0?\.\d+|effect\s+size|cohen'?s\s+[dk]|r\s*=\s*-?0?\.\d+|\d+(?:\.\d+)?%\s+of\s+(?:participants|respondents|cases|curators|viewers)|outperformed|observed\s+that|empirical(?:ly)?)\b/gi,
+      ],
+    },
+    "5": {
+      role: "Theoretical Frameworks, Models & Conceptual Definitions",
+      patterns: [
+        /\b(?:theor(?:y|etical)|framework|conceptual(?:ize|ization)?|paradigm|epistemolog(?:y|ical)|ontolog(?:y|ical)|construct\b|defined\s+as|taxonomy|typology|phenomenolog(?:y|ical)|hermeneutic|semiotic|adjuvant|indexical|verisimilitude|aporia|model\s+of)\b/gi,
+      ],
+    },
+    "6": {
+      role: "Research Design, Methods, Sampling & Procedures",
+      patterns: [
+        /\b(?:method(?:s|ology|ological)?|procedure|protocol|participants?\s*\(\s*[nN]\s*=|sample\s+of|recruited|semi-structured\s+interview|coding\s+rubric|inter-rater|operationalized|instrument|triangulat(?:e|ed|ion)|corpus\s+of|archival\s+protocol|experiment(?:al)?\s+design)\b/gi,
+      ],
+    },
+    "7": {
+      role: "Knowledge Gaps, Unresolved Questions & Future Research",
+      patterns: [
+        /\b(?:future\s+(?:research|studies|work|investigations?)|remains?\s+(?:unknown|unclear|unexplored|scarce|open|understudied)|knowledge\s+gap|little\s+is\s+known|yet\s+to\s+be\s+(?:examined|explored|tested)|further\s+(?:investigation|study|inquiry)|unanswered|avenue\s+for|warrants?\s+further)\b/gi,
+      ],
+    },
+    "8": {
+      role: "Literature Context, Historical Lineage & Prior Scholarship",
+      patterns: [
+        /\b(?:prior\s+(?:literature|studies|scholarship|work|research)|historically|traditionally|seminal|building\s+on|following\s+[A-Z][a-z]+|extant\s+literature|early\s+accounts|canonical|since\s+the\s+\d{4}s|literature\s+review|background)\b/gi,
+      ],
+    },
+    "9": {
+      role: "Standout Synthesis Anchors, Aphorisms & Capstone Takeaways",
+      patterns: [
+        /\b(?:ultimately|in\s+sum|taken\s+together|in\s+conclusion|to\s+conclude|to\s+summarize|collectively,\s+(?:these|our)|overall,\s+(?:these|our)|capstone|decisive(?:ly)?|watershed|crystallize(?:s|d)?|quintessential|overarching\s+synthesis|in\s+essence|distilled|anchor(?:s|ing)?\s+the\s+entire|central\s+takeaway|standout)\b/gi,
+      ],
+    },
+  };
+
+  const OBJECTIVE_STOP_WORDS = new Set([
+    "that", "this", "with", "from", "into", "over", "under", "between", "across", "through",
+    "their", "there", "these", "those", "which", "where", "when", "what", "while", "within",
+    "study", "paper", "article", "research", "examine", "explore", "describe", "investigate",
+    "analysis", "approach", "using", "based", "about", "how", "does", "have", "been", "were",
+  ]);
+
+  const OFFLINE_CJK_SLOT_PATTERNS = {
+    "1": /(?:本研究|目的|主張|仮説|中心|要点|焦点|本論文|テーマ|論点)/g,
+    "2": /(?:しかし|一方|対照|矛盾|議論|批判|緊張|問題点|課題)/g,
+    "3": /(?:倫理|危険|リスク|限界|制約|偏り|バイアス|懸念|脆弱)/g,
+    "4": /(?:結果|示し|明らか|有意|効果|発見|増加|減少|変化|評価|判断)/g,
+    "5": /(?:理論|枠組み|モデル|概念|定義|原理|真正性|構造|基盤)/g,
+    "6": /(?:方法|手法|調査|実験|標本|データ|インタビュー|分析|設計|測定)/g,
+    "7": /(?:今後|将来|未解明|さらなる|余地|展望|未知|探索)/g,
+    "8": /(?:先行研究|従来|歴史|背景|文献|既存|過去)/g,
+    "9": /(?:結論|総括|要するに|総合|まとめ|重要|核心|示唆)/g,
+  };
+
+  function tokenizeObjectiveTerms(text) {
+    const src = String(text || "").toLowerCase();
+    const out = [];
+    const seen = new Set();
+    const pushTerm = (w) => {
+      if (!w || OBJECTIVE_STOP_WORDS.has(w) || seen.has(w)) return;
+      seen.add(w);
+      out.push(w);
+    };
+    const rawWords = src.match(/[\p{L}][\p{L}\p{N}-]{1,}/gu) || [];
+    for (const w of rawWords) {
+      const isCjk = /[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/.test(w);
+      if (isCjk) {
+        if (w.length >= 2) {
+          pushTerm(w);
+          const maxBigrams = Math.min(w.length - 1, 24);
+          for (let i = 0; i < maxBigrams; i++) {
+            pushTerm(w.slice(i, i + 2));
+          }
+        }
+      } else if (w.length >= 4) {
+        pushTerm(w);
+      }
+    }
+    return out;
+  }
+
+  function compileObjectiveMatchers(activeProfiles) {
+    const profiles = normalizeResearchProfiles(activeProfiles).filter((p) => p && p.enabled !== false);
+    return profiles.map((p, idx) => {
+      const id = String(p.id || `OBJ-${idx + 1}`);
+      const terms = tokenizeObjectiveTerms(`${p.name || ""} ${p.objective || ""} ${p.contextBrief || ""}`);
+      const lenses = (Array.isArray(p.lensEntries) ? p.lensEntries : []).map((l) => ({
+        name: String(l.name || "").trim(),
+        terms: tokenizeObjectiveTerms(`${l.name || ""} ${l.description || ""}`),
+      })).filter((l) => l.name);
+      return { id, name: String(p.name || id), color: p.color || DEFAULT_OBJECTIVE_COLOR, terms, lenses };
+    });
+  }
+
+  function splitParagraphIntoSentencesSafe(paraText) {
+    const lineJoined = String(paraText || "").replace(/\s*\n\s*/g, " ").trim();
+    if (!lineJoined) return [];
+    const out = [];
+    let start = 0;
+    const len = lineJoined.length;
+    const abbrRe = /(?:^|[\s(\["'])(?:et\s+al|fig|figs|eq|eqs|dr|prof|mr|mrs|ms|vs|cf|e\.g|i\.e|pp?|no|vol|ch|sec)\s*\.$/i;
+    const singleInitialRe = /(?:^|[\s(\["'])(?:[A-Z]\.){1,4}$/;
+    let parenDepth = 0;
+    let parenOpenPos = -1;
+    for (let i = 0; i < len; i++) {
+      const ch = lineJoined[i];
+      if (ch === "(" || ch === "[" || ch === "\uFF08") {
+        if (parenDepth === 0) parenOpenPos = i;
+        parenDepth++;
+      } else if ((ch === ")" || ch === "]" || ch === "\uFF09") && parenDepth > 0) {
+        parenDepth--;
+        if (parenDepth === 0) parenOpenPos = -1;
+      }
+      const isCjkTerm = ch === "\u3002" || ch === "\uFF01" || ch === "\uFF1F";
+      const isAsciiTerm = ch === "." || ch === "!" || ch === "?";
+      if (!isAsciiTerm && !isCjkTerm) continue;
+      // Consume contiguous terminal punctuation + closing quote/paren
+      let end = i + 1;
+      while (
+        end < len &&
+        (lineJoined[end] === "." ||
+          lineJoined[end] === "!" ||
+          lineJoined[end] === "?" ||
+          lineJoined[end] === "\u3002" ||
+          lineJoined[end] === "\uFF01" ||
+          lineJoined[end] === "\uFF1F")
+      ) {
+        end++;
+      }
+      while (
+        end < len &&
+        (lineJoined[end] === "\"" ||
+          lineJoined[end] === "\u201D" ||
+          lineJoined[end] === "'" ||
+          lineJoined[end] === "\u300D" ||
+          lineJoined[end] === "\u300F" ||
+          lineJoined[end] === "\u3011" ||
+          lineJoined[end] === "\u300B")
+      ) {
+        end++;
+      }
+      if (end < len && (lineJoined[end] === ")" || lineJoined[end] === "]" || lineJoined[end] === "\uFF09") && parenDepth > 0) {
+        parenDepth--;
+        if (parenDepth === 0) parenOpenPos = -1;
+        end++;
+      }
+      // Decimal number check: digit before '.' and digit right after '.'
+      if (
+        ch === "." &&
+        i > 0 &&
+        end < len &&
+        lineJoined[i - 1] >= "0" &&
+        lineJoined[i - 1] <= "9" &&
+        lineJoined[i + 1] >= "0" &&
+        lineJoined[i + 1] <= "9"
+      ) {
+        continue;
+      }
+      // ASCII terminal punctuation must be end-of-paragraph or followed by whitespace; CJK 。！？ splits without spaces
+      if (!isCjkTerm && end < len && !/\s/.test(lineJoined[end])) continue;
+      // Suppress splitting inside parentheticals, but cap suppression at ~250 chars so unclosed '(' cannot swallow a paragraph
+      if (parenDepth > 0) {
+        if (parenOpenPos >= 0 && i - parenOpenPos < 250) continue;
+        parenDepth = 0;
+        parenOpenPos = -1;
+      }
+      const candidate = lineJoined.slice(start, end).trim();
+      if (ch === "." && (abbrRe.test(candidate) || singleInitialRe.test(candidate))) {
+        continue;
+      }
+      if (candidate) out.push(candidate);
+      start = end;
+      while (start < len && /\s/.test(lineJoined[start])) start++;
+      i = start - 1;
+    }
+    const tail = lineJoined.slice(start).trim();
+    if (tail) out.push(tail);
+    return out;
+  }
+
+  function splitCandidateSentences(text) {
+    const clean = String(text || "").replace(/\r\n/g, "\n");
+    const paragraphs = clean.split(/\n{2,}/);
+    const out = [];
+    for (const para of paragraphs) {
+      const trimmedPara = para.trim();
+      if (!trimmedPara || /^#{1,6}\s+/.test(trimmedPara) || /^```/.test(trimmedPara) || /^---+$/.test(trimmedPara)) continue;
+      const parts = splitParagraphIntoSentencesSafe(trimmedPara);
+      for (const rawPart of parts) {
+        const s = rawPart.replace(/^\s*[-*>]\s+/, "").trim();
+        const words = s.split(/\s+/).filter(Boolean);
+        const cjkChars = (s.match(/[\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/g) || []).length;
+        const okLength = cjkChars >= 12 ? cjkChars <= 220 : words.length >= 8 && words.length <= 75;
+        if (!okLength) continue;
+        if (isNoiseHighlight(s)) continue;
+        out.push(s);
+      }
+    }
+    return out;
+  }
+
+  function runDeterministicOfflineTriage(input, taxonomy, opts = {}) {
+    const resolvedTax = resolveTaxonomy(taxonomy || {});
+    const activeSlots = (resolvedTax.slots || []).filter((s) => s.enabled !== false);
+    if (!activeSlots.length) {
+      throw new Error("At least one taxonomy slot must be enabled for offline triage.");
+    }
+    const maxPerPage = Math.max(1, Math.min(18, Number(opts.maxPerPage) || 6));
+    const preferFullCoverage = opts.preferFullPaletteCoverage !== false;
+    const objMatchers = compileObjectiveMatchers(opts.activeProfiles || opts.objectives || opts.researchObjectives || []);
+    const customSlotTermsByNum = new Map();
+    for (const slot of activeSlots) {
+      customSlotTermsByNum.set(String(slot.num), tokenizeObjectiveTerms(`${slot.name || ""} ${slot.label || ""}`));
+    }
+
+    let pageList = [];
+    let isMarkdownMode = false;
+    let rawMarkdown = "";
+    let normalizedMarkdown = "";
+    if (typeof input === "string") {
+      isMarkdownMode = true;
+      rawMarkdown = input;
+      normalizedMarkdown = rawMarkdown
+        .replace(/\r\n/g, "\n")
+        .replace(/^[ \t]*(?:>\s*)+/gm, "")
+        .replace(/^[ \t]*[-*]\s+/gm, "")
+        .replace(/\s+/g, " ");
+      const chunks = chunkMarkdownForTriage(rawMarkdown, 1500);
+      pageList = chunks.map((c, idx) => ({
+        pageNumber: idx + 1,
+        label: `sec-${idx + 1}`,
+        text: String(c.text || "")
+          .replace(/\r\n/g, "\n")
+          .replace(/^[ \t]*(?:>\s*)+/gm, "")
+          .replace(/^[ \t]*[-*]\s+/gm, ""),
+        pageObj: null,
+      }));
+    } else if (Array.isArray(input)) {
+      pageList = input.map((p, idx) => ({
+        pageNumber: (p && typeof p.pageIndex === "number" ? p.pageIndex : idx) + 1,
+        label: p && p.label != null && String(p.label).trim() !== "" ? String(p.label) : String(idx + 1),
+        text: typeof p === "string" ? p : (p && typeof p.text === "string" && p.text ? p.text : pageDisplayText(p)),
+        pageObj: p && Array.isArray(p.items) ? p : null,
+      }));
+    } else if (input && Array.isArray(input.pages)) {
+      pageList = input.pages.map((p, idx) => ({
+        pageNumber: (p && typeof p.pageIndex === "number" ? p.pageIndex : idx) + 1,
+        label: p && p.label != null && String(p.label).trim() !== "" ? String(p.label) : String(idx + 1),
+        text: p && typeof p.text === "string" && p.text ? p.text : pageDisplayText(p),
+        pageObj: p && Array.isArray(p.items) ? p : null,
+      }));
+    }
+
+    const candidates = [];
+    const seenKeys = new Set();
+
+    for (let pIdx = 0; pIdx < pageList.length; pIdx++) {
+      const pg = pageList[pIdx];
+      if (opts.skipReferences !== false && isBibliographyPageText(pg.text, { pageIndex: pIdx, totalPages: pageList.length })) {
+        continue;
+      }
+      const sents = splitCandidateSentences(pg.text);
+      for (let sIdx = 0; sIdx < sents.length; sIdx++) {
+        const quote = sents[sIdx];
+        const qKey = normalizeKey(quote);
+        if (qKey.length < MIN_KEY_LEN || seenKeys.has(qKey)) continue;
+
+        if (pg.pageObj && !matchQuote(pg.pageObj, quote)) continue;
+        if (
+          isMarkdownMode &&
+          rawMarkdown.indexOf(quote) === -1 &&
+          normalizedMarkdown.indexOf(quote.replace(/\s+/g, " ").trim()) === -1
+        ) {
+          continue;
+        }
+
+        const low = quote.toLowerCase();
+        const matchedObjectives = [];
+        const matchedLenses = [];
+        let objBoost = 0;
+        for (const om of objMatchers) {
+          let termHits = 0;
+          for (const t of om.terms) {
+            if (low.includes(t)) termHits++;
+          }
+          const lensHits = [];
+          for (const l of om.lenses) {
+            if (low.includes(l.name.toLowerCase()) || l.terms.some((lt) => low.includes(lt))) {
+              lensHits.push(l.name);
+            }
+          }
+          if (termHits >= 2 || lensHits.length > 0) {
+            matchedObjectives.push({ id: om.id, name: om.name, termHits, lenses: lensHits });
+            for (const lh of lensHits) {
+              if (!matchedLenses.includes(lh)) matchedLenses.push(lh);
+            }
+            objBoost += Math.min(4.5, termHits * 0.75 + lensHits.length * 1.6);
+          }
+        }
+
+        const slotScores = new Map();
+        let bestSlot = null;
+        let bestScore = 0;
+        for (const slot of activeSlots) {
+          const sNum = String(slot.num);
+          const lex = OFFLINE_SLOT_LEXICONS[sNum];
+          let score = 0;
+          if (lex) {
+            for (const rx of lex.patterns) {
+              rx.lastIndex = 0;
+              const hits = quote.match(rx);
+              if (hits) score += hits.length * 2.4;
+            }
+          }
+          const cjkRx = OFFLINE_CJK_SLOT_PATTERNS[sNum];
+          if (cjkRx) {
+            cjkRx.lastIndex = 0;
+            const cjkHits = quote.match(cjkRx);
+            if (cjkHits) score += cjkHits.length * 2.4;
+          }
+          const customSlotTerms = customSlotTermsByNum.get(sNum) || [];
+          for (const ct of customSlotTerms) {
+            if (low.includes(ct)) score += 1.5;
+          }
+          if (score > 0) {
+            const totalScore = score + objBoost * 0.55;
+            slotScores.set(sNum, totalScore);
+            if (totalScore > bestScore) {
+              bestScore = totalScore;
+              bestSlot = sNum;
+            }
+          }
+        }
+
+        if (!bestSlot && objBoost >= 2.0) {
+          const objContext = matchedObjectives.map((m) => m.name).concat(matchedLenses).join(" ").toLowerCase();
+          let preferredFallback = String(activeSlots[0].num);
+          const hasEnabled = (n) => activeSlots.some((s) => String(s.num) === n);
+          if (/\b(?:method|rigor|stimulus|design|triangulat|generaliz|sample)\b/.test(objContext) && hasEnabled("6")) preferredFallback = "6";
+          else if (/\b(?:frontier|longitudinal|future|conservation|cross-cultural)\b/.test(objContext) && hasEnabled("7")) preferredFallback = "7";
+          else if (/\b(?:ethic|imperative|deception|spoofing|risk|vulnerability)\b/.test(objContext) && hasEnabled("3")) preferredFallback = "3";
+          else if (/\b(?:disruption|tension|moral|competing)\b/.test(objContext) && hasEnabled("2")) preferredFallback = "2";
+          else if (/\b(?:effect|inspection|framing|judgement|judgment|evaluation)\b/.test(objContext) && hasEnabled("4")) preferredFallback = "4";
+          else if (/\b(?:aura|semi-aura|theory|intentionality|custody|provenance)\b/.test(objContext) && hasEnabled("5")) preferredFallback = "5";
+          bestSlot = preferredFallback;
+          bestScore = objBoost;
+          slotScores.set(bestSlot, bestScore);
+        }
+        if (!bestSlot) continue;
+
+        seenKeys.add(qKey);
+        candidates.push({
+          page: pg.pageNumber,
+          pageLabel: pg.label,
+          quote,
+          bestSlot,
+          bestScore,
+          slotScores,
+          matchedObjectives,
+          matchedLenses,
+        });
+      }
+    }
+
+    const selected = [];
+    const usedCandIdx = new Set();
+    const perPageCount = new Map();
+
+    if (preferFullCoverage) {
+      for (const slot of activeSlots) {
+        const sNum = String(slot.num);
+        let topIdx = -1;
+        let topVal = 0;
+        for (let i = 0; i < candidates.length; i++) {
+          if (usedCandIdx.has(i)) continue;
+          if ((perPageCount.get(candidates[i].page) || 0) >= maxPerPage) continue;
+          const sc = candidates[i].slotScores.get(sNum) || 0;
+          if (sc > topVal) {
+            topVal = sc;
+            topIdx = i;
+          }
+        }
+        if (topIdx >= 0) {
+          usedCandIdx.add(topIdx);
+          const c = candidates[topIdx];
+          perPageCount.set(c.page, (perPageCount.get(c.page) || 0) + 1);
+          selected.push(Object.assign({}, c, { assignedSlot: sNum, score: Math.round(topVal * 100) / 100 }));
+        }
+      }
+    }
+
+    const remainingIdx = candidates
+      .map((_, i) => i)
+      .filter((i) => !usedCandIdx.has(i))
+      .sort((a, b) => candidates[b].bestScore - candidates[a].bestScore);
+
+    for (const idx of remainingIdx) {
+      const c = candidates[idx];
+      const curPg = perPageCount.get(c.page) || 0;
+      if (curPg >= maxPerPage) continue;
+      perPageCount.set(c.page, curPg + 1);
+      selected.push(Object.assign({}, c, { assignedSlot: c.bestSlot, score: Math.round(c.bestScore * 100) / 100 }));
+    }
+
+    selected.sort((a, b) => a.page - b.page || b.score - a.score);
+
+    const slotByNum = new Map(activeSlots.map((s) => [String(s.num), s]));
+    const highlights = selected.map((c, idx) => {
+      const slotMeta = slotByNum.get(c.assignedSlot) || activeSlots[0];
+      const objNames = c.matchedObjectives.map((o) => o.name);
+      const lensPart = c.matchedLenses.length ? ` [Lenses: ${c.matchedLenses.slice(0, 3).join(", ")}]` : "";
+      const objPart = objNames.length ? ` Aligned with ${objNames.slice(0, 2).join(" & ")}.` : "";
+      const roleDesc = (OFFLINE_SLOT_LEXICONS[c.assignedSlot] && OFFLINE_SLOT_LEXICONS[c.assignedSlot].role) || slotMeta.label || slotMeta.name;
+      return {
+        id: `h${idx + 1}`,
+        page: c.page,
+        pageIndex: Math.max(0, Number(c.page || 1) - 1),
+        pageLabel: c.pageLabel,
+        slot: c.assignedSlot,
+        slotName: slotMeta.name,
+        slotHex: slotMeta.hex,
+        text: c.quote,
+        quote: c.quote,
+        reason: `${roleDesc}.${objPart}${lensPart}`.trim(),
+        score: c.score,
+        objectiveIds: c.matchedObjectives.map((o) => o.id),
+        objectiveNames: objNames,
+        lenses: c.matchedLenses,
+      };
+    });
+
+    const bySlot = new Map();
+    for (const h of highlights) {
+      if (!bySlot.has(h.slot)) bySlot.set(h.slot, []);
+      bySlot.get(h.slot).push(h);
+    }
+    const takeaways = [];
+    for (const slot of activeSlots) {
+      const sNum = String(slot.num);
+      const list = bySlot.get(sNum) || [];
+      if (!list.length) continue;
+      const distinctObjs = [...new Set(list.flatMap((x) => x.objectiveNames))];
+      const distinctPages = [...new Set(list.map((x) => x.pageLabel))];
+      const leadSnippet = list[0].quote.length > 130 ? list[0].quote.slice(0, 127) + "…" : list[0].quote;
+      takeaways.push({
+        slot: sNum,
+        text: `${slot.name} (${list.length} verbatim passage${list.length === 1 ? "" : "s"} across pp. ${distinctPages.join(", ")})${distinctObjs.length ? ` advancing ${distinctObjs.join(", ")}` : ""}: "${leadSnippet}"`,
+        highlightIds: list.map((x) => x.id),
+      });
+    }
+
+    const coveredSlotNums = activeSlots.map((s) => String(s.num)).filter((n) => bySlot.has(n));
+    return {
+      mode: isMarkdownMode ? "markdown-offline" : "pages-offline",
+      highlights,
+      takeaways,
+      stats: {
+        totalHighlights: highlights.length,
+        slotsCovered: coveredSlotNums.length,
+        activeSlots: activeSlots.length,
+      },
+      chromaticCoverage: {
+        activeSlotCount: activeSlots.length,
+        coveredSlotCount: coveredSlotNums.length,
+        coveredSlots: coveredSlotNums,
+        missingSlots: activeSlots.map((s) => String(s.num)).filter((n) => !bySlot.has(n)),
+        coveragePct: Math.round((coveredSlotNums.length / activeSlots.length) * 100),
+      },
+      objectiveCoverage: objMatchers.map((om) => {
+        const hits = highlights.filter((h) => h.objectiveIds.includes(om.id));
+        return {
+          id: om.id,
+          name: om.name,
+          highlightCount: hits.length,
+          slotsActivated: [...new Set(hits.map((h) => h.slot))],
+          lensesMatched: [...new Set(hits.flatMap((h) => h.lenses))],
+        };
+      }),
+    };
+  }
+
+  // ── Visual Help Guides & Annotated Pure-Vector SVG Diagrams (Obsidian + Zotero Parity) ──
+
+  const TRIAGE_STUDIO_GUIDE_TABS = [
+    {
+      id: "engine",
+      label: "1 · Two-Pass Engine",
+      dotColorDark: "#38bdf8",
+      dotColorLight: "#0284c7",
+      kicker: "VERBATIM EVIDENCE FIRST · INTERPRETIVE SYNTHESIS SECOND",
+      badge: "Zero Fabricated Quotes",
+      title: "How Taxonomy Triage Grounds Every Summary in Verbatim Text",
+      summary:
+        "Every triage run separates character-exact quote verification (`Pass 1`) from conceptual lens synthesis and Visual Books (`Pass 2`), preventing fabricated quotations across PDFs, Literature Notes, EPUBs, HTML snapshots, and interview transcripts.",
+      cards: [
+        {
+          heading: "Pass 1: Character-Exact Verbatim Locator",
+          bullets: [
+            "Scans chunks sequentially and verifies every proposed quote character-for-character against the document text layer.",
+            "Any non-verbatim or paraphrased quote proposal is automatically dropped and logged in the `Self-Audit` health badge.",
+            "Infers printed page labels (`[p. 14]`, `[pp. iv–vi]`) and supports optional cross-lingual `[Gloss]` parentheticals while keeping source quotes untouched.",
+          ],
+        },
+        {
+          heading: "Pass 2: Thesis, Lenses & Reading Tier",
+          bullets: [
+            "Synthesizes only surviving verified `Pass 1` quotes into a structured Taxonomy Summary, core thesis, and open research gaps.",
+            "Evaluates every armed Research Objective into its own color-coded `Why It Matters` block anchored to real `[p. X]` page links.",
+            "Assigns an evidence-backed Reading Tier: `Tier 1 (Full Read)`, `Tier 2 (Targeted Skim)`, or `Tier 3 (Parked Reference)`.",
+          ],
+        },
+        {
+          heading: "Cloud BYOK, Local Ollama & $0.00 Offline Mode",
+          bullets: [
+            "Switch live between **Gemini**, **Claude**, and **OpenAI-compatible** or **Local Ollama** models directly in the `AI ENGINE` bar.",
+            "Click `↻` beside the model menu to discover models installed locally on your machine via `http://localhost:11434/v1`.",
+            "Select `Offline Visual Books ($0.00)` to build vector Visual Books directly from existing manual or synced annotations with zero AI calls.",
+          ],
+        },
+        {
+          heading: "60-Second Zero-Download Live Playground",
+          bullets: [
+            "Click `Try 60-Second Live Playground` in the footer below to open a temporary CC-BY 4.0 scholarly sandbox note.",
+            "Test 9-slot color coding, inline note highlighting, summary callouts, and Visual Book layouts immediately with zero PDF setup.",
+          ],
+        },
+      ],
+      tip: "Click any completed row's green `Healthy` (or amber `Checks`) badge in the queue to inspect verbatim precision %, page coverage, longest page gap, and slot distribution.",
+    },
+    {
+      id: "modes",
+      label: "2 · Queue, Modes & Recipes",
+      dotColorDark: "#a78bfa",
+      dotColorLight: "#6d28d9",
+      kicker: "EXECUTION MODES · 1-CLICK RECIPES · LIVE PRE-FLIGHT",
+      badge: "Stay-Open Batch Queue",
+      title: "Configuring Queue Targets, Run Modes & 1-Click Output Recipes",
+      summary:
+        "Queue single papers, multi-selected Zotero items, Markdown notes, or entire folders/collections in one stay-open workspace. Pick a **Run Mode** and a **1-Click Recipe** to configure deliverables without hunting through checkboxes.",
+      cards: [
+        {
+          heading: "Choosing Your Run Execution Mode",
+          bullets: [
+            "`Full Triage (Highlights / Summary + Visuals)`: Runs `Pass 1` verbatim extraction + `Pass 2` objective synthesis and selected deliverables.",
+            "`Re-Synthesize Objectives & Visuals`: Reuses existing verified highlights to rebuild Summary Notes & Visual Books in ~3 seconds when you refine Objectives.",
+            "`Inline Highlights Only (Zing Notes)`: Layers syntax-safe semantic color spans directly inside Markdown or Zotero notes without creating extra files.",
+          ],
+        },
+        {
+          heading: "1-Click Preset Output Recipes",
+          bullets: [
+            "`⚡ Minimal`: Fast inline coding or lightweight first-pass highlights with extra export packages turned off.",
+            "`📚 Standard`: Core scholarly defaults (Taxonomy Summary + Run Report + Living Matrix / Reading Tier tags).",
+            "`🎨 Visual + Brief`: Standard triage plus vector Visual Books and an offline OLED interactive Advisor HTML Brief.",
+            "`🔬 Full & CAQDAS`: Arms Visual Books, HTML Brief, FSRS-4.5 Anki Defense Q&A (`.apkg`/`.tsv`), and REFI-QDA (`.qdpx`/`.csv`).",
+          ],
+        },
+        {
+          heading: "Live Pre-Flight Telemetry & Pacing",
+          bullets: [
+            "Before you start, the compact Readiness Strip displays live estimated LLM calls, token volume, runtime, and approximate API cost.",
+            "Use `0s` pacing for local Ollama models, `2s` for standard Gemini/Claude cloud tiers, or `4s` for strict rate-limited keys.",
+            "Crash-safe checkpoints let you pause, stop, retry failed items, or resume an interrupted batch on your next session.",
+          ],
+        },
+        {
+          heading: "Safe Skip & Non-Destructive Clear",
+          bullets: [
+            "Keep `Skip already-triaged` checked during collection runs so previously triaged papers are never billed twice.",
+            "Click `Clear Triage (Selected)` to cleanly strip `[AI]` spans and untouched auto-generated assets while preserving every manual highlight and hand-edited canvas.",
+          ],
+        },
+      ],
+      tip: "Right-clicking any Collection or selected articles in either **Zotero Desktop** or **Obsidian Zotero Desk** opens this exact same Triage Workspace.",
+    },
+    {
+      id: "orthogonal",
+      label: "3 · Palette × Objectives",
+      dotColorDark: "#34d399",
+      dotColorLight: "#059669",
+      kicker: "9 SEMANTIC SLOTS × MULTI-OBJECTIVE CONCEPTUAL LENSES",
+      badge: "9×N Orthogonal Matrix",
+      title: "Orthogonal Coding: What the Paper Says vs. Why It Matters to You",
+      summary:
+        "Taxonomy Categories and Research Objectives solve two distinct scholarly problems: your **9 color slots** classify empirical and rhetorical structure inside the paper, while your **Objectives** map verified evidence onto your own frameworks.",
+      cards: [
+        {
+          heading: "Active Taxonomy Categories (9 Color Slots)",
+          bullets: [
+            "Click any glowing color pill to include or exclude that semantic slot (for example, muting `Historical Context` to focus strictly on `Methods` & `Gaps`).",
+            "Inherits your 9-slot palette live from **Taxonomy Note-Taker** so manual highlights and AI first-pass highlights share one consistent color language.",
+            "If local overrides drift from Note-Taker, a 1-click `Sync Now` badge restores palette parity immediately.",
+          ],
+        },
+        {
+          heading: "Armed Research Objectives / Project Lenses",
+          bullets: [
+            "Check 1 or more **Research Objectives** (tracked live by the `(X/Y armed)` counter, `All` / `None` toggles, and bottom `⇕` drag-resize handle) to evaluate papers against multiple theoretical or methodological lenses in a single pass.",
+            "Click `?` on the Research Objectives card for the 4-tab visual guide and worked example of Context Source priming.",
+            "Use `Presets…` for 5 built-in discipline packs (`Psychology`, `Phenomenology`, `Legal/Policy`, `CS/HCI`, `Biomedical`).",
+          ],
+        },
+        {
+          heading: "Study Packs & Command Center Sync",
+          bullets: [
+            "Use `Study Pack…` in the top studio bar to switch entire project workspaces (auto-snapshotting your previous palette, objectives, and output defaults).",
+            "Click `Command Center` (or the upper-right **Aporia Orb**) to manage Study Chronicles, Team IRR, Palette Sync, and Colleague Share Kits.",
+          ],
+        },
+        {
+          heading: "Note Coding Style & Live Sample Preview",
+          bullets: [
+            "When Markdown or Zotero notes are queued, choose `Layered (Highlight + Underline)`, `Highlights`, `Text Color`, or `Underlines` at `Sparse`, `Balanced`, or `Thorough` density.",
+            "Hover the preview badge to inspect a live color-keyed prose sample using your active palette slots before modifying a single note.",
+          ],
+        },
+      ],
+      tip: "Checking `Layer Over Manual` allows AI underlines or secondary accents to layer orthogonally without ever overwriting your hand-crafted manual highlights.",
+    },
+    {
+      id: "deliverables",
+      label: "4 · Visuals & Deliverables",
+      dotColorDark: "#fbbf24",
+      dotColorLight: "#b45309",
+      kicker: "VECTOR VISUAL BOOKS · LIVING MATRIX · ADVISOR BRIEFS · REFI-QDA",
+      badge: "4 Vector Topologies",
+      title: "Visual Book Topologies, Committee Briefs & Downstream Suite Handoffs",
+      summary:
+        "Every deliverable generated by Taxonomy Triage preserves clickable page/annotation provenance links so downstream synthesis in **Taxonomy Constellation**, **Qualitative Studio**, **Evidence Loom**, and **Citation Provenance** stays verifiable.",
+      cards: [
+        {
+          heading: "4 Vector Visual Book Topologies",
+          bullets: [
+            "`Scholarly Bento`: Structured multi-column grid of color-coded evidence cards for rapid visual scanning.",
+            "`Concept Hub`: Central thesis node radiating spokes to supporting evidence clusters and theoretical tensions.",
+            "`Research Flow`: Left-to-right empirical pipeline (`Context` → `Methods` → `Findings` → `Open Gaps`).",
+            "`16:9 Seminar Slide Deck`: Paginated 5-slide committee PDF + Marp/Obsidian presentation deck.",
+          ],
+        },
+        {
+          heading: "Living Literature Matrix & PRISMA SVG",
+          bullets: [
+            "Emits a structured Literature Matrix (`.csv` + native Obsidian `.base` database) with thesis, sample/methods, verified count, open gaps, lens scores, and Reading Tier.",
+            "Generates a publication-ready vector PRISMA Screening Summary (`.svg`) in `_Triage_Reports/`.",
+            "Hydrates YAML frontmatter / `#triage-tier-1..3` tags so Zotero Desk and Zotero's Aporia Atelier column display live tier pills.",
+          ],
+        },
+        {
+          heading: "Offline OLED Advisor HTML Briefs",
+          bullets: [
+            "`Standalone HTML Brief (.html)`: 100% offline OLED dark/light interactive page with slot filter pills, instant search, and zoomable SVG Visual Book.",
+            "Share single-file interactive briefs with dissertation advisors, committee members, or co-authors without requiring Obsidian or Zotero.",
+          ],
+        },
+        {
+          heading: "REFI-QDA, NotebookLM & Study Chronicle",
+          bullets: [
+            "`REFI-QDA 1.0 (.qdpx + .csv)`: Standards-compliant codebook and coded excerpts archive for Qualitative Studio, NVivo, ATLAS.ti, MAXQDA, and Taguette.",
+            "`NotebookLM Packet (.md)`: Clean flat Markdown preserving strict `[p. X | @citekey]` provenance anchors, plus automatic `L2` Study Chronicle run logging.",
+          ],
+        },
+      ],
+      tip: "Scholar Easter Egg (**Epoché!**): Press `Alt+Shift+E` (or rapid-click `Themes` 5×) to unlock 4 collector Visual Book palettes: `1890s Cyanotype`, `Illuminated Parchment`, `Swiss Bauhaus`, and `Obsidian Synthwave`.",
+    },
+    {
+      id: "multimodal",
+      label: "5 · Multimodal, $0 Offline & Anki",
+      dotColorDark: "#fb7185",
+      dotColorLight: "#be123c",
+      kicker: "MULTIMODAL EXTRACTION · $0.00 OFFLINE TRIAGE · FSRS-4.5 ANKI & IRB SHIELD",
+      badge: "$0.00 Offline · Vision OCR · SQLite .apkg",
+      title: "Multimodal Sources, Deterministic $0.00 Triage, Anki .apkg Decks & IRB Shield",
+      summary:
+        "Triage scanned archival PDFs, EPUB monographs, HTML web snapshots, and `.vtt`/`.srt` interview transcripts — run `$0.00` deterministic offline 9-slot × objective scoring, export native SQLite 3 Anki `.apkg` decks, and protect human-subjects data automatically.",
+      cards: [
+        {
+          heading: "Multimodal Parsers & Scanned-PDF Vision / OCR",
+          bullets: [
+            "Extracts structured text and page/timestamp anchors natively from **PDFs**, **Markdown notes** (`.md`), **EPUBs** (`.epub`), **HTML snapshots** (`.html`), and **transcripts** (`.vtt`/`.srt`).",
+            "Automatically detects thin or scanned image-only PDFs and offers local `OCRmyPDF` or Multimodal Vision page-image fallback without silent blank summaries.",
+          ],
+        },
+        {
+          heading: "$0.00 Deterministic Offline Triage Engine",
+          bullets: [
+            "Select `⚡ $0.00 Deterministic Offline` in `AI ENGINE → Provider` (`runDeterministicOfflineTriage`) to score decimal-safe sentences across your 9 semantic color slots and armed Research Objectives locally at **$0.00** with zero API keys.",
+            "Ideal for air-gapped institutional workstations, rapid pre-screening of 200+ papers, or building `Offline Visual Books ($0.00)` from manual Zotero highlights.",
+          ],
+        },
+        {
+          heading: "FSRS-4.5 Defense Q&A & SQLite 3 Anki (.apkg)",
+          bullets: [
+            "Generates qualifying-exam / oral-defense flashcards strictly grounded in surviving `Pass 1` verbatim quotes and printed `[p. X]` citations.",
+            "Exports Obsidian Spaced Repetition (`#flashcards/triage` `.md`), tab-separated `.tsv`, and pure-JS **SQLite 3 Anki 2.1.50+ (`.apkg`)** archives with **FSRS-4.5** scheduling metadata.",
+          ],
+        },
+        {
+          heading: "O(K) IRB Pseudonym Shield & Group Safety",
+          bullets: [
+            "Before any external cloud LLM request, the shared `irb-shield-core` scans in `O(K)` time to replace real participant identifiers with `[P01]` pseudonyms (`_IRB_Key_Local_Only/` never leaves disk).",
+            "In Zotero Group Libraries, read-only permissions automatically disable mutating buttons cleanly while keeping local `Research Radar` inspection active.",
+          ],
+        },
+      ],
+      tip: "Combine `$0.00 Offline Triage` on an initial 100-paper Zotero collection sweep to rank `Tier 1` candidates, then run `Full Triage` with your frontier model strictly on your top 15 `Tier 1` papers.",
+    },
+  ];
+
+  function renderTriageStudioGuideSVG(tabId, theme = "dark") {
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b111c";
+    const card = isLight ? "#ffffff" : "#131c2e";
+    const cardAlt = isLight ? "#f1f5f9" : "#182338";
+    const bd = isLight ? "#cbd5e1" : "#26354d";
+    const fg = isLight ? "#0f172a" : "#f1f5f9";
+    const muted = isLight ? "#475569" : "#94a3b8";
+    const cyan = isLight ? "#0284c7" : "#38bdf8";
+    const violet = isLight ? "#6d28d9" : "#a78bfa";
+    const emerald = isLight ? "#059669" : "#34d399";
+    const amber = isLight ? "#b45309" : "#fbbf24";
+    const rose = isLight ? "#e11d48" : "#fb7185";
+    const font = "Inter, system-ui, -apple-system, sans-serif";
+    const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+    if (tabId === "modes") {
+      return [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 174" width="100%" role="img" aria-label="Triage Modes and 1-Click Recipes Diagram">`,
+        `<rect x="1" y="1" width="758" height="172" rx="11" fill="${bg}" stroke="${bd}"/>`,
+        `<text x="18" y="23" font-family="${mono}" font-size="9.6" font-weight="800" letter-spacing="0.08em" fill="${cyan}">RUN MODES × 1-CLICK OUTPUT RECIPES (STAY-OPEN BATCH QUEUE)</text>`,
+        `<g data-guide-step="1">`,
+        `<rect x="18" y="33" width="172" height="69" rx="8" fill="${card}" stroke="${cyan}" stroke-width="1.35"/>`,
+        `<polygon points="29,44 37,49 29,54" fill="${cyan}"/>`,
+        `<text x="43" y="52.5" font-family="${font}" font-size="11.2" font-weight="700" fill="${fg}">Full Pass 1 + Pass 2</text>`,
+        `<text x="28" y="68" font-family="${font}" font-size="9.6" fill="${muted}">Verbatim PDF/Note coding</text>`,
+        `<text x="28" y="82" font-family="${font}" font-size="9.6" fill="${muted}">+ Summary + Visual Books</text>`,
+        `<rect x="28" y="90" width="76" height="5.5" rx="2.75" fill="${cyan}" opacity="0.7"/>`,
+
+        `<rect x="202" y="33" width="172" height="69" rx="8" fill="${card}" stroke="${amber}" stroke-width="1.35"/>`,
+        `<circle cx="215" cy="49" r="5" fill="none" stroke="${amber}" stroke-width="1.5"/><circle cx="215" cy="49" r="1.8" fill="${amber}"/>`,
+        `<text x="226" y="52.5" font-family="${font}" font-size="11.2" font-weight="700" fill="${fg}">Re-Synthesize (~3s)</text>`,
+        `<text x="212" y="68" font-family="${font}" font-size="9.6" fill="${muted}">Reuses verified quotes;</text>`,
+        `<text x="212" y="82" font-family="${font}" font-size="9.6" fill="${muted}">rebuilds Lenses &amp; Visuals</text>`,
+        `<rect x="212" y="90" width="60" height="5.5" rx="2.75" fill="${amber}" opacity="0.75"/>`,
+
+        `<rect x="386" y="33" width="172" height="69" rx="8" fill="${card}" stroke="${violet}" stroke-width="1.35"/>`,
+        `<rect x="396" y="44" width="11" height="10" rx="2.5" fill="${violet}" opacity="0.25" stroke="${violet}" stroke-width="1.3"/>`,
+        `<text x="413" y="52.5" font-family="${font}" font-size="11.2" font-weight="700" fill="${fg}">Inline Note Zing</text>`,
+        `<text x="396" y="68" font-family="${font}" font-size="9.6" fill="${muted}">Syntax-safe layered spans</text>`,
+        `<text x="396" y="82" font-family="${font}" font-size="9.6" fill="${muted}">directly inside Notes (.md)</text>`,
+        `<rect x="396" y="90" width="68" height="5.5" rx="2.75" fill="${violet}" opacity="0.75"/>`,
+
+        `<rect x="570" y="33" width="172" height="69" rx="8" fill="${card}" stroke="${emerald}" stroke-width="1.35"/>`,
+        `<circle cx="583" cy="49" r="5" fill="${emerald}" opacity="0.24" stroke="${emerald}" stroke-width="1.4"/>`,
+        `<text x="594" y="52.5" font-family="${font}" font-size="11.2" font-weight="700" fill="${fg}">Offline Visuals ($0)</text>`,
+        `<text x="580" y="68" font-family="${font}" font-size="9.6" fill="${muted}">Zero AI calls; builds PDF/</text>`,
+        `<text x="580" y="82" font-family="${font}" font-size="9.6" fill="${muted}">Excalidraw from highlights</text>`,
+        `<rect x="580" y="90" width="82" height="5.5" rx="2.75" fill="${emerald}" opacity="0.75"/>`,
+        `</g>`,
+
+        `<g data-guide-step="2">`,
+        `<rect x="18" y="113" width="538" height="47" rx="8" fill="${cardAlt}" stroke="${bd}"/>`,
+        `<text x="28" y="133.5" font-family="${mono}" font-size="9.2" font-weight="800" fill="${violet}">1-CLICK PRESET:</text>`,
+        `<rect x="132" y="120.5" width="88" height="20" rx="10" fill="${card}" stroke="${cyan}"/>`,
+        `<circle cx="144" cy="130.5" r="3" fill="${cyan}"/><text x="181" y="134" text-anchor="middle" font-family="${font}" font-size="9.6" font-weight="700" fill="${fg}">Minimal</text>`,
+        `<rect x="226" y="120.5" width="96" height="20" rx="10" fill="${card}" stroke="${emerald}"/>`,
+        `<circle cx="238" cy="130.5" r="3" fill="${emerald}"/><text x="279" y="134" text-anchor="middle" font-family="${font}" font-size="9.6" font-weight="700" fill="${fg}">Standard</text>`,
+        `<rect x="328" y="120.5" width="106" height="20" rx="10" fill="${card}" stroke="${violet}"/>`,
+        `<circle cx="340" cy="130.5" r="3" fill="${violet}"/><text x="386" y="134" text-anchor="middle" font-family="${font}" font-size="9.6" font-weight="700" fill="${fg}">Visual + Brief</text>`,
+        `<rect x="440" y="120.5" width="110" height="20" rx="10" fill="${card}" stroke="${amber}"/>`,
+        `<circle cx="451" cy="130.5" r="3" fill="${amber}"/><text x="499" y="134" text-anchor="middle" font-family="${font}" font-size="9.2" font-weight="700" fill="${fg}">Full &amp; CAQDAS</text>`,
+        `<text x="28" y="152" font-family="${font}" font-size="9.2" fill="${muted}">1-Click Presets arm deliverables immediately while syncing live to manual checkbox edits.</text>`,
+        `</g>`,
+
+        `<g data-guide-step="3">`,
+        `<rect x="566" y="113" width="176" height="22" rx="6" fill="${card}" stroke="${emerald}"/>`,
+        `<circle cx="578" cy="124" r="3.2" fill="${emerald}"/><text x="587" y="127.5" font-family="${mono}" font-size="9" font-weight="700" fill="${emerald}">Pre-Flight: Tokens &amp; Cost</text>`,
+        `</g>`,
+        `<g data-guide-step="4">`,
+        `<rect x="566" y="138" width="176" height="22" rx="6" fill="${card}" stroke="${rose}"/>`,
+        `<circle cx="578" cy="149" r="3.2" fill="${rose}"/><text x="587" y="152.5" font-family="${mono}" font-size="9" font-weight="700" fill="${fg}">Safe Skip &amp; Clean Clear</text>`,
+        `</g>`,
+        `</svg>`,
+      ].join("");
+    }
+
+    if (tabId === "orthogonal") {
+      const slotColors = ["#FFD400", "#F19837", "#EF4444", "#5FB236", "#2EA8E5", "#8B5CF6", "#E56EEE", "#64748B", "#CBD5E1"];
+      const swatchStroke = isLight ? "#64748b" : bd;
+      const swatchStrokeW = isLight ? "1.15" : "0.8";
+      const dots = slotColors
+        .map((c, idx) => `<circle cx="${38 + idx * 21}" cy="70" r="6.2" fill="${c}" stroke="${swatchStroke}" stroke-width="${swatchStrokeW}"/>`)
+        .join("");
+      return [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 174" width="100%" role="img" aria-label="9-Slot Palette intersecting orthogonally with Research Objectives">`,
+        `<rect x="1" y="1" width="758" height="172" rx="11" fill="${bg}" stroke="${bd}"/>`,
+        `<text x="18" y="23" font-family="${mono}" font-size="9.6" font-weight="800" letter-spacing="0.08em" fill="${violet}">ORTHOGONAL MATRIX: 9 SEMANTIC COLOR SLOTS × ARMED RESEARCH OBJECTIVES</text>`,
+        `<g data-guide-step="1">`,
+        `<rect x="18" y="36" width="234" height="122" rx="9" fill="${card}" stroke="${cyan}" stroke-width="1.35"/>`,
+        `<text x="30" y="54" font-family="${font}" font-size="11" font-weight="700" fill="${fg}">1. 9-Slot Taxonomy Palette</text>`,
+        dots,
+        `<text x="30" y="94" font-family="${font}" font-size="9.6" fill="${muted}">Classifies WHAT a passage is:</text>`,
+        `<text x="30" y="110" font-family="${font}" font-size="9.6" fill="${fg}">• Core Claim  • Method / Sample</text>`,
+        `<text x="30" y="125" font-family="${font}" font-size="9.6" fill="${fg}">• Key Finding • Limitation / Gap</text>`,
+        `<rect x="30" y="135" width="182" height="16" rx="8" fill="${cardAlt}" stroke="${emerald}"/>`,
+        `<circle cx="42" cy="143" r="3" fill="${emerald}"/><text x="125" y="146" text-anchor="middle" font-family="${mono}" font-size="8.8" font-weight="700" fill="${emerald}">Live-Synced with Note-Taker</text>`,
+        `</g>`,
+
+        `<line x1="254" y1="97" x2="296" y2="97" stroke="${cyan}" stroke-width="1.8"/>`,
+        `<polygon points="298,97 291,93 291,101" fill="${cyan}"/>`,
+
+        `<g data-guide-step="4">`,
+        `<rect x="300" y="36" width="164" height="122" rx="9" fill="${cardAlt}" stroke="${bd}" stroke-width="1.2"/>`,
+        `<text x="382" y="55" text-anchor="middle" font-family="${font}" font-size="10.5" font-weight="700" fill="${fg}">Verified Pass 1 Pool</text>`,
+        `<rect x="314" y="65" width="136" height="18" rx="4" fill="${card}" stroke="#2EA8E5"/>`,
+        `<text x="322" y="77.5" font-family="${font}" font-size="9.2" fill="${fg}">Method quote [p. 6]</text>`,
+        `<rect x="314" y="88" width="136" height="18" rx="4" fill="${card}" stroke="#5FB236"/>`,
+        `<text x="322" y="100.5" font-family="${font}" font-size="9.2" fill="${fg}">Finding quote [p. 11]</text>`,
+        `<rect x="314" y="111" width="136" height="18" rx="4" fill="${card}" stroke="#EF4444"/>`,
+        `<text x="322" y="123.5" font-family="${font}" font-size="9.2" fill="${fg}">Open gap quote [p. 18]</text>`,
+        `<text x="382" y="146" text-anchor="middle" font-family="${mono}" font-size="8.6" fill="${muted}">Layered / Sparse–Thorough</text>`,
+        `</g>`,
+
+        `<line x1="466" y1="76" x2="506" y2="63" stroke="${amber}" stroke-width="1.7"/>`,
+        `<polygon points="508,62 500,61 503,68" fill="${amber}"/>`,
+        `<line x1="466" y1="118" x2="506" y2="131" stroke="${violet}" stroke-width="1.7"/>`,
+        `<polygon points="508,132 503,126 500,133" fill="${violet}"/>`,
+
+        `<g data-guide-step="2">`,
+        `<rect x="510" y="36" width="232" height="57" rx="9" fill="${card}" stroke="${amber}" stroke-width="1.4"/>`,
+        `<circle cx="525" cy="53" r="5" fill="#FFD400"/>`,
+        `<text x="536" y="56.5" font-family="${font}" font-size="10.8" font-weight="700" fill="${fg}">Objective A: Core Theory</text>`,
+        `<text x="525" y="72.5" font-family="${font}" font-size="9.4" fill="${muted}">WHY [p. 11] &amp; [p. 18] inform your</text>`,
+        `<text x="525" y="85" font-family="${font}" font-size="9.4" fill="${muted}">theoretical constructs (3 Lenses)</text>`,
+        `</g>`,
+
+        `<g data-guide-step="3">`,
+        `<rect x="510" y="101" width="232" height="57" rx="9" fill="${card}" stroke="${violet}" stroke-width="1.4"/>`,
+        `<circle cx="525" cy="118" r="5" fill="#A78BFA"/>`,
+        `<text x="536" y="121.5" font-family="${font}" font-size="10.8" font-weight="700" fill="${fg}">Study Pack &amp; Command Center</text>`,
+        `<text x="525" y="137.5" font-family="${font}" font-size="9.4" fill="${muted}">1-click discipline presets, atomic</text>`,
+        `<text x="525" y="150" font-family="${font}" font-size="9.4" fill="${muted}">snapshots &amp; Suite Registry sync</text>`,
+        `</g>`,
+        `</svg>`,
+      ].join("");
+    }
+
+    if (tabId === "deliverables") {
+      return [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 174" width="100%" role="img" aria-label="4 Visual Book Layouts and Suite Deliverables">`,
+        `<rect x="1" y="1" width="758" height="172" rx="11" fill="${bg}" stroke="${bd}"/>`,
+        `<text x="18" y="23" font-family="${mono}" font-size="9.6" font-weight="800" letter-spacing="0.08em" fill="${emerald}">4 VECTOR VISUAL BOOK TOPOLOGIES &amp; DOWNSTREAM RESEARCH DELIVERABLES</text>`,
+        `<g data-guide-step="1">`,
+        `<rect x="18" y="34" width="170" height="76" rx="8" fill="${card}" stroke="${cyan}" stroke-width="1.25"/>`,
+        `<text x="28" y="50" font-family="${font}" font-size="10.4" font-weight="700" fill="${fg}">Scholarly Bento</text>`,
+        `<rect x="28" y="57" width="46" height="18" rx="3" fill="${cardAlt}" stroke="#FFD400"/>`,
+        `<rect x="80" y="57" width="46" height="18" rx="3" fill="${cardAlt}" stroke="#5FB236"/>`,
+        `<rect x="132" y="57" width="46" height="18" rx="3" fill="${cardAlt}" stroke="#2EA8E5"/>`,
+        `<rect x="28" y="80" width="72" height="20" rx="3" fill="${cardAlt}" stroke="${violet}"/>`,
+        `<rect x="106" y="80" width="72" height="20" rx="3" fill="${cardAlt}" stroke="${rose}"/>`,
+
+        `<rect x="202" y="34" width="170" height="76" rx="8" fill="${card}" stroke="${violet}" stroke-width="1.25"/>`,
+        `<text x="212" y="50" font-family="${font}" font-size="10.4" font-weight="700" fill="${fg}">Concept Hub</text>`,
+        `<line x1="287" y1="81" x2="235" y2="65" stroke="#FFD400" stroke-width="1.2"/>`,
+        `<line x1="287" y1="81" x2="339" y2="65" stroke="#5FB236" stroke-width="1.2"/>`,
+        `<line x1="287" y1="81" x2="235" y2="97" stroke="#2EA8E5" stroke-width="1.2"/>`,
+        `<line x1="287" y1="81" x2="339" y2="97" stroke="${rose}" stroke-width="1.2"/>`,
+        `<rect x="261" y="70" width="52" height="22" rx="6" fill="${cardAlt}" stroke="${cyan}" stroke-width="1.4"/>`,
+        `<circle cx="233" cy="65" r="5" fill="#FFD400"/><circle cx="341" cy="65" r="5" fill="#5FB236"/>`,
+        `<circle cx="233" cy="97" r="5" fill="#2EA8E5"/><circle cx="341" cy="97" r="5" fill="${rose}"/>`,
+
+        `<rect x="386" y="34" width="170" height="76" rx="8" fill="${card}" stroke="${emerald}" stroke-width="1.25"/>`,
+        `<text x="396" y="50" font-family="${font}" font-size="10.4" font-weight="700" fill="${fg}">Research Flow</text>`,
+        `<rect x="396" y="60" width="32" height="38" rx="3" fill="${cardAlt}" stroke="#94a3b8"/>`,
+        `<rect x="436" y="60" width="32" height="38" rx="3" fill="${cardAlt}" stroke="#2EA8E5"/>`,
+        `<rect x="476" y="60" width="32" height="38" rx="3" fill="${cardAlt}" stroke="#5FB236"/>`,
+        `<rect x="516" y="60" width="30" height="38" rx="3" fill="${cardAlt}" stroke="${rose}"/>`,
+
+        `<rect x="570" y="34" width="172" height="76" rx="8" fill="${card}" stroke="${amber}" stroke-width="1.25"/>`,
+        `<text x="580" y="50" font-family="${font}" font-size="10.4" font-weight="700" fill="${fg}">16:9 Seminar Slides</text>`,
+        `<rect x="582" y="57" width="148" height="34" rx="3" fill="${cardAlt}" stroke="${cyan}"/>`,
+        `<rect x="590" y="64" width="60" height="20" rx="2" fill="${card}" stroke="#5FB236"/>`,
+        `<rect x="658" y="64" width="62" height="20" rx="2" fill="${card}" stroke="${violet}"/>`,
+        `<rect x="592" y="95" width="20" height="7" rx="2" fill="${cyan}"/><rect x="618" y="95" width="20" height="7" rx="2" fill="${bd}"/><rect x="644" y="95" width="20" height="7" rx="2" fill="${bd}"/><rect x="670" y="95" width="20" height="7" rx="2" fill="${bd}"/><rect x="696" y="95" width="20" height="7" rx="2" fill="${bd}"/>`,
+        `</g>`,
+
+        `<g data-guide-step="2"><rect x="18" y="120" width="234" height="40" rx="8" fill="${cardAlt}" stroke="${cyan}"/><circle cx="32" cy="140" r="4" fill="${cyan}"/><text x="43" y="137" font-family="${font}" font-size="9.8" font-weight="700" fill="${fg}">Matrix (.base/.csv) + PRISMA</text><text x="43" y="150" font-family="${mono}" font-size="8.6" fill="${muted}">#triage-tier-1..3 + vector .svg</text></g>`,
+        `<g data-guide-step="3"><rect x="262" y="120" width="234" height="40" rx="8" fill="${cardAlt}" stroke="${amber}"/><circle cx="276" cy="140" r="4" fill="${amber}"/><text x="287" y="137" font-family="${font}" font-size="9.8" font-weight="700" fill="${fg}">Offline OLED HTML Brief</text><text x="287" y="150" font-family="${mono}" font-size="8.6" fill="${muted}">Single-file interactive advisor view</text></g>`,
+        `<g data-guide-step="4"><rect x="506" y="120" width="236" height="40" rx="8" fill="${cardAlt}" stroke="${emerald}"/><circle cx="520" cy="140" r="4" fill="${emerald}"/><text x="531" y="137" font-family="${font}" font-size="9.8" font-weight="700" fill="${fg}">REFI-QDA + L2 Chronicle</text><text x="531" y="150" font-family="${mono}" font-size="8.6" fill="${muted}">.qdpx + [p. X | @citekey] packet</text></g>`,
+        `</svg>`,
+      ].join("");
+    }
+
+    if (tabId === "multimodal") {
+      return [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 174" width="100%" role="img" aria-label="Multimodal Sources, $0 Offline Triage, FSRS-4.5 Anki .apkg, and IRB Shield">`,
+        `<rect x="1" y="1" width="758" height="172" rx="11" fill="${bg}" stroke="${bd}"/>`,
+        `<text x="18" y="23" font-family="${mono}" font-size="9.6" font-weight="800" letter-spacing="0.08em" fill="${rose}">MULTIMODAL EXTRACTION · $0.00 OFFLINE ENGINE · FSRS-4.5 ANKI · O(K) IRB SHIELD</text>`,
+        `<g data-guide-step="1">`,
+        `<rect x="18" y="34" width="174" height="126" rx="9" fill="${card}" stroke="${cyan}" stroke-width="1.35"/>`,
+        `<text x="29" y="53" font-family="${font}" font-size="10.8" font-weight="700" fill="${fg}">1. Multimodal &amp; OCR</text>`,
+        `<rect x="29" y="62" width="72" height="18" rx="4" fill="${cardAlt}" stroke="${cyan}"/><text x="65" y="74" text-anchor="middle" font-family="${mono}" font-size="8.8" font-weight="700" fill="${cyan}">PDF + OCR</text>`,
+        `<rect x="108" y="62" width="72" height="18" rx="4" fill="${cardAlt}" stroke="${violet}"/><text x="144" y="74" text-anchor="middle" font-family="${mono}" font-size="8.8" font-weight="700" fill="${violet}">EPUB / MD</text>`,
+        `<rect x="29" y="85" width="72" height="18" rx="4" fill="${cardAlt}" stroke="${emerald}"/><text x="65" y="97" text-anchor="middle" font-family="${mono}" font-size="8.8" font-weight="700" fill="${emerald}">HTML Snap</text>`,
+        `<rect x="108" y="85" width="72" height="18" rx="4" fill="${cardAlt}" stroke="${amber}"/><text x="144" y="97" text-anchor="middle" font-family="${mono}" font-size="8.8" font-weight="700" fill="${amber}">VTT / SRT</text>`,
+        `<text x="29" y="122" font-family="${font}" font-size="9.2" fill="${muted}">Thin-text detector triggers</text>`,
+        `<text x="29" y="135" font-family="${font}" font-size="9.2" fill="${muted}">OCRmyPDF / Vision fallback</text>`,
+        `<text x="29" y="149" font-family="${mono}" font-size="8.5" fill="${cyan}">[p. X] &amp; [00:14:22] anchors</text>`,
+        `</g>`,
+
+        `<g data-guide-step="2">`,
+        `<rect x="204" y="34" width="174" height="126" rx="9" fill="${card}" stroke="${emerald}" stroke-width="1.35"/>`,
+        `<text x="215" y="53" font-family="${font}" font-size="10.8" font-weight="700" fill="${fg}">2. $0.00 Offline Engine</text>`,
+        `<rect x="215" y="63" width="152" height="24" rx="5" fill="${cardAlt}" stroke="${emerald}"/>`,
+        `<text x="291" y="78.5" text-anchor="middle" font-family="${mono}" font-size="9.4" font-weight="800" fill="${emerald}">$0.00 · ZERO API CALLS</text>`,
+        `<text x="215" y="104" font-family="${font}" font-size="9.3" fill="${muted}">Decimal-safe sentence split</text>`,
+        `<text x="215" y="118" font-family="${font}" font-size="9.3" fill="${muted}">+ 9-slot × Multi-Objective</text>`,
+        `<text x="215" y="132" font-family="${font}" font-size="9.3" fill="${muted}">TF-IDF &amp; cue-phrase matrix</text>`,
+        `<text x="215" y="149" font-family="${mono}" font-size="8.5" fill="${emerald}">Air-gapped pre-screening</text>`,
+        `</g>`,
+
+        `<g data-guide-step="3">`,
+        `<rect x="390" y="34" width="174" height="126" rx="9" fill="${card}" stroke="${amber}" stroke-width="1.35"/>`,
+        `<text x="401" y="53" font-family="${font}" font-size="10.8" font-weight="700" fill="${fg}">3. FSRS-4.5 Anki .apkg</text>`,
+        `<rect x="401" y="63" width="152" height="44" rx="6" fill="${cardAlt}" stroke="${amber}"/>`,
+        `<text x="410" y="78" font-family="${mono}" font-size="8.7" font-weight="700" fill="${amber}">Q: Boundary condition?</text>`,
+        `<text x="410" y="92" font-family="${font}" font-size="8.9" fill="${fg}">A: Verbatim quote [p. 14]</text>`,
+        `<text x="410" y="103" font-family="${mono}" font-size="8" fill="${muted}">SQLite 3 · Anki 2.1.50+</text>`,
+        `<text x="401" y="125" font-family="${font}" font-size="9.2" fill="${muted}">Pure-JS binary .apkg, .tsv</text>`,
+        `<text x="401" y="138" font-family="${font}" font-size="9.2" fill="${muted}">&amp; Obsidian #flashcards .md</text>`,
+        `<text x="401" y="149" font-family="${mono}" font-size="8.5" fill="${amber}">Oral Viva &amp; Quals ready</text>`,
+        `</g>`,
+
+        `<g data-guide-step="4">`,
+        `<rect x="576" y="34" width="166" height="126" rx="9" fill="${card}" stroke="${rose}" stroke-width="1.35"/>`,
+        `<text x="587" y="53" font-family="${font}" font-size="10.8" font-weight="700" fill="${fg}">4. O(K) IRB Shield</text>`,
+        `<rect x="587" y="63" width="144" height="22" rx="5" fill="${cardAlt}" stroke="${rose}"/>`,
+        `<text x="659" y="77.5" text-anchor="middle" font-family="${mono}" font-size="8.8" font-weight="700" fill="${rose}">"Maria" -&gt; [P01]</text>`,
+        `<rect x="587" y="90" width="144" height="22" rx="5" fill="${cardAlt}" stroke="${violet}"/>`,
+        `<text x="659" y="104.5" text-anchor="middle" font-family="${mono}" font-size="8.6" font-weight="700" fill="${violet}">_IRB_Key_Local_Only/</text>`,
+        `<text x="587" y="128" font-family="${font}" font-size="9.1" fill="${muted}">Scrubbed pre-LLM &amp; never</text>`,
+        `<text x="587" y="141" font-family="${font}" font-size="9.1" fill="${muted}">bundled into Share Kits</text>`,
+        `</g>`,
+        `</svg>`,
+      ].join("");
+    }
+
+    // Default tab ("engine"): 2-Pass Verbatim Engine Schematic
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 174" width="100%" role="img" aria-label="Two-Pass Verbatim Triage Architecture">`,
+      `<rect x="1" y="1" width="758" height="172" rx="11" fill="${bg}" stroke="${bd}"/>`,
+      `<text x="18" y="23" font-family="${mono}" font-size="9.6" font-weight="800" letter-spacing="0.08em" fill="${cyan}">TWO-PASS VERBATIM ARCHITECTURE (ZERO FABRICATED QUOTATIONS)</text>`,
+      `<g data-guide-step="3">`,
+      `<rect x="18" y="36" width="196" height="122" rx="9" fill="${card}" stroke="${bd}" stroke-width="1.35"/>`,
+      `<text x="30" y="55" font-family="${font}" font-size="11" font-weight="700" fill="${fg}">1. Sources &amp; AI Engine</text>`,
+      `<text x="30" y="73" font-family="${font}" font-size="9.6" fill="${muted}">• PDFs (+ Vision/OCR) &amp; Notes</text>`,
+      `<text x="30" y="88" font-family="${font}" font-size="9.6" fill="${muted}">• EPUB, HTML &amp; VTT/SRT</text>`,
+      `<text x="30" y="103" font-family="${font}" font-size="9.6" fill="${muted}">• Gemini · Claude · Local Ollama</text>`,
+      `<text x="30" y="118" font-family="${font}" font-size="9.6" fill="${muted}">• $0.00 Offline Visual Books</text>`,
+      `<rect x="30" y="132" width="172" height="18" rx="9" fill="${cardAlt}" stroke="${cyan}"/>`,
+      `<text x="116" y="144" text-anchor="middle" font-family="${mono}" font-size="8.7" font-weight="700" fill="${cyan}">Printed Page Labels Inferred</text>`,
+      `</g>`,
+
+      `<line x1="216" y1="97" x2="250" y2="97" stroke="${cyan}" stroke-width="1.9"/>`,
+      `<polygon points="252,97 245,93 245,101" fill="${cyan}"/>`,
+
+      `<g data-guide-step="1">`,
+      `<rect x="254" y="36" width="238" height="122" rx="9" fill="${card}" stroke="${emerald}" stroke-width="1.5"/>`,
+      `<text x="266" y="55" font-family="${font}" font-size="11" font-weight="700" fill="${fg}">2. Pass 1: Verbatim Gate &amp; Audit</text>`,
+      `<rect x="266" y="65" width="214" height="22" rx="5" fill="${cardAlt}" stroke="${emerald}"/>`,
+      `<circle cx="277" cy="76" r="3.5" fill="${emerald}"/><text x="286" y="79.5" font-family="${font}" font-size="9.4" font-weight="600" fill="${emerald}">Character-exact match -&gt; Kept [p. 14]</text>`,
+      `<rect x="266" y="92" width="214" height="22" rx="5" fill="${cardAlt}" stroke="${rose}"/>`,
+      `<circle cx="277" cy="103" r="3.5" fill="${rose}"/><text x="286" y="106.5" font-family="${font}" font-size="9.4" font-weight="600" fill="${rose}">Paraphrased / fuzzy -&gt; Dropped</text>`,
+      `<text x="266" y="130" font-family="${font}" font-size="9.4" fill="${muted}">Self-Audit checks page coverage, max</text>`,
+      `<text x="266" y="144" font-family="${font}" font-size="9.4" fill="${muted}">page gap, and dominant-slot balance.</text>`,
+      `</g>`,
+
+      `<line x1="494" y1="97" x2="528" y2="97" stroke="${violet}" stroke-width="1.9"/>`,
+      `<polygon points="530,97 523,93 523,101" fill="${violet}"/>`,
+
+      `<g data-guide-step="2">`,
+      `<rect x="532" y="36" width="210" height="122" rx="9" fill="${card}" stroke="${violet}" stroke-width="1.5"/>`,
+      `<text x="544" y="55" font-family="${font}" font-size="11" font-weight="700" fill="${fg}">3. Pass 2: Synthesis &amp; Tiers</text>`,
+      `<text x="544" y="73" font-family="${font}" font-size="9.6" fill="${fg}">• Colored Taxonomy Summary</text>`,
+      `<text x="544" y="88" font-family="${font}" font-size="9.6" fill="${fg}">• Why It Matters Lens Blocks</text>`,
+      `<text x="544" y="103" font-family="${font}" font-size="9.6" fill="${fg}">• Vector PDF / Excalidraw Books</text>`,
+      `<circle cx="549" cy="115" r="3.5" fill="${rose}"/><text x="557" y="118.5" font-family="${mono}" font-size="8.9" font-weight="700" fill="${fg}">T1</text>`,
+      `<circle cx="582" cy="115" r="3.5" fill="${amber}"/><text x="590" y="118.5" font-family="${mono}" font-size="8.9" font-weight="700" fill="${fg}">T2</text>`,
+      `<circle cx="615" cy="115" r="3.5" fill="${emerald}"/><text x="623" y="118.5" font-family="${mono}" font-size="8.9" font-weight="700" fill="${fg}">T3 Reading Tier</text>`,
+      `<rect x="544" y="132" width="186" height="18" rx="9" fill="${cardAlt}" stroke="${violet}"/>`,
+      `<text x="637" y="144" text-anchor="middle" font-family="${mono}" font-size="8.7" font-weight="700" fill="${violet}">Every Claim Anchored to [p. X]</text>`,
+      `</g>`,
+      `</svg>`,
+    ].join("");
+  }
+
+  function renderObjectivesBridgeSVG(theme = "dark") {
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b111c";
+    const card = isLight ? "#ffffff" : "#131c2e";
+    const cardAlt = isLight ? "#f1f5f9" : "#182338";
+    const bd = isLight ? "#cbd5e1" : "#26354d";
+    const fg = isLight ? "#0f172a" : "#f1f5f9";
+    const muted = isLight ? "#475569" : "#94a3b8";
+    const cyan = isLight ? "#0284c7" : "#38bdf8";
+    const violet = isLight ? "#6d28d9" : "#a78bfa";
+    const emerald = isLight ? "#059669" : "#34d399";
+    const amber = isLight ? "#b45309" : "#f59e0b";
+    const font = "Inter, system-ui, -apple-system, sans-serif";
+    const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 180" width="100%" role="img" aria-label="Pass 1 Verbatim Quotes bridging into Pass 2 Research Objective Lenses">`,
+      `<rect x="1" y="1" width="758" height="178" rx="11" fill="${bg}" stroke="${bd}"/>`,
+      `<text x="18" y="23" font-family="${mono}" font-size="9.6" font-weight="800" letter-spacing="0.08em" fill="${amber}">TWO-PASS GROUNDING: VERBATIM EVIDENCE (PASS 1) → PRIMED CONCEPTUAL LENSES (PASS 2)</text>`,
+
+      `<g data-guide-step="1">`,
+      `<rect x="18" y="34" width="228" height="133" rx="9" fill="${card}" stroke="${cyan}" stroke-width="1.4"/>`,
+      `<text x="30" y="53" font-family="${font}" font-size="11" font-weight="700" fill="${fg}">Pass 1 · Target Article Quotes</text>`,
+      `<rect x="30" y="62" width="204" height="32" rx="5" fill="${cardAlt}" stroke="#2EA8E5"/>`,
+      `<text x="38" y="75.5" font-family="${font}" font-size="9.2" fill="${fg}">"municipal charter rules..."</text>`,
+      `<text x="38" y="88" font-family="${mono}" font-size="8.6" font-weight="700" fill="${cyan}">Exact match · Slot 4 · [p. 8]</text>`,
+      `<rect x="30" y="100" width="204" height="32" rx="5" fill="${cardAlt}" stroke="#5FB236"/>`,
+      `<text x="38" y="113.5" font-family="${font}" font-size="9.2" fill="${fg}">"shared repair rituals..."</text>`,
+      `<text x="38" y="126" font-family="${mono}" font-size="8.6" font-weight="700" fill="${emerald}">Exact match · Slot 5 · [p. 14]</text>`,
+      `<text x="30" y="146.5" font-family="${font}" font-size="9" fill="${muted}">Zero invented quotes; your novel</text>`,
+      `<text x="30" y="157.5" font-family="${font}" font-size="9" fill="${muted}">terms need NOT appear verbatim.</text>`,
+      `</g>`,
+
+      `<line x1="248" y1="100" x2="282" y2="100" stroke="${cyan}" stroke-width="1.8"/>`,
+      `<polygon points="284,100 277,96 277,104" fill="${cyan}"/>`,
+
+      `<g data-guide-step="2">`,
+      `<rect x="286" y="44" width="188" height="113" rx="9" fill="${cardAlt}" stroke="${violet}" stroke-width="1.4"/>`,
+      `<text x="380" y="63" text-anchor="middle" font-family="${font}" font-size="10.8" font-weight="700" fill="${fg}">Primed Lens Bridge</text>`,
+      `<rect x="300" y="72" width="160" height="20" rx="5" fill="${card}" stroke="${bd}"/>`,
+      `<text x="380" y="85.5" text-anchor="middle" font-family="${font}" font-size="9" fill="${fg}">Attached Context Sources</text>`,
+      `<rect x="300" y="97" width="160" height="20" rx="5" fill="${card}" stroke="${violet}"/>`,
+      `<text x="380" y="110.5" text-anchor="middle" font-family="${mono}" font-size="8.8" font-weight="700" fill="${violet}">~300w Distilled Primer Brief</text>`,
+      `<text x="380" y="134" text-anchor="middle" font-family="${font}" font-size="9" fill="${muted}">Teaches AI your working</text>`,
+      `<text x="380" y="146" text-anchor="middle" font-family="${font}" font-size="9" fill="${muted}">constructs once; reused fast</text>`,
+      `</g>`,
+
+      `<line x1="476" y1="100" x2="510" y2="100" stroke="${amber}" stroke-width="1.8"/>`,
+      `<polygon points="512,100 505,96 505,104" fill="${amber}"/>`,
+
+      `<g data-guide-step="3">`,
+      `<rect x="514" y="34" width="228" height="133" rx="9" fill="${card}" stroke="#FFD400" stroke-width="1.6"/>`,
+      `<circle cx="529" cy="50" r="5.5" fill="#FFD400"/>`,
+      `<text x="541" y="53.5" font-family="${font}" font-size="10.8" font-weight="700" fill="${fg}">Why It Matters Block</text>`,
+      `<rect x="526" y="63" width="204" height="26" rx="4" fill="${cardAlt}" stroke="${bd}"/>`,
+      `<text x="534" y="79.5" font-family="${font}" font-size="9.2" fill="${fg}">Institutional Lens → cites [p. 8]</text>`,
+      `<rect x="526" y="94" width="204" height="26" rx="4" fill="${cardAlt}" stroke="${bd}"/>`,
+      `<text x="534" y="110.5" font-family="${font}" font-size="9.2" fill="${fg}">Relational Lens → cites [p. 14]</text>`,
+      `<rect x="526" y="125" width="204" height="26" rx="4" fill="${cardAlt}" stroke="${bd}"/>`,
+      `<text x="534" y="141.5" font-family="${font}" font-size="9.2" fill="${fg}">Civic-Digital → open empirical gap</text>`,
+      `</g>`,
+      `</svg>`,
+    ].join("");
+  }
+
+  const RESEARCH_OBJECTIVES_GUIDE_TABS = [
+    {
+      id: "grounding",
+      label: "1 · Two-Pass Grounding",
+      dotColorDark: "#fbbf24",
+      dotColorLight: "#b45309",
+      kicker: "PASS 1 VERBATIM EVIDENCE → PRIMED LENS BRIDGE → PASS 2 CONCEPTUAL LENSES",
+      badge: "Zero Keyword Constraint",
+      title: "Why Your Novel Constructs Do Not Need to Appear Verbatim in the Paper",
+      summary:
+        "Research Objectives decouple **character-exact evidence extraction** (`Pass 1`) from **theoretical and methodological interpretation** (`Pass 2`), allowing brand-new working constructs to evaluate any paper while citing printed `[p. X]` anchors.",
+      cards: [
+        {
+          heading: "Pass 1: Strict Verbatim Quote Gate",
+          body: "Every highlighted sentence in `Pass 1` must exist character-for-character inside the source PDF or note text layer so PDF coordinates stay exact and zero quotations are fabricated.",
+        },
+        {
+          heading: "Pass 2: Conceptual Lens Synthesis",
+          body: "Your dissertation research question, theoretical lens, or novel construct name never needs to appear verbatim in the paper — `Pass 2` maps surviving `Pass 1` quotes onto each lens with `[p. X]` citations.",
+        },
+        {
+          heading: "Multi-Objective Swatch Cards",
+          body: "Assign a distinct hex color swatch (such as `#FFD400` for Theory and `#2EA8E5` for Methods). Each armed objective generates its own color-coded `Why It Matters` block across Summary Notes and Visual Books.",
+        },
+        {
+          heading: "1-Click Channel Arming",
+          body: "Arm or disarm individual objectives independently across **Batch Queue**, **Single Preview**, and **Constellation Track A** without duplicating profiles.",
+        },
+      ],
+      tip: "Click `Re-Synthesize Objectives & Visuals` whenever you refine a lens definition to update Summary Notes and Visual Books in ~3 seconds without re-running `Pass 1`.",
+    },
+    {
+      id: "priming",
+      label: "2 · Context Priming & Briefs",
+      dotColorDark: "#a78bfa",
+      dotColorLight: "#6d28d9",
+      kicker: "CONTEXT SOURCES · ~300-WORD PRIMER BRIEF · LENS SYNTAX",
+      badge: "Token-Frugal Priming",
+      title: "Priming Objectives With Foundational Papers & Concept Notes",
+      summary:
+        "A short label alone is rarely enough for a specialized construct. Attach reference papers or vault notes as **Context Sources**, distill them once into an editable **~300-word Framework Brief**, and reuse that primer at minimal token cost on every run.",
+      cards: [
+        {
+          heading: "Attach Reference Articles or Vault Notes",
+          body: "Attach 1 or more foundational articles, codebook memos, or concept definitions as `Context Sources` directly on the Objective card.",
+        },
+        {
+          heading: "Distill Once into ~300-Word Primer Brief",
+          body: "Click `Distill Sources into Framework Brief` once to compile a tight, editable ~300-word primer stored on the profile so batch runs never re-send full reference PDFs.",
+        },
+        {
+          heading: "Structured Diagnostic Lens Lines",
+          body: "Write lenses one per line as `Lens Name: clear definition or empirical cue to examine` so `Pass 2` evaluates each dimension systematically—including explicit open gaps when a paper omits a lens.",
+        },
+        {
+          heading: "Reloadable Vault .md & Pack Sync",
+          body: "Sync individual objectives as standalone `.md` notes or bundle your entire 9-slot palette + active objectives into a portable **Methodology Pack (`.md`)**.",
+        },
+      ],
+      tip: "Explicitly telling a lens what counts as an **empirical gap or boundary condition** prevents vague boilerplate and surfaces sharp dissertation synthesis cues.",
+    },
+    {
+      id: "example",
+      label: "3 · Worked Multi-Lens Example",
+      dotColorDark: "#38bdf8",
+      dotColorLight: "#0284c7",
+      kicker: "WORKED EXAMPLE · PRIMED 3-LENS OBJECTIVE PROFILE",
+      badge: "Complete Anatomy",
+      title: "Anatomy of a Primed Multi-Lens Research Objective",
+      summary:
+        "Inspect the complete worked example below (`Urban Commons Governance Framework`) showing how two Context Sources and three structured lenses turn raw empirical quotes on `[p. 8]` and `[p. 14]` into targeted `Why It Matters` synthesis.",
+      cards: [
+        {
+          heading: "Clear Constructivist Inquiry Statement",
+          body: "Frame your objective with constructivist verbs (`examine`, `explore`, `describe`, `inform`) rather than narrow keyword checklists so diverse terminology across disciplines still maps cleanly.",
+        },
+        {
+          heading: "Established + Working Construct Mix",
+          body: "Combine canonical literature dimensions (`Institutional`, `Relational`) with your own emerging construct (`Civic-Digital`) inside a single 3–5 lens profile.",
+        },
+        {
+          heading: "Honest Negative / Gap Reporting",
+          body: "When a target study covers `Institutional [p. 8]` and `Relational [p. 14]` rituals but lacks online coordination data, `Pass 2` records `Civic-Digital` as an explicit **open empirical gap**.",
+        },
+        {
+          heading: "5 Built-In Discipline Starter Packs",
+          body: "Click `Browse Discipline Presets…` to load zero-PII starter objectives for **Psychology**, **Qualitative Phenomenology**, **Legal/Policy**, **CS/HCI**, or **Biomedical** research.",
+        },
+      ],
+      tip: "Keep each Objective focused on **3 to 5 distinct lenses**; split unrelated projects into separate Objectives or Study Packs so saturation metrics stay crisp.",
+    },
+    {
+      id: "studio",
+      label: "4 · AI Studio 2.0 & 9×N Matrix",
+      dotColorDark: "#34d399",
+      dotColorLight: "#059669",
+      kicker: "SCAFFOLDS · DIAGNOSTIC CRITIQUE · NEOTERIC FORKS · 9×N SATURATION",
+      badge: "Command Center Studio",
+      title: "Authoring Scaffolds, Critiques & 9×N Chromatic Saturation in Command Center",
+      summary:
+        "Open **Command Center → Objectives** for the full split-pane **Interactive AI Studio 2.0** and live **9-Slot × Multi-Objective Chromatic Alignment Matrix** across your triaged corpus.",
+      cards: [
+        {
+          heading: "Fill-in-the-Blank Scaffolds & Pinning",
+          body: "Generate structured inquiry scaffolds, click-cycle alternative phrasing slots, and pin locked clauses while refining your objective statement.",
+        },
+        {
+          heading: "Diagnostic Critique & Neoteric Forks",
+          body: "Run `Diagnostic Critique` to spot vague or overlapping lenses with 1-click patch application, or run `Neoteric Avenues` to fork counter-hypotheses as standalone Objectives.",
+        },
+        {
+          heading: "9×N Chromatic Saturation Matrix",
+          body: "Inspect how your 9 semantic color slots intersect with every Objective lens across your entire triaged library to spot under-evidenced lenses before drafting Chapter 2.",
+        },
+        {
+          heading: "Research Radar Alignment & Drift Watch",
+          body: "Both Obsidian and Zotero `Research Radar` display live per-paper Objective match `%` pills and warn (`Objective updated`) when an objective changed after an older triage run.",
+        },
+      ],
+      tip: "Pop out the **Objective Authoring Studio** inside Command Center when drafting complex multi-lens dissertation frameworks alongside your source notes.",
+    },
+  ];
+
+  function renderObjectivesGuideTabSVG(tabId, theme = "dark") {
+    if (!tabId || tabId === "grounding") return renderObjectivesBridgeSVG(theme);
+    const isLight = theme === "light";
+    const bg = isLight ? "#f8fafc" : "#0b111c";
+    const card = isLight ? "#ffffff" : "#131c2e";
+    const cardAlt = isLight ? "#f1f5f9" : "#182338";
+    const bd = isLight ? "#cbd5e1" : "#26354d";
+    const fg = isLight ? "#0f172a" : "#f1f5f9";
+    const muted = isLight ? "#475569" : "#94a3b8";
+    const cyan = isLight ? "#0284c7" : "#38bdf8";
+    const violet = isLight ? "#6d28d9" : "#a78bfa";
+    const emerald = isLight ? "#059669" : "#34d399";
+    const amber = isLight ? "#b45309" : "#f59e0b";
+    const font = "Inter, system-ui, -apple-system, sans-serif";
+    const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+    if (tabId === "priming") {
+      return [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 176" width="100%" role="img" aria-label="Context Sources distilling into a reusable 300-word Framework Brief and structured Lens lines">`,
+        `<rect x="1" y="1" width="758" height="174" rx="11" fill="${bg}" stroke="${bd}"/>`,
+        `<text x="18" y="23" font-family="${mono}" font-size="9.6" font-weight="800" letter-spacing="0.08em" fill="${violet}">TOKEN-FRUGAL FRAMEWORK PRIMING: ATTACH SOURCES ONCE -&gt; DISTILL ~300W PRIMER -&gt; REUSE FAST</text>`,
+        `<g data-guide-step="1">`,
+        `<rect x="18" y="35" width="212" height="126" rx="9" fill="${card}" stroke="${cyan}" stroke-width="1.35"/>`,
+        `<text x="29" y="54" font-family="${font}" font-size="10.8" font-weight="700" fill="${fg}">1. Context Sources</text>`,
+        `<rect x="29" y="64" width="190" height="24" rx="5" fill="${cardAlt}" stroke="${cyan}"/>`,
+        `<text x="38" y="79.5" font-family="${font}" font-size="9.2" fill="${fg}">Ostrom (1990) Commons PDF</text>`,
+        `<rect x="29" y="94" width="190" height="24" rx="5" fill="${cardAlt}" stroke="${violet}"/>`,
+        `<text x="38" y="109.5" font-family="${font}" font-size="9.2" fill="${fg}">Civic-Digital Concept Memo.md</text>`,
+        `<text x="29" y="138" font-family="${font}" font-size="9" fill="${muted}">Foundational papers or your</text>`,
+        `<text x="29" y="150" font-family="${font}" font-size="9" fill="${muted}">own working construct notes</text>`,
+        `</g>`,
+        `<line x1="232" y1="98" x2="262" y2="98" stroke="${violet}" stroke-width="1.8"/><polygon points="264,98 257,94 257,102" fill="${violet}"/>`,
+        `<g data-guide-step="2">`,
+        `<rect x="266" y="35" width="224" height="126" rx="9" fill="${card}" stroke="${violet}" stroke-width="1.45"/>`,
+        `<text x="278" y="54" font-family="${font}" font-size="10.8" font-weight="700" fill="${fg}">2. ~300w Framework Brief</text>`,
+        `<rect x="278" y="64" width="200" height="54" rx="6" fill="${cardAlt}" stroke="${bd}"/>`,
+        `<rect x="288" y="74" width="168" height="4" rx="2" fill="${violet}" opacity="0.8"/>`,
+        `<rect x="288" y="84" width="180" height="4" rx="2" fill="${muted}" opacity="0.55"/>`,
+        `<rect x="288" y="94" width="154" height="4" rx="2" fill="${muted}" opacity="0.55"/>`,
+        `<rect x="288" y="104" width="132" height="4" rx="2" fill="${emerald}" opacity="0.75"/>`,
+        `<text x="278" y="136" font-family="${mono}" font-size="8.8" font-weight="700" fill="${emerald}">Distilled once · Editable prose</text>`,
+        `<text x="278" y="150" font-family="${font}" font-size="9" fill="${muted}">Saves ~92% prompt tokens/paper</text>`,
+        `</g>`,
+        `<line x1="492" y1="98" x2="522" y2="98" stroke="${emerald}" stroke-width="1.8"/><polygon points="524,98 517,94 517,102" fill="${emerald}"/>`,
+        `<g data-guide-step="3">`,
+        `<rect x="526" y="35" width="216" height="84" rx="9" fill="${card}" stroke="${emerald}" stroke-width="1.35"/>`,
+        `<text x="537" y="53" font-family="${font}" font-size="10.6" font-weight="700" fill="${fg}">3. Diagnostic Lens Syntax</text>`,
+        `<text x="537" y="71" font-family="${mono}" font-size="8.7" fill="${emerald}">Institutional: rules &amp; tenure</text>`,
+        `<text x="537" y="86" font-family="${mono}" font-size="8.7" fill="${cyan}">Relational: trust &amp; rituals</text>`,
+        `<text x="537" y="101" font-family="${mono}" font-size="8.7" fill="${amber}">Civic-Digital: hybrid coordination</text>`,
+        `</g>`,
+        `<g data-guide-step="4">`,
+        `<rect x="526" y="125" width="216" height="36" rx="8" fill="${cardAlt}" stroke="${amber}"/>`,
+        `<circle cx="539" cy="143" r="3.5" fill="${amber}"/><text x="548" y="146" font-family="${mono}" font-size="8.8" font-weight="700" fill="${fg}">4. Reloadable .md &amp; Study Pack</text>`,
+        `</g>`,
+        `</svg>`,
+      ].join("");
+    }
+
+    if (tabId === "example") {
+      return [
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 176" width="100%" role="img" aria-label="Worked Example Mapping Target Paper Evidence to 3 Lenses and Open Gaps">`,
+        `<rect x="1" y="1" width="758" height="174" rx="11" fill="${bg}" stroke="${bd}"/>`,
+        `<text x="18" y="23" font-family="${mono}" font-size="9.6" font-weight="800" letter-spacing="0.08em" fill="${cyan}">WORKED PROFILE: URBAN COMMONS GOVERNANCE (#FFD400) EVALUATING AN EMPIRICAL STUDY</text>`,
+        `<g data-guide-step="1">`,
+        `<rect x="18" y="35" width="234" height="126" rx="9" fill="${card}" stroke="#FFD400" stroke-width="1.5"/>`,
+        `<rect x="29" y="45" width="12" height="12" rx="3" fill="#FFD400"/>`,
+        `<text x="47" y="55" font-family="${font}" font-size="10.6" font-weight="700" fill="${fg}">Objective Statement</text>`,
+        `<text x="29" y="74" font-family="${font}" font-size="9.2" fill="${muted}">Examine how community-stewardship</text>`,
+        `<text x="29" y="88" font-family="${font}" font-size="9.2" fill="${muted}">studies inform institutional durability,</text>`,
+        `<text x="29" y="102" font-family="${font}" font-size="9.2" fill="${muted}">reciprocity &amp; civic-digital tools.</text>`,
+        `<rect x="29" y="116" width="212" height="34" rx="6" fill="${cardAlt}" stroke="${bd}"/>`,
+        `<text x="37" y="131" font-family="${mono}" font-size="8.4" fill="${cyan}">Constructivist inquiry framing</text>`,
+        `<text x="37" y="143" font-family="${mono}" font-size="8.4" fill="${muted}">2 primed sources · 3 lenses</text>`,
+        `</g>`,
+        `<g data-guide-step="2">`,
+        `<rect x="266" y="35" width="234" height="78" rx="9" fill="${card}" stroke="${emerald}" stroke-width="1.35"/>`,
+        `<text x="277" y="53" font-family="${font}" font-size="10.5" font-weight="700" fill="${fg}">Evidenced Lenses (Cites [p. X])</text>`,
+        `<circle cx="282" cy="70" r="3.5" fill="${emerald}"/><text x="291" y="73.5" font-family="${font}" font-size="9.2" fill="${fg}">Institutional -&gt; Charter rules [p. 8]</text>`,
+        `<circle cx="282" cy="91" r="3.5" fill="${cyan}"/><text x="291" y="94.5" font-family="${font}" font-size="9.2" fill="${fg}">Relational -&gt; Repair rituals [p. 14]</text>`,
+        `</g>`,
+        `<g data-guide-step="3">`,
+        `<rect x="266" y="121" width="234" height="40" rx="9" fill="${cardAlt}" stroke="${amber}" stroke-width="1.35"/>`,
+        `<circle cx="282" cy="141" r="3.5" fill="${amber}"/><text x="291" y="138" font-family="${font}" font-size="9.4" font-weight="700" fill="${amber}">Civic-Digital -&gt; Explicit Open Gap</text>`,
+        `<text x="291" y="151" font-family="${mono}" font-size="8.3" fill="${muted}">No online coordination data in paper</text>`,
+        `</g>`,
+        `<g data-guide-step="4">`,
+        `<rect x="514" y="35" width="228" height="126" rx="9" fill="${card}" stroke="${violet}" stroke-width="1.35"/>`,
+        `<text x="525" y="53" font-family="${font}" font-size="10.5" font-weight="700" fill="${fg}">5 Discipline Preset Packs</text>`,
+        `<text x="525" y="73" font-family="${font}" font-size="9.2" fill="${muted}">• Psychology &amp; Behavioral</text>`,
+        `<text x="525" y="88" font-family="${font}" font-size="9.2" fill="${muted}">• Qualitative Phenomenology</text>`,
+        `<text x="525" y="103" font-family="${font}" font-size="9.2" fill="${muted}">• Legal &amp; Policy Analysis</text>`,
+        `<text x="525" y="118" font-family="${font}" font-size="9.2" fill="${muted}">• CS / HCI Systems &amp; Ablation</text>`,
+        `<text x="525" y="133" font-family="${font}" font-size="9.2" fill="${muted}">• Biomedical &amp; Clinical</text>`,
+        `<text x="525" y="150" font-family="${mono}" font-size="8.4" font-weight="700" fill="${violet}">Zero-PII 1-click starter packs</text>`,
+        `</g>`,
+        `</svg>`,
+      ].join("");
+    }
+
+    // "studio": AI Studio 2.0 & 9xN Chromatic Alignment Matrix
+    const sw = ["#FFD400", "#F19837", "#EF4444", "#5FB236", "#2EA8E5", "#8B5CF6"];
+    const heatCells = [];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 6; c++) {
+        const op = ((r * 5 + c * 3) % 7 === 0) ? "0.14" : (((r + c) % 2 === 0) ? "0.78" : "0.42");
+        heatCells.push(`<rect x="${332 + c * 28}" y="${66 + r * 24}" width="23" height="18" rx="3" fill="${sw[c]}" opacity="${op}"/>`);
+      }
+    }
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 176" width="100%" role="img" aria-label="AI Studio 2.0 Scaffolds, Critique, and 9xN Chromatic Saturation Matrix">`,
+      `<rect x="1" y="1" width="758" height="174" rx="11" fill="${bg}" stroke="${bd}"/>`,
+      `<text x="18" y="23" font-family="${mono}" font-size="9.6" font-weight="800" letter-spacing="0.08em" fill="${emerald}">COMMAND CENTER STUDIO 2.0: SCAFFOLDS · CRITIQUE · 9×N CHROMATIC SATURATION MATRIX</text>`,
+      `<g data-guide-step="1">`,
+      `<rect x="18" y="35" width="276" height="59" rx="8" fill="${card}" stroke="${cyan}" stroke-width="1.35"/>`,
+      `<text x="29" y="53" font-family="${font}" font-size="10.5" font-weight="700" fill="${fg}">1. Fill-in-the-Blank Scaffolds</text>`,
+      `<text x="29" y="70" font-family="${mono}" font-size="8.7" fill="${cyan}">Examine how [construct] shapes [milieu]</text>`,
+      `<text x="29" y="84" font-family="${font}" font-size="8.9" fill="${muted}">Click-cycle slots &amp; pin locked clauses</text>`,
+      `</g>`,
+      `<g data-guide-step="2">`,
+      `<rect x="18" y="102" width="276" height="59" rx="8" fill="${card}" stroke="${violet}" stroke-width="1.35"/>`,
+      `<text x="29" y="120" font-family="${font}" font-size="10.5" font-weight="700" fill="${fg}">2. Diagnostic Critique &amp; Neoteric Fork</text>`,
+      `<text x="29" y="137" font-family="${font}" font-size="9" fill="${muted}">1-click overlap patch + counter-hypothesis</text>`,
+      `<text x="29" y="150" font-family="${mono}" font-size="8.5" fill="${violet}">Forks directly as a new Objective</text>`,
+      `</g>`,
+      `<g data-guide-step="3">`,
+      `<rect x="308" y="35" width="212" height="126" rx="9" fill="${card}" stroke="${emerald}" stroke-width="1.35"/>`,
+      `<text x="319" y="53" font-family="${font}" font-size="10.5" font-weight="700" fill="${fg}">3. 9×N Chromatic Matrix</text>`,
+      `<text x="319" y="79" font-family="${mono}" font-size="8" fill="${muted}">L1</text>`,
+      `<text x="319" y="103" font-family="${mono}" font-size="8" fill="${muted}">L2</text>`,
+      `<text x="319" y="127" font-family="${mono}" font-size="8" fill="${muted}">L3</text>`,
+      heatCells.join(""),
+      `<text x="319" y="151" font-family="${mono}" font-size="8.4" fill="${emerald}">Spots thin / uncovered lenses</text>`,
+      `</g>`,
+      `<g data-guide-step="4">`,
+      `<rect x="534" y="35" width="208" height="126" rx="9" fill="${card}" stroke="${amber}" stroke-width="1.35"/>`,
+      `<text x="545" y="53" font-family="${font}" font-size="10.5" font-weight="700" fill="${fg}">4. Live Research Radar Sync</text>`,
+      `<rect x="545" y="64" width="186" height="22" rx="6" fill="${cardAlt}" stroke="${cyan}"/>`,
+      `<circle cx="556" cy="75" r="3.5" fill="#FFD400"/><text x="565" y="78.5" font-family="${mono}" font-size="8.8" font-weight="700" fill="${fg}">Commons Lens · 78%</text>`,
+      `<rect x="545" y="92" width="186" height="22" rx="6" fill="${cardAlt}" stroke="${amber}"/>`,
+      `<circle cx="556" cy="103" r="3.5" fill="${amber}"/><text x="565" y="106.5" font-family="${mono}" font-size="8.6" font-weight="700" fill="${amber}">Drift Watch: Updated</text>`,
+      `<text x="545" y="132" font-family="${font}" font-size="9" fill="${muted}">Flags papers triaged before</text>`,
+      `<text x="545" y="145" font-family="${font}" font-size="9" fill="${muted}">your latest lens edits</text>`,
+      `</g>`,
+      `</svg>`,
+    ].join("");
+  }
+
+  const RESEARCH_OBJECTIVES_VISUAL_SPEC = {
+    title: "How Research Objectives & Project Lenses Work",
+    subtitle:
+      "Separate verbatim quote extraction from conceptual framework synthesis so even brand-new working constructs stay rigorously anchored to printed page numbers.",
+    cards: [
+      {
+        badge: "STEP 1 · TWO-PASS GROUNDING",
+        heading: "Verbatim Quotes vs. Conceptual Connections",
+        bullets: [
+          "Pass 1 (Verbatim Highlighting): Every highlighted passage must appear character-for-character in the document text layer so coordinates stay accurate and zero quotes are invented.",
+          "Pass 2 (Conceptual Synthesis): Your theoretical frameworks, research questions, and novel working constructs do NOT need to appear verbatim in the target paper — Pass 2 bridges verified findings and gaps to each lens with [p. X] links.",
+        ],
+      },
+      {
+        badge: "STEP 2 · FRAMEWORK PRIMING",
+        heading: "Priming With Reference Articles & Working Constructs",
+        bullets: [
+          "A bare label alone is rarely enough for a novel construct. Attach 1 or more foundational papers or concept notes as Context Sources.",
+          "Click 'Distill Sources into Framework Brief' once to store a concise, editable ~300-word primer on the profile (fast and token-frugal on every future run).",
+          "Write lenses one per line as 'Lens Name: clear definition or diagnostic cue to examine'.",
+        ],
+      },
+      {
+        badge: "STEP 3 · MULTI-LENS COLORS",
+        heading: "Multiple Objectives & Per-Objective Swatches",
+        bullets: [
+          "Assign a distinct hex swatch to each Research Objective (for example, warm yellow #FFD400 for core theory and sky cyan #2EA8E5 for methodology).",
+          "Check any combination of objectives in the Triage Workspace; each armed objective renders its own color-coded 'Why It Matters' card in Summary Notes, Excalidraw canvases, PDF/SVG Visual Books, and HTML Briefs.",
+        ],
+      },
+    ],
+    workedExample: {
+      kicker: "WORKED EXAMPLE · PRIMED MULTI-LENS OBJECTIVE",
+      name: "Urban Commons Governance Framework",
+      color: "#FFD400",
+      colorLabel: "#FFD400 (Warm Yellow)",
+      objective:
+        "Examine how empirical community-stewardship studies inform institutional durability, neighbor reciprocity, and hybrid civic-digital coordination.",
+      sources: [
+        "Ostrom (1990) Governing the Commons",
+        "Working Construct — Civic-Digital Stewardship",
+      ],
+      lenses: [
+        {
+          name: "Institutional",
+          definition: "Rules, lease tenure, municipal charters, and graduated sanctioning structures",
+        },
+        {
+          name: "Relational",
+          definition: "Face-to-face reciprocity, neighbor reliability, and shared maintenance rituals",
+        },
+        {
+          name: "Civic-Digital (Working Construct)",
+          definition: "Hybrid coordination where online platforms support physical commons participation without eroding offline trust",
+        },
+      ],
+    },
+  };
+
   return {
     DEFAULT_SLOTS,
     DEFAULT_OBJECTIVE_COLOR,
@@ -9764,6 +13026,12 @@
     ANTHROPIC_MODEL_PRESETS,
     OPENAI_ENDPOINT_PRESETS,
     RESEARCH_OBJECTIVES_GUIDE,
+    RESEARCH_OBJECTIVES_VISUAL_SPEC,
+    RESEARCH_OBJECTIVES_GUIDE_TABS,
+    TRIAGE_STUDIO_GUIDE_TABS,
+    renderTriageStudioGuideSVG,
+    renderObjectivesBridgeSVG,
+    renderObjectivesGuideTabSVG,
     MIN_KEY_LEN,
     validHex,
     hexToRgb,
@@ -9801,6 +13069,8 @@
     isNoiseHighlight,
     isLocalLLM,
     hasExtractableText,
+    inferPrintedPageLabels,
+    applyInferredPrintedPageLabels,
     effectiveChunkOpts,
     chunkPages,
     buildPrompt,
@@ -9884,6 +13154,7 @@
     buildPlaygroundSampleMarkdown,
     buildPlaygroundSampleZoteroHTML,
     renderAdvisorBriefHTML,
+    sanitizeInlineSvg,
     DEFENSE_QA_ARCHETYPES,
     buildDefenseQAPrompt,
     parseAndValidateDefenseQA,
@@ -9891,6 +13162,13 @@
     generateDefenseQADeck,
     formatDefenseQAMarkdown,
     formatDefenseQAAnkiTSV,
+    FSRS_DEFAULT_WEIGHTS,
+    computeFsrsInitialState,
+    projectFsrsNextReview,
+    sha1HexPureJs,
+    buildMinimalSqlite3Database,
+    buildAnkiCollectionSqliteBytes,
+    exportDefenseQAAnkiAPKG,
     REFI_QDA_PROJECT_NS,
     REFI_QDA_CODEBOOK_NS,
     CODED_EXCERPTS_COLUMNS,
@@ -9905,5 +13183,19 @@
     parseRefiQdaArchive,
     buildCodedExcerptsRows,
     formatCodedExcerptsCSV,
+    SCANNED_PDF_FALLBACK_MODES,
+    CROSS_LINGUAL_PRESETS,
+    buildSyntheticPagesFromBlocks,
+    extractPagesFromEpubBytes,
+    extractPagesFromHtmlSnapshot,
+    parseTranscriptCues,
+    extractPagesFromTranscript,
+    detectScannedPdfPages,
+    buildVisionOcrPrompt,
+    parseVisionOcrResponse,
+    buildOcrMyPdfArgs,
+    OFFLINE_SLOT_LEXICONS,
+    splitParagraphIntoSentencesSafe,
+    runDeterministicOfflineTriage,
   };
 });

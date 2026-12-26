@@ -610,6 +610,8 @@ describe("command-center-core", () => {
       { path: "_Triage_Reports/Coded Excerpts — Urban Climate Governance (2026-12-17).csv", sizeBytes: 31000, mtime: Date.parse("2026-12-17T09:19:00Z") },
       { path: "_Constellation_Exports/Constellation Mural — Urban Climate Governance (2026-12-17).svg", sizeBytes: 91000, mtime: Date.parse("2026-12-17T09:20:00Z") },
       { path: "_Provenance_Reports/Citation Provenance — Urban Climate Governance (2026-12-17).md", sizeBytes: 12000, mtime: Date.parse("2026-12-17T09:21:00Z") },
+      { path: "_Study_Chronicles/Urban Climate Governance - Study Chronicle.md", frontmatter: { aa_chronicle_schema: "aa-study-chronicle-v1", study_name: "Urban Climate Governance" }, sizeBytes: 7400, mtime: Date.parse("2026-12-17T09:22:00Z") },
+      { path: "_Manuscripts/Urban Climate Governance.docx", sizeBytes: 42000, mtime: Date.parse("2026-12-17T09:23:00Z") },
       // Earlier duplicate runs of Triage Report — Ethics (2 older should be superseded, 1 newest kept)
       { path: "_Triage_Reports/Triage Report — Ethics (2026-12-10 0800).md", sizeBytes: 8000, mtime: Date.parse("2026-12-10T08:00:00Z") },
       { path: "_Triage_Reports/Triage Report — Ethics (2026-12-14 1430).md", sizeBytes: 11000, mtime: Date.parse("2026-12-14T14:30:00Z") },
@@ -634,13 +636,13 @@ describe("command-center-core", () => {
     assert.equal(newestEthics.isSuperseded, false);
     assert.ok(superseded.every((s) => s.supersededById === newestEthics.id));
 
-    // Study run grouping: Urban Climate Governance (12 linked) first, Ethics (3 linked) second, Single Paper (standalone) third
+    // Study run grouping: Urban Climate Governance (14 linked) first, Ethics (3 linked) second, Single Paper (standalone) third
     const runs = cc.groupAssetsByStudyRun(enriched);
     assert.equal(runs.length, 3);
     assert.equal(runs[0].scopeName, "Urban Climate Governance");
     assert.equal(runs[0].isBundle, true);
-    assert.equal(runs[0].assetCount, 12);
-    assert.equal(runs[0].categoryChips.length, 9);
+    assert.equal(runs[0].assetCount, 14);
+    assert.equal(runs[0].categoryChips.length, 11);
     assert.ok(runs[0].summaryLine.includes("Matrix") && runs[0].summaryLine.includes("PRISMA") && runs[0].summaryLine.includes(".qdpx"));
     assert.equal(runs[1].scopeName, "Ethics");
     assert.equal(runs[1].supersededCount, 2);
@@ -2703,6 +2705,7 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
       "/03_Prompts/",
       "/04_Triaged_Studies/",
       "/05_Analytics/",
+      "/06_Study_Chronicle/",
     ]);
     assert.ok(preview.allPaths.includes("01_Codebook/Methods_Coding_Protocol.md"));
     assert.ok(preview.allPaths.includes("02_Objectives/Institutional Trust.md"));
@@ -2834,8 +2837,8 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
     assert.deepEqual(cart.stagedAssetIds, ["r2"]);
   });
 
-  it("v1.23.0 renders valid distinct pure-vector Bento SVG banners & guides for all 8 tabs (dark & light, zero NaN, zero flowers)", () => {
-    const tabIds = ["objectives", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"];
+  it("v1.23.0 renders valid distinct pure-vector Bento SVG banners & guides for all 9 tabs (dark & light, zero NaN, zero flowers)", () => {
+    const tabIds = ["objectives", "chronicle", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"];
     for (const tabId of tabIds) {
       assert.ok(cc.COMMAND_CENTER_TAB_GUIDES[tabId], `Missing guide metadata for ${tabId}`);
       for (const theme of ["dark", "light"]) {
@@ -2852,7 +2855,7 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
     assert.notEqual(assetsSvg, analyticsSvg, "Research Assets and Analytics & Posters banners must be visually distinct");
   });
 
-  it("v1.24.0 exports COMMAND_CENTER_TAB_ORDER in workflow progression order", () => {
+  it("v1.24.0 exports COMMAND_CENTER_TAB_ORDER in workflow progression order with Study Chronicle last", () => {
     assert.deepEqual(cc.COMMAND_CENTER_TAB_ORDER, [
       "cockpit",
       "palettes",
@@ -2862,7 +2865,137 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
       "notebooklm",
       "share",
       "analytics",
+      "chronicle",
     ]);
+  });
+
+  it("v1.33.1 integrates Study Chronicle & per-level L0-L5 slices into Share Kit Cart, /06_Study_Chronicle/ ZIP & Asset classifier", () => {
+    const basePack = cc.normalizeStudyPack({
+      name: "Chronicle Share Test",
+      version: "1.0",
+      palette: cc.DEFAULT_SLOTS,
+      objectives: [{ id: "obj1", name: "Authenticity", objective: "Evaluate provenance." }],
+    });
+    let cart = cc.createDefaultShareKitCart();
+    assert.equal(cart.ingredients.includeStudyChronicle, false);
+    assert.equal(cart.ingredients.includeChronicleSlices, false);
+    assert.deepEqual(cart.chronicleSliceLevels, []);
+
+    cart = cc.toggleChronicleSliceInCart(cart, "L2");
+    cart = cc.toggleChronicleSliceInCart(cart, "L4");
+    assert.deepEqual(cart.chronicleSliceLevels, ["L2", "L4"]);
+    const countsWithSlices = cc.countShareKitCartItems(cart, { assets: [] });
+    assert.equal(countsWithSlices.stagedChronicleSlicesCount, 2);
+    assert.equal(countsWithSlices.stagedIngredientsCount, 5); // qdc + html + json + L2 + L4
+
+    cart = cc.toggleChronicleSliceInCart(cart, "L2");
+    assert.deepEqual(cart.chronicleSliceLevels, ["L4"]);
+
+    cart = cc.applyShareKitRecipe(cart, "advisor_update");
+    assert.equal(cart.ingredients.includeStudyChronicle, true);
+    assert.equal(cart.ingredients.includeChronicleSlices, false);
+
+    cart = cc.applyShareKitRecipe(cart, "peer_review_supplement");
+    assert.equal(cart.ingredients.includeStudyChronicle, true);
+    assert.equal(cart.ingredients.includeChronicleSlices, true);
+
+    const chronicleFiles = [
+      { fileName: "NFT Authenticity - Study Chronicle.md", textContent: "# Chronicle\nVault: obsidian://open?vault=SecretVault&file=a" },
+      { fileName: "NFT_Authenticity_Executive_Funnel_2026-12-24.svg", textContent: "<svg></svg>" },
+      { fileName: "NFT Authenticity L2.md", subFolder: "Stage_Slices", textContent: "# L2 Slice" },
+    ];
+    const preview = cc.buildShareKitZipPreviewTree(basePack, {
+      dateISO: "2026-12-24",
+      includeStudyChronicle: true,
+      includeChronicleSlices: true,
+      chronicleFiles,
+    });
+    const chronFolder = preview.folders.find((f) => f.id === "chronicle");
+    assert.ok(chronFolder);
+    assert.equal(chronFolder.path, "/06_Study_Chronicle/");
+    assert.equal(chronFolder.files.length, 3);
+    assert.ok(preview.allPaths.includes("06_Study_Chronicle/NFT Authenticity - Study Chronicle.md"));
+    assert.ok(preview.allPaths.includes("06_Study_Chronicle/Stage_Slices/NFT Authenticity L2.md"));
+
+    const kit = cc.buildColleagueShareBundle(basePack, {
+      triageCore,
+      dateISO: "2026-12-24",
+      structuredLayout: true,
+      chronicleFiles,
+      vaultName: "SecretVault",
+    });
+    assert.equal(kit.includedCounts.chronicleFiles, 3);
+    assert.ok(kit.files.includes("06_Study_Chronicle/NFT Authenticity - Study Chronicle.md"));
+    assert.ok(kit.files.includes("06_Study_Chronicle/Stage_Slices/NFT Authenticity L2.md"));
+
+    // Verify Study Chronicle overall + L0 + L2 slices classify cleanly without false superseding
+    const cOverall = cc.classifyResearchAsset({
+      id: "sc0",
+      path: "_Study_Chronicles/NFT Authenticity - Study Chronicle.md",
+      frontmatter: { aa_chronicle_schema: "aa-study-chronicle-v1", study_name: "NFT Authenticity" },
+      sizeBytes: 5000,
+      mtime: 1000,
+    });
+    const cL0 = cc.classifyResearchAsset({
+      id: "sc1",
+      path: "_Study_Chronicles/NFT Authenticity L0.md",
+      frontmatter: { aa_chronicle_schema: "aa-study-chronicle-v1", aa_chronicle_level: "L0", study_name: "NFT Authenticity" },
+      sizeBytes: 2100,
+      mtime: 2000,
+    });
+    const cL2 = cc.classifyResearchAsset({
+      id: "sc2",
+      path: "_Study_Chronicles/NFT Authenticity L2.md",
+      frontmatter: { aa_chronicle_schema: "aa-study-chronicle-v1", aa_chronicle_level: "L2", study_name: "NFT Authenticity" },
+      sizeBytes: 3400,
+      mtime: 3000,
+    });
+    assert.equal(cOverall.category, "study_chronicle");
+    assert.equal(cL0.category, "study_chronicle");
+    assert.equal(cL2.category, "study_chronicle");
+    assert.notEqual(cL0.subtypeKey, cL2.subtypeKey);
+    const sup = cc.detectSupersededAssets([cOverall, cL0, cL2]);
+    assert.equal(sup.filter((a) => a.isSuperseded).length, 0, "Distinct L0/L2/Overall Study Chronicle files must never falsely supersede each other");
+
+    // Verify Qualitative Studio (_QDA_Exports/) & Evidence Loom (_Manuscripts/) classify cleanly without false superseding
+    const qQdpx = cc.classifyResearchAsset({ id: "q1", path: "_QDA_Exports/Dev-2026-12-24.qdpx", sizeBytes: 18000, mtime: 1000 });
+    const qQdc = cc.classifyResearchAsset({ id: "q2", path: "_QDA_Exports/codebook-2026-12-24.qdc", sizeBytes: 2400, mtime: 2000 });
+    const qTri = cc.classifyResearchAsset({ id: "q3", path: "_QDA_Exports/Triangulation/Triangulation-authenticity.md", sizeBytes: 3100, mtime: 3000 });
+    assert.equal(qQdpx.category, "refi_qda");
+    assert.equal(qQdc.category, "refi_qda");
+    assert.equal(qTri.category, "refi_qda");
+    assert.equal(cc.detectSupersededAssets([qQdpx, qQdc, qTri]).filter((a) => a.isSuperseded).length, 0);
+
+    const mDocx = cc.classifyResearchAsset({ id: "m1", path: "_Manuscripts/Chapter-2-Synthesis.docx", sizeBytes: 44000, mtime: 1000 });
+    const mTex = cc.classifyResearchAsset({ id: "m2", path: "_Manuscripts/Chapter-2-Synthesis.tex", sizeBytes: 12000, mtime: 2000 });
+    const mBib = cc.classifyResearchAsset({ id: "m3", path: "_Manuscripts/references.bib", sizeBytes: 5000, mtime: 3000 });
+    const mReb = cc.classifyResearchAsset({ id: "m4", path: "_Manuscripts/Chapter-2-Synthesis-response-to-reviewers.docx", sizeBytes: 28000, mtime: 4000 });
+    assert.equal(mDocx.category, "manuscript");
+    assert.equal(mTex.category, "manuscript");
+    assert.equal(mBib.category, "manuscript");
+    assert.equal(mReb.category, "manuscript");
+    assert.equal(cc.detectSupersededAssets([mDocx, mTex, mBib, mReb]).filter((a) => a.isSuperseded).length, 0);
+
+    // Verify graceful wrong-file diagnostics in parseColleagueImportPayload
+    assert.throws(
+      () => cc.parseColleagueImportPayload("---\naa_chronicle_schema: \"aa-study-chronicle-v1\"\n---\n# My Study", { triageCore }),
+      (err) => err && err.code === "WRONG_FILE_STUDY_CHRONICLE" && /Study Chronicle/i.test(err.message)
+    );
+    assert.throws(
+      () => cc.parseColleagueImportPayload("# Regular Reading Notes\nJust prose with no palette or objectives.", { triageCore }),
+      /No palette slots or Research Objectives/i
+    );
+    assert.throws(
+      () => cc.parseColleagueImportPayload(new Uint8Array([0x25, 0x50, 0x44, 0x46]), { triageCore }),
+      /not a valid \.zip or \.qdpx archive/i
+    );
+    const fakeDocx = triageCore.buildZipBytes([
+      { name: "word/document.xml", data: new TextEncoder().encode("<w:document/>") },
+    ]);
+    assert.throws(
+      () => cc.parseColleagueImportPayload(fakeDocx, { triageCore }),
+      /Word \(\.docx\) manuscript/i
+    );
   });
 
   it("v1.24.0 formatCompactAssetDate converts ISO dates cleanly and handles edge cases", () => {
@@ -2971,6 +3104,7 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
   });
 
   it("Handyman V2 Bento SVG, repair vs cleanup tiering, dry-run previews, and safe group URI checks", () => {
+    // 1. Handyman Bento SVG renders cleanly in dark/light and banner/guide variants
     assert.ok(cc.COMMAND_CENTER_TAB_GUIDES.handyman);
     const darkSvg = cc.renderTabBentoBannerSVG("handyman", { theme: "dark", variant: "banner" });
     const lightSvg = cc.renderTabBentoBannerSVG("handyman", { theme: "light", variant: "banner" });
@@ -2979,6 +3113,7 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
     assert.ok(lightSvg.startsWith("<svg") && lightSvg.includes("#f8fafc"));
     assert.ok(guideSvg.includes("Dry-Run"));
 
+    // 2. Mixed Personal + Group links in a regular (non-Group-scoped) note MUST NOT flag personal links
     const mixedNote = {
       id: "notes/research-questions.md",
       path: "notes/research-questions.md",
@@ -2987,6 +3122,7 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
       isGroup: false,
       groupId: "",
     };
+    // Group-scoped note with personal link + loopback SHOULD flag and provide dry-run preview
     const groupNote = {
       id: "notes/group-paper.md",
       path: "notes/group-paper.md",
@@ -3006,19 +3142,25 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
       scanMeta: { scannedNotesCount: 2, totalNotesCount: 2, truncated: false },
     });
 
+    // Only groupNote flagged for broken_zotero_uri, never mixedNote!
     assert.equal(audit.byCategory.broken_zotero_uri.length, 1);
     assert.equal(audit.byCategory.broken_zotero_uri[0].targetLabel, "Group Paper");
     assert.equal(audit.byCategory.broken_zotero_uri[0].preview.fixableCount, 2);
     assert.equal(audit.byCategory.broken_zotero_uri[0].preview.samples.length, 2);
+
+    // Hand-edited Visual Book goes to protected_edited_visual (info tier), not stale_visual_book_hash
     assert.equal(audit.byCategory.protected_edited_visual.length, 1);
     assert.equal(audit.byCategory.stale_visual_book_hash.length, 0);
+
+    // Superseded duplicate gets non-blank fallback targetLabel ("DupOld.pdf") and cleanup tier
     assert.equal(audit.byCategory.superseded_clutter.length, 1);
     assert.equal(audit.byCategory.superseded_clutter[0].targetLabel, "DupOld.pdf");
     assert.equal(audit.cleanupCount, 1);
     assert.equal(audit.infoCount, 1);
-    assert.equal(audit.repairCount, 2);
+    assert.equal(audit.repairCount, 2); // 1 broken_zotero_uri + 1 objective_drift
     assert.equal(audit.plumbAndSquare, false);
 
+    // Passive header pill badge reflects repairs vs cleanup vs ok
     const pillWarn = cc.computeHandymanPassiveBadge({ audit });
     assert.equal(pillWarn.tone, "warn");
     assert.ok(pillWarn.label.includes("(2)"));
@@ -3034,11 +3176,13 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
     assert.equal(pillClean.tone, "cleanup");
     assert.ok(pillClean.label.includes("1 old"));
 
-    const reportMd = cc.buildHandymanDiagnosticReportMD(audit, { workspaceName: "TestLib", platform: "Zotero", dateISO: "2026-12-20" });
+    // Markdown report builder produces clean structured output
+    const reportMd = cc.buildHandymanDiagnosticReportMD(audit, { workspaceName: "TestVault", platform: "Obsidian", dateISO: "2026-12-20" });
     assert.ok(reportMd.includes("Handyman's Workbench Diagnostic Report"));
     assert.ok(reportMd.includes("Group Paper"));
     assert.ok(reportMd.includes("DupOld.pdf"));
 
+    // Technical/spec Obsidian notes documenting loopback URLs in backticks or mentioning "📊 AI Taxonomy Summary" produce 0 false positives
     const specDoc = {
       id: "specs/Blueprint.md",
       path: "specs/Blueprint.md",
@@ -3051,6 +3195,79 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
     assert.equal(specAudit.byCategory.broken_zotero_uri.length, 0);
     assert.equal(specAudit.byCategory.missing_triage_frontmatter.length, 0);
     assert.equal(specAudit.repairCount, 0);
+  });
+
+  it("Handyman V2.1 Live 2-Way Sync & Local Bridge parity diagnostics (Obsidian + Zotero + Sync Zones)", () => {
+    assert.ok(cc.HANDYMAN_CATEGORIES.some((c) => c.id === "live_sync_health" && c.tier === "repair"));
+
+    // Obsidian: pending queue + inactive write bridge + unbalanced ZOTERO_DESK_SYNC markers
+    const obsAudit = cc.runSuiteDiagnosticAudit({
+      notes: [
+        {
+          id: "Lit/Paper.md",
+          path: "Lit/Paper.md",
+          title: "Paper",
+          content: "<!-- ZOTERO_DESK_SYNC_START -->\nSynced highlights without end marker\n",
+        },
+      ],
+      liveSyncStatus: {
+        platform: "obsidian",
+        localPort: 23119,
+        useLocalApi: true,
+        zoteroLocalOnline: true,
+        writeBridgeOnline: false,
+        enableWriteBack: true,
+        backgroundAutoSync: false,
+        hasWebApiFallback: false,
+        pendingCount: 3,
+      },
+    });
+    const obsSyncIssues = obsAudit.byCategory.live_sync_health;
+    assert.equal(obsSyncIssues.length, 4);
+    assert.ok(obsSyncIssues.some((i) => i.repairAction === "flush_live_sync_queue" && i.message.includes("3 local edits")));
+    assert.ok(obsSyncIssues.some((i) => i.id === "sync_write_bridge_inactive"));
+    assert.ok(obsSyncIssues.some((i) => i.id === "sync_bg_autosync_off"));
+    assert.ok(obsSyncIssues.some((i) => i.message.includes("Unbalanced Zotero Desk sync-zone markers")));
+
+    // Zotero: disabled Local API + unregistered bridge + duplicate data-tnt-sync-zone
+    const zotAudit = cc.runSuiteDiagnosticAudit({
+      notes: [
+        {
+          id: "znote_7",
+          itemID: 7,
+          kind: "zotero-note",
+          title: "Synced Lit Note",
+          html: '<div data-tnt-sync-zone="1">A</div><div data-tnt-sync-zone="1">B</div>',
+        },
+      ],
+      liveSyncStatus: {
+        platform: "zotero",
+        localApiEnabled: false,
+        writeEndpointRegistered: false,
+        suiteEndpointRegistered: true,
+      },
+    });
+    const zotSyncIssues = zotAudit.byCategory.live_sync_health;
+    assert.equal(zotSyncIssues.length, 3);
+    assert.ok(zotSyncIssues.some((i) => i.repairAction === "enable_zotero_local_api" && i.preview.autoRepairable === true));
+    assert.ok(zotSyncIssues.some((i) => i.id === "zot_write_bridge_unregistered"));
+    assert.ok(zotSyncIssues.some((i) => i.message.includes("Duplicate sync-zone containers")));
+
+    // Healthy live sync produces 0 issues
+    const healthyAudit = cc.runSuiteDiagnosticAudit({
+      liveSyncStatus: {
+        platform: "obsidian",
+        localPort: 23119,
+        useLocalApi: true,
+        zoteroLocalOnline: true,
+        writeBridgeOnline: true,
+        enableWriteBack: true,
+        backgroundAutoSync: true,
+        pendingCount: 0,
+      },
+    });
+    assert.equal(healthyAudit.byCategory.live_sync_health.length, 0);
+    assert.equal(healthyAudit.repairCount, 0);
   });
 });
 
@@ -3093,7 +3310,9 @@ describe("Research Radar V2 (v1.27.0): Bento Logo, Unified Signal Extraction, De
     assert.equal(zfSig.triageOrigin, "highlights");
     assert.equal(zfSig.hasAiMarkers, false);
     assert.equal(zfSig.hasSummaryMarkers, true);
-    assert.equal(zfSig.slotTotal, 2);
+    assert.equal(zfSig.slotTotal, 2, "Only 2 real ZotFlow highlights counted; #7E8386 & white ignored");
+    assert.ok(zfSig.highlights.some((h) => h.pageLabel === "142" && h.origin === "manual"));
+    assert.ok(zfSig.highlights.some((h) => h.pageLabel === "159" && h.origin === "manual"));
     assert.ok(!zfSig.highlights.some((h) => h.text.includes("Neutral dark-mode")));
 
     const inlineAiMd = [
@@ -3107,6 +3326,24 @@ describe("Research Radar V2 (v1.27.0): Bento Logo, Unified Signal Extraction, De
     assert.equal(aiSig.slotTotal, 3);
     assert.equal(aiSig.slotCounts["4"], 1);
     assert.equal(aiSig.slotCounts["9"], 1, "Explicit data-tnt-ai=1 white Slot 9 highlight preserved");
+    assert.ok(aiSig.highlights.every((h) => h.origin === "ai"));
+
+    const hybridMd = [
+      "> [!tnt-1] Core Thesis",
+      '> - "Primary thesis quote from summary box." ([[Paper.pdf#page=3|p. 3]])',
+      "",
+      '<span style="background-color: #5fb23680">Manual reader highlight in the margin.</span>',
+      '<span data-tnt-slot="6">Legacy data-tnt-slot span text here.</span>',
+    ].join("\n");
+    const hybSig = cc.extractRadarDocumentSignals(hybridMd, cc.DEFAULT_SLOTS);
+    assert.equal(hybSig.triageOrigin, "hybrid");
+    assert.ok(hybSig.slotTotal >= 3);
+    assert.equal(hybSig.slotCounts["6"], 1);
+
+    const emptySig = cc.extractRadarDocumentSignals("Just plain prose with no highlights.", cc.DEFAULT_SLOTS);
+    assert.equal(emptySig.triageOrigin, "none");
+    assert.equal(emptySig.slotTotal, 0);
+    assert.equal(emptySig.hasSummaryMarkers, false);
   });
 
   it("handles identity-token dedup, directional Gap->Finding pairing, pre-triage abstract match, drift warning, NotebookLM status, group URIs & 7-node SVG", () => {
@@ -3117,6 +3354,7 @@ describe("Research Radar V2 (v1.27.0): Bento Logo, Unified Signal Extraction, De
       lenses: ["Participatory Governance", "Canopy Equity"],
       updatedAt: "2026-12-19T12:00:00Z",
     });
+    // Ensure hash matches so only updatedAt > latestRunDate triggers drift
     obj.lastSavedHash = cc.computeObjectiveContentHash(obj);
 
     const activeDoc = {
@@ -3131,11 +3369,17 @@ describe("Research Radar V2 (v1.27.0): Bento Logo, Unified Signal Extraction, De
       zoteroGroupID: "54321",
       readingTier: "Tier 1",
       auditHealth: "Healthy",
-      slotCounts: [4, 0, 0, 5, 0, 0, 0, 0, 0],
+      thesis: "Co-governance improves canopy survival.",
+      methods: "Multi-site ethnography",
+      openGaps: "Long-term fiscal stability",
+      slotCounts: [4, 0, 0, 5, 0, 0, 0, 0, 0], // Findings heavy, NO slot 7 gap
       lenses: ["Participatory Governance", "Canopy Equity"],
-      highlights: [{ slot: "4", pageLabel: "112", text: "Binding tenant boards tripled 5-year tree survival rates." }],
+      highlights: [
+        { slot: "4", pageLabel: "112", text: "Binding tenant boards tripled 5-year tree survival rates." },
+      ],
       runHistory: [{ runId: "r1", version: "v1", timestampISO: "2026-12-10T10:00:00Z", pass1Verified: 9 }],
       visualBookPath: "Visual Books/active2024.excalidraw.md",
+      sourcePdfPath: "PDFs/active2024.pdf",
     };
 
     const ledger = cc.normalizeNotebookLMLedger({
@@ -3148,21 +3392,98 @@ describe("Research Radar V2 (v1.27.0): Bento Logo, Unified Signal Extraction, De
       activeObjectives: [obj],
       notebookLMLedger: ledger,
       constellationEdges: [
-        { citekey: "smith2023gap", title: "Unmeasured Canopy Budgets", path: "Notes/@smith2023gap.md", itemKey: "SMTH1111", kind: "contradicts", score: 0.92, quoteActive: "A", quoteNeighbor: "B" },
+        {
+          citekey: "smith2023gap",
+          title: "Unmeasured Canopy Budgets",
+          path: "Notes/@smith2023gap.md",
+          itemKey: "SMTH1111",
+          kind: "contradicts",
+          score: 0.92,
+          quoteActive: "Ten-year outcomes held steady.",
+          quoteNeighbor: "No municipal budget data exists.",
+        },
       ],
       corpusItems: [
-        { id: "dup_smith", itemKey: "SMTH1111", citekey: "smith2023gap_alt", title: "Unmeasured Canopy Budgets", path: "Notes/@smith2023gap.md", slotCounts: [0, 0, 0, 0, 0, 0, 3, 0, 0], lenses: ["Canopy Equity"] },
-        { id: "Notes/@gapper2025.md", path: "Notes/@gapper2025.md", citekey: "gapper2025", title: "Canopy Gap Review", slotCounts: [0, 0, 0, 0, 0, 0, 4, 0, 0], lenses: ["Canopy Equity", "Participatory Governance"], highlights: [{ slot: "7", pageLabel: "44", text: "Whether binding boards improve 5-year tree survival remains unknown." }] },
-        ...Array.from({ length: 6 }, (_, i) => ({ id: `Notes/@peer${i}.md`, path: `Notes/@peer${i}.md`, citekey: `peer${i}2025`, title: `Urban Peer ${i}`, slotCounts: [2, 1, 0, 3, 0, 0, 0, 0, 0], lenses: ["Canopy Equity"] })),
+        // Duplicate of smith2023gap via itemKey — must NOT appear twice!
+        {
+          id: "dup_smith",
+          itemKey: "SMTH1111",
+          citekey: "smith2023gap_alt",
+          title: "Unmeasured Canopy Budgets",
+          path: "Notes/@smith2023gap.md",
+          slotCounts: [0, 0, 0, 0, 0, 0, 3, 0, 0],
+          lenses: ["Canopy Equity"],
+        },
+        // Directional Gap->Finding peer: NEIGHBOR has slot 7 gap, ACTIVE has slot 4 finding
+        {
+          id: "Notes/@gapper2025.md",
+          path: "Notes/@gapper2025.md",
+          citekey: "gapper2025",
+          title: "Canopy Gap Review",
+          slotCounts: [0, 0, 0, 0, 0, 0, 4, 0, 0],
+          lenses: ["Canopy Equity", "Participatory Governance"],
+          highlights: [
+            { slot: "7", pageLabel: "44", text: "Whether binding boards improve 5-year tree survival remains unknown." },
+          ],
+        },
+        ...Array.from({ length: 6 }, (_, i) => ({
+          id: `Notes/@peer${i}.md`,
+          path: `Notes/@peer${i}.md`,
+          citekey: `peer${i}2025`,
+          title: `Urban Peer ${i}`,
+          slotCounts: [2, 1, 0, 3, 0, 0, 0, 0, 0],
+          lenses: ["Canopy Equity"],
+        })),
       ],
     });
 
     assert.equal(snap.authorByline, "Chen et al. · 2024 · Urban Studies Quarterly");
+    assert.equal(snap.auditHealthState, "healthy");
     assert.equal(snap.notebookLMStatus, "stale");
+    assert.equal(snap.coverage.visualBook, true);
+    assert.equal(snap.coverage.notebookLMStale, true);
+    assert.equal(snap.coverage.constellation, true);
     assert.equal(snap.objectiveDriftWarning.drifted, true);
+    assert.deepEqual(snap.objectiveDriftWarning.driftedObjectiveNames, ["Civic Trust"]);
     assert.ok(snap.zoteroUri.startsWith("zotero://select/groups/54321/items/ACTV9999"));
-    assert.equal(snap.allEgoNeighbors.filter((n) => n.itemKey === "SMTH1111").length, 1);
 
+    // No duplicate smith2023gap
+    const smithMatches = snap.allEgoNeighbors.filter((n) => n.itemKey === "SMTH1111" || n.path === "Notes/@smith2023gap.md");
+    assert.equal(smithMatches.length, 1, "Identity-token deduplication merges Constellation + Fallback duplicates");
+    assert.equal(smithMatches[0].source, "constellation");
+
+    // Directional Gap->Finding pairing
+    const gapNb = snap.allEgoNeighbors.find((n) => n.citekey === "gapper2025");
+    assert.ok(gapNb);
+    assert.equal(gapNb.kind, "gap-resolved");
+    assert.ok(gapNb.quoteActive.includes("tripled 5-year tree survival"), "Active slot 4 finding paired against Neighbor gap");
+    assert.ok(gapNb.quoteNeighbor.includes("remains unknown"), "Neighbor slot 7 gap paired against Active finding");
+
+    // Edge-kind counts & total > 5
+    assert.ok(snap.totalNeighborCount >= 7);
+    assert.equal(snap.egoNeighbors.length, 5, "Default egoNeighbors remains capped at 5");
+    assert.ok(snap.edgeKindCounts.contradicts === 1);
+
+    // Pre-triage objective screening from abstract on untriaged doc
+    const untriagedAbstractSnap = cc.computePaperRadarSnapshot(
+      {
+        path: "Inbox/NewPaper.md",
+        title: "Untitled Preprint",
+        abstract: "We investigate participatory governance mechanisms and canopy equity outcomes in coastal cities.",
+      },
+      { activeObjectives: [obj] }
+    );
+    assert.equal(untriagedAbstractSnap.isTriaged, false);
+    assert.equal(untriagedAbstractSnap.objectiveAlignments.length, 1);
+    assert.equal(untriagedAbstractSnap.objectiveAlignments[0].scorePct, 100);
+
+    // Quote & pair formatters
+    const qFmt = cc.formatRadarQuoteCitation(activeDoc.highlights[0], snap);
+    assert.equal(qFmt, '> "Binding tenant boards tripled 5-year tree survival rates." (@active2024, p. 112)');
+    const pairFmt = cc.formatRadarNeighborComparisonMD(snap, gapNb);
+    assert.ok(pairFmt.includes("**Gap → Finding:** @active2024 ↔ @gapper2025"));
+
+    // 7-node SVG renders cleanly with zero NaN/undefined and supports neighborsOverride
     const svg7 = cc.renderMiniEgoConstellationSVG(snap, {
       width: 288,
       height: 204,
@@ -3172,6 +3493,972 @@ describe("Research Radar V2 (v1.27.0): Bento Logo, Unified Signal Extraction, De
       maxVisible: 7,
     });
     assert.equal(svg7.neighborCount, 7);
+    assert.ok(svg7.svg.includes('data-neighbor-index="6"'));
     assert.ok(!/NaN|undefined/.test(svg7.svg));
+  });
+
+  it("Sprint 3: pure-JS full-text [p. X | @citekey] NotebookLM compiler, delta fingerprints & bundle splitting", () => {
+    assert.equal(cc.NOTEBOOKLM_DEFAULT_MAX_WORDS, 350000);
+    const anchoredStr = cc.injectNotebookLMPageAnchors("Page one prose.\f\n\n\nPage two prose.", "@smith2024");
+    assert.equal(anchoredStr, "[p. 1 | @smith2024]\nPage one prose.\n\n[p. 2 | @smith2024]\nPage two prose.");
+
+    const anchoredArr = cc.injectNotebookLMPageAnchors([
+      { pageIndex: 0, label: "iv", text: "Preface text." },
+      { pageIndex: 1, label: "12", text: "Chapter prose." },
+    ], "jones2025");
+    assert.match(anchoredArr, /\[p\. iv \| @jones2025\]\nPreface text\./);
+    assert.match(anchoredArr, /\[p\. 12 \| @jones2025\]\nChapter prose\./);
+
+    const itemA = {
+      key: "AAA11111",
+      citekey: "smith2024",
+      title: "Authenticity Signals",
+      creators: "Smith, A.",
+      year: "2024",
+      formattedReference: "Smith, A. (2024). Authenticity signals. Art Journal.",
+      annotations: [{ key: "ANN1", pageLabel: "4", text: "Origin anchors value.", comment: "Key claim" }],
+      notes: [{ key: "NOTE1", dateModified: "2026-12-01", text: "Follow up on replications." }],
+      fullText: "word ".repeat(350) + "\f" + "detail ".repeat(300),
+    };
+    const itemB = {
+      key: "BBB22222",
+      citekey: "lee2025",
+      title: "Digital Provenance",
+      creators: "Lee, B.",
+      year: "2025",
+      fullText: "finding ".repeat(400),
+    };
+    const fp1 = cc.computeNotebookLMItemFingerprint(itemA);
+    assert.equal(fp1.length, 16);
+    const fp2 = cc.computeNotebookLMItemFingerprint(Object.assign({}, itemA, { fullText: itemA.fullText + " edited sentence" }));
+    assert.notEqual(fp1, fp2);
+
+    const h1 = cc.computeNotebookLMItemHash(itemA);
+    const h2 = cc.computeNotebookLMItemHash(Object.assign({}, itemA, { notes: [{ key: "NOTE1", dateModified: "2026-12-02", text: "Updated note!" }] }));
+    assert.notEqual(h1, h2);
+
+    const formatted = cc.formatFullTextNotebookLMItemMD(itemA, { maxFulltextChars: 500 });
+    assert.match(formatted.markdown, /=== ZOTERO METADATA BLOCK ===/);
+    assert.match(formatted.markdown, /\[p\. 4 \| @smith2024\]/);
+    assert.match(formatted.markdown, /\[\.\.\. truncated at 500 chars \.\.\.\]/);
+
+    // Merged multi-bundle split respecting maxWordsPerBundle (min clamp 500)
+    const splitRes = cc.compileFullTextNotebookLMBundles([itemA, itemB], {
+      bundleMode: "merged",
+      maxWordsPerBundle: 550,
+      scopeName: "Test Corpus",
+      dateISO: "2026-12-21",
+    });
+    assert.equal(splitRes.bundleCount, 2);
+    assert.equal(splitRes.itemCount, 2);
+    assert.match(splitRes.bundles[0].fileName, /Part 01 of 02/);
+    assert.match(splitRes.bundles[0].markdown, /NotebookLM Source Bundle \(1\/2\)/);
+    assert.match(splitRes.bundles[0].markdown, /\[p\. 1 \| @smith2024\]/);
+
+    // per_item mode
+    const perItem = cc.compileFullTextNotebookLMBundles([itemA, itemB], { bundleMode: "per_item" });
+    assert.equal(perItem.bundleCount, 2);
+    assert.match(perItem.bundles[0].fileName, /smith2024_AAA11111\.md$/);
+
+    // Delta mode without auto-marking synced
+    const ledger = cc.recordNotebookLMSync({ label: "Primary" }, [itemA], { nowISO: "2026-12-21T00:00:00Z" });
+    const deltaRes = cc.compileFullTextNotebookLMBundles([itemA, itemB], { mode: "delta", ledger });
+    assert.equal(deltaRes.isDelta, true);
+    assert.equal(deltaRes.itemCount, 1);
+    assert.equal(deltaRes.bundles[0].citekeys[0], "lee2025");
+    assert.equal(Object.keys(ledger.syncedHashes).length, 1);
+  });
+
+  it("Audit #2 cross-realm safety: ZIP, Set, Map, and Date objects from separate VM realms survive intact", () => {
+    const vm = require("node:vm");
+    const tc = require(isObsidianLayout ? "../src/core/triage-core.js" : "../addon/content/triage-core.js");
+    const foreignBytes = vm.runInNewContext('new Uint8Array([104, 101, 108, 108, 111])');
+    const foreignDate = vm.runInNewContext('new Date("2026-06-15T12:00:00Z")');
+    const zipBytes = tc.buildZipBytes([{ name: "hello.txt", data: foreignBytes }], { date: foreignDate });
+    const foreignZipBuf = vm.runInNewContext('((arr) => { const b = new ArrayBuffer(arr.length); new Uint8Array(b).set(arr); return b; })')(zipBytes);
+    const entries = tc.readZipEntries(foreignZipBuf);
+    assert.equal(entries.getText("hello.txt"), "hello");
+
+    const foreignMap = vm.runInNewContext('new Map([["smith2024", "Literature/Smith 2024.md"]])');
+    const resolved = cc.resolveNotebookLMSynthesisMarkdown("See [p. 12 | @smith2024].", { citekeyMap: foreignMap, platform: "obsidian" });
+    assert.ok(resolved.markdown.includes("[[Literature/Smith 2024|@smith2024]] (p. 12)"));
+
+    const foreignSet = vm.runInNewContext('new Set(["visual-book"])');
+    const filtered = cc.filterAndSortResearchAssets([{ id: "1", category: "visual-book", title: "A" }, { id: "2", category: "report", title: "B" }], { category: foreignSet });
+    assert.equal(filtered.length, 1);
+    assert.equal(filtered[0].id, "1");
+  });
+
+  it("runDeterministicOfflineTriage, 9-Slot x Multi-Objective Chromatic Matrix SVG, and hardened Share Scrubber work end-to-end", () => {
+    const pages = [
+      {
+        index: 1,
+        label: "101",
+        text: [
+          "Crucially, our central thesis contends that archival provenance ledgers reorganize aesthetic judgment.",
+          "However, a sharp paradox and skeptical tension emerges when token hashes lack curatorial verification.",
+          "Institutions must never treat unverified hashes as proof because spoofing represents an irreversible risk.",
+          "Empirical findings demonstrate a significant increase in perceived agency (p < 0.001, d = 0.72).",
+          "We define our conceptual framework around authenticating adjuvants and indexical chain-of-custody.",
+        ].join(" "),
+      },
+      {
+        index: 2,
+        label: "102",
+        text: [
+          "Methodologically, our procedure recruited participants (N = 240) for semi-structured interviews and protocol coding.",
+          "Future research must address unexplored longitudinal conservation gaps across non-Western collections.",
+          "Historically, prior literature and earlier scholarship treated material aura as unrepeatable presence.",
+          "Ultimately, the standout anchor takeaway is that custodial verification and perceptual reception co-constitute trust.",
+        ].join(" "),
+      },
+    ];
+    const objectives = cc.normalizeCommandCenterObjectives([
+      { id: "obj_custody", name: "Custody & Ledgers", enabled: true, objective: "Examine archival provenance ledgers and spoofing risks", lenses: ["Chain of Custody", "Spoofing Risk"] },
+      { id: "obj_agency", name: "Perceived Agency", enabled: true, objective: "Explore perceived agency, interviews, and longitudinal gaps", lenses: ["Agency Attribution", "Conservation Gaps"] },
+    ]);
+    const nineSlots = cc.DEFAULT_SLOTS.map((s) => Object.assign({}, s, { enabled: true }));
+    const palette = { name: "Nine Slot Test", slots: nineSlots };
+    const triaged = triageCore.runDeterministicOfflineTriage(pages, palette, {
+      researchObjectives: objectives,
+      maxHighlights: 18,
+      maxPerPage: 9,
+      ensureSlotCoverage: true,
+    });
+    assert.ok(triaged.highlights.length >= 9);
+    assert.equal(triaged.stats.slotsCovered, 9, "All 9 semantic slots activated deterministically");
+    assert.ok(triaged.highlights.every((h) => typeof h.text === "string" && h.text.length > 15 && h.text === h.quote));
+
+    const deck = triageCore.buildOfflineDefenseQADeck(triaged, { citekey: "kato2026", title: "Provenance Ledgers", year: "2026" });
+    assert.ok(deck.cards.length >= 3, "Defense Q&A deck builds non-empty cards from deterministic offline triage");
+
+    const matrix = cc.computeNineSlotObjectiveMatrix(
+      [{ citekey: "kato2026", highlights: triaged.highlights }],
+      { slots: nineSlots, objectives }
+    );
+    assert.equal(matrix.chromaticCoveragePct, 100);
+    assert.equal(matrix.objectiveCoveragePct, 100);
+
+    const svgDark = cc.renderChromaticObjectiveMatrixSVG(matrix, { theme: "dark" });
+    const svgLight = cc.renderChromaticObjectiveMatrixSVG(matrix, { theme: "light" });
+    assert.ok(svgDark.startsWith("<svg") && svgDark.includes("</svg>"));
+    assert.ok(svgLight.startsWith("<svg") && svgLight.includes("</svg>"));
+    assert.equal(svgDark.includes(FLOWER_CHAR), false);
+
+    const fakeUnixPath = ["", "var", "home", "sampleuser", "Vault"].join("/");
+    const fakeWinPath = ["C:", "Users", "SampleUser", "Docs"].join("\\");
+    const fakeGsk = "gsk" + "_" + "A".repeat(32);
+    const fakeHf = "hf" + "_" + "B".repeat(32);
+    const dirty = `Path ${fakeUnixPath} and ${fakeWinPath} with ${fakeGsk} and ${fakeHf}`;
+    const scrubbedRes = cc.scrubForColleagueShare(dirty);
+    const scrubbed = typeof scrubbedRes === "string" ? scrubbedRes : String(scrubbedRes.scrubbed || "");
+    assert.equal(scrubbed.includes("sampleuser"), false);
+    assert.equal(scrubbed.includes("SampleUser"), false);
+    assert.equal(scrubbed.includes(fakeGsk), false);
+    assert.equal(scrubbed.includes(fakeHf), false);
+  });
+
+  it("Wave 1 Repair Sprint (W1-SK-01..18, W1-U-01/17/22, W1-HX-24): privacy scrubber, IRB hard-exclusion, cart counts, wrong-file guards & Chronicle zip extraction", () => {
+    const pgCore = require(
+      isObsidianLayout
+        ? "../src/core/pipeline-guide-core.js"
+        : "../addon/content/pipeline-guide-core.js"
+    );
+
+    // 1. W1-SK-01: Common academic vault names ("PhD", "Dev") stay intact in prose/study_id/filenames while paths/URIs/vault metadata scrub
+    const sampleLocalPath = ["", "var", "home", "sampleuser", "Vault", "PhD", "Notes", "Memo.md"].join("/");
+    const phdNote = [
+      "---",
+      'study_id: "phd_urban_canopy_2026"',
+      'vault: "PhD"',
+      "---",
+      "Our PhD committee reviewed the Dev prototype and doctoral fieldwork memo.",
+      "Open link: obsidian://open?vault=PhD&file=Notes%2FMemo",
+      `Local path: ${sampleLocalPath}`,
+    ].join("\n");
+    const scrubbedPhd = cc.scrubMarkdownString(phdNote, { vaultName: "PhD" });
+    assert.ok(scrubbedPhd.text.includes('study_id: "phd_urban_canopy_2026"'), "study_id preserved");
+    assert.ok(scrubbedPhd.text.includes("Our PhD committee reviewed the Dev prototype"), "scholarly prose PhD preserved");
+    assert.ok(!scrubbedPhd.text.includes("vault=PhD"), "obsidian:// vault param scrubbed");
+    assert.ok(!scrubbedPhd.text.includes('vault: "PhD"'), "frontmatter vault field scrubbed");
+    assert.ok(!scrubbedPhd.text.includes("sampleuser"), "local path scrubbed");
+
+    const distinctiveNote = "Notes inside PrivateVault99 and obsidian://open?vault=PrivateVault99&file=test";
+    const scrubbedDist = cc.scrubMarkdownString(distinctiveNote, { vaultName: "PrivateVault99" });
+    assert.equal(scrubbedDist.text.includes("PrivateVault99"), false, "Distinctive vault identifier scrubbed everywhere");
+
+    // 2. W1-SK-02 + W1-SK-03 + W1-SK-18: /03_Prompts/ scrubbing, 6-folder privacyReport aggregation, _IRB_Key_Local_Only hard exclusion, and bundled Chronicle extraction
+    assert.equal(cc.isIrbLocalOnlyPath("_IRB_Key_Local_Only/irb_pseudonym_backup.json"), true);
+    assert.equal(cc.isIrbLocalOnlyPath("01_Fieldwork/_IRB_Key_Local_Only/pseudonyms.json"), true);
+    assert.equal(cc.isIrbLocalOnlyPath("_Triage_Reports/Summary.md"), false);
+
+    let irbCart = cc.createDefaultShareKitCart();
+    irbCart = cc.stageAssetsInCart(irbCart, [
+      "_Triage_Reports/Safe_Report.md",
+      "_IRB_Key_Local_Only/irb_secret_map.json",
+    ]);
+    assert.deepEqual(irbCart.stagedAssetIds, ["_Triage_Reports/Safe_Report.md"], "IRB key file blocked at cart staging");
+
+    const chronObj = pgCore.createEmptyStudyChronicle("PhD Field Study");
+    chronObj.levels.L2 = {
+      levelCode: "L2",
+      hasRun: true,
+      lastRunAt: "2026-12-23T12:00:00Z",
+      headline: "12 papers triaged",
+      metrics: { papersTriaged: 12, verifiedPassages: 84 },
+    };
+    const chronMd = pgCore.formatOverallStudyChronicleMD(chronObj);
+
+    const sharePack = cc.normalizeStudyPack({
+      name: "PhD Urban Governance Pack",
+      version: "1.0",
+      palette: cc.DEFAULT_SLOTS,
+      objectives: [{ id: "o1", name: "PhD Canopy Lens", objective: "Examine PhD municipal evaluation." }],
+    });
+    const fakeKey = "sk-" + "Z".repeat(36);
+    const bundle = cc.buildColleagueShareBundle(sharePack, {
+      triageCore,
+      dateISO: "2026-12-23",
+      structuredLayout: true,
+      vaultName: "PhD",
+      notebookLMPrompts: [
+        {
+          id: "audio_debate",
+          label: "Audio Debate",
+          text: `Inspect PhD findings from obsidian://open?vault=PhD&file=Note using key ${fakeKey}`,
+        },
+      ],
+      extraAssets: [
+        {
+          path: "_IRB_Key_Local_Only/irb_backup.json",
+          fileName: "irb_backup.json",
+          textContent: '{"irbShieldRules":[{"real":"Jane Doe","pseudo":"P01"}]}',
+        },
+        {
+          path: "_Triage_Reports/renamed_map.json",
+          fileName: "renamed_map.json",
+          textContent: '{"pseudonymMap":{"Jane Doe":"P01"}}',
+        },
+        {
+          path: "_Triage_Reports/PhD_Summary.md",
+          fileName: "PhD_Summary.md",
+          textContent: `PhD fieldwork summary stored at ${sampleLocalPath}`,
+        },
+      ],
+      chronicleFiles: [
+        {
+          fileName: "PhD Field Study - Study Chronicle.md",
+          textContent: chronMd,
+        },
+      ],
+    });
+
+    assert.equal(bundle.files.some((f) => f.includes("irb_backup")), false, "IRB path excluded from ZIP entries");
+    assert.ok(bundle.files.some((f) => f.includes("PhD_Summary.md")), "PhD filename preserved intact");
+    assert.ok(bundle.privacyReport.strippedCount >= 3, "Aggregated privacyReport counts scrubbed tokens across folders");
+
+    const zipParsed = triageCore.readZipEntries(bundle.zipBytes);
+    const promptEntry = bundle.files.find((f) => f.startsWith("03_Prompts/"));
+    const promptBody = zipParsed.getText(promptEntry);
+    assert.equal(promptBody.includes("vault=PhD"), false, "/03_Prompts/ obsidian:// vault scrubbed");
+    assert.equal(promptBody.includes(fakeKey), false, "/03_Prompts/ API key scrubbed");
+    assert.ok(promptBody.includes("Inspect PhD findings"), "/03_Prompts/ PhD prose preserved");
+
+    const redactedJsonEntry = bundle.files.find((f) => f.endsWith("renamed_map.json"));
+    const redactedBody = zipParsed.getText(redactedJsonEntry);
+    assert.equal(redactedBody.includes("Jane Doe"), false, "Renamed pseudonym map content redacted");
+
+    const extractedChron = cc.extractChronicleMarkdownFromZipBytes(bundle.zipBytes, { triageCore });
+    assert.ok(extractedChron && extractedChron.markdown.includes("PhD Field Study"), "Chronicle extracted from Share Kit .zip");
+    const importedKit = cc.parseColleagueImportPayload(bundle.zipBytes, { triageCore });
+    assert.ok(importedKit.bundledChronicleMd.includes("PhD Field Study"), "parseColleagueImportPayload exposes bundledChronicleMd");
+
+    // 3. W1-SK-05 + W1-SK-06: Recipe preset slice reset & monotonic recordedChronicleLevels cart badge count
+    let sliceCart = cc.createDefaultShareKitCart();
+    sliceCart = cc.toggleChronicleSliceInCart(sliceCart, "L2");
+    sliceCart = cc.toggleChronicleSliceInCart(sliceCart, "L4");
+    assert.deepEqual(sliceCart.chronicleSliceLevels, ["L2", "L4"]);
+    const afterCustom = cc.applyShareKitRecipe(sliceCart, "custom_bundle");
+    assert.deepEqual(afterCustom.chronicleSliceLevels, ["L2", "L4"], "custom_bundle preserves custom stage slices");
+    const afterAdvisor = cc.applyShareKitRecipe(sliceCart, "advisor_update");
+    assert.deepEqual(afterAdvisor.chronicleSliceLevels, [], "preset recipe resets stale chronicleSliceLevels");
+
+    const allSlicesCart = Object.assign({}, cc.createDefaultShareKitCart(), {
+      ingredients: Object.assign({}, cc.createDefaultShareKitCart().ingredients, { includeChronicleSlices: true }),
+    });
+    const cAll3 = cc.countShareKitCartItems(allSlicesCart, { recordedChronicleLevels: ["L0", "L2", "L4"] });
+    const twoSlicesCart = Object.assign({}, allSlicesCart, {
+      chronicleSliceLevels: ["L0", "L4"],
+      ingredients: Object.assign({}, allSlicesCart.ingredients, { includeChronicleSlices: false }),
+    });
+    const cRem2 = cc.countShareKitCartItems(twoSlicesCart, { recordedChronicleLevels: ["L0", "L2", "L4"] });
+    assert.equal(cRem2.totalStagedCount, cAll3.totalStagedCount - 1, "Unstaging 1 of 3 recorded slices decrements badge by 1");
+
+    // 4. W1-SK-11 + W1-SK-12: .docx manuscript classification, _Provenance_Audits classification & dated Chronicle supersede grouping
+    const docxMs = cc.classifyResearchAsset({
+      id: "ms_docx",
+      path: "_Manuscripts/Ch4-Triangulation-Draft.docx",
+      fileName: "Ch4-Triangulation-Draft.docx",
+      ext: ".docx",
+      sizeBytes: 24576,
+    });
+    assert.equal(docxMs.isSuiteAsset, true);
+    assert.equal(docxMs.category, "manuscript");
+
+    const provAudit = cc.classifyResearchAsset({
+      id: "prov_md",
+      path: "_Provenance_Audits/Provenance Certificate — Ch4.md",
+      fileName: "Provenance Certificate — Ch4.md",
+      ext: ".md",
+      sizeBytes: 4096,
+    });
+    assert.equal(provAudit.isSuiteAsset, true);
+    assert.equal(provAudit.category, "provenance");
+
+    const chronDay1 = cc.classifyResearchAsset({
+      id: "c_old",
+      path: "_Study_Chronicles/Canopy Study - Study Chronicle (2026-12-20).md",
+      fileName: "Canopy Study - Study Chronicle (2026-12-20).md",
+      ext: ".md",
+      mtime: Date.parse("2026-12-20T10:00:00Z"),
+    });
+    const chronDay2 = cc.classifyResearchAsset({
+      id: "c_new",
+      path: "_Study_Chronicles/Canopy Study - Study Chronicle (2026-12-23).md",
+      fileName: "Canopy Study - Study Chronicle (2026-12-23).md",
+      ext: ".md",
+      mtime: Date.parse("2026-12-23T10:00:00Z"),
+    });
+    const dedupedChron = cc.detectSupersededAssets([chronDay1, chronDay2]);
+    assert.equal(dedupedChron.find((a) => a.id === "c_old").isSuperseded, true);
+    assert.equal(dedupedChron.find((a) => a.id === "c_new").isSuperseded, false);
+
+    // 5. W1-SK-14: Wrong-file binary guards on parseIrrCodingInput & parseStudyChronicleMD
+    assert.throws(() => cc.parseIrrCodingInput("%PDF-1.7\n1 0 obj"), /PDF document/i);
+    assert.throws(() => cc.parseIrrCodingInput(new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])), /PDF document/i);
+    const badPdfChron = pgCore.parseStudyChronicleMD("%PDF-1.7 binary");
+    assert.equal(badPdfChron.ok, false);
+    assert.match(badPdfChron.error, /PDF/i);
+
+    const corruptJsonNoBlocks = [
+      "# Empty Corrupt Study",
+      "<!-- AA_CHRONICLE_STATE_JSON",
+      "{bad json!!",
+      "-->",
+    ].join("\n");
+    const badJsonChron = pgCore.parseStudyChronicleMD(corruptJsonNoBlocks);
+    assert.equal(badJsonChron.ok, false);
+
+    // 6. W1-U-01 + W1-U-17 + W1-U-22 + W1-HX-24: Zero-activity Methods Appendix omission, tier classification, lastDeltaSummary & guide step hooks
+    const chronWithZeroL15 = pgCore.createEmptyStudyChronicle("Zero Stage Check");
+    chronWithZeroL15.levels["L1.5"] = {
+      levelCode: "L1.5",
+      hasRun: true,
+      lastRunAt: "2026-12-23T10:00:00Z",
+      metrics: { codebookEntries: 0, codedSegments: 0, analyticalMemos: 0 },
+    };
+    chronWithZeroL15.levels.L2 = {
+      levelCode: "L2",
+      hasRun: true,
+      lastRunAt: "2026-12-23T11:00:00Z",
+      headline: "5 papers triaged",
+      metrics: { papersTriaged: 5, verifiedPassages: 30 },
+    };
+    const appendixMd = pgCore.buildChronicleMethodsAppendixMD(chronWithZeroL15, pgCore.computeChronicleTrafficLights(chronWithZeroL15));
+    assert.equal(appendixMd.includes("- L1.5 ("), false, "Zero-activity L1.5 omitted from Methods Appendix");
+    assert.ok(appendixMd.includes("- L2 ("), "Active L2 included in Methods Appendix");
+
+    assert.equal(cc.classifyReadingTierKey("Tier 1: Deep Read"), "tier1");
+    assert.equal(cc.classifyReadingTierKey("Selective Skim"), "tier2");
+    assert.equal(cc.classifyReadingTierKey("Reference Only"), "tier3");
+
+    let deltaStore = pgCore.createEmptyChronicleStore();
+    deltaStore = pgCore.recordChronicleRunToStore(deltaStore, {
+      levelCode: "L2",
+      hasRun: true,
+      runAt: "2026-12-22T11:00:00Z",
+      metrics: { papersTriaged: 3, verifiedPassages: 18 },
+    }, { forceRecord: true }).store;
+    const secondRec = pgCore.recordChronicleRunToStore(deltaStore, {
+      levelCode: "L2",
+      hasRun: true,
+      runAt: "2026-12-23T11:00:00Z",
+      metrics: { papersTriaged: 5, verifiedPassages: 30 },
+    }, { forceRecord: true });
+    assert.match(secondRec.chronicle.levels.L2.lastDeltaSummary, /3 → 5/);
+
+    const guideSvg = cc.renderTabBentoBannerSVG("share", { theme: "dark", variant: "guide" });
+    assert.ok(guideSvg.includes('data-guide-step="1"'), "Guide SVG exposes interactive step hooks");
+  });
+});
+
+describe("Wave 2 Hardening Sprint (W2-ZP-05/20, W2-FA-04/05/28/61/74)", () => {
+  it("W2-ZP-05: createSuiteRegistryAdapter preserves all custom descriptor capabilities and wires subscribe/onChange on fresh & upgraded stubs", () => {
+    // 1. Fresh registry preserves arbitrary plugin capabilities + notifies both subscribe() and onChange()
+    const freshHost = {};
+    const reg = cc.createSuiteRegistryAdapter(freshHost);
+    assert.equal(freshHost.__researcherSuiteRegistry, reg, "internal registry key preserved");
+    assert.equal(typeof reg.subscribe, "function");
+    assert.equal(typeof reg.onChange, "function");
+    assert.equal(typeof reg.registerAssetFolder, "function");
+    assert.equal(typeof reg.listAssetFolders, "function");
+    assert.equal(typeof reg.getEgoNeighbors, "function");
+    assert.equal(typeof reg.focusPaper, "function");
+
+    const subEvents = [];
+    const changeEvents = [];
+    const unsub1 = reg.subscribe((ev, detail) => subEvents.push(`${ev}:${detail.id || detail.path || ""}`));
+    const unsub2 = reg.onChange((ev, detail) => changeEvents.push(`${ev}:${detail.id || detail.path || ""}`));
+
+    const auditFn = () => ({ issues: 0 });
+    const openFn = () => true;
+    const queryFn = (q) => `ok:${q}`;
+    const chronFn = () => ({ levelCode: "L0", hasRun: true });
+    reg.registerPlugin({
+      id: "zotero-library-sentinel",
+      name: "Library Sentinel",
+      layer: 0,
+      version: "1.3.0",
+      auditLibrary: auditFn,
+      openWindow: openFn,
+      runQuery: queryFn,
+      getChronicleLevelReport: chronFn,
+    });
+    const stored = reg.getPlugin("zotero-library-sentinel");
+    assert.equal(stored.auditLibrary, auditFn);
+    assert.equal(stored.openWindow, openFn);
+    assert.equal(stored.runQuery, queryFn);
+    assert.equal(stored.getChronicleLevelReport, chronFn);
+
+    reg.registerAssetFolder("_Triage_Reports", { category: "triage" });
+    reg.unregisterPlugin("zotero-library-sentinel");
+    assert.deepEqual(subEvents, [
+      "register:zotero-library-sentinel",
+      "registerAssetFolder:_Triage_Reports",
+      "unregister:zotero-library-sentinel",
+    ]);
+    assert.deepEqual(changeEvents, subEvents);
+    unsub1();
+    unsub2();
+
+    // 2. Upgrading a minimal Gecko load-order stub (Organon/Sentinel/Note-Taker loaded first without subscribe/onChange)
+    const stubMap = new Map();
+    const stubHost = {
+      ResearcherSuiteRegistry: {
+        plugins: stubMap,
+        registerPlugin(spec) {
+          // Deliberately simulate a legacy stub that returns a stripped entry
+          const stripped = { id: spec.id, name: spec.name || spec.id };
+          stubMap.set(spec.id, stripped);
+          return stripped;
+        },
+        unregisterPlugin(id) {
+          return stubMap.delete(id);
+        },
+        getPlugin(id) {
+          return stubMap.get(id) || null;
+        },
+        listPlugins() {
+          return [...stubMap.values()];
+        },
+      },
+    };
+    const upgraded = cc.createSuiteRegistryAdapter(stubHost, "ResearcherSuiteRegistry");
+    assert.equal(typeof upgraded.subscribe, "function");
+    assert.equal(typeof upgraded.onChange, "function");
+    assert.equal(typeof upgraded.registerAssetFolder, "function");
+    assert.equal(typeof upgraded.listAssetFolders, "function");
+    assert.equal(typeof upgraded.getEgoNeighbors, "function");
+    assert.equal(typeof upgraded.focusPaper, "function");
+
+    const stubEvents = [];
+    const unsubStub = upgraded.onChange((ev, detail) => stubEvents.push(`${ev}:${detail.id || detail.path || ""}`));
+    upgraded.registerPlugin({
+      id: "zotero-atelier-organon",
+      name: "Atelier Organon",
+      runQuery: queryFn,
+      openWindow: openFn,
+      getEgoNeighbors: () => [{ citekey: "smith2024", kind: "supports" }],
+      focusPaper: () => true,
+    });
+    const organonStored = upgraded.getPlugin("zotero-atelier-organon");
+    assert.equal(organonStored.runQuery, queryFn, "upgraded stub restores custom capabilities");
+    assert.equal(organonStored.openWindow, openFn);
+    assert.equal(upgraded.getEgoNeighbors("smith2024").length, 1);
+    assert.equal(upgraded.focusPaper("smith2024"), true);
+    upgraded.registerAssetFolder("_Organon_Runs");
+    upgraded.unregisterPlugin("zotero-atelier-organon");
+    assert.deepEqual(stubEvents, [
+      "register:zotero-atelier-organon",
+      "registerAssetFolder:_Organon_Runs",
+      "unregister:zotero-atelier-organon",
+    ]);
+    unsubStub();
+  });
+
+  it("W2-ZP-20: Handyman live_sync_health reports actual HTTP probe failures on /suite and /selection beyond registration presence", () => {
+    const zotFailing = cc.runSuiteDiagnosticAudit({
+      liveSyncStatus: {
+        platform: "zotero",
+        localPort: 23119,
+        localApiEnabled: true,
+        writeEndpointRegistered: true,
+        suiteEndpointRegistered: true,
+        selectionEndpointRegistered: true,
+        suiteEndpointProbe: { ok: false, status: 500, error: "ReferenceError: qs is not defined" },
+        selectionEndpointProbe: { ok: false, status: 0, timedOut: true, error: "Timeout > 8000ms" },
+      },
+    });
+    const issues = zotFailing.byCategory.live_sync_health;
+    assert.equal(issues.length, 2);
+    const suiteIssue = issues.find((i) => i.id === "zot_suite_endpoint_unhealthy");
+    const selIssue = issues.find((i) => i.id === "zot_selection_endpoint_unhealthy");
+    assert.ok(suiteIssue && suiteIssue.message.includes("HTTP 500"), "reports /suite HTTP 500 even when registered");
+    assert.ok(selIssue && selIssue.message.includes("timed out"), "reports /selection timeout even when registered");
+
+    const zotHealthy = cc.runSuiteDiagnosticAudit({
+      liveSyncStatus: {
+        platform: "zotero",
+        localPort: 23119,
+        localApiEnabled: true,
+        writeEndpointRegistered: true,
+        suiteEndpointRegistered: true,
+        selectionEndpointRegistered: true,
+        writeEndpointProbe: { ok: true, status: 200 },
+        suiteEndpointProbe: { ok: true, status: 200 },
+        selectionEndpointProbe: { ok: true, status: 200 },
+      },
+    });
+    assert.equal(zotHealthy.byCategory.live_sync_health.length, 0);
+
+    const obsProbesFail = cc.runSuiteDiagnosticAudit({
+      liveSyncStatus: {
+        platform: "obsidian",
+        localPort: 23119,
+        useLocalApi: true,
+        zoteroLocalOnline: true,
+        writeBridgeOnline: true,
+        enableWriteBack: true,
+        pendingCount: 0,
+        suiteEndpointStatus: 500,
+        selectionEndpointTimedOut: true,
+      },
+    });
+    assert.ok(obsProbesFail.byCategory.live_sync_health.some((i) => i.id === "sync_suite_endpoint_unhealthy"));
+    assert.ok(obsProbesFail.byCategory.live_sync_health.some((i) => i.id === "sync_selection_endpoint_unhealthy"));
+  });
+
+  it("W2-FA-05: Colleague Share Scrubber defeats encoded IRB paths, broad secret keys, aporia-irb-shield-v1, spaced/tilde/LaTeX paths, vault JSON & nested IRB blocks", () => {
+    // 1. Encoded/query/backup IRB path detection
+    assert.equal(cc.isIrbLocalOnlyPath("%5FIRB_Key_Local_Only/notes.md"), true);
+    assert.equal(cc.isIrbLocalOnlyPath("%255FIRB_Key_Local_Only/notes.md"), true);
+    assert.equal(cc.isIrbLocalOnlyPath("notes/pseudonyms.json.bak"), true);
+    assert.equal(cc.isIrbLocalOnlyPath("notes/pseudonyms.json.tmp"), true);
+    assert.equal(cc.isIrbLocalOnlyPath("notes/pseudonyms.json.old"), true);
+    assert.equal(cc.isIrbLocalOnlyPath("notes/pseudonyms.json.backup"), true);
+    assert.equal(cc.isIrbLocalOnlyPath("notes/pseudonyms.json.1"), true);
+    assert.equal(cc.isIrbLocalOnlyPath("notes/pseudonyms.json?v=1"), true);
+    assert.equal(cc.isIrbLocalOnlyPath("notes/pseudonyms.json#anchor"), true);
+    assert.equal(cc.isIrbLocalOnlyPath("private/irb-key-map.json"), true);
+    assert.equal(cc.isIrbLocalOnlyPath("private/irb_key.txt"), true);
+    assert.equal(cc.isIrbLocalOnlyPath("_Triage_Reports/IRB_Protocol_Approval.md"), false);
+
+    // 2. Broad sensitive keys + schema === "aporia-irb-shield-v1" full object redaction
+    const dirtyObj = {
+      frontierApiKey: "sk-proj-" + "a".repeat(24),
+      customApiKey: "ck-123",
+      groqApiKey: "gsk_" + "b".repeat(24),
+      openrouterApiKey: "sk-or-v1-" + "c".repeat(24),
+      perplexityApiKey: "pplx-" + "d".repeat(24),
+      zotero_api_key: "zotkey123",
+      api_key: "rawkey",
+      access_token: "acc123",
+      refresh_token: "ref123",
+      authToken: "auth123",
+      pat: "pat123",
+      githubPat: "ghp_" + "e".repeat(24),
+      privateKey: "pem-body",
+      clientSecret: "sec123",
+      authorization: "Bearer " + "f".repeat(24),
+      credentials: { user: "alice" },
+      real: "Jane Doe",
+      original: "John Roe",
+      customToken: "tok",
+      dbPassword: "pw",
+      vendorSecret: "vs",
+      vault: "PhD",
+      title: "PhD Urban Fieldwork",
+      savedTokens: 1200,
+      patch: { op: "keep" },
+      nestedShield: {
+        schema: "aporia-irb-shield-v1",
+        entries: [{ participant: "Jane Doe", code: "P01" }],
+      },
+    };
+    const objRes = cc.scrubForColleagueShare(dirtyObj, { vaultName: "PhD" });
+    assert.equal(objRes.scrubbed.vault, "[VAULT]");
+    assert.equal(objRes.scrubbed.title, "PhD Urban Fieldwork", "W1-SK-01 scholarly PhD prose preserved");
+    assert.equal(objRes.scrubbed.savedTokens, 1200, "plural token count preserved");
+    assert.deepEqual(objRes.scrubbed.patch, { op: "keep" }, "patch field not misclassified as pat");
+    assert.deepEqual(objRes.scrubbed.nestedShield, { irb_redacted: "[IRB_LOCAL_ONLY_REDACTED]" });
+    const objStr = JSON.stringify(objRes.scrubbed);
+    for (const forbidden of ["Jane Doe", "John Roe", "P01", "zotkey123", "pem-body", "sec123", "acc123", "pat123", "ck-123"]) {
+      assert.equal(objStr.includes(forbidden), false, `must strip ${forbidden}`);
+    }
+
+    // 3. Broadened obsidian:// URIs, spaced Unix/Windows paths, ~/..., LaTeX braces, JSON vault & nested IRB JSON
+    const fakeSpacedUnix = ["", "home", "alice", "Google Drive", "PhD", "Secret Note.md"].join("/");
+    const fakeSpacedWin = ["C:", "Users", "Jane Doe", "OneDrive - University", "file.docx"].join("\\");
+    const fakeBibPath = ["", "Users", "alice", "Vault", "PhD", "refs"].join("/");
+    const dirtyText = [
+      `Spaced Unix: ${fakeSpacedUnix}`,
+      `Spaced Win: ${fakeSpacedWin}`,
+      "Tilde home: ~/Documents/Google Drive/Secret Note.md",
+      `\\bibliography{${fakeBibPath}}`,
+      'JSON vault: {"vault": "PhD", "x": 1} and {"vault": "PhD"}',
+      "URI 1: obsidian://zotflow?vault=SecretVault&key=ABC",
+      "URI 2: obsidian://advanced-uri?vault=PhD&filepath=Private.md",
+      'Nested IRB: {"meta":1,"pseudonyms":[{"real":"Jane Doe","nested":{"note":"brace } inside"}}],"ok":true}',
+      "Our PhD cohort discussed Dev tooling in the seminar.",
+    ].join("\n");
+    const txtRes = cc.scrubMarkdownString(dirtyText, { vaultName: "PhD" });
+    assert.equal(txtRes.text.includes("Google Drive"), false);
+    assert.equal(txtRes.text.includes("Secret Note.md"), false);
+    assert.equal(txtRes.text.includes("Jane Doe"), false);
+    assert.equal(txtRes.text.includes("OneDrive - University"), false);
+    assert.equal(txtRes.text.includes("file.docx"), false);
+    assert.equal(txtRes.text.includes("~/Documents"), false);
+    assert.ok(txtRes.text.includes("\\bibliography{[LOCAL_PATH]}"), "LaTeX closing brace preserved");
+    assert.ok(txtRes.text.includes('{"vault": "[VAULT]", "x": 1}'), "JSON vault with trailing comma scrubbed");
+    assert.ok(txtRes.text.includes('{"vault": "[VAULT]"}'), "JSON vault with closing brace scrubbed");
+    assert.equal(txtRes.text.includes("obsidian://zotflow"), false);
+    assert.equal(txtRes.text.includes("obsidian://advanced-uri"), false);
+    assert.ok(txtRes.text.includes("Our PhD cohort discussed Dev tooling"), "W1-SK-01 prose preserved");
+  });
+
+  it("W2-FA-04 & W2-FA-28: buildAssetDeliveryBundle and buildColleagueShareBundle block IRB paths and scrub string & Uint8Array text payloads", () => {
+    const fakeKey = "sk-ant-api03-" + "X".repeat(26);
+    const fakeHome = ["", "home", "alice", "Google Drive", "PhD", "Secret Note.md"].join("/");
+    const enc = (s) => new TextEncoder().encode(s);
+    const pdfMagic = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x00, 0xff]);
+
+    // W2-FA-04: buildAssetDeliveryBundle
+    const delivery = cc.buildAssetDeliveryBundle(
+      [
+        {
+          name: "pseudonyms.json",
+          path: "_IRB_Key_Local_Only/pseudonyms.json",
+          data: JSON.stringify({ real: "Jane Doe", home: fakeHome, key: fakeKey }),
+        },
+        {
+          name: "backup_map.json",
+          path: "%5FIRB_Key_Local_Only/backup_map.json",
+          data: '{"real":"John Roe"}',
+        },
+        {
+          name: "settings_export.json",
+          path: "_Triage_Reports/settings_export.json",
+          data: enc(JSON.stringify({ frontierApiKey: fakeKey, vault: "PhD", note: `See ${fakeHome}`, keep: "PhD study" })),
+        },
+        {
+          name: "notes.md",
+          path: "_Triage_Reports/notes.md",
+          data: `PhD summary referencing ${fakeHome} with ${fakeKey}`,
+        },
+        {
+          name: "poster.pdf",
+          path: "_Visual_Books/poster.pdf",
+          data: pdfMagic,
+        },
+      ],
+      { scopeName: "Fieldwork", dateISO: "2026-12-24", triageCore, vaultName: "PhD" }
+    );
+    assert.equal(delivery.files.some((f) => /pseudonyms|backup_map/i.test(f)), false, "IRB files excluded from ZIP");
+    assert.equal(delivery.excludedIrbFiles.length, 2);
+    assert.ok(delivery.manifestMarkdown.includes("Privacy Exclusions"));
+    const delZip = triageCore.readZipEntries(delivery.zipBytes);
+    const scrubbedJson = delZip.getText("settings_export.json");
+    assert.equal(scrubbedJson.includes(fakeKey), false);
+    assert.equal(scrubbedJson.includes("Google Drive"), false);
+    assert.ok(scrubbedJson.includes('"vault": "[VAULT]"'));
+    assert.ok(scrubbedJson.includes('"keep": "PhD study"'));
+    const scrubbedMd = delZip.getText("notes.md");
+    assert.equal(scrubbedMd.includes(fakeKey), false);
+    assert.equal(scrubbedMd.includes("Google Drive"), false);
+    assert.deepEqual(Array.from(delZip.getBytes("poster.pdf")), Array.from(pdfMagic), "binary PDF preserved");
+
+    // W2-FA-28: buildColleagueShareBundle scrubs Uint8Array text assets across extraAssets, analyticsFiles, chronicleFiles
+    const pack = cc.normalizeStudyPack({
+      name: "Urban Canopy Pack",
+      version: "1.0",
+      palette: cc.DEFAULT_SLOTS,
+      objectives: [{ id: "o1", name: "Canopy", objective: "Evaluate urban canopy governance." }],
+    });
+    const shareKit = cc.buildColleagueShareBundle(pack, {
+      triageCore,
+      dateISO: "2026-12-24",
+      structuredLayout: true,
+      vaultName: "PhD",
+      extraAssets: [
+        {
+          fileName: "u8_config.json",
+          bytes: enc(JSON.stringify({ schema: "aporia-irb-shield-v1", entries: [{ real: "Jane Doe" }] })),
+        },
+        {
+          fileName: "u8_memo.md",
+          bytes: enc(`Path ${fakeHome} key ${fakeKey} uri obsidian://zotflow?vault=PhD&key=1`),
+        },
+        {
+          fileName: "u8_binary.pdf",
+          bytes: pdfMagic,
+        },
+      ],
+      analyticsFiles: [
+        {
+          fileName: "chart.svg",
+          bytes: enc(`<svg><text>${fakeHome} ${fakeKey}</text></svg>`),
+        },
+      ],
+      chronicleFiles: [
+        {
+          fileName: "Study Chronicle.md",
+          bytes: enc(`# Chronicle\nLocal: ${fakeHome}\n`),
+        },
+      ],
+    });
+    const shareZip = triageCore.readZipEntries(shareKit.zipBytes);
+    const u8Json = shareZip.getText(shareKit.files.find((f) => f.endsWith("u8_config.json")));
+    const u8Md = shareZip.getText(shareKit.files.find((f) => f.endsWith("u8_memo.md")));
+    const u8Svg = shareZip.getText(shareKit.files.find((f) => f.endsWith("chart.svg")));
+    const u8Chron = shareZip.getText(shareKit.files.find((f) => f.endsWith("Study Chronicle.md")));
+    assert.equal(u8Json.includes("Jane Doe"), false, "Uint8Array .json IRB store redacted");
+    assert.equal(u8Md.includes(fakeKey) || u8Md.includes("Google Drive") || u8Md.includes("obsidian://"), false, "Uint8Array .md scrubbed");
+    assert.equal(u8Svg.includes(fakeKey) || u8Svg.includes("Google Drive"), false, "Uint8Array .svg scrubbed");
+    assert.equal(u8Chron.includes("Google Drive"), false, "Uint8Array chronicle .md scrubbed");
+    assert.deepEqual(
+      Array.from(shareZip.getBytes(shareKit.files.find((f) => f.endsWith("u8_binary.pdf")))),
+      Array.from(pdfMagic),
+      "Uint8Array binary .pdf untouched"
+    );
+  });
+
+  it("W2-FA-61 & W2-FA-74: Aporia Atelier branding across SVGs/PDFs/Handyman and NaN-safe IRR & Donut SVG math", () => {
+    const stats = cc.computeCorpusTriageStats({ papers: [], taxonomy: { slots: cc.DEFAULT_SLOTS } });
+    const legacyChart = cc.renderTriageAnalyticsSVG(stats, { theme: "dark", dateISO: "2026-12-24" });
+    assert.ok(legacyChart.svg.includes("Aporia Atelier Command Center"));
+    assert.equal(/Researcher Suite/i.test(legacyChart.svg), false);
+
+    for (const ch of cc.ANALYTICS_CHARTS) {
+      const rendered = cc.renderAnalyticsChartSVG(ch.id, stats, { taxonomy: { slots: cc.DEFAULT_SLOTS }, theme: "dark", dateISO: "2026-12-24" });
+      assert.equal(/Researcher Suite/i.test(rendered.svg), false, `${ch.id} has zero legacy Researcher Suite text`);
+    }
+    const pdfRes = cc.renderAnalyticsChartPDF("coding_balance", stats, { taxonomy: { slots: cc.DEFAULT_SLOTS }, dateISO: "2026-12-24" });
+    const pdfStr = new TextDecoder("latin1").decode(pdfRes.bytes);
+    assert.ok(pdfStr.includes("Aporia Atelier Command Center"));
+    assert.equal(/Researcher Suite/i.test(pdfStr), false);
+    assert.equal(cc.HANDYMAN_CATEGORIES.some((c) => /Researcher Suite/i.test(c.desc)), false);
+
+    // W2-FA-74: Defensive SVG math on empty/malformed IRR & Donut inputs
+    const emptyIrr = cc.renderIrrConfusionMatrixSVG({});
+    assert.equal(/NaN|undefined|Infinity/.test(emptyIrr.svg), false, "renderIrrConfusionMatrixSVG({}) emits zero NaN/undefined");
+    const nanIrr = cc.renderIrrConfusionMatrixSVG({
+      kappa: NaN,
+      percentAgreement: Infinity,
+      N_coders: undefined,
+      N_units: NaN,
+      matrixMode: "cohen-2-coder",
+      perSlot: [null, { slot: 1, kappa: NaN }, { slot: 2, kappa: Infinity }],
+    });
+    assert.equal(/NaN|undefined|Infinity/.test(nanIrr.svg), false, "malformed IRR object emits zero NaN/undefined");
+
+    assert.equal(cc.buildDonutSliceSvgPath(NaN, 100, 50, 20, 0, Math.PI), "");
+    assert.equal(cc.buildDonutSliceSvgPath(100, Infinity, 50, 20, 0, Math.PI), "");
+    assert.equal(cc.buildDonutSliceSvgPath(100, 100, 50, 20, NaN, Math.PI), "");
+    assert.equal(cc.buildDonutSliceSvgPath(100, 100, -10, 5, 0, Math.PI), "");
+    const goodDonut = cc.buildDonutSliceSvgPath(100, 100, 50, 20, 0, Math.PI);
+    assert.ok(goodDonut.startsWith("M ") && goodDonut.endsWith("Z") && !/NaN|Infinity/.test(goodDonut));
+  });
+
+  it("Qualitative Studio inductive .qdc & .md codebook bundles into /01_Codebook/ and parses cleanly in Co-Author Diff without slot collision", () => {
+    const sampleQdc = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<CodeBook xmlns="urn:QDA-XML:codebook:1.0" origin="Qualitative Studio (Aporia Atelier)">',
+      "  <Codes>",
+      '    <Code guid="c1" name="authenticity" isCodable="true" color="#E879F9">',
+      "      <Description>Perceptual &amp; indexical authenticity cues</Description>",
+      '      <Code guid="c2" name="verisimilitude" isCodable="true" color="#38BDF8"/>',
+      "    </Code>",
+      '    <Code guid="c3" name="curatorial_trust" isCodable="true" color="#34D399"/>',
+      "  </Codes>",
+      "</CodeBook>",
+      "",
+    ].join("\n");
+    const sampleMdIdx = [
+      "# Qualitative Studio — Inductive Hierarchical Codebook",
+      "",
+      "| Code Path | Color | Direct | Subtree | Description |",
+      "| :--- | :---: | :---: | :---: | :--- |",
+      "| `#authenticity` | `#E879F9` | 4 | 6 | Perceptual & indexical authenticity cues |",
+      "| `#authenticity/verisimilitude` | `#38BDF8` | 2 | 2 | — |",
+      "| `#curatorial_trust` | `#34D399` | 5 | 5 | Institutional custody |",
+      "",
+    ].join("\n");
+
+    // 1. Standalone Qualitative Studio .qdc parses without throwing "No palette slots found" and does NOT overwrite 9-slot palette
+    const parsedStandalone = cc.parseColleagueImportPayload(sampleQdc, { triageCore });
+    assert.equal(parsedStandalone.format, "qualitative-studio-qdc");
+    assert.equal(parsedStandalone.palette, null);
+    assert.equal(parsedStandalone.qualitativeCodes.length, 3);
+    assert.equal(parsedStandalone.qualitativeCodes[1].path, "authenticity/verisimilitude");
+
+    const diffStandalone = cc.diffMethodologyImport({ palette: cc.DEFAULT_SLOTS, objectives: [] }, parsedStandalone);
+    assert.equal(diffStandalone.slots.length, 0);
+    assert.equal(diffStandalone.qualitativeCodes.length, 3);
+    assert.equal(diffStandalone.summary.qualitativeCodeCount, 3);
+    assert.equal(diffStandalone.summary.hasChanges, true);
+
+    // 2. Markdown Codebook Index (.md) also parses cleanly into qualitativeCodes + REFI-QDA XML
+    const parsedMd = cc.parseColleagueImportPayload(sampleMdIdx, { triageCore });
+    assert.equal(parsedMd.format, "qualitative-codebook-md");
+    assert.equal(parsedMd.qualitativeCodes.length, 3);
+    assert.ok(parsedMd.qualitativeCodebookXml.includes("<CodeBook"));
+
+    // 3. Share Kit preview + ZIP bundle includes Qualitative_Studio_Codebook.qdc & Qualitative_Codebook_Index.md in /01_Codebook/
+    const basePack = cc.normalizeStudyPack({
+      name: "Mixed Methods Authenticity Study",
+      version: "1.0",
+      palette: cc.DEFAULT_SLOTS,
+      objectives: [{ id: "o1", name: "Provenance Cueing", objective: "Explore framing." }],
+    });
+    const qualPayload = { codeCount: 3, qdcXml: sampleQdc, markdownIndex: sampleMdIdx };
+    const preview = cc.buildShareKitZipPreviewTree(basePack, {
+      dateISO: "2026-12-24",
+      includeQdc: true,
+      qualitativeCodebook: qualPayload,
+    });
+    assert.ok(preview.allPaths.includes("01_Codebook/Codebook_CAQDAS.qdc"));
+    assert.ok(preview.allPaths.includes("01_Codebook/Qualitative_Studio_Codebook.qdc"));
+    assert.ok(preview.allPaths.includes("01_Codebook/Qualitative_Codebook_Index.md"));
+
+    const bundle = cc.buildColleagueShareBundle(basePack, {
+      triageCore,
+      dateISO: "2026-12-24",
+      structuredLayout: true,
+      includeQdc: true,
+      qualitativeCodebook: qualPayload,
+    });
+    assert.equal(bundle.includedCounts.qualitativeCodes, 3);
+    assert.ok(bundle.files.includes("01_Codebook/Qualitative_Studio_Codebook.qdc"));
+    assert.ok(bundle.files.includes("01_Codebook/Qualitative_Codebook_Index.md"));
+
+    // 4. Round-trip Colleague Share Kit .zip carries BOTH 9-slot/Objectives AND Qualitative Studio inductive codes
+    const roundTrip = cc.parseColleagueImportPayload(bundle.zipBytes, { triageCore });
+    assert.equal(roundTrip.format, "colleague-zip-kit");
+    assert.equal(roundTrip.palette.length, 9);
+    assert.equal(roundTrip.objectives.length, 1);
+    assert.equal(roundTrip.qualitativeCodes.length, 3);
+    assert.ok(roundTrip.qualitativeCodebookXml.includes('name="verisimilitude"'));
+  });
+
+  it("B2-W1-QL-01, B2-W1-QL-08 & B2-W1-ZM-08: auto-synthesizes Qualitative_Codebook_Index.md, diffs inductive .qdc trees (added/renamed/recolored/deleted), and chunks 350k+ NotebookLM packets with full scrubbing", () => {
+    const curQdc = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<CodeBook xmlns="urn:QDA-XML:codebook:1.0" origin="Qualitative Studio (Aporia Atelier)">',
+      "  <Codes>",
+      '    <Code guid="guid-auth-1" name="authenticity" isCodable="true" color="#E879F9">',
+      "      <Description>Core authenticity framing</Description>",
+      '      <Code guid="guid-prov-2" name="provenance" isCodable="true" color="#38BDF8"/>',
+      '      <Code guid="guid-obs-3" name="obsolete_branch" isCodable="true" color="#94A3B8"/>',
+      "    </Code>",
+      "  </Codes>",
+      "</CodeBook>",
+    ].join("\n");
+    const incQdc = [
+      '<?xml version="1.0" encoding="utf-8"?>',
+      '<CodeBook xmlns="urn:QDA-XML:codebook:1.0" origin="Qualitative Studio (Aporia Atelier)">',
+      "  <Codes>",
+      '    <Code guid="guid-auth-1" name="authenticity" isCodable="true" color="#10B981">',
+      "      <Description>Core authenticity framing</Description>",
+      '      <Code guid="guid-prov-2" name="chain-of-custody" isCodable="true" color="#38BDF8"/>',
+      '      <Code guid="guid-ai-4" name="ai-disclosure" isCodable="true" color="#F59E0B"/>',
+      "    </Code>",
+      "  </Codes>",
+      "</CodeBook>",
+    ].join("\n");
+
+    // 1. B2-W1-QL-01: Zotero raw .qdc without markdownIndex auto-synthesizes Qualitative_Codebook_Index.md in preview & ZIP
+    const basePack = cc.normalizeStudyPack({ name: "Zotero Parity Pack", palette: cc.DEFAULT_SLOTS, objectives: [] });
+    const zotPreview = cc.buildShareKitZipPreviewTree(basePack, {
+      dateISO: "2026-12-24",
+      includeQdc: true,
+      qualitativeCodebook: { codeCount: 3, qdcXml: incQdc },
+    });
+    assert.ok(zotPreview.allPaths.includes("01_Codebook/Qualitative_Studio_Codebook.qdc"));
+    assert.ok(zotPreview.allPaths.includes("01_Codebook/Qualitative_Codebook_Index.md"));
+    const zotBundle = cc.buildColleagueShareBundle(basePack, {
+      triageCore,
+      dateISO: "2026-12-24",
+      structuredLayout: true,
+      includeQdc: true,
+      qualitativeCodebook: { codeCount: 3, qdcXml: incQdc },
+    });
+    assert.ok(zotBundle.files.includes("01_Codebook/Qualitative_Codebook_Index.md"));
+    const zEntries = triageCore.readZipEntries(zotBundle.zipBytes);
+    const synthMd = zEntries.getText("01_Codebook/Qualitative_Codebook_Index.md");
+    assert.ok(synthMd.includes("`#authenticity/chain-of-custody`") && synthMd.includes("`#10B981`"));
+
+    // 2. B2-W1-QL-08: Inductive .qdc diff classifies recolored, renamed (by guid), added, and deleted
+    const parsedInc = cc.parseColleagueImportPayload(incQdc, { triageCore });
+    const diffRes = cc.diffMethodologyImport(
+      { palette: cc.DEFAULT_SLOTS, objectives: [], qualitativeCodebookXml: curQdc },
+      parsedInc
+    );
+    assert.equal(diffRes.qualitativeDiffSummary.recolored, 1);
+    assert.equal(diffRes.qualitativeDiffSummary.renamed, 1);
+    assert.equal(diffRes.qualitativeDiffSummary.added, 1);
+    assert.equal(diffRes.qualitativeDiffSummary.deleted, 1);
+    assert.equal(diffRes.summary.qualitativeChanges, 4);
+    assert.equal(diffRes.summary.totalChanges, 4);
+
+    // Non-.qdc palette import must NOT report existing local inductive codes as deleted
+    const palOnlyDiff = cc.diffMethodologyImport(
+      { palette: cc.DEFAULT_SLOTS, objectives: [], qualitativeCodebookXml: curQdc },
+      { format: "palette-json", title: "Palette Only", palette: cc.DEFAULT_SLOTS, objectives: [] }
+    );
+    assert.equal(palOnlyDiff.summary.qualitativeChanges, 0);
+    assert.equal(palOnlyDiff.qualitativeCodeDiffs.length, 0);
+
+    // 3. B2-W1-ZM-08: 120-item (>350k words) NotebookLM compilation splits <=350k per part and scrubs paths/emails/keys/IRB
+    const bigPassage = new Array(660).fill("empirical provenance verification boundary artifact").join(" ");
+    const fakeSk = "sk-ant-" + "api03-SECRETTOKEN1234567890ABCDEF";
+    const fakePath = "/" + "Users/Jane Doe/Secret Vault/interview.md";
+    const nlmItems = Array.from({ length: 120 }, (_, i) => ({
+      citekey: `scholar${2000 + i}study`,
+      title: `Paper ${i + 1} (${fakePath})`,
+      highlights: [
+        {
+          slot: "4",
+          pageLabel: String((i % 25) + 1),
+          text: `${bigPassage} Contact alice.researcher@example.org token ${fakeSk} Participant Maria Santos.`,
+        },
+      ],
+    }));
+    const nlmRes = cc.compileNotebookLMStudioPacket(nlmItems, {
+      taxonomy: { slots: cc.DEFAULT_SLOTS },
+      scopeName: "Large Collection",
+      maxWordsPerPart: 350000,
+      scrubPrivacy: true,
+      irbScrubber: (txt) => txt.replace(/Maria Santos/g, "[P04]"),
+      dateISO: "2026-12-24",
+    });
+    assert.ok(nlmRes.parts.length >= 2, "390k+ word collection splits into >=2 parts");
+    for (const pt of nlmRes.parts) {
+      assert.ok(pt.words <= 350000, `Part ${pt.index} words (${pt.words}) <= 350,000`);
+      assert.equal(pt.markdown.includes("Jane Doe"), false, "Spaced user path scrubbed");
+      assert.equal(pt.markdown.includes("alice.researcher@example.org"), false, "Email scrubbed");
+      assert.equal(pt.markdown.includes("SECRETTOKEN1234567890"), false, "API key scrubbed");
+      assert.equal(pt.markdown.includes("Maria Santos"), false, "IRB participant pseudonymized");
+      assert.ok(/\[p\.\s*\d+\s*\|\s*@scholar\d+study\]/.test(pt.markdown), "[p. X | @citekey] anchor preserved");
+    }
   });
 });

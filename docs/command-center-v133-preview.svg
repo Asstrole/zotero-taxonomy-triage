@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 560" width="980" height="560" role="img" aria-label="Aporia Atelier Command Center v1.33.0 — Full 16-Repo Cockpit, L0–L5 Stage Pills, Sentinel Shield, 350k NotebookLM &amp; FSRS Anki">
+  <defs>
+    <linearGradient id="ccBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+  <rect width="980" height="560" rx="14" fill="url(#ccBg)" stroke="#24324a" stroke-width="1.5"/>
+
+  <!-- Top Header with Aporia Atelier Emblem + Stage Pill + Handyman + ? + Orb -->
+  <rect x="16" y="16" width="948" height="58" rx="10" fill="#111827" stroke="#24324a"/>
+  <rect x="28" y="28" width="56" height="34" rx="8" fill="#0c192c" stroke="#38bdf8" stroke-width="1.4"/>
+  <rect x="35" y="34" width="18" height="10" rx="2" fill="#38bdf8"/>
+  <rect x="56" y="34" width="21" height="10" rx="2" fill="#f59e0b"/>
+  <rect x="35" y="47" width="42" height="9" rx="2" fill="#34d399"/>
+  <text x="96" y="42" fill="#f8fafc" font-family="Inter, system-ui, sans-serif" font-size="15.5" font-weight="700">Aporia Atelier Command Center</text>
+  <rect x="348" y="27" width="76" height="19" rx="9.5" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1"/>
+  <text x="360" y="40" fill="#e0f2fe" font-family="Inter, system-ui, sans-serif" font-size="9.5" font-weight="700">L2 · TRIAGE</text>
+  <text x="96" y="59" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="10.5">Taxonomy Triage v1.33.0 (Obsidian) · v1.32.0 (Zotero 7–10) · 16-Repo Suite Cockpit</text>
+
+  <rect x="610" y="31" width="118" height="28" rx="7" fill="#064e3b" stroke="#10b981"/>
+  <text x="622" y="49" fill="#d1fae5" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600">🛡 Sentinel</text>
+  <rect x="736" y="31" width="110" height="28" rx="7" fill="#451a03" stroke="#f59e0b"/>
+  <text x="748" y="49" fill="#fde68a" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600">🔧 Handyman</text>
+  <rect x="854" y="31" width="28" height="28" rx="7" fill="#2e1065" stroke="#a855f7"/>
+  <text x="864" y="50" fill="#e9d5ff" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="700">?</text>
+  <rect x="888" y="31" width="64" height="28" rx="14" fill="#1e1b4b" stroke="#818cf8" stroke-width="1.2"/>
+  <circle cx="904" cy="45" r="8" fill="none" stroke="#a855f7" stroke-width="1.6"/>
+  <path d="M900 49 L904 40 L908 49 M901.5 46.5 H906.5" stroke="#f8fafc" stroke-width="1.3" fill="none"/>
+  <text x="918" y="49" fill="#e0e7ff" font-family="Inter, system-ui, sans-serif" font-size="9.5" font-weight="700">HUB</text>
+
+  <!-- 9-Tab Navigation Strip (Ending in Study Chronicle as 9th Tab) -->
+  <g font-family="Inter, system-ui, sans-serif" font-size="10.2" font-weight="600">
+    <rect x="16" y="84" width="98" height="28" rx="6" fill="#0c4a6e" stroke="#38bdf8"/><text x="27" y="102" fill="#f0f9ff">Suite Cockpit</text>
+    <rect x="120" y="84" width="98" height="28" rx="6" fill="#0f172a" stroke="#24324a"/><text x="131" y="102" fill="#94a3b8">9-Slot Palette</text>
+    <rect x="224" y="84" width="86" height="28" rx="6" fill="#0f172a" stroke="#24324a"/><text x="237" y="102" fill="#94a3b8">Objectives</text>
+    <rect x="316" y="84" width="92" height="28" rx="6" fill="#0f172a" stroke="#24324a"/><text x="328" y="102" fill="#94a3b8">Study Packs</text>
+    <rect x="414" y="84" width="96" height="28" rx="6" fill="#0f172a" stroke="#24324a"/><text x="425" y="102" fill="#94a3b8">Assets + Cart</text>
+    <rect x="516" y="84" width="94" height="28" rx="6" fill="#451a03" stroke="#fbbf24"/><text x="528" y="102" fill="#fef3c7">NotebookLM</text>
+    <rect x="616" y="84" width="94" height="28" rx="6" fill="#0f172a" stroke="#24324a"/><text x="628" y="102" fill="#94a3b8">Share Studio</text>
+    <rect x="716" y="84" width="96" height="28" rx="6" fill="#0f172a" stroke="#24324a"/><text x="727" y="102" fill="#94a3b8">8 SVG Charts</text>
+    <rect x="818" y="84" width="146" height="28" rx="6" fill="#2e1065" stroke="#a855f7"/><text x="832" y="102" fill="#f3e8ff">📜 Study Chronicle</text>
+  </g>
+
+  <!-- Left Panel: All 9 Obsidian Plugins -->
+  <rect x="16" y="122" width="466" height="278" rx="10" fill="#111827" stroke="#24324a"/>
+  <text x="32" y="146" fill="#38bdf8" font-family="Inter, system-ui, sans-serif" font-size="12.5" font-weight="700">OBSIDIAN APORIA ATELIER SUITE (9 / 9 PLUGINS DETECTED)</text>
+  <g font-family="ui-monospace, monospace" font-size="10.8" fill="#e2e8f0">
+    <text x="32" y="172">L0   Zotero Desk + Sentinel       v1.18.0   [Active ✓]</text>
+    <text x="32" y="196">L1   Taxonomy Note-Taker          v1.16.0   [Active ✓]</text>
+    <text x="32" y="220">L1.5 Qualitative Studio           v1.3.0    [Active ✓]</text>
+    <text x="32" y="244" fill="#38bdf8" font-weight="700">L2   Taxonomy Triage              v1.33.0   [Active ✓]</text>
+    <text x="32" y="268">L3   Taxonomy Constellation       v1.12.0   [Active ✓]</text>
+    <text x="32" y="292">L3.5 Evidence Loom                v1.4.0    [Active ✓]</text>
+    <text x="32" y="316">L4   Citation Provenance Auditor  v1.7.0    [Active ✓]</text>
+    <text x="32" y="340">L5   Atelier Organon              v1.0.0    [Active ✓]</text>
+    <text x="32" y="364">OPS  Vault Fleet Sync             v2.0.0    [Active ✓]</text>
+  </g>
+  <text x="32" y="388" fill="#94a3b8" font-family="Inter, system-ui, sans-serif" font-size="10">1-click Palette Broadcast · Drift Repair · L0–L5 Stage Guide · Sentinel Shield</text>
+
+  <!-- Right Panel: All 6 Zotero Plugins + MCP -->
+  <rect x="498" y="122" width="466" height="278" rx="10" fill="#111827" stroke="#24324a"/>
+  <text x="514" y="146" fill="#34d399" font-family="Inter, system-ui, sans-serif" font-size="12.5" font-weight="700">ZOTERO 7–10 COMPANIONS (6) + MCP SERVER (/aporia-atelier/suite)</text>
+  <g font-family="ui-monospace, monospace" font-size="10.8" fill="#e2e8f0">
+    <text x="514" y="176">L0   Zotero Library Sentinel      v1.3.0    [Hygiene · Chaser]</text>
+    <text x="514" y="204">L1   Zotero Taxonomy Note-Taker   v1.16.0   [Sync Zones · CIE76]</text>
+    <text x="514" y="232" fill="#38bdf8" font-weight="700">L2   Zotero Taxonomy Triage       v1.32.0   [Column · Batch]</text>
+    <text x="514" y="260">L3   Zotero Taxonomy Constellation v1.6.0   [7-Metric · Graph]</text>
+    <text x="514" y="288">L4   Zotero Citation Provenance   v1.1.0    [.docx/.odt CSL]</text>
+    <text x="514" y="316">L5   Zotero Atelier Organon       v1.1.0    [Blueprints · Demo]</text>
+    <text x="514" y="352" fill="#fbbf24" font-weight="700">MCP  Aporia Atelier MCP Server    v1.2.0    [33 Tools · 6 Resources]</text>
+  </g>
+  <text x="514" y="388" fill="#94a3b8" font-family="Inter, system-ui, sans-serif" font-size="10">Local Loopback 127.0.0.1:23119 · Personal &amp; Group Libraries · Zero Cloud Relay</text>
+
+  <!-- Bottom 3 Cards -->
+  <rect x="16" y="412" width="306" height="132" rx="10" fill="#0f172a" stroke="#38bdf8"/>
+  <text x="32" y="436" fill="#e0f2fe" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="700">Multimodal &amp; Cross-Lingual Triage</text>
+  <text x="32" y="458" fill="#cbd5e1" font-family="Inter, system-ui, sans-serif" font-size="10.5">• PDF, EPUB 3, HTML Snapshots, OCR</text>
+  <text x="32" y="476" fill="#cbd5e1" font-family="Inter, system-ui, sans-serif" font-size="10.5">• WebVTT (.vtt), SRT (.srt), Whisper JSON</text>
+  <text x="32" y="494" fill="#cbd5e1" font-family="Inter, system-ui, sans-serif" font-size="10.5">• Research Radar V2 + 3-Mode Browser</text>
+  <text x="32" y="518" fill="#38bdf8" font-family="ui-monospace, monospace" font-size="10">Adaptive Cloud Chunking (7pp / 28k)</text>
+
+  <rect x="336" y="412" width="308" height="132" rx="10" fill="#1c1917" stroke="#fbbf24"/>
+  <text x="352" y="436" fill="#fef3c7" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="700">NotebookLM 350k &amp; FSRS Anki .apkg</text>
+  <text x="352" y="458" fill="#fde68a" font-family="Inter, system-ui, sans-serif" font-size="10.5">• Highlights-Only OR 350k Full-Text chunks</text>
+  <text x="352" y="476" fill="#fde68a" font-family="Inter, system-ui, sans-serif" font-size="10.5">• Unbroken [p. X | @citekey] anchors</text>
+  <text x="352" y="494" fill="#fde68a" font-family="Inter, system-ui, sans-serif" font-size="10.5">• Pure-JS SQLite .apkg (FSRS-4.5 deck)</text>
+  <text x="352" y="518" fill="#fbbf24" font-family="ui-monospace, monospace" font-size="10">PRAGMA integrity_check === "ok"</text>
+
+  <rect x="658" y="412" width="306" height="132" rx="10" fill="#0c1f1a" stroke="#34d399"/>
+  <text x="674" y="436" fill="#d1fae5" font-family="Inter, system-ui, sans-serif" font-size="12" font-weight="700">Team IRR (κ) &amp; Share Studio</text>
+  <text x="674" y="458" fill="#a7f3d0" font-family="Inter, system-ui, sans-serif" font-size="10.5">• Cohen's κ / Fleiss' κ + Adjudication</text>
+  <text x="674" y="476" fill="#a7f3d0" font-family="Inter, system-ui, sans-serif" font-size="10.5">• REFI-QDA .qdpx + tpt-irr-bundle-v1</text>
+  <text x="674" y="494" fill="#a7f3d0" font-family="Inter, system-ui, sans-serif" font-size="10.5">• 6-Folder Colleague Share Kit .zip</text>
+  <text x="674" y="518" fill="#34d399" font-family="ui-monospace, monospace" font-size="10">8 Publication-Grade SVG/PDF Charts</text>
+</svg>

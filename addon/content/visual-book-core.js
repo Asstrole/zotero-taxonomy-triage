@@ -4697,6 +4697,7 @@
 
   function escapeXml(s) {
     return String(s || "")
+      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
@@ -4814,7 +4815,7 @@
     const bodyParts = [];
 
     const wrapLink = (uri, inner) =>
-      uri ? `<a href="${escapeXml(uri)}" xlink:href="${escapeXml(uri)}" target="_blank">${inner}</a>` : inner;
+      uri ? `<a href="${escapeXml(uri)}" xlink:href="${escapeXml(uri)}" target="_blank" rel="noopener noreferrer">${inner}</a>` : inner;
 
     for (const el of builder.elements) {
       const uri = resolveExternalUri(el.link, opts);
@@ -5822,11 +5823,17 @@
           }
           if (slot && /^-\s+/.test(body)) {
             const rawItem = body.replace(/^-\s+/, "").trim();
+            if (/^\*?\[Gloss[:\]]/i.test(rawItem) || /^<span\b[^>]*tnt-subcode-chip/i.test(rawItem)) {
+              j++;
+              continue;
+            }
             const linkInfo = extractInlineLinkAndPage(rawItem, fallbackLinkUrl);
             const stripped = rawItem
+              .replace(/<span\b[^>]*tnt-subcode-chip[^>]*>[\s\S]*?<\/span>/gi, "")
+              .replace(/\s*\[Link:\s*[^\]]+\]\(zotero:\/\/[^)]+\)/gi, "")
               .replace(/\s*—\s*(?:\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)|p\.\s*\S+)\s*$/i, "")
               .replace(/\s*\((?:\[\[[^\]]+\]\]|\[[^\]]+\]\([^)]+\)|p\.\s*\S+(?:,\s*[^)]+)?)\)\s*$/i, "")
-              .replace(/^["“]|["”]$/g, "")
+              .replace(/^["“]+|["”]+$/g, "")
               .trim();
             if (inTakeaways) {
               const grp = ensureGroup(slot);
@@ -5837,15 +5844,18 @@
                 });
               }
             } else if (stripped && !/^\*\[AI\]/.test(stripped)) {
-              let reason = "";
-              if (j + 1 < lines.length && /^>\s+-\s+\*(?:\[AI\]|Note:)/.test(lines[j + 1])) {
-                reason = lines[j + 1]
-                  .replace(/^>\s+-\s+\*(?:\[AI\]|Note:)?\s*/i, "")
-                  .replace(/\*$/, "")
-                  .trim();
+              const reasonParts = [];
+              while (j + 1 < lines.length && /^>\s{2,}-\s+/.test(lines[j + 1])) {
+                const sub = lines[j + 1].replace(/^>\s+-\s+/, "").trim();
+                if (/^\*(?:\[AI\]|Note:)/i.test(sub)) {
+                  reasonParts.push(sub.replace(/^\*(?:\[AI\]|Note:)?\s*/i, "").replace(/\*$/, "").trim());
+                } else if (/^\*?\[Gloss[:\]]/i.test(sub)) {
+                  const gClean = sub.replace(/^\*?\[Gloss(?::\s*|\])\s*/i, "").replace(/\*+$/, "").trim();
+                  if (gClean) reasonParts.push(`[Gloss] ${gClean}`);
+                }
                 j++;
               }
-              addQuote(slot, stripped, reason, linkInfo.pageLabel, linkInfo.linkUrl);
+              addQuote(slot, stripped, reasonParts.join(" · "), linkInfo.pageLabel, linkInfo.linkUrl);
             }
           }
           j++;

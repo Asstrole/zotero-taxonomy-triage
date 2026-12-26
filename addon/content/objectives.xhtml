@@ -5,14 +5,25 @@
         xmlns:html="http://www.w3.org/1999/xhtml">
   <html:link rel="stylesheet" href="chrome://global/skin/global.css"/>
   <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/objectives.css"/>
+  <html:link rel="stylesheet" href="chrome://taxonomy-triage/content/pipeline-guide-zotero.css"/>
   <html:div id="tpt-obj-root">
     <html:div class="tpt-obj-header">
-      <html:h2>🎯 Research Objectives / Project Lenses</html:h2>
+      <html:div class="tpt-obj-brand-row">
+        <html:div class="tpt-obj-brand-left">
+          <html:img class="tpt-dlg-bento-logo" src="chrome://taxonomy-triage/content/icons/logo-bento.svg" width="76" height="46" alt="Taxonomy Triage"/>
+          <html:h2>Research Objectives / Project Lenses</html:h2>
+        </html:div>
+        <html:div id="tpt-obj-brand-right" style="display:flex;align-items:center;gap:6px;margin-left:auto;flex-shrink:0;">
+          <html:button id="tpt-obj-guide" type="button" class="aa-guide-icon-btn" title="Open the visual walkthrough &amp; worked example explaining how Research Objectives connect Pass 1 verbatim highlights to Pass 2 synthesis" aria-label="Open Research Objectives worked guide"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><text x="8" y="12.5" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="13.5" font-weight="900" fill="currentColor">?</text></svg></html:button>
+          <html:button id="tpt-obj-aa-seal" type="button" class="tpt-dlg-aa-seal" title="Aporia Atelier · Scholarly Research Suite — Click to open Command Center">
+            <html:img src="chrome://taxonomy-triage/content/icons/aporia-atelier.svg" width="22" height="22" alt="Aporia Atelier"/>
+          </html:button>
+        </html:div>
+      </html:div>
       <html:div class="tpt-obj-desc">
         Define one or more reusable research frameworks or working constructs. Pass 1 captures verbatim PDF highlights; Pass 2 performs conceptual synthesis bridging the paper's verified evidence to each checked objective in its own color-coded 🎯 Why It Matters block. Save any objective as a reloadable Markdown file or Zotero Note, archive past objectives to keep your active list clean, or export a full Research Methodology Pack (Taxonomy + Objectives) for sharing and replication.
       </html:div>
       <html:div class="tpt-obj-toolbar">
-        <html:button id="tpt-obj-guide" type="button" title="Open a worked walkthrough explaining how Research Objectives connect verified PDF highlights to your theoretical lenses">? Guide &amp; Example</html:button>
         <html:button id="tpt-obj-add" type="button" class="tpt-primary" title="Create a new Research Objective / Project Lens card with its own accent color and framework definition">+ Add Objective</html:button>
         <html:button id="tpt-obj-presets" type="button" title="Browse 5 zero-PII Discipline Methodology Presets (Psychology, Qualitative Phenomenology, Legal/Policy, CS/HCI, Biomedical)">📚 Browse Discipline Presets…</html:button>
         <html:button id="tpt-obj-import" type="button" title="Load an Objective (.md), Full Methodology Pack (.md), Batch Triage Report, saved Zotero Note, or JSON — you choose whether to import Objectives, Taxonomy, or Both">📂 Import (.md / Note / Pack / JSON)…</html:button>
@@ -32,5 +43,7 @@
       <html:button id="tpt-obj-done" type="button" class="tpt-primary">Done</html:button>
     </html:div>
   </html:div>
+  <html:script src="chrome://taxonomy-triage/content/pipeline-guide-core.js"></html:script>
+  <html:script src="chrome://taxonomy-triage/content/pipeline-guide-zotero.js"></html:script>
   <html:script src="chrome://taxonomy-triage/content/objectives.js"></html:script>
 </window>

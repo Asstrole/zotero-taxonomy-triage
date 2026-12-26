@@ -137,3 +137,22 @@ pref("extensions.taxonomy-triage.notebooklm.ledgers", "[]");
 pref("extensions.taxonomy-triage.notebooklm.activeLedgerId", "");
 pref("extensions.taxonomy-triage.handyman.showMottos", true);
 pref("extensions.taxonomy-triage.handyman.mottoIndex", 0);
+
+// ── Full-Modality, Scanned PDF Fallback, Cross-Lingual & Full-Text NotebookLM (v1.29.0) ──
+pref("extensions.taxonomy-triage.scannedPdf.fallback", "skip");
+pref("extensions.taxonomy-triage.ocr.language", "eng");
+pref("extensions.taxonomy-triage.ocr.binaryPath", "ocrmypdf");
+pref("extensions.taxonomy-triage.crossLingual.outputLanguage", "match-source");
+pref("extensions.taxonomy-triage.crossLingual.includeGloss", true);
+pref("extensions.taxonomy-triage.notebooklm.defaultDepth", "highlights");
+pref("extensions.taxonomy-triage.notebooklm.maxWordsPerBundle", 350000);
+// ── FSRS Active Retention & Native Anki `.apkg` Export (v1.30.0) ──
+pref("extensions.taxonomy-triage.defense.exportApkg", true);
+pref("extensions.taxonomy-triage.defense.fsrsEnabled", true);
+pref("extensions.taxonomy-triage.defense.fsrsRetention", "0.90");
+// ── Unified Menu Consolidation Bus & Ctrl+Shift+K Quick Command Palette (v1.32.0) ──
+pref("extensions.taxonomy-triage.consolidateMenus", false);
+pref("extensions.taxonomy-triage.enableQuickPalette", true);
+pref("extensions.taxonomy-triage.enableSuiteColumn", true);
+// ── Optional IRB Pseudonym Shield Key Path (Local-Only Fail-Closed Scrub, v1.34.0) ──
+pref("extensions.taxonomy-triage.irb.keyPath", "");

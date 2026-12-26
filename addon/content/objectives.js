@@ -668,6 +668,64 @@ window.TaxonomyTriageObjectives = (function () {
     el("tpt-obj-guide")?.addEventListener("click", () => {
       api?.showObjectivesGuide?.(window);
     });
+    const objSeal = el("tpt-obj-aa-seal") || el("tpt-obj-aa-mark");
+    objSeal?.addEventListener("click", () => {
+      if (api?.openCommandCenterWindow) api.openCommandCenterWindow("objectives");
+      else window.opener?.Zotero?.TaxonomyTriage?.api?.openCommandCenterWindow?.("objectives");
+    });
+    const oBrandLeft = document.querySelector(".tpt-obj-brand-left");
+    const oBrandRight = el("tpt-obj-brand-right");
+    if (typeof window.AporiaPipelineGuideZotero !== "undefined") {
+      const oTitle = oBrandLeft && oBrandLeft.querySelector("h1, h2");
+      if (oTitle && typeof window.AporiaPipelineGuideZotero.stackWorkspaceTitleAndStagePill === "function") {
+        window.AporiaPipelineGuideZotero.stackWorkspaceTitleAndStagePill(document, oTitle, "l2", { compact: true });
+      } else if (oBrandLeft && typeof window.AporiaPipelineGuideZotero.appendStagePill === "function") {
+        window.AporiaPipelineGuideZotero.appendStagePill(document, oBrandLeft, "l2");
+      }
+      if (typeof window.AporiaPipelineGuideZotero.bindF4DoctorShortcut === "function") {
+        window.AporiaPipelineGuideZotero.bindF4DoctorShortcut(window, document, {
+          stageId: "l2",
+          sourcePluginId: "zotero-taxonomy-triage@asstrole",
+          sourcePluginName: "Research Objectives Editor (Zotero)",
+        });
+      }
+      if (oBrandRight && objSeal) {
+        const objGuideBtn = el("tpt-obj-guide");
+        const anchorBtn = objGuideBtn && objGuideBtn.parentNode === oBrandRight ? objGuideBtn : objSeal;
+        if (typeof window.AporiaPipelineGuideZotero.createBetaBadge === "function") {
+          oBrandRight.insertBefore(
+            window.AporiaPipelineGuideZotero.createBetaBadge(document, {
+              stageId: "l2",
+              sourcePluginId: "zotero-taxonomy-triage@asstrole",
+              sourcePluginName: "Research Objectives Editor (Zotero)",
+            }),
+            anchorBtn
+          );
+        }
+        if (typeof window.AporiaPipelineGuideZotero.createCaptureCartButton === "function") {
+          oBrandRight.insertBefore(
+            window.AporiaPipelineGuideZotero.createCaptureCartButton(document, {
+              compact: true,
+              stageId: "l2",
+              sourcePluginId: "zotero-taxonomy-triage@asstrole",
+              sourcePluginName: "Research Objectives Editor (Zotero)",
+            }),
+            anchorBtn
+          );
+        }
+        if (typeof window.AporiaPipelineGuideZotero.createDoctorIconButton === "function") {
+          oBrandRight.insertBefore(
+            window.AporiaPipelineGuideZotero.createDoctorIconButton(document, {
+              compact: true,
+              stageId: "l2",
+              sourcePluginId: "zotero-taxonomy-triage@asstrole",
+              sourcePluginName: "Research Objectives Editor (Zotero)",
+            }),
+            anchorBtn
+          );
+        }
+      }
+    }
     el("tpt-obj-add")?.addEventListener("click", () => {
       addObjective();
     });
