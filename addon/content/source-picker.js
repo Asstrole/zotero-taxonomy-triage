@@ -274,6 +274,18 @@ window.TaxonomyTriageSourcePicker = (function () {
 
   function init() {
     io = window.arguments && window.arguments[0] ? window.arguments[0] : {};
+    if (document.documentElement) {
+      let th = "dark";
+      try {
+        if (window.AporiaPipelineGuideZotero && typeof window.AporiaPipelineGuideZotero.detectTheme === "function") {
+          th = window.AporiaPipelineGuideZotero.detectTheme(document);
+        } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+          th = "light";
+        }
+      } catch (_) {}
+      document.documentElement.setAttribute("data-theme", th);
+      document.documentElement.style.colorScheme = th;
+    }
     attachedKeys = new Set(Array.isArray(io.existingKeys) ? io.existingKeys.filter(Boolean) : []);
     selectedKeys = new Set();
 
