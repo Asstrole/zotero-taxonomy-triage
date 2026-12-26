@@ -9,7 +9,7 @@ This document describes what is tested automatically in **Taxonomy Triage for Zo
 
 ## 1. Repository-Local Automated Tests (Runnable Offline)
 
-Anyone cloning this repository can run the full local test suite (`139` passing unit and regression assertions across `8` test files) with zero API keys or companion plugins installed:
+Anyone cloning this repository can run the full local test suite (`142` passing unit and regression assertions across `9` test files) with zero API keys or companion plugins installed:
 
 ```bash
 git clone https://github.com/Asstrole/zotero-taxonomy-triage.git
@@ -21,6 +21,7 @@ python3 build.py
 ### Test Files in This Repository
 
 - `test/battery03-wave2-regression.test.js`
+- `test/battery04-step05-sync-write.test.js`
 - `test/command-center-ui.test.js`
 - `test/command-center.test.js`
 - `test/core.test.js`

@@ -559,6 +559,20 @@
     const escRx = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const makeFlexibleRx = (nm) => {
       const nfc = String(nm || "").normalize("NFC").trim();
+      const rawTokens = nfc
+        .split(/[\s_.\-/]+/)
+        .map((t) => t.replace(/^[^A-Za-z0-9\u00C0-\u024F\u0400-\u04FF]+|[^A-Za-z0-9\u00C0-\u024F\u0400-\u04FF']+$/g, ""))
+        .filter(Boolean);
+      if (rawTokens.length >= 2) {
+        const tokPatterns = rawTokens.map((tok) =>
+          tok
+            .split(/['’]+/)
+            .filter(Boolean)
+            .map(escRx)
+            .join("['’]?")
+        );
+        return new RegExp(tokPatterns.join("(?:[.\\s_\\-/]+)"), "gi");
+      }
       const pattern = nfc.split(/[\s_]+/).map(escRx).join("[\\s_]+");
       return new RegExp(pattern, "gi");
     };
@@ -1094,15 +1108,38 @@
   }
 
   function notifyCommandCenterChanged(reason = "") {
+    const isDeadFn = (fn) => {
+      try {
+        return typeof Components !== "undefined" && Components.utils && typeof Components.utils.isDeadWrapper === "function" && Components.utils.isDeadWrapper(fn);
+      } catch (_) {
+        return false;
+      }
+    };
     for (const fn of [...ccChangeListeners]) {
+      if (isDeadFn(fn)) {
+        ccChangeListeners.delete(fn);
+        continue;
+      }
       try {
         fn(reason);
-      } catch (_) {}
+      } catch (e) {
+        if (/dead object/i.test(String((e && e.message) || e || "")) || isDeadFn(fn)) {
+          ccChangeListeners.delete(fn);
+        }
+      }
     }
     for (const refreshFn of [...radarRefreshHandles]) {
+      if (isDeadFn(refreshFn)) {
+        radarRefreshHandles.delete(refreshFn);
+        continue;
+      }
       try {
         refreshFn();
-      } catch (_) {}
+      } catch (e) {
+        if (/dead object/i.test(String((e && e.message) || e || "")) || isDeadFn(refreshFn)) {
+          radarRefreshHandles.delete(refreshFn);
+        }
+      }
     }
   }
 
@@ -3190,8 +3227,12 @@
       }));
 
     let localApiEnabled = true;
+    let localHttpPort = 23119;
     try {
-      localApiEnabled = Boolean(Zotero.Prefs?.get?.("httpServer.localAPI.enabled", true));
+      const rawLa = Zotero.Prefs?.get?.("httpServer.localAPI.enabled");
+      localApiEnabled = Boolean(rawLa !== undefined ? rawLa : Zotero.Prefs?.get?.("extensions.zotero.httpServer.localAPI.enabled", true));
+      const p = Number(Zotero.Prefs?.get?.("httpServer.port")) || Number(Zotero.Prefs?.get?.("extensions.zotero.httpServer.port")) || Number(Zotero.Server?.port) || 23119;
+      if (Number.isFinite(p) && p > 0) localHttpPort = p;
     } catch (_) {}
     const writeEndpointRegistered = Boolean(Zotero.Server?.Endpoints?.["/aporia-atelier/sync-write"]);
     const suiteEndpointRegistered = Boolean(Zotero.Server?.Endpoints?.["/aporia-atelier/suite"]);
@@ -3199,7 +3240,7 @@
 
     const probeLocalEndpoint = async (pathSuffix) => {
       if (!localApiEnabled || typeof Zotero.HTTP?.request !== "function") return null;
-      const url = `http://127.0.0.1:23119${pathSuffix}`;
+      const url = `http://localhost:${localHttpPort}${pathSuffix}`;
       try {
         const xhr = await Zotero.HTTP.request("GET", url, {
           headers: { "Zotero-Allowed-Request": "1", Accept: "application/json" },
@@ -3248,7 +3289,7 @@
       registryPlugins: getDetectedSuitePlugins(),
       liveSyncStatus: {
         platform: "zotero",
-        localPort: 23119,
+        localPort: localHttpPort,
         localApiEnabled,
         writeEndpointRegistered,
         suiteEndpointRegistered,
@@ -3482,9 +3523,30 @@
         chronicleFiles: safeChronicleFiles,
         qualitativeCodebook: safeQualCodebook,
         structuredLayout,
+        irbScrubber: shield.active ? (txt) => shield.scrubText(txt) : null,
       });
       if (omittedBinaryCount > 0) bundle.irbOmittedBinaries = omittedBinaryCount;
       const zipName = shield.active ? shield.scrubText(bundle.fileName) : bundle.fileName;
+      if (shield.active) {
+        const irbMod = getIrbShieldCoreMod();
+        const checkLeak = (str) => {
+          if (typeof str !== "string" || !str) return;
+          if (irbMod && typeof irbMod.containsUnscrubbedRealEntities === "function" && shield.store) {
+            if (irbMod.containsUnscrubbedRealEntities(str, shield.store)) {
+              throw new Error("IRB Shield fail-closed: unredacted participant identifier detected in Share Kit bundle.");
+            }
+          }
+          shield.scrubText(str);
+        };
+        checkLeak(zipName);
+        if (Array.isArray(bundle.files)) {
+          for (const f of bundle.files) {
+            if (!f) continue;
+            checkLeak(f.name || f.path || "");
+            if (typeof f.content === "string") checkLeak(f.content);
+          }
+        }
+      }
       return saveBinaryFileViaPicker(win, zipName, bundle.zipBytes, {
         title: "Export Colleague Share Kit (.zip)",
         filterLabel: "Colleague Share Kit (*.zip)",
@@ -10334,26 +10396,30 @@
             miClearAll.setAttribute("label", isBatch ? `🗑️ Clear MY pass (${ctag}) only (${pdfCount} PDFs)…` : `🗑️ Clear MY pass (${ctag}) only on This PDF…`);
           }
 
-          const hasRegularItems = sel.some((it) => it && !it.isNote?.());
+          const hasDeleted = sel.some((it) => Boolean(it && it.deleted));
+          const hasRegularItems = !hasDeleted && sel.some((it) => it && !it.isNote?.());
           if (miTierMenu) {
             miTierMenu.setAttribute(
               "label",
               sel.length > 1 ? `🏷️ Designate Reading Tier (${sel.length})` : "🏷️ Designate Reading Tier"
             );
+            miTierMenu.disabled = !libCaps.canWriteNotes;
+            if (roTip) miTierMenu.setAttribute("tooltiptext", roTip);
+            else miTierMenu.removeAttribute("tooltiptext");
             miTierMenu.hidden = !hasRegularItems;
           }
           if (miRadar) {
             miRadar.hidden = !hasRegularItems || sel.length > 1;
           }
-          sep.hidden = !hasPdf && !hasExistingObs && !hasNotes && !hasRegularItems;
-          miAnalyze.hidden = !hasPdf;
-          miOffline.hidden = !hasPdf;
-          miObsOpen.hidden = !hasExistingObs;
-          miObsGen.hidden = !hasPdf || isBatch || !hasVault;
-          miClear.hidden = !hasPdf;
-          miClearAll.hidden = !hasPdf;
-          miNoteAnalyze.hidden = !hasNotes;
-          miNoteClear.hidden = !hasNotes || !hasCodedNote;
+          sep.hidden = hasDeleted || (!hasPdf && !hasExistingObs && !hasNotes && !hasRegularItems);
+          miAnalyze.hidden = hasDeleted || !hasPdf;
+          miOffline.hidden = hasDeleted || !hasPdf;
+          miObsOpen.hidden = hasDeleted || !hasExistingObs;
+          miObsGen.hidden = hasDeleted || !hasPdf || isBatch || !hasVault;
+          miClear.hidden = hasDeleted || !hasPdf;
+          miClearAll.hidden = hasDeleted || !hasPdf;
+          miNoteAnalyze.hidden = hasDeleted || !hasNotes;
+          miNoteClear.hidden = hasDeleted || !hasNotes || !hasCodedNote;
         } catch (e) {
           logError(e);
         }
@@ -10664,9 +10730,13 @@
       ".tpt-zradar-pivot { font-size:10.2px; font-weight:600; opacity:0.82; background:rgba(148,163,184,0.12); padding:2px 5px; border-radius:4px; }",
       ".tpt-zradar-mquote { font-size:10.6px; line-height:1.38; opacity:0.92; overflow-wrap:anywhere; }",
       ".tpt-zradar-acts { display:flex; flex-wrap:wrap; gap:5px; margin-top:2px; min-width:0; }",
-      ".tpt-zradar-btn { padding:3.5px 7.5px; border-radius:6px; border:1px solid rgba(148,163,184,0.38); background:rgba(148,163,184,0.1); color:inherit; font-size:10.4px; font-weight:650; cursor:pointer; }",
-      ".tpt-zradar-btn.is-cta { border-color:rgba(14,165,233,0.58); background:linear-gradient(135deg, rgba(14,165,233,0.2), rgba(45,212,191,0.18)); color:#0369a1; font-weight:750; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-btn.is-cta { border-color:rgba(56,189,248,0.62); background:linear-gradient(135deg, rgba(14,165,233,0.28), rgba(20,184,166,0.22)); color:#7dd3fc; } }",
+      ".tpt-zradar-btn { padding:3.5px 7.5px; border-radius:6px; border:1px solid #cbd5e1; background:linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%); color:#0f172a; box-shadow:0 1px 2px rgba(15,23,42,0.06); font-size:10.4px; font-weight:650; cursor:pointer; }",
+      ".tpt-zradar-btn.is-cta { border-color:rgba(14,165,233,0.65); background:linear-gradient(180deg, #e0f2fe 0%, #bae6fd 100%); color:#0369a1; font-weight:750; }",
+      "@media (prefers-color-scheme: dark) { .tpt-zradar-btn { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.72); color:#f1f5f9; box-shadow:none; } .tpt-zradar-btn.is-cta { border-color:rgba(56,189,248,0.62); background:linear-gradient(135deg, rgba(14,165,233,0.28), rgba(20,184,166,0.22)); color:#7dd3fc; } }",
+      ":root[data-color-scheme=\"dark\"] .tpt-zradar-btn { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.72); color:#f1f5f9; box-shadow:none; }",
+      ":root[data-color-scheme=\"dark\"] .tpt-zradar-btn.is-cta { border-color:rgba(56,189,248,0.62); background:linear-gradient(135deg, rgba(14,165,233,0.28), rgba(20,184,166,0.22)); color:#7dd3fc; }",
+      ":root[data-color-scheme=\"light\"] .tpt-zradar-btn { border-color:#cbd5e1; background:linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%); color:#0f172a; }",
+      ":root[data-color-scheme=\"light\"] .tpt-zradar-btn.is-cta { border-color:rgba(14,165,233,0.65); background:linear-gradient(180deg, #e0f2fe 0%, #bae6fd 100%); color:#0369a1; }",
       ".tpt-zradar-btn.is-sm { padding:1px 5px; font-size:10px; }",
       ".tpt-zradar-btn:hover:not(:disabled) { border-color:#22d3ee; }",
       ".tpt-zradar-btn:disabled { opacity:0.52; cursor:not-allowed; }",
@@ -12202,6 +12272,30 @@
                   : ""
               );
             }
+            body._tptRadarLiveCtx = { doc, body, item, snap, selectedIdx: 0 };
+            if (!body._tptRadarThemeWatchBound && doc && doc.documentElement) {
+              body._tptRadarThemeWatchBound = true;
+              const winForWatch = doc.defaultView || Zotero.getMainWindow?.();
+              const rerenderRadarTheme = () => {
+                const ctx = body._tptRadarLiveCtx;
+                if (!alive || !ctx || !ctx.item || ctx.item.deleted || !body.isConnected) return;
+                renderZoteroRadarDom(ctx);
+              };
+              try {
+                if (winForWatch && typeof winForWatch.MutationObserver === "function") {
+                  const mo = new winForWatch.MutationObserver(rerenderRadarTheme);
+                  mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-color-scheme"] });
+                  winForWatch.addEventListener("unload", () => { try { mo.disconnect(); } catch (_) {} }, { once: true });
+                }
+                if (winForWatch && typeof winForWatch.matchMedia === "function") {
+                  const mq = winForWatch.matchMedia("(prefers-color-scheme: dark)");
+                  if (typeof mq.addEventListener === "function") {
+                    mq.addEventListener("change", rerenderRadarTheme);
+                    winForWatch.addEventListener("unload", () => { try { mq.removeEventListener("change", rerenderRadarTheme); } catch (_) {} }, { once: true });
+                  }
+                }
+              } catch (_) {}
+            }
             renderZoteroRadarDom({ doc, body, item, snap, selectedIdx: 0 });
           } catch (e) {
             logError(e);
@@ -12724,12 +12818,12 @@
     if (suiteColumnID) return suiteColumnID;
 
     try {
-      const regID = await Zotero.ItemTreeManager.registerColumn({
+      const zMajor = (Zotero && Zotero.version) ? (parseInt(String(Zotero.version), 10) || 0) : 0;
+      const colSpec = {
         dataKey: SUITE_COLUMN_DATA_KEY,
         label: "Aporia Atelier",
         pluginID: addonID || "zotero-taxonomy-triage@asstrole",
         enabledTreeIDs: ["main"],
-        defaultIn: ["default"],
         flex: 0,
         minWidth: 118,
         width: "142",
@@ -12863,7 +12957,9 @@
 
           return cell;
         },
-      });
+      };
+      if (!zMajor || zMajor < 10) colSpec.defaultIn = ["default"];
+      const regID = await Zotero.ItemTreeManager.registerColumn(colSpec);
       suiteColumnID = regID || null;
     } catch (e) {
       logError(e);
@@ -13615,7 +13711,16 @@
                     if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.getZoteroChronicleRuntime === "function") {
                       const pgCore = typeof AporiaPipelineGuideCore !== "undefined" ? AporiaPipelineGuideCore : null;
                       const zRt = AporiaPipelineGuideZotero.getZoteroChronicleRuntime(Zotero, pgCore);
-                      await zRt.ensureLoaded();
+                      const timeoutWin = Zotero.getMainWindow?.() || (typeof globalThis !== "undefined" ? globalThis : null);
+                      const delayFn = timeoutWin && typeof timeoutWin.setTimeout === "function" ? timeoutWin.setTimeout.bind(timeoutWin) : null;
+                      if (delayFn) {
+                        await Promise.race([
+                          zRt.ensureLoaded(),
+                          new Promise((resolve) => delayFn(resolve, 1500)),
+                        ]);
+                      } else {
+                        await zRt.ensureLoaded();
+                      }
                       const store = zRt.getStore();
                       if (store.settings.chronicleCrossAppSync) {
                         const cur = zRt.getActiveChronicle();
@@ -13726,6 +13831,31 @@
                 const guardErr = validateReq(request, { requireAllowHeader: true, maxBodyBytes: MAX_BODY_BYTES });
                 if (guardErr) return guardErr;
 
+                const SYNC_WRITE_CAPABILITIES = [
+                  "create-annotation",
+                  "update-annotation",
+                  "delete-annotation",
+                  "upsert-note",
+                  "delete-note",
+                  "trash-note",
+                  "upsert-obsidian-link",
+                  "patch-item",
+                  "trash-item",
+                  "restore-item",
+                  "create-collection",
+                  "rename-collection",
+                  "delete-collection",
+                  "create-item",
+                  "add-by-identifier",
+                  "import-bibtex-ris",
+                  "attach-uri",
+                  "attach-file",
+                  "rename-attachment-file",
+                  "get-tag-colors",
+                  "set-tag-color",
+                  "rename-tag",
+                  "delete-tag",
+                ];
                 const method = String((request && request.method) || "GET").toUpperCase();
                 if (method === "GET") {
                   return [
@@ -13736,6 +13866,8 @@
                       write_bridge: true,
                       zotero_running: true,
                       version: addonVersion,
+                      protocolVersion: 2,
+                      capabilities: SYNC_WRITE_CAPABILITIES,
                     }),
                   ];
                 }
@@ -13748,7 +13880,18 @@
                 }
                 const action = String(body.action || "").trim().toLowerCase();
                 if (action === "ping") {
-                  return [200, "application/json", JSON.stringify({ ok: true, write_bridge: true, zotero_running: true, version: addonVersion })];
+                  return [
+                    200,
+                    "application/json",
+                    JSON.stringify({
+                      ok: true,
+                      write_bridge: true,
+                      zotero_running: true,
+                      version: addonVersion,
+                      protocolVersion: 2,
+                      capabilities: SYNC_WRITE_CAPABILITIES,
+                    }),
+                  ];
                 }
                 if (action === "sync-chronicle") {
                   try {
@@ -13763,16 +13906,7 @@
                     return [500, "application/json", JSON.stringify({ ok: false, error: String((e && e.message) || e) })];
                   }
                 }
-                const allowedActions = [
-                  "create-annotation",
-                  "update-annotation",
-                  "delete-annotation",
-                  "upsert-note",
-                  "delete-note",
-                  "upsert-obsidian-link",
-                  "patch-item",
-                ];
-                if (!allowedActions.includes(action)) {
+                if (!SYNC_WRITE_CAPABILITIES.includes(action)) {
                   return [400, "application/json", JSON.stringify({ ok: false, error: "Unsupported action: " + action })];
                 }
 
@@ -13818,12 +13952,14 @@
                 // Resolve target libraryID (Personal or Group) & check editability (B2-W2-FA-64)
                 const rawScope = String(body.libraryScope || "users/0").trim();
                 let libID = Zotero.Libraries.userLibraryID;
+                let groupIdNum = 0;
                 const grpM = /^groups\/(\d+)$/i.exec(rawScope);
                 if (grpM) {
+                  groupIdNum = Number(grpM[1]);
                   if (!Zotero.Groups || typeof Zotero.Groups.getLibraryIDFromGroupID !== "function") {
                     return errResp(404, "GROUP_NOT_FOUND", "Group libraries unavailable: " + rawScope, false);
                   }
-                  const gLibId = Zotero.Groups.getLibraryIDFromGroupID(Number(grpM[1]));
+                  const gLibId = Zotero.Groups.getLibraryIDFromGroupID(groupIdNum);
                   if (!gLibId) {
                     return errResp(404, "GROUP_NOT_FOUND", "Group library not found: " + rawScope, false);
                   }
@@ -13832,11 +13968,11 @@
                   return errResp(400, "INVALID_SCOPE", "Invalid libraryScope (expected users/0 or groups/<id>): " + rawScope, false);
                 }
                 const libObj = Zotero.Libraries && typeof Zotero.Libraries.get === "function" ? Zotero.Libraries.get(libID) : null;
-                if (libObj && (libObj.editable === false || libObj.libraryType === "feed")) {
+                if (action !== "get-tag-colors" && libObj && (libObj.editable === false || libObj.libraryType === "feed")) {
                   return errResp(403, "READ_ONLY_LIBRARY", "Target Zotero library is read-only or a feed", false);
                 }
-                if (action === "create-annotation" && libObj && libObj.filesEditable === false) {
-                  return errResp(403, "READ_ONLY_FILES", "Target Zotero library does not allow file annotations", false);
+                if ((action === "create-annotation" || action === "attach-file" || action === "rename-attachment-file") && libObj && libObj.filesEditable === false) {
+                  return errResp(403, "READ_ONLY_FILES", "Target Zotero library does not allow file modifications", false);
                 }
 
                 const sanitizeHtml =
@@ -13945,7 +14081,7 @@
 
                 const getByKey = async (k) => {
                   const ku = String(k || "").trim().toUpperCase();
-                  if (!/^[A-Z0-9]{8}$/.test(ku)) return null;
+                  if (!/^[A-Z0-9]{4,16}$/.test(ku)) return null;
                   if (Zotero.Items && typeof Zotero.Items.getByLibraryAndKeyAsync === "function") {
                     return await Zotero.Items.getByLibraryAndKeyAsync(libID, ku);
                   }
@@ -13958,6 +14094,206 @@
                   }
                   return Zotero.Items && typeof Zotero.Items.get === "function" ? Zotero.Items.get(id) : null;
                 };
+
+                const resolveColByKey = async (ck) => {
+                  const ku = String(ck || "").trim().toUpperCase();
+                  if (!/^[A-Z0-9]{4,16}$/.test(ku) || !Zotero.Collections) return null;
+                  if (typeof Zotero.Collections.getByLibraryAndKeyAsync === "function") {
+                    return await Zotero.Collections.getByLibraryAndKeyAsync(libID, ku);
+                  }
+                  if (typeof Zotero.Collections.getByLibraryAndKey === "function") {
+                    return Zotero.Collections.getByLibraryAndKey(libID, ku);
+                  }
+                  return null;
+                };
+
+                const resolveColIds = async (keys) => {
+                  const arr = Array.isArray(keys) ? keys : [];
+                  const ids = [];
+                  for (const ck of arr) {
+                    const col = await resolveColByKey(ck);
+                    if (col && col.id) ids.push(col.id);
+                  }
+                  return ids;
+                };
+
+                const WHITELISTED_BIB_FIELDS = new Set([
+                  "title", "shortTitle", "date", "DOI", "url", "abstractNote",
+                  "publicationTitle", "bookTitle", "proceedingsTitle", "journalAbbreviation",
+                  "volume", "issue", "pages", "publisher", "place", "ISBN", "ISSN",
+                  "edition", "series", "seriesNumber", "language", "rights", "extra",
+                  "archive", "archiveLocation", "callNumber", "libraryCatalog", "accessDate",
+                  "numPages", "section", "thesisType", "university", "reportNumber",
+                  "reportType", "institution", "conferenceName", "blogTitle", "websiteTitle",
+                  "forumTitle", "encyclopediaTitle", "dictionaryTitle",
+                ]);
+                const FIELD_ALIASES = {
+                  abstract: "abstractNote",
+                  doi: "DOI",
+                  isbn: "ISBN",
+                  issn: "ISSN",
+                };
+
+                const applyFieldsAndCreators = (targetItem, rawFields, rawCreators) => {
+                  if (rawFields && typeof rawFields === "object") {
+                    for (const [rawK, rawV] of Object.entries(rawFields)) {
+                      if (rawV === undefined) continue;
+                      if (["collections", "tags", "tagsAdd", "tagsRemove", "relations", "relationsAddKeys", "relationsRemoveKeys", "creators", "deleted", "itemType", "key", "version", "parentItem"].includes(rawK)) {
+                        continue;
+                      }
+                      const canon = FIELD_ALIASES[rawK] || rawK;
+                      if (!WHITELISTED_BIB_FIELDS.has(canon)) continue;
+                      const strVal = rawV === null ? "" : String(rawV);
+                      let applied = false;
+                      if (Zotero.ItemFields && targetItem.itemTypeID != null) {
+                        try {
+                          const fid = typeof Zotero.ItemFields.getID === "function" ? Zotero.ItemFields.getID(canon) : null;
+                          if (fid && typeof Zotero.ItemFields.isValidForType === "function" && Zotero.ItemFields.isValidForType(fid, targetItem.itemTypeID)) {
+                            targetItem.setField(canon, strVal);
+                            applied = true;
+                          } else if (typeof Zotero.ItemFields.getFieldIDFromTypeAndBase === "function") {
+                            const mappedId = Zotero.ItemFields.getFieldIDFromTypeAndBase(targetItem.itemTypeID, canon);
+                            if (mappedId) {
+                              const mappedName = typeof Zotero.ItemFields.getName === "function" ? (Zotero.ItemFields.getName(mappedId) || mappedId) : mappedId;
+                              targetItem.setField(mappedName, strVal);
+                              applied = true;
+                            }
+                          }
+                        } catch (_) {}
+                      } else if (typeof targetItem.setField === "function") {
+                        try {
+                          targetItem.setField(canon, strVal);
+                          applied = true;
+                        } catch (_) {}
+                      }
+                      void applied;
+                    }
+                  }
+                  if (Array.isArray(rawCreators) && typeof targetItem.setCreators === "function") {
+                    let defaultCreatorType = "author";
+                    try {
+                      if (Zotero.CreatorTypes && typeof Zotero.CreatorTypes.getPrimaryIDForType === "function" && targetItem.itemTypeID != null) {
+                        const pid = Zotero.CreatorTypes.getPrimaryIDForType(targetItem.itemTypeID);
+                        const pName = pid && typeof Zotero.CreatorTypes.getName === "function" ? Zotero.CreatorTypes.getName(pid) : "";
+                        if (pName) defaultCreatorType = pName;
+                      }
+                    } catch (_) {}
+                    const cleanCreators = [];
+                    for (const c of rawCreators) {
+                      if (!c || typeof c !== "object") continue;
+                      const cType = String(c.creatorType || defaultCreatorType).trim() || defaultCreatorType;
+                      const singleName = String(c.name || "").trim();
+                      const firstName = String(c.firstName || "").trim();
+                      const lastName = String(c.lastName || "").trim();
+                      if (singleName && !lastName && !firstName) {
+                        cleanCreators.push({ creatorType: cType, name: singleName, fieldMode: 1 });
+                      } else if (lastName || firstName) {
+                        cleanCreators.push({ creatorType: cType, firstName, lastName });
+                      }
+                    }
+                    targetItem.setCreators(cleanCreators);
+                  }
+                };
+
+                const buildSelectRelationUri = (itemKey) => {
+                  const ku = String(itemKey || "").trim().toUpperCase();
+                  return groupIdNum > 0
+                    ? `http://zotero.org/groups/${groupIdNum}/items/${ku}`
+                    : `zotero://select/library/items/${ku}`;
+                };
+
+                const linkSingleDirection = (srcItem, dstItem) => {
+                  if (!srcItem || !dstItem || srcItem.key === dstItem.key) return false;
+                  if (typeof srcItem.addRelatedItem === "function") {
+                    srcItem.addRelatedItem(dstItem);
+                    return true;
+                  }
+                  if (typeof srcItem.getRelations === "function" && typeof srcItem.setRelations === "function") {
+                    const cur = srcItem.getRelations() || {};
+                    const raw = cur["dc:relation"];
+                    const arr = Array.isArray(raw) ? raw.slice() : raw ? [raw] : [];
+                    const uri = buildSelectRelationUri(dstItem.key);
+                    if (!arr.some((u) => String(u || "").toUpperCase().endsWith("/" + dstItem.key))) {
+                      arr.push(uri);
+                      srcItem.setRelations(Object.assign({}, cur, { "dc:relation": arr }));
+                    }
+                    return true;
+                  }
+                  return false;
+                };
+
+                const unlinkSingleDirection = (srcItem, dstItem) => {
+                  if (!srcItem || !dstItem) return false;
+                  if (typeof srcItem.removeRelatedItem === "function") {
+                    srcItem.removeRelatedItem(dstItem);
+                    return true;
+                  }
+                  if (typeof srcItem.getRelations === "function" && typeof srcItem.setRelations === "function") {
+                    const cur = srcItem.getRelations() || {};
+                    const raw = cur["dc:relation"];
+                    const arr = (Array.isArray(raw) ? raw : raw ? [raw] : []).filter(
+                      (u) => !String(u || "").toUpperCase().endsWith("/" + String(dstItem.key || "").toUpperCase())
+                    );
+                    srcItem.setRelations(Object.assign({}, cur, { "dc:relation": arr }));
+                    return true;
+                  }
+                  return false;
+                };
+
+                const applyItemRelationsByKeys = async (targetItem, addKeys, removeKeys, bidirectional = true) => {
+                  const touchedPeers = new Map();
+                  if (Array.isArray(addKeys)) {
+                    for (const rk of addKeys) {
+                      const peer = await getByKey(rk);
+                      if (!peer || peer.deleted || peer.key === targetItem.key) continue;
+                      linkSingleDirection(targetItem, peer);
+                      if (bidirectional) {
+                        if (linkSingleDirection(peer, targetItem)) touchedPeers.set(peer.key, peer);
+                      }
+                    }
+                  }
+                  if (Array.isArray(removeKeys)) {
+                    for (const rk of removeKeys) {
+                      const peer = await getByKey(rk);
+                      if (!peer || peer.key === targetItem.key) continue;
+                      unlinkSingleDirection(targetItem, peer);
+                      if (bidirectional) {
+                        if (unlinkSingleDirection(peer, targetItem)) touchedPeers.set(peer.key, peer);
+                      }
+                    }
+                  }
+                  for (const peer of touchedPeers.values()) {
+                    await peer.saveTx();
+                  }
+                };
+
+                const serializeSavedItem = (it) => {
+                  if (!it) return null;
+                  let dataObj = null;
+                  try {
+                    if (typeof it.toJSON === "function") dataObj = it.toJSON();
+                  } catch (_) {}
+                  if (!dataObj || typeof dataObj !== "object") {
+                    dataObj = {
+                      key: it.key,
+                      version: it.version || 0,
+                      itemType: it.itemType || "journalArticle",
+                      title: typeof it.getField === "function" ? String(it.getField("title") || "") : "",
+                      deleted: Boolean(it.deleted),
+                    };
+                  } else {
+                    dataObj = Object.assign({ key: it.key, version: it.version || 0 }, dataObj);
+                  }
+                  return {
+                    key: it.key,
+                    version: it.version || 0,
+                    data: dataObj,
+                  };
+                };
+
+                const isValidRelationUri = (u) =>
+                  /^https?:\/\/(?:www\.)?zotero\.org\/(?:users\/(?:\d+|local\/\d+)|groups\/\d+)\/items\/[A-Z0-9]{8}$/i.test(u) ||
+                  /^zotero:\/\/select\/(?:library|groups\/\d+)\/items\/[A-Z0-9]{8}$/i.test(u);
 
                 try {
                   if (action === "create-annotation") {
@@ -14047,6 +14383,7 @@
                     }
                     if (patch.annotationColor) ann.annotationColor = normalizeZoteroColor(patch.annotationColor, ann.annotationColor || "#ffd400");
                     if (patch.annotationComment !== undefined) ann.annotationComment = String(patch.annotationComment || "");
+                    if (patch.annotationPageLabel !== undefined) ann.annotationPageLabel = String(patch.annotationPageLabel || "1");
                     if (Array.isArray(patch.tags)) {
                       ann.setTags(patch.tags.map((t) => ({ tag: String((t && t.tag) || t || "").trim() })).filter((t) => t.tag));
                     }
@@ -14084,8 +14421,35 @@
                       if (Array.isArray(body.tags)) {
                         existing.setTags(incomingTags.map((t) => ({ tag: t })));
                       }
+                      if (Array.isArray(body.collections) && !existing.parentID && typeof existing.setCollections === "function") {
+                        const cIds = await resolveColIds(body.collections);
+                        if (body.collections.length === 0 || cIds.length > 0) existing.setCollections(cIds);
+                      }
+                      if (Array.isArray(body.relationsAddKeys) || Array.isArray(body.relationsRemoveKeys)) {
+                        await applyItemRelationsByKeys(existing, body.relationsAddKeys, body.relationsRemoveKeys, body.bidirectional !== false);
+                      }
                       await existing.saveTx();
-                      return [200, "application/json", JSON.stringify({ ok: true, key: existing.key, version: existing.version || 0, updated: true })];
+                      return [200, "application/json", JSON.stringify({ ok: true, key: existing.key, version: existing.version || 0, updated: true, item: serializeSavedItem(existing) })];
+                    }
+                    if (!body.parentKey && body.standalone === true) {
+                      const standaloneNote = new Zotero.Item("note");
+                      standaloneNote.libraryID = libID;
+                      standaloneNote.setNote(cleanHtml);
+                      const marker = String(body.obsidianPath || "").trim();
+                      const tagSet = new Set(incomingTags);
+                      if (marker) tagSet.add("obsidian-literature-note");
+                      for (const t of tagSet) standaloneNote.addTag(t);
+                      const standaloneCols = Array.isArray(body.collections) ? body.collections : (body.collectionKey ? [body.collectionKey] : []);
+                      if (standaloneCols.length > 0 && typeof standaloneNote.setCollections === "function") {
+                        const cIds = await resolveColIds(standaloneCols);
+                        if (cIds.length > 0) standaloneNote.setCollections(cIds);
+                      }
+                      await standaloneNote.saveTx();
+                      if (Array.isArray(body.relationsAddKeys) && body.relationsAddKeys.length > 0) {
+                        await applyItemRelationsByKeys(standaloneNote, body.relationsAddKeys, [], body.bidirectional !== false);
+                        await standaloneNote.saveTx();
+                      }
+                      return [200, "application/json", JSON.stringify({ ok: true, key: standaloneNote.key, version: standaloneNote.version || 0, standalone: true, updated: false, item: serializeSavedItem(standaloneNote) })];
                     }
                     const parent = await getByKey(body.parentKey);
                     if (!parent || parent.deleted) {
@@ -14119,10 +14483,14 @@
                     if (marker) tagSet.add("obsidian-literature-note");
                     for (const t of tagSet) targetNote.addTag(t);
                     await targetNote.saveTx();
-                    return [200, "application/json", JSON.stringify({ ok: true, key: targetNote.key, version: targetNote.version || 0, updated })];
+                    if (Array.isArray(body.relationsAddKeys) || Array.isArray(body.relationsRemoveKeys)) {
+                      await applyItemRelationsByKeys(targetNote, body.relationsAddKeys, body.relationsRemoveKeys, body.bidirectional !== false);
+                      await targetNote.saveTx();
+                    }
+                    return [200, "application/json", JSON.stringify({ ok: true, key: targetNote.key, version: targetNote.version || 0, updated, item: serializeSavedItem(targetNote) })];
                   }
 
-                  if (action === "delete-note") {
+                  if (action === "delete-note" || action === "trash-note") {
                     const note = await getByKey(body.itemKey);
                     if (!note || note.deleted) {
                       return [200, "application/json", JSON.stringify({ ok: true, alreadyGone: true })];
@@ -14138,12 +14506,12 @@
                       tags.includes("#triage-report") ||
                       noteHtml.includes('data-tpt-ai-summary="1"') ||
                       (noteHtml.includes("📊 AI Taxonomy Summary") && noteHtml.includes("data-tpt-"));
-                    if (!isAiSummaryNote) {
-                      return errResp(403, "NON_AI_NOTE", "Refusing to delete manual non-AI note via write bridge", false);
+                    if (!isAiSummaryNote && body.confirmManualDelete !== true) {
+                      return errResp(403, "NON_AI_NOTE", "Refusing to delete manual non-AI note via write bridge without confirmManualDelete", false);
                     }
                     note.deleted = true;
                     await note.saveTx();
-                    return [200, "application/json", JSON.stringify({ ok: true, key: note.key, deleted: true })];
+                    return [200, "application/json", JSON.stringify({ ok: true, key: note.key, deleted: true, version: note.version || 0 })];
                   }
 
                   if (action === "upsert-obsidian-link") {
@@ -14213,24 +14581,25 @@
                   }
 
                   if (action === "patch-item") {
+                    const patch = body.patch && typeof body.patch === "object" ? body.patch : {};
                     const item = await getByKey(body.itemKey);
-                    if (!item || item.deleted) {
+                    if (!item || (item.deleted && patch.deleted !== false)) {
                       return errResp(404, "ITEM_NOT_FOUND", "Item not found", false);
                     }
-                    const patch = body.patch && typeof body.patch === "object" ? body.patch : {};
-                    if (Array.isArray(patch.collections)) {
-                      const nextColIds = [];
-                      for (const ck of patch.collections) {
-                        const keyUpper = String(ck || "").trim().toUpperCase();
-                        if (!keyUpper) continue;
-                        let col = null;
-                        if (Zotero.Collections && typeof Zotero.Collections.getByLibraryAndKeyAsync === "function") {
-                          col = await Zotero.Collections.getByLibraryAndKeyAsync(libID, keyUpper);
-                        } else if (Zotero.Collections && typeof Zotero.Collections.getByLibraryAndKey === "function") {
-                          col = Zotero.Collections.getByLibraryAndKey(libID, keyUpper);
+                    if (typeof patch.deleted === "boolean") {
+                      item.deleted = patch.deleted;
+                    }
+                    if (!isNoteItem(item) && !isAnnItem(item)) {
+                      if (patch.itemType && typeof item.setType === "function" && Zotero.ItemTypes && typeof Zotero.ItemTypes.getID === "function") {
+                        const nextTypeId = Zotero.ItemTypes.getID(String(patch.itemType).trim());
+                        if (nextTypeId && !["annotation", "attachment", "note"].includes(String(patch.itemType).trim().toLowerCase())) {
+                          try { item.setType(nextTypeId); } catch (_) {}
                         }
-                        if (col && col.id) nextColIds.push(col.id);
                       }
+                      applyFieldsAndCreators(item, patch.fields && typeof patch.fields === "object" ? patch.fields : patch, patch.creators);
+                    }
+                    if (Array.isArray(patch.collections)) {
+                      const nextColIds = await resolveColIds(patch.collections);
                       if (patch.collections.length > 0 && nextColIds.length === 0) {
                         return errResp(
                           400,
@@ -14260,13 +14629,659 @@
                       const rawRel = patch.relations["dc:relation"];
                       const relList = (Array.isArray(rawRel) ? rawRel : rawRel ? [rawRel] : [])
                         .map((u) => String(u || "").trim())
-                        .filter((u) => /^https?:\/\/(?:www\.)?zotero\.org\/(?:users|groups)\/\d+\/items\/[A-Z0-9]{8}$/i.test(u) || /^zotero:\/\/select\/(?:library|groups\/\d+)\/items\/[A-Z0-9]{8}$/i.test(u));
+                        .filter(isValidRelationUri);
                       if (typeof item.setRelations === "function") {
                         item.setRelations({ "dc:relation": relList });
                       }
                     }
+                    if (Array.isArray(patch.relationsAddKeys) || Array.isArray(patch.relationsRemoveKeys)) {
+                      await applyItemRelationsByKeys(item, patch.relationsAddKeys, patch.relationsRemoveKeys, body.bidirectional !== false);
+                    }
                     await item.saveTx();
-                    return [200, "application/json", JSON.stringify({ ok: true, key: item.key, version: item.version || 0 })];
+                    return [200, "application/json", JSON.stringify({ ok: true, key: item.key, version: item.version || 0, item: serializeSavedItem(item) })];
+                  }
+
+                  if (action === "trash-item" || action === "restore-item") {
+                    const targetDeleted = action === "trash-item";
+                    const rawKeys = Array.isArray(body.itemKeys) ? body.itemKeys : body.itemKey ? [body.itemKey] : [];
+                    if (!rawKeys.length) {
+                      return errResp(400, "MISSING_ITEM_KEY", "Missing itemKey or itemKeys", false);
+                    }
+                    const updatedKeys = [];
+                    for (const rk of rawKeys) {
+                      const it = await getByKey(rk);
+                      if (!it) continue;
+                      it.deleted = targetDeleted;
+                      await it.saveTx();
+                      updatedKeys.push(it.key);
+                    }
+                    if (!updatedKeys.length) {
+                      return errResp(404, "ITEM_NOT_FOUND", "Target item(s) not found", false);
+                    }
+                    return [200, "application/json", JSON.stringify({ ok: true, key: updatedKeys[0], keys: updatedKeys, deleted: targetDeleted })];
+                  }
+
+                  if (action === "create-collection") {
+                    const colName = String(body.name || "").trim().slice(0, 255);
+                    if (!colName) {
+                      return errResp(400, "INVALID_NAME", "Collection name must not be empty", false);
+                    }
+                    if (!Zotero.Collection) {
+                      return errResp(500, "COLLECTIONS_UNAVAILABLE", "Zotero.Collection constructor unavailable", false);
+                    }
+                    let parentCol = null;
+                    const reqParentColKey = body.parentCollectionKey || body.parentKey || "";
+                    if (reqParentColKey) {
+                      parentCol = await resolveColByKey(reqParentColKey);
+                      if (!parentCol) {
+                        return errResp(404, "PARENT_COLLECTION_NOT_FOUND", "Parent collection not found", false);
+                      }
+                    }
+                    const col = new Zotero.Collection();
+                    col.libraryID = libID;
+                    col.name = colName;
+                    if (parentCol) {
+                      if ("parentKey" in col || parentCol.key) col.parentKey = parentCol.key;
+                      if (parentCol.id) col.parentID = parentCol.id;
+                    }
+                    await col.saveTx();
+                    return [
+                      200,
+                      "application/json",
+                      JSON.stringify({
+                        ok: true,
+                        key: col.key,
+                        version: col.version || 0,
+                        collection: {
+                          key: col.key,
+                          version: col.version || 0,
+                          data: {
+                            key: col.key,
+                            version: col.version || 0,
+                            name: col.name,
+                            parentCollection: parentCol ? parentCol.key : false,
+                          },
+                        },
+                      }),
+                    ];
+                  }
+
+                  if (action === "rename-collection") {
+                    const col = await resolveColByKey(body.collectionKey);
+                    if (!col) {
+                      return errResp(404, "COLLECTION_NOT_FOUND", "Collection not found", false);
+                    }
+                    const colName = String(body.name || "").trim().slice(0, 255);
+                    if (!colName) {
+                      return errResp(400, "INVALID_NAME", "Collection name must not be empty", false);
+                    }
+                    col.name = colName;
+                    if (body.parentCollectionKey !== undefined) {
+                      if (!body.parentCollectionKey) {
+                        col.parentKey = false;
+                        col.parentID = null;
+                      } else {
+                        const parentCol = await resolveColByKey(body.parentCollectionKey);
+                        if (!parentCol || parentCol.key === col.key) {
+                          return errResp(400, "INVALID_PARENT_COLLECTION", "Invalid parent collection", false);
+                        }
+                        col.parentKey = parentCol.key;
+                        if (parentCol.id) col.parentID = parentCol.id;
+                      }
+                    }
+                    await col.saveTx();
+                    return [200, "application/json", JSON.stringify({ ok: true, key: col.key, version: col.version || 0, name: col.name })];
+                  }
+
+                  if (action === "delete-collection") {
+                    const col = await resolveColByKey(body.collectionKey);
+                    if (!col) {
+                      return [200, "application/json", JSON.stringify({ ok: true, alreadyGone: true })];
+                    }
+                    if (body.deleteItems === true && typeof col.getChildItems === "function") {
+                      const childIds = col.getChildItems(true) || [];
+                      const childItems = await loadItemsByIds(childIds);
+                      for (const ci of childItems) {
+                        if (ci && !ci.deleted) {
+                          ci.deleted = true;
+                          await ci.saveTx();
+                        }
+                      }
+                    }
+                    const delKey = col.key;
+                    if (typeof col.eraseTx === "function") {
+                      await col.eraseTx();
+                    } else {
+                      col.deleted = true;
+                      if (typeof col.saveTx === "function") await col.saveTx();
+                    }
+                    return [200, "application/json", JSON.stringify({ ok: true, key: delKey, deleted: true, deletedItems: Boolean(body.deleteItems) })];
+                  }
+
+                  if (action === "create-item") {
+                    const rawType = String(body.itemType || "journalArticle").trim();
+                    if (!rawType || ["annotation", "attachment", "note"].includes(rawType.toLowerCase())) {
+                      return errResp(400, "INVALID_ITEM_TYPE", "Use create-item for regular bibliographic items only", false);
+                    }
+                    if (Zotero.ItemTypes && typeof Zotero.ItemTypes.getID === "function" && !Zotero.ItemTypes.getID(rawType)) {
+                      return errResp(400, "INVALID_ITEM_TYPE", "Unknown Zotero itemType: " + rawType, false);
+                    }
+                    const item = new Zotero.Item(rawType);
+                    item.libraryID = libID;
+                    applyFieldsAndCreators(item, body.fields && typeof body.fields === "object" ? body.fields : body, body.creators);
+                    if (Array.isArray(body.collections) && body.collections.length > 0 && typeof item.setCollections === "function") {
+                      const cIds = await resolveColIds(body.collections);
+                      if (cIds.length > 0) item.setCollections(cIds);
+                    }
+                    if (Array.isArray(body.tags)) {
+                      for (const t of body.tags) {
+                        const tn = String((t && t.tag) || t || "").trim();
+                        if (tn) item.addTag(tn);
+                      }
+                    }
+                    await item.saveTx();
+                    if (Array.isArray(body.relationsAddKeys) && body.relationsAddKeys.length > 0) {
+                      await applyItemRelationsByKeys(item, body.relationsAddKeys, [], body.bidirectional !== false);
+                      await item.saveTx();
+                    }
+                    return [200, "application/json", JSON.stringify({ ok: true, key: item.key, version: item.version || 0, item: serializeSavedItem(item) })];
+                  }
+
+                  if (action === "add-by-identifier") {
+                    const rawIdent = String(body.identifier || "").trim();
+                    if (!rawIdent) {
+                      return errResp(400, "MISSING_IDENTIFIER", "Missing DOI, ISBN, PMID, or arXiv identifier", false);
+                    }
+                    const cleanIdent = rawIdent
+                      .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "")
+                      .replace(/^doi:\s*/i, "")
+                      .replace(/^arxiv:\s*/i, "arXiv:")
+                      .trim();
+                    const doiMatch = /\b(10\.\d{4,9}\/[^\s"'<>]+)\b/i.exec(cleanIdent);
+                    const arxivMatch = /(?:^arXiv:|arxiv\.org\/(?:abs|pdf)\/)?(\d{4}\.\d{4,5}(?:v\d+)?|[a-z-]+\/\d{7})/i.exec(cleanIdent);
+                    const pmidMatch = /^(?:pmid:\s*)?(\d{6,9})$/i.exec(cleanIdent);
+                    const isbnCand = cleanIdent.replace(/[-\s]/g, "");
+                    const isbnMatch = /^(?:97[89]\d{10}|\d{9}[\dXx])$/.test(isbnCand) ? isbnCand : "";
+
+                    let createdItems = [];
+                    if (Zotero.Translate && typeof Zotero.Translate.Search === "function") {
+                      try {
+                        const search = new Zotero.Translate.Search();
+                        if (doiMatch) search.setIdentifier({ DOI: doiMatch[1].replace(/[.,;)\]]+$/, "") });
+                        else if (isbnMatch) search.setIdentifier({ ISBN: isbnMatch });
+                        else if (pmidMatch) search.setIdentifier({ PMID: pmidMatch[1] });
+                        else if (arxivMatch && /^arXiv:/i.test(cleanIdent)) search.setIdentifier({ arXiv: arxivMatch[1] });
+                        else if (Zotero.Utilities && typeof Zotero.Utilities.extractIdentifiers === "function") {
+                          const extracted = Zotero.Utilities.extractIdentifiers(rawIdent);
+                          if (Array.isArray(extracted) && extracted.length) search.setIdentifier(extracted[0]);
+                          else search.setIdentifier({ DOI: cleanIdent });
+                        } else {
+                          search.setIdentifier({ DOI: cleanIdent });
+                        }
+                        const translators = await search.getTranslators();
+                        if (Array.isArray(translators) && translators.length > 0) {
+                          search.setTranslator(translators);
+                          const res = await search.translate({
+                            libraryID: libID,
+                            saveAttachments: Boolean(body.saveAttachments),
+                          });
+                          if (Array.isArray(res) && res.length > 0) {
+                            createdItems = res.filter(Boolean);
+                          }
+                        }
+                      } catch (_) {}
+                    }
+
+                    if (!createdItems.length && doiMatch && Zotero.HTTP && typeof Zotero.HTTP.request === "function") {
+                      const cleanDoi = doiMatch[1].replace(/[.,;)\]]+$/, "");
+                      try {
+                        const xhr = await Zotero.HTTP.request("GET", "https://api.crossref.org/works/" + encodeURIComponent(cleanDoi), {
+                          headers: { Accept: "application/json" },
+                          timeout: 10000,
+                        });
+                        const msg = JSON.parse(String((xhr && xhr.responseText) || "{}")).message || null;
+                        if (msg && (Array.isArray(msg.title) || msg.DOI)) {
+                          const crType =
+                            msg.type === "book" ? "book"
+                            : msg.type === "book-chapter" ? "bookSection"
+                            : msg.type === "proceedings-article" ? "conferencePaper"
+                            : msg.type === "posted-content" ? "preprint"
+                            : "journalArticle";
+                          const it = new Zotero.Item(
+                            Zotero.ItemTypes && typeof Zotero.ItemTypes.getID === "function" && !Zotero.ItemTypes.getID(crType)
+                              ? "journalArticle"
+                              : crType
+                          );
+                          it.libraryID = libID;
+                          const dateParts = (msg.issued && msg.issued["date-parts"] && msg.issued["date-parts"][0]) || [];
+                          const authors = Array.isArray(msg.author)
+                            ? msg.author.map((a) =>
+                                a.family || a.given
+                                  ? { creatorType: "author", firstName: String(a.given || ""), lastName: String(a.family || "") }
+                                  : { creatorType: "author", name: String(a.name || "") }
+                              )
+                            : [];
+                          applyFieldsAndCreators(
+                            it,
+                            {
+                              title: Array.isArray(msg.title) && msg.title[0] ? String(msg.title[0]) : cleanDoi,
+                              DOI: String(msg.DOI || cleanDoi),
+                              date: dateParts.length ? dateParts.join("-") : "",
+                              publicationTitle: Array.isArray(msg["container-title"]) && msg["container-title"][0] ? String(msg["container-title"][0]) : "",
+                              volume: String(msg.volume || ""),
+                              issue: String(msg.issue || ""),
+                              pages: String(msg.page || ""),
+                              publisher: String(msg.publisher || ""),
+                              url: String(msg.URL || `https://doi.org/${cleanDoi}`),
+                              abstractNote: String(msg.abstract || "").replace(/<[^>]+>/g, "").trim(),
+                            },
+                            authors
+                          );
+                          await it.saveTx();
+                          createdItems = [it];
+                        }
+                      } catch (_) {}
+                    }
+
+                    if (!createdItems.length) {
+                      return errResp(404, "IDENTIFIER_NOT_RESOLVED", "Could not resolve identifier: " + rawIdent, false);
+                    }
+
+                    const identColKeys = Array.isArray(body.collections) ? body.collections : (body.collectionKey ? [body.collectionKey] : []);
+                    const cIds = identColKeys.length ? await resolveColIds(identColKeys) : [];
+                    const tagsArr = Array.isArray(body.tags)
+                      ? body.tags.map((t) => String((t && t.tag) || t || "").trim()).filter(Boolean)
+                      : [];
+                    for (const ci of createdItems) {
+                      let dirty = false;
+                      if (cIds.length > 0 && typeof ci.setCollections === "function") {
+                        const existingCols = typeof ci.getCollections === "function" ? (ci.getCollections() || []) : [];
+                        ci.setCollections([...new Set([...existingCols, ...cIds])]);
+                        dirty = true;
+                      }
+                      for (const tn of tagsArr) {
+                        ci.addTag(tn);
+                        dirty = true;
+                      }
+                      if (dirty) await ci.saveTx();
+                    }
+                    return [
+                      200,
+                      "application/json",
+                      JSON.stringify({
+                        ok: true,
+                        key: createdItems[0].key,
+                        keys: createdItems.map((i) => i.key),
+                        count: createdItems.length,
+                        items: createdItems.map(serializeSavedItem),
+                      }),
+                    ];
+                  }
+
+                  if (action === "import-bibtex-ris") {
+                    const rawText = String(body.text || "").trim();
+                    if (!rawText) {
+                      return errResp(400, "EMPTY_IMPORT_TEXT", "Paste BibTeX, RIS, or CSL-JSON text to import", false);
+                    }
+                    const impColKeys = Array.isArray(body.collections) ? body.collections : (body.collectionKey ? [body.collectionKey] : []);
+                    const cIds = impColKeys.length ? await resolveColIds(impColKeys) : [];
+                    let createdItems = [];
+                    if (Zotero.Translate && typeof Zotero.Translate.Import === "function") {
+                      try {
+                        const imp = new Zotero.Translate.Import();
+                        imp.setString(rawText);
+                        const translators = await imp.getTranslators();
+                        if (Array.isArray(translators) && translators.length > 0) {
+                          imp.setTranslator(translators[0]);
+                          const res = await imp.translate({
+                            libraryID: libID,
+                            collections: cIds.length ? cIds : undefined,
+                            saveAttachments: false,
+                          });
+                          if (Array.isArray(res) && res.length > 0) createdItems = res.filter(Boolean);
+                        }
+                      } catch (_) {}
+                    }
+                    if (!createdItems.length) {
+                      // Deterministic pure-JS BibTeX fallback for offline/mocked environments
+                      const bibEntries = rawText.match(/@[a-zA-Z]+\s*\{[\s\S]*?\n\s*\}|@[a-zA-Z]+\s*\{[^@]+\}/g) || [];
+                      const typeMap = {
+                        article: "journalArticle",
+                        book: "book",
+                        incollection: "bookSection",
+                        inbook: "bookSection",
+                        inproceedings: "conferencePaper",
+                        conference: "conferencePaper",
+                        phdthesis: "thesis",
+                        mastersthesis: "thesis",
+                        techreport: "report",
+                      };
+                      for (const entry of bibEntries.slice(0, 100)) {
+                        const headM = /^@([a-zA-Z]+)\s*\{\s*([^,\s]+)\s*,/.exec(entry);
+                        if (!headM) continue;
+                        const zType = typeMap[headM[1].toLowerCase()] || "journalArticle";
+                        const citeKey = headM[2].trim();
+                        const fields = {};
+                        const fieldRe = /([a-zA-Z0-9_-]+)\s*=\s*(?:\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}|"([^"]*)"|(\d+))/g;
+                        let fm;
+                        while ((fm = fieldRe.exec(entry)) !== null) {
+                          fields[fm[1].toLowerCase()] = String(fm[2] ?? fm[3] ?? fm[4] ?? "").replace(/[{}]/g, "").trim();
+                        }
+                        if (!fields.title) continue;
+                        const authors = fields.author
+                          ? fields.author.split(/\s+and\s+/i).map((nm) => {
+                              const parts = nm.split(",");
+                              if (parts.length >= 2) return { creatorType: "author", lastName: parts[0].trim(), firstName: parts.slice(1).join(",").trim() };
+                              const ws = nm.trim().split(/\s+/);
+                              return ws.length >= 2
+                                ? { creatorType: "author", firstName: ws.slice(0, -1).join(" "), lastName: ws[ws.length - 1] }
+                                : { creatorType: "author", name: nm.trim() };
+                            })
+                          : [];
+                        const it = new Zotero.Item(
+                          Zotero.ItemTypes && typeof Zotero.ItemTypes.getID === "function" && !Zotero.ItemTypes.getID(zType)
+                            ? "journalArticle"
+                            : zType
+                        );
+                        it.libraryID = libID;
+                        applyFieldsAndCreators(
+                          it,
+                          {
+                            title: fields.title,
+                            date: fields.year || fields.date || "",
+                            publicationTitle: fields.journal || fields.booktitle || "",
+                            volume: fields.volume || "",
+                            issue: fields.number || fields.issue || "",
+                            pages: fields.pages || "",
+                            publisher: fields.publisher || "",
+                            place: fields.address || fields.location || "",
+                            DOI: fields.doi || "",
+                            ISBN: fields.isbn || "",
+                            ISSN: fields.issn || "",
+                            url: fields.url || "",
+                            abstractNote: fields.abstract || "",
+                            extra: citeKey ? `Citation Key: ${citeKey}` : "",
+                          },
+                          authors
+                        );
+                        if (cIds.length > 0 && typeof it.setCollections === "function") it.setCollections(cIds);
+                        await it.saveTx();
+                        createdItems.push(it);
+                      }
+                    }
+                    if (!createdItems.length) {
+                      return errResp(400, "UNRECOGNIZED_IMPORT_FORMAT", "Could not parse BibTeX, RIS, or CSL-JSON entries", false);
+                    }
+                    if (Array.isArray(body.tags) && body.tags.length) {
+                      for (const ci of createdItems) {
+                        for (const t of body.tags) {
+                          const tn = String((t && t.tag) || t || "").trim();
+                          if (tn) ci.addTag(tn);
+                        }
+                        await ci.saveTx();
+                      }
+                    }
+                    return [
+                      200,
+                      "application/json",
+                      JSON.stringify({
+                        ok: true,
+                        count: createdItems.length,
+                        keys: createdItems.map((i) => i.key),
+                        items: createdItems.map(serializeSavedItem),
+                      }),
+                    ];
+                  }
+
+                  if (action === "attach-uri") {
+                    const targetUrl = String(body.url || "").trim();
+                    const title = String(body.title || targetUrl || "Linked URI").trim().slice(0, 240);
+                    if (
+                      !targetUrl ||
+                      !/^(?:https?:\/\/[^\u0000-\u001f\s]+|obsidian:\/\/open\?[^\u0000-\u001f\s]+)$/i.test(targetUrl)
+                    ) {
+                      return errResp(400, "INVALID_URL", "Only http://, https://, or obsidian://open?... URLs are allowed", false);
+                    }
+                    let parent = null;
+                    if (body.parentKey) {
+                      parent = await getByKey(body.parentKey);
+                      if (!parent || parent.deleted || !isValidParentItem(parent)) {
+                        return errResp(404, "PARENT_NOT_FOUND", "Valid regular parent item not found", false);
+                      }
+                    }
+                    let createdAtt = null;
+                    if (Zotero.Attachments && typeof Zotero.Attachments.linkFromURL === "function") {
+                      createdAtt = await Zotero.Attachments.linkFromURL({
+                        url: targetUrl,
+                        libraryID: parent ? undefined : libID,
+                        parentItemID: parent ? parent.id : undefined,
+                        collections: !parent && Array.isArray(body.collections) ? await resolveColIds(body.collections) : undefined,
+                        title,
+                        saveOptions: { skipDateModifiedUpdate: false },
+                      });
+                    } else {
+                      createdAtt = new Zotero.Item("attachment");
+                      createdAtt.libraryID = libID;
+                      if (parent) createdAtt.parentID = parent.id;
+                      createdAtt.attachmentLinkMode = Zotero.Attachments ? Zotero.Attachments.LINK_MODE_LINKED_URL : 3;
+                      createdAtt.setField("title", title);
+                      createdAtt.setField("url", targetUrl);
+                      await createdAtt.saveTx();
+                    }
+                    if (createdAtt && Array.isArray(body.tags) && body.tags.length) {
+                      for (const t of body.tags) {
+                        const tn = String((t && t.tag) || t || "").trim();
+                        if (tn) createdAtt.addTag(tn);
+                      }
+                      await createdAtt.saveTx();
+                    }
+                    return [200, "application/json", JSON.stringify({ ok: true, key: createdAtt ? createdAtt.key : "", version: createdAtt ? (createdAtt.version || 0) : 0 })];
+                  }
+
+                  if (action === "attach-file") {
+                    let parent = null;
+                    if (body.parentKey) {
+                      parent = await getByKey(body.parentKey);
+                      if (!parent || parent.deleted || !isValidParentItem(parent)) {
+                        return errResp(404, "PARENT_NOT_FOUND", "Valid regular parent item not found", false);
+                      }
+                    }
+                    const cIds = !parent && Array.isArray(body.collections) && body.collections.length ? await resolveColIds(body.collections) : undefined;
+                    const rawSourceUrl = String(body.sourceUrl || "").trim();
+                    const rawFilePath = String(body.filePath || "").trim();
+                    let createdAtt = null;
+                    if (rawSourceUrl) {
+                      if (!/^https:\/\/[^\u0000-\u001f\s]+$/i.test(rawSourceUrl)) {
+                        return errResp(400, "INVALID_URL", "sourceUrl must be an https:// URL", false);
+                      }
+                      if (!Zotero.Attachments || typeof Zotero.Attachments.importFromURL !== "function") {
+                        return errResp(500, "ATTACHMENTS_UNAVAILABLE", "Zotero.Attachments.importFromURL unavailable", false);
+                      }
+                      createdAtt = await Zotero.Attachments.importFromURL({
+                        url: rawSourceUrl,
+                        libraryID: parent ? undefined : libID,
+                        parentItemID: parent ? parent.id : undefined,
+                        collections: cIds,
+                        title: body.title ? String(body.title).trim().slice(0, 240) : undefined,
+                        contentType: body.contentType ? String(body.contentType).trim() : "application/pdf",
+                      });
+                    } else if (rawFilePath) {
+                      if (
+                        /[\u0000-\u001f]/.test(rawFilePath) ||
+                        /(?:^|[\\/])\.(?:ssh|gnupg|aws|obsidian|git|env)(?:[\\/]|$)/i.test(rawFilePath) ||
+                        !/\.(?:pdf|epub|html?|txt|md|png|jpe?g|webp)$/i.test(rawFilePath)
+                      ) {
+                        return errResp(400, "INVALID_FILE_PATH", "Disallowed or unsupported local attachment file path", false);
+                      }
+                      if (typeof IOUtils !== "undefined" && typeof IOUtils.stat === "function") {
+                        const st = await IOUtils.stat(rawFilePath).catch(() => null);
+                        if (!st || st.type === "directory") {
+                          return errResp(404, "FILE_NOT_FOUND", "Local attachment file not found", false);
+                        }
+                      }
+                      if (!Zotero.Attachments || typeof Zotero.Attachments.importFromFile !== "function") {
+                        return errResp(500, "ATTACHMENTS_UNAVAILABLE", "Zotero.Attachments.importFromFile unavailable", false);
+                      }
+                      createdAtt = await Zotero.Attachments.importFromFile({
+                        file: rawFilePath,
+                        libraryID: parent ? undefined : libID,
+                        parentItemID: parent ? parent.id : undefined,
+                        collections: cIds,
+                        title: body.title ? String(body.title).trim().slice(0, 240) : undefined,
+                      });
+                    } else {
+                      return errResp(400, "MISSING_SOURCE", "Provide filePath or https:// sourceUrl", false);
+                    }
+                    if (createdAtt && Array.isArray(body.tags) && body.tags.length) {
+                      for (const t of body.tags) {
+                        const tn = String((t && t.tag) || t || "").trim();
+                        if (tn) createdAtt.addTag(tn);
+                      }
+                      await createdAtt.saveTx();
+                    }
+                    return [200, "application/json", JSON.stringify({ ok: true, key: createdAtt ? createdAtt.key : "", version: createdAtt ? (createdAtt.version || 0) : 0 })];
+                  }
+
+                  if (action === "rename-attachment-file") {
+                    const att = await getByKey(body.attachmentKey || body.itemKey);
+                    if (!att || att.deleted || !isAttItem(att)) {
+                      return errResp(404, "ATTACHMENT_NOT_FOUND", "Attachment item not found", false);
+                    }
+                    const rawName = String(body.newFilename || "").trim();
+                    if (!rawName || /[\\/\u0000-\u001f]|\.\./.test(rawName)) {
+                      return errResp(400, "INVALID_FILENAME", "Invalid target filename (path separators and .. are forbidden)", false);
+                    }
+                    const safeName = rawName.replace(/[<>:"|?*]+/g, "_").slice(0, 220);
+                    let renamedOk = false;
+                    if (typeof att.renameAttachmentFile === "function") {
+                      const r = await att.renameAttachmentFile(safeName);
+                      renamedOk = r === true || r === 1;
+                    }
+                    if (renamedOk && body.updateTitle !== false && typeof att.setField === "function") {
+                      att.setField("title", safeName);
+                      await att.saveTx();
+                    }
+                    return [200, "application/json", JSON.stringify({ ok: true, key: att.key, renamed: renamedOk, filename: safeName, version: att.version || 0 })];
+                  }
+
+                  if (action === "get-tag-colors") {
+                    const colorsOut = [];
+                    if (Zotero.Tags && typeof Zotero.Tags.getColors === "function") {
+                      const rawColors = await Zotero.Tags.getColors(libID);
+                      if (rawColors && typeof rawColors.entries === "function") {
+                        for (const [tagName, info] of rawColors.entries()) {
+                          if (!tagName) continue;
+                          if (info && typeof info === "object") {
+                            colorsOut.push({ name: String(tagName), color: String(info.color || ""), position: Number(info.position ?? colorsOut.length) });
+                          } else if (typeof info === "string") {
+                            colorsOut.push({ name: String(tagName), color: info, position: colorsOut.length });
+                          }
+                        }
+                      } else if (Array.isArray(rawColors)) {
+                        rawColors.forEach((entry, idx) => {
+                          if (entry && entry.name) {
+                            colorsOut.push({ name: String(entry.name), color: String(entry.color || ""), position: Number(entry.position ?? idx) });
+                          }
+                        });
+                      }
+                    }
+                    colorsOut.sort((a, b) => a.position - b.position);
+                    return [200, "application/json", JSON.stringify({ ok: true, colors: colorsOut })];
+                  }
+
+                  if (action === "set-tag-color") {
+                    const tagName = String(body.tag || "").trim();
+                    if (!tagName) {
+                      return errResp(400, "MISSING_TAG", "Missing tag name", false);
+                    }
+                    const colorHex = body.color ? normalizeZoteroColor(body.color, "#ffd400") : false;
+                    const pos = Number.isFinite(Number(body.position)) ? Math.max(0, Math.min(8, Math.floor(Number(body.position)))) : undefined;
+                    if (Zotero.Tags && typeof Zotero.Tags.setColor === "function") {
+                      await Zotero.Tags.setColor(libID, tagName, colorHex, pos);
+                    }
+                    return [200, "application/json", JSON.stringify({ ok: true, tag: tagName, color: colorHex || null, position: pos ?? null })];
+                  }
+
+                  if (action === "rename-tag") {
+                    const oldTag = String(body.oldTag || "").trim();
+                    const newTag = String(body.newTag || "").trim();
+                    if (!oldTag || !newTag) {
+                      return errResp(400, "INVALID_TAG", "Both oldTag and newTag must be non-empty", false);
+                    }
+                    let updatedCount = 0;
+                    if (Zotero.Tags && typeof Zotero.Tags.rename === "function") {
+                      await Zotero.Tags.rename(libID, oldTag, newTag);
+                      updatedCount = 1;
+                    } else if (Zotero.Search) {
+                      const s = new Zotero.Search();
+                      s.libraryID = libID;
+                      s.addCondition("tag", "is", oldTag);
+                      const ids = await s.search();
+                      const matched = await loadItemsByIds(ids);
+                      for (const it of matched) {
+                        if (!it || it.deleted || typeof it.getTags !== "function") continue;
+                        if (typeof it.replaceTag === "function") it.replaceTag(oldTag, newTag);
+                        else {
+                          it.removeTag(oldTag);
+                          it.addTag(newTag);
+                        }
+                        await it.saveTx();
+                        updatedCount++;
+                      }
+                    } else if (Zotero.Items && typeof Zotero.Items.getAll === "function") {
+                      const allItems = await Zotero.Items.getAll(libID, false, false);
+                      for (const it of allItems || []) {
+                        if (!it || it.deleted || typeof it.getTags !== "function") continue;
+                        const hasOld = (it.getTags() || []).some((t) => String((t && t.tag) || t || "") === oldTag);
+                        if (!hasOld) continue;
+                        if (typeof it.replaceTag === "function") it.replaceTag(oldTag, newTag);
+                        else {
+                          it.removeTag(oldTag);
+                          it.addTag(newTag);
+                        }
+                        await it.saveTx();
+                        updatedCount++;
+                      }
+                    }
+                    return [200, "application/json", JSON.stringify({ ok: true, oldTag, newTag, updatedCount })];
+                  }
+
+                  if (action === "delete-tag") {
+                    const targetTag = String(body.tag || "").trim();
+                    if (!targetTag) {
+                      return errResp(400, "MISSING_TAG", "Missing tag name", false);
+                    }
+                    let updatedCount = 0;
+                    if (Zotero.Tags && typeof Zotero.Tags.removeFromLibrary === "function") {
+                      await Zotero.Tags.removeFromLibrary(libID, targetTag);
+                      updatedCount = 1;
+                    } else if (Zotero.Search) {
+                      const s = new Zotero.Search();
+                      s.libraryID = libID;
+                      s.addCondition("tag", "is", targetTag);
+                      const ids = await s.search();
+                      const matched = await loadItemsByIds(ids);
+                      for (const it of matched) {
+                        if (!it || it.deleted || typeof it.removeTag !== "function") continue;
+                        it.removeTag(targetTag);
+                        await it.saveTx();
+                        updatedCount++;
+                      }
+                    } else if (Zotero.Items && typeof Zotero.Items.getAll === "function") {
+                      const allItems = await Zotero.Items.getAll(libID, false, false);
+                      for (const it of allItems || []) {
+                        if (!it || it.deleted || typeof it.getTags !== "function") continue;
+                        const hasTarget = (it.getTags() || []).some((t) => String((t && t.tag) || t || "") === targetTag);
+                        if (!hasTarget) continue;
+                        it.removeTag(targetTag);
+                        await it.saveTx();
+                        updatedCount++;
+                      }
+                    } else if (Zotero.Tags && typeof Zotero.Tags.erase === "function") {
+                      const tagId = typeof Zotero.Tags.getID === "function" ? Zotero.Tags.getID(targetTag) : null;
+                      if (tagId) await Zotero.Tags.erase(tagId);
+                    }
+                    return [200, "application/json", JSON.stringify({ ok: true, tag: targetTag, updatedCount })];
                   }
                 } catch (err) {
                   const msg = String((err && err.message) || err);

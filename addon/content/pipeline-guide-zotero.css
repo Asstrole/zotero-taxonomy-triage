@@ -875,7 +875,9 @@ body.is-light button.aa-doctor-icon-btn {
 }
 
 .aa-zdoc-backdrop[data-aa-theme="light"] .aa-zdoc-tab.is-active,
-.aa-zdoc-backdrop[data-aa-theme="light"] .aa-zdoc-act-btn {
+.aa-zdoc-backdrop[data-aa-theme="light"] .aa-zdoc-act-btn,
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zdoc-tab,
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zdoc-act-btn {
   color: #065f46;
 }
 
@@ -1010,7 +1012,8 @@ body.is-light button.aa-doctor-icon-btn {
   cursor: pointer;
 }
 
-.aa-zdoc-backdrop[data-aa-theme="light"] .aa-zdoc-cart-btn {
+.aa-zdoc-backdrop[data-aa-theme="light"] .aa-zdoc-cart-btn,
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zdoc-cart-btn {
   border-color: rgba(5, 150, 105, 0.42);
   background: rgba(16, 185, 129, 0.1);
   color: #065f46;
@@ -1085,7 +1088,9 @@ body.is-light button.aa-doctor-icon-btn {
 }
 
 .aa-zdoc-backdrop[data-aa-theme="light"] .aa-zdoc-input,
-.aa-zdoc-backdrop[data-aa-theme="light"] .aa-zdoc-textarea {
+.aa-zdoc-backdrop[data-aa-theme="light"] .aa-zdoc-textarea,
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zdoc-input,
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zdoc-textarea {
   background: #f8fafc;
 }
 
@@ -1325,9 +1330,36 @@ button.aa-zcart-icon-btn.is-pane-micro svg {
   background: rgba(16, 185, 129, 0.36);
 }
 
+.aa-zcart-backdrop[data-aa-theme="light"] {
+  background: rgba(15, 23, 42, 0.34);
+}
+
 .aa-zcart-backdrop[data-aa-theme="light"] .aa-zcart-drawer {
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%);
+  color: #0f172a;
+  border-left-color: rgba(5, 150, 105, 0.45);
+  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.18);
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zcart-head,
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zcart-track,
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zcart-foot {
+  border-color: #cbd5e1;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zcart-card {
   background: #ffffff;
-  color: #1e293b;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zcart-thumb-wrap {
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zcart-kicker {
+  color: #047857;
 }
 
 .aa-zcart-head {
@@ -2470,6 +2502,27 @@ kbd.aa-sguide-kbd,
 .aa-zotero-privacy-veil-active .tpt-cc-handyman-diff-line,
 .aa-zotero-privacy-veil-active .tpt-cc-folder-banner-info,
 .aa-zotero-privacy-veil-active .tpt-cc-rubric-pre,
+.aa-zotero-privacy-veil-active .tpt-cc-transfer-row,
+.aa-zotero-privacy-veil-active .tpt-cc-transfer-title,
+.aa-zotero-privacy-veil-active .tpt-cc-transfer-sub,
+.aa-zotero-privacy-veil-active .tpt-cc-zip-file,
+.aa-zotero-privacy-veil-active .tpt-cc-table tbody td,
+.aa-zotero-privacy-veil-active .tpt-cc-sub-item-name,
+.aa-zotero-privacy-veil-active .tpt-cc-sub-meta-cell,
+.aa-zotero-privacy-veil-active .tpt-cc-pack-title,
+.aa-zotero-privacy-veil-active .tpt-cc-pack-sub,
+.aa-zotero-privacy-veil-active .tpt-cc-qp-file,
+.aa-zotero-privacy-veil-active [data-chronicle-sync-pill],
+.aa-zotero-privacy-veil-active [data-chronicle-card],
+.aa-zotero-privacy-veil-active [data-chronicle-level],
+.aa-zotero-privacy-veil-active .tpt-cc-run-card,
+.aa-zotero-privacy-veil-active .tpt-cc-run-row,
+.aa-zotero-privacy-veil-active .tpt-cc-run-thesis,
+.aa-zotero-privacy-veil-active .tpt-cc-status-banner,
+.aa-zotero-privacy-veil-active .tpt-cc-status-banner-msg,
+.aa-zotero-privacy-veil-active .tpt-cc-callout,
+.aa-zotero-privacy-veil-active .tpt-cc-card-title,
+.aa-zotero-privacy-veil-active .tpt-cc-card h3,
 .aa-zotero-privacy-veil-active .tpt-pick-title,
 .aa-zotero-privacy-veil-active .tpt-pick-meta,
 .aa-zotero-privacy-veil-active .tpt-picker-target-badge,
@@ -2545,7 +2598,12 @@ kbd.aa-sguide-kbd,
 .aa-zotero-privacy-veil-active .zao-tag-lbl,
 .aa-zotero-privacy-veil-active .zao-sub,
 .aa-zotero-privacy-veil-active .zao-pane-sub,
-.aa-zotero-privacy-veil-active .zao-pane-input {
+.aa-zotero-privacy-veil-active .zao-pane-input,
+.aa-zotero-privacy-veil-active .zls-score,
+.aa-zotero-privacy-veil-active .zcp-status,
+.aa-zotero-privacy-veil-active .zao-status,
+.aa-zotero-privacy-veil-active .zao-thread-row,
+.aa-zotero-privacy-veil-active .tct-brand-pill {
   filter: blur(7px);
 }
 
@@ -2711,6 +2769,14 @@ body.theme-light [data-aa-tone="aporia"],
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
+}
+
+:root :is(.tct-brand-left, .zls-brand, .zcp-brand, .zao-brand, .tnt-tt-brand).aa-uhead,
+:root .aa-uhead.is-workspace:not(:has(> .aa-uhead-right, > [class*="-brand-right"])) {
+  justify-content: flex-start;
+  width: auto;
+  flex: 0 1 auto;
+  gap: 10px;
 }
 
 :root .aa-uhead.is-modal {
@@ -3578,6 +3644,14 @@ groupbox .aa-uhead.is-modal {
     border-color: rgba(15, 23, 42, 0.18);
     background: rgba(241, 245, 249, 0.92);
     color: #334155;
+  }
+
+  [data-theme="dark"] button.aa-zcart-icon-btn:not(.has-items),
+  [data-aa-theme="dark"] button.aa-zcart-icon-btn:not(.has-items),
+  .theme-dark button.aa-zcart-icon-btn:not(.has-items) {
+    border-color: rgba(148, 163, 184, 0.34);
+    background: rgba(15, 23, 42, 0.56);
+    color: #e2e8f0;
   }
 
   :root:not([data-theme="dark"]):not([data-aa-theme="dark"]):not(.theme-dark) button.aa-zsuite-btn {

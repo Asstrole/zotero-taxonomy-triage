@@ -104,6 +104,7 @@ window.TaxonomyTriageCommandCenter = (function () {
   let chronFocusNameNextRender = false;
   let chronFocusLevelNextRender = "";
   let onWindowKeyDown = null;
+  let pendingStagedIds = [];
   let corpusSaturation = [];
   let corpusStats = { paperCount: 0, passageCount: 0, tier1Count: 0 };
   let zoteroNotePacks = [];
@@ -640,6 +641,13 @@ window.TaxonomyTriageCommandCenter = (function () {
   }
 
   function stageAssets(ids, { skipRender = false } = {}) {
+    if (!CommandCenterCore) {
+      const raw = Array.isArray(ids) ? ids : [ids];
+      for (const x of raw) {
+        if (x != null) pendingStagedIds.push(x);
+      }
+      return;
+    }
     const assetById = new Map((Array.isArray(researchAssets) ? researchAssets : []).map((a) => [String(a.id), a]));
     const list = (Array.isArray(ids) ? ids : [ids])
       .map((x) => String(x || "").trim())
@@ -1155,6 +1163,12 @@ window.TaxonomyTriageCommandCenter = (function () {
   function render() {
     const root = document.getElementById("tpt-cc-root");
     if (!root || !api || !CommandCenterCore) return;
+    const curUiTheme = getUiTheme();
+    root.setAttribute("data-theme", curUiTheme);
+    if (document.documentElement) {
+      document.documentElement.setAttribute("data-theme", curUiTheme);
+      document.documentElement.style.colorScheme = curUiTheme;
+    }
     const preserveScroll = lastRenderedTab === activeTab;
     const scrollSelectors = [
       ".tpt-cc-body-scroll",
@@ -1213,7 +1227,7 @@ window.TaxonomyTriageCommandCenter = (function () {
     titleTop.appendChild(logoCol);
     const titleStack = h("div", { cls: "aa-zws-title-stack aa-uhead-stack" });
     titleStack.setAttribute("data-aa-tone", "triage");
-    const cmdTitleEl = h("h2", { cls: "aa-zws-title aa-uhead-title" }, "Aporia Atelier Command");
+    const cmdTitleEl = h("h2", { cls: "aa-zws-title aa-uhead-title" }, "Aporia Atelier Command Center");
     titleStack.appendChild(cmdTitleEl);
     titleTop.appendChild(titleStack);
     if (window.AporiaPipelineGuideZotero) {
@@ -1230,7 +1244,7 @@ window.TaxonomyTriageCommandCenter = (function () {
         window.AporiaPipelineGuideZotero.bindF4DoctorShortcut(document, {
           stageId: "l2",
           sourcePluginId: "zotero-taxonomy-triage@asstrole",
-          sourcePluginName: "Aporia Atelier Command (Zotero)",
+          sourcePluginName: "Aporia Atelier Command Center (Zotero)",
           getContext: () => ({ activeTab }),
         });
       }
@@ -3775,6 +3789,23 @@ window.TaxonomyTriageCommandCenter = (function () {
       tl.appendChild(dotPick);
       tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, `Slot ${s.num}`));
       tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, s.hex));
+      if (TriageCore && typeof TriageCore.contrastRatio === "function") {
+        const dRatio = Number(TriageCore.contrastRatio(s.hex, "#0e1525") || 0);
+        const lRatio = Number(TriageCore.contrastRatio(s.hex, "#ffffff") || 0);
+        const dPass = dRatio >= 4.5;
+        const lPass = lRatio >= 3.0;
+        tl.appendChild(
+          h(
+            "span",
+            {
+              cls: `tpt-cc-cell-pill ${dPass ? "is-ok" : "is-outdated"}`,
+              style: "font-size:9.5px;padding:1px 5px;",
+              title: `WCAG contrast on Dark surface (#0e1525): ${dRatio.toFixed(1)}:1 · on Light surface (#ffffff): ${lRatio.toFixed(1)}:1`,
+            },
+            `🌙 ${dRatio.toFixed(1)} · ☀ ${lRatio.toFixed(1)}`
+          )
+        );
+      }
 
       const tools = h("div", { cls: "tpt-cc-slot-card-tools" });
       if (activeIdx > 0) {
@@ -4886,9 +4917,13 @@ window.TaxonomyTriageCommandCenter = (function () {
     if (existing) existing.remove();
     const zHost = (io && io.Zotero) || (typeof Zotero !== "undefined" ? Zotero : null);
     let localApiOn = false;
+    let localHttpPort = 23119;
     let vaultName = "";
     try {
-      localApiOn = Boolean(zHost?.Prefs?.get?.("httpServer.localAPI.enabled", true));
+      const rawLa = zHost?.Prefs?.get?.("httpServer.localAPI.enabled");
+      localApiOn = Boolean(rawLa !== undefined ? rawLa : zHost?.Prefs?.get?.("extensions.zotero.httpServer.localAPI.enabled", true));
+      const p = Number(zHost?.Prefs?.get?.("httpServer.port")) || Number(zHost?.Prefs?.get?.("extensions.zotero.httpServer.port")) || Number(zHost?.Server?.port) || 23119;
+      if (Number.isFinite(p) && p > 0) localHttpPort = p;
       vaultName = String(api.getObsidianVaultName?.() || zHost?.Prefs?.get?.("extensions.taxonomyTriage.obsidianVaultName", true) || "").trim();
     } catch (_) {}
     const writeActive = Boolean(zHost?.Server?.Endpoints?.["/aporia-atelier/sync-write"]);
@@ -4955,7 +4990,7 @@ window.TaxonomyTriageCommandCenter = (function () {
       '<rect x="226" y="14" width="168" height="68" rx="8" fill="' + cardFill + '" stroke="' + bridgeCol + '" stroke-opacity="0.8"/>',
       '<circle cx="242" cy="31" r="4" fill="' + bridgeCol + '"/>',
       '<text x="252" y="34.5" fill="' + bridgeCol + '" font-size="9.5" font-weight="800" font-family="ui-monospace,monospace">' + (writeActive ? 'WRITE BRIDGE LIVE' : 'BRIDGE STANDBY') + '</text>',
-      '<text x="310" y="53" text-anchor="middle" fill="' + titleFill + '" font-size="11" font-weight="700" font-family="Inter,system-ui,sans-serif">localhost:23119</text>',
+      '<text x="310" y="53" text-anchor="middle" fill="' + titleFill + '" font-size="11" font-weight="700" font-family="Inter,system-ui,sans-serif">localhost:' + localHttpPort + '</text>',
       '<text x="310" y="69" text-anchor="middle" fill="' + subFill + '" font-size="9.2" font-family="ui-monospace,monospace">/aporia-atelier/sync-write</text>',
       '<path d="M394 38 L426 38 M420 33 L426 38 L420 43" fill="none" stroke="' + arrowBlue + '" stroke-width="1.7" stroke-linecap="round"/>',
       '<path d="M426 58 L394 58 M400 53 L394 58 L400 63" fill="none" stroke="' + arrowGreen + '" stroke-width="1.7" stroke-linecap="round"/>',
@@ -4973,7 +5008,7 @@ window.TaxonomyTriageCommandCenter = (function () {
     body.appendChild(bentoWrap);
 
     const statusGrid = h("div", { cls: "tpt-cc-card" });
-    statusGrid.appendChild(h("div", { cls: "tpt-cc-item-name" }, `Local HTTP API (Port 23119): ${localApiOn ? "✓ Enabled" : "⚠️ Disabled — Enable in Zotero Settings → Advanced"}`));
+    statusGrid.appendChild(h("div", { cls: "tpt-cc-item-name" }, `Local HTTP API (Port ${localHttpPort}): ${localApiOn ? "✓ Enabled" : "⚠️ Disabled — Enable in Zotero Settings → Advanced"}`));
     statusGrid.appendChild(h("div", { cls: "tpt-cc-item-desc" }, `Write Bridge (/aporia-atelier/sync-write): ${writeActive ? "✓ Registered & Ready (CSRF + Read-Only Group Guards Active)" : "○ Inactive"} · Suite Intel (/aporia-atelier/suite): ${suiteActive ? "✓ Registered" : "○ Inactive"}`));
     statusGrid.appendChild(h("div", { cls: "tpt-cc-item-desc" }, "In Obsidian Zotero Desk, click the Sync gear cap (or Settings → Zotero Desk) to tune background auto-sync interval, write-back toggles, and Literature Note Sync-Back opt-out (Link + Note / Link Only / Off)."));
     body.appendChild(statusGrid);
@@ -4982,7 +5017,9 @@ window.TaxonomyTriageCommandCenter = (function () {
     if (!localApiOn && zHost?.Prefs?.set) {
       const enBtn = h("button", { type: "button", cls: "tpt-cc-btn tpt-cc-btn-primary" }, "✓ Enable Zotero Local HTTP API");
       enBtn.addEventListener("click", () => {
-        try { zHost.Prefs.set("httpServer.localAPI.enabled", true, true); } catch (_) {}
+        try { zHost.Prefs.set("httpServer.localAPI.enabled", true); } catch (_) {
+          try { zHost.Prefs.set("httpServer.localAPI.enabled", true, true); } catch (_2) {}
+        }
         ov.remove();
         openSyncBridgeDialog();
       });
@@ -5396,8 +5433,11 @@ window.TaxonomyTriageCommandCenter = (function () {
           enBtn.addEventListener("click", async () => {
             try {
               const zHost = window.opener?.Zotero || window.Zotero || null;
-              if (zHost?.Prefs?.set) zHost.Prefs.set("httpServer.localAPI.enabled", true, true);
-              showStatus("✓ Enabled Zotero Local HTTP API (localhost:23119). Restart Zotero once if Obsidian does not connect immediately.");
+              const zPort = Number(zHost?.Prefs?.get?.("httpServer.port")) || Number(zHost?.Server?.port) || 23119;
+              if (zHost?.Prefs?.set) {
+                try { zHost.Prefs.set("httpServer.localAPI.enabled", true); } catch (_) { zHost.Prefs.set("httpServer.localAPI.enabled", true, true); }
+              }
+              showStatus(`✓ Enabled Zotero Local HTTP API (localhost:${zPort}). Restart Zotero once if Obsidian does not connect immediately.`);
               await runHandymanModalSweep({ silent: true });
             } catch (e) {
               showStatus(`Could not enable Local API: ${e.message}`, true);
@@ -8169,7 +8209,7 @@ window.TaxonomyTriageCommandCenter = (function () {
     cfgRow.append(
       mkCb("Auto-save stage runs", settings.chronicleAutoSaveInternal, async (v) => { await zRt.updateSettings({ chronicleAutoSaveInternal: v }); render(); }),
       mkCb("Auto-activate on import (off = 👁️ Inspect Only)", settings.chronicleAutoActivateOnImport, async (v) => { await zRt.updateSettings({ chronicleAutoActivateOnImport: v }); render(); }),
-      mkCb("Cross-App Zotero ↔ Obsidian Sync (:23119)", settings.chronicleCrossAppSync, async (v) => { await zRt.updateSettings({ chronicleCrossAppSync: v }); render(); })
+      mkCb(`Cross-App Zotero ↔ Obsidian Sync (:${Number((io && io.Zotero && io.Zotero.Server && io.Zotero.Server.port) || 23119)})`, settings.chronicleCrossAppSync, async (v) => { await zRt.updateSettings({ chronicleCrossAppSync: v }); render(); })
     );
     const sentSel = h("select", {});
     for (const [sv, stxt] of [
@@ -8812,6 +8852,10 @@ window.TaxonomyTriageCommandCenter = (function () {
       api = io.api || (zFallback && zFallback.TaxonomyTriage && zFallback.TaxonomyTriage.api) || null;
       TriageCore = io.TriageCore || (api && api.TriageCore) || (typeof window.TriageCore !== "undefined" ? window.TriageCore : null);
       CommandCenterCore = io.CommandCenterCore || (api && api.CommandCenterCore) || (typeof window.CommandCenterCore !== "undefined" ? window.CommandCenterCore : null);
+      if (pendingStagedIds.length > 0 && CommandCenterCore) {
+        const queued = pendingStagedIds.splice(0, pendingStagedIds.length);
+        stageAssets(queued, { skipRender: true });
+      }
       if (api) {
         activeAnalyticsChartId = api.getActiveAnalyticsChartId ? api.getActiveAnalyticsChartId() : "coding_balance";
         analyticsVelocityBucket = api.getAnalyticsVelocityBucket ? api.getAnalyticsVelocityBucket() : "auto";
@@ -8839,7 +8883,17 @@ window.TaxonomyTriageCommandCenter = (function () {
         unsubRegistry = reg.subscribe(() => render());
       }
       if (!onWindowKeyDown) {
+        const ccTabOrder = ["objectives", "chronicle", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"];
         onWindowKeyDown = (ev) => {
+          if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && !ev.shiftKey && !ev.defaultPrevented) {
+            const idx = parseInt(String(ev.key || ""), 10);
+            if (idx >= 1 && idx <= ccTabOrder.length) {
+              if (typeof ev.preventDefault === "function") ev.preventDefault();
+              activeTab = ccTabOrder[idx - 1];
+              render();
+              return;
+            }
+          }
           if (ev.key !== "Escape" || ev.defaultPrevented) return;
           // If an AporiaPipelineGuideZotero overlay is open on top, let its own Escape handler run first
           if (document.querySelector && document.querySelector(".aa-zguide-backdrop")) return;

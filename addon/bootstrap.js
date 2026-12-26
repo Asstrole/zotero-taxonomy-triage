@@ -77,6 +77,7 @@ async function startup({ id, version, rootURI }, reason) {
     const pgZotCtx = {
       module: { exports: {} },
       AporiaPipelineGuideCore,
+      _aaIsBootstrapScope: true,
     };
     loadFresh("content/pipeline-guide-zotero.js", pgZotCtx);
     const AporiaPipelineGuideZotero = pgZotCtx.AporiaPipelineGuideZotero || pgZotCtx.module.exports;

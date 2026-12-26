@@ -63,7 +63,7 @@ window, #tpt-picker-root {
 
 .tpt-picker-title-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 10px;
@@ -87,6 +87,15 @@ window, #tpt-picker-root {
   gap: 10px;
   flex: 1 1 200px;
   min-width: 0;
+}
+
+.tpt-picker-title-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 0;
 }
 
 .tpt-dlg-bento-logo {

@@ -1809,17 +1809,23 @@
 
     const extra = COMMAND_CENTER_STUDIO_EXTRA_CARDS[id];
     const cards = [...(g.guideCards || []).slice(0, 3), extra].filter(Boolean);
-    const wrapWords = (str, maxC, maxLines = 2) => {
-      const clean = stripSvgEmojiText(str);
+    const wrapWords = (str, maxC, maxLines = 3) => {
+      const clean = stripSvgEmojiText(String(str || "").replace(/`+/g, ""));
       const words = clean.split(" ").filter(Boolean);
       const lines = [];
       let cur = "";
-      for (const w of words) {
+      for (let wi = 0; wi < words.length; wi++) {
+        const w = words[wi];
         const cand = cur ? `${cur} ${w}` : w;
         if (cand.length > maxC && cur) {
+          if (lines.length === maxLines - 1) {
+            const clipped = cur.length > maxC - 1 ? `${cur.slice(0, Math.max(4, maxC - 1)).replace(/[.,;:]+$/, "")}…` : `${cur}…`;
+            lines.push(clipped);
+            cur = "";
+            break;
+          }
           lines.push(cur);
           cur = w;
-          if (lines.length >= maxLines) break;
         } else {
           cur = cand;
         }
@@ -1901,7 +1907,7 @@
       zoteroPluginId: "zotero-taxonomy-triage@asstrole",
       pluginName: "Aporia Atelier Command Center",
       title: "Aporia Atelier Command Center — Complete 10-Tab Studio Guide",
-      subtitle: "Unified APORIA ATELIER COMMAND control plane (micro L2 TRIAGE stage pill beneath the 76×46 Bento) across Suite Cockpit & IRR, 9-Slot Palettes, Research Objectives, Study Packs, 11-Category Assets, NotebookLM, 6-Folder Share Kits, Vector Analytics, Study Chronicle, and Handyman.",
+      subtitle: "Unified APORIA ATELIER COMMAND CENTER control plane (micro L2 TRIAGE stage pill beneath the 76×46 Bento) across Suite Cockpit & IRR, 9-Slot Palettes, Research Objectives, Study Packs, 11-Category Assets, NotebookLM, 6-Folder Share Kits, Vector Analytics, Study Chronicle, and Handyman.",
       accentDark: "#38bdf8",
       accentLight: "#0284c7",
       tabs,
@@ -4329,11 +4335,26 @@
       qualitativeCodebook = null,
       structuredLayout = false,
       vaultName = "",
+      irbScrubber = null,
     } = {}
   ) {
     if (!triageCore || typeof triageCore.buildZipBytes !== "function") {
       throw new Error("triageCore.buildZipBytes is required to package a Colleague Share Kit .zip");
     }
+    const invokeIrbScrubber = (rawText) => {
+      const base = String(rawText == null ? "" : rawText);
+      if (!base || typeof irbScrubber !== "function") return base;
+      const out = irbScrubber(base);
+      if (typeof out === "string") return out;
+      if (out && typeof out.text === "string") return out.text;
+      return base;
+    };
+    const applyIrbNameScrub = (rawName) => {
+      let s = String(rawName || "");
+      const priv = scrubForColleagueShare(s, { vaultName });
+      if (priv && typeof priv.scrubbed === "string") s = priv.scrubbed;
+      return invokeIrbScrubber(s);
+    };
     const privacyReport = scrubForColleagueShare(pack, { vaultName });
     const mergePrivacy = (subReport) => {
       if (!subReport || typeof subReport !== "object") return;
@@ -4342,7 +4363,13 @@
         if (!privacyReport.warnings.includes(w)) privacyReport.warnings.push(w);
       }
     };
-    const scrubbedPack = normalizeStudyPack(privacyReport.scrubbed);
+    let scrubbedPackObj = privacyReport.scrubbed;
+    if (typeof irbScrubber === "function" && scrubbedPackObj && typeof scrubbedPackObj === "object") {
+      try {
+        scrubbedPackObj = JSON.parse(invokeIrbScrubber(JSON.stringify(scrubbedPackObj)));
+      } catch (_) {}
+    }
+    const scrubbedPack = normalizeStudyPack(scrubbedPackObj);
     if (!scrubbedPack) throw new Error("Invalid study pack");
     const dateStr = dateISO || nowIsoString().slice(0, 10);
 
@@ -4358,9 +4385,23 @@
     const entries = [];
     const seenZipNames = new Set(fileList.map((n) => n.toLowerCase()));
     const addUniqueEntry = (folderPrefix, rawFileName, dataBytes) => {
-      const candidate = allocateUniqueZipPath(seenZipNames, folderPrefix, rawFileName, "item.txt");
+      const cleanedFileName = applyIrbNameScrub(rawFileName);
+      const candidate = allocateUniqueZipPath(seenZipNames, folderPrefix, cleanedFileName, "item.txt");
+      let finalBytes = dataBytes;
+      if (
+        typeof irbScrubber === "function" &&
+        finalBytes &&
+        /\.(?:md|markdown|txt|json|jsonl|csv|tsv|xml|qdc|html?|svg|yaml|yml|bib|ris|csl)$/i.test(candidate)
+      ) {
+        try {
+          const decoded = typeof TextDecoder === "function"
+            ? new TextDecoder("utf-8").decode(finalBytes)
+            : String.fromCharCode.apply(null, Array.from(finalBytes));
+          finalBytes = encodeUtf8Bytes(invokeIrbScrubber(decoded));
+        } catch (_) {}
+      }
       fileList.push(candidate);
-      entries.push({ name: candidate, data: dataBytes });
+      entries.push({ name: candidate, data: finalBytes });
       return candidate;
     };
 
@@ -4547,15 +4588,17 @@
       bundledChronicleCount++;
     }
 
-    const startHereMd = buildColleagueStartHereMD(scrubbedPack, { dateISO: dateStr, files: fileList });
+    let startHereMd = buildColleagueStartHereMD(scrubbedPack, { dateISO: dateStr, files: fileList });
+    startHereMd = invokeIrbScrubber(startHereMd);
     entries.unshift({ name: "00_START_HERE.md", data: encodeUtf8Bytes(startHereMd) });
 
     const zipBytes = triageCore.buildZipBytes(entries, { date: new Date(`${dateStr}T12:00:00Z`) });
-    const fileName = `${sanitizeFileName(scrubbedPack.name, "Colleague_Share_Kit")}_Share_Kit_${dateStr}.zip`;
+    const fileName = `${sanitizeFileName(applyIrbNameScrub(scrubbedPack.name), "Colleague_Share_Kit")}_Share_Kit_${dateStr}.zip`;
     return {
       zipBytes,
       fileName,
       files: entries.map((e) => e.name),
+      entries,
       privacyReport,
       scrubbedPack,
       structuredLayout: Boolean(structuredLayout),
@@ -6570,11 +6613,26 @@
       // full descriptor capability preservation, Asset Hub folder discovery, and ego-graph delegation.
       const existing = host[propName];
       const extraListeners = new Set();
+      const isDeadFn = (fn) => {
+        try {
+          return typeof Components !== "undefined" && Components.utils && typeof Components.utils.isDeadWrapper === "function" && Components.utils.isDeadWrapper(fn);
+        } catch (_) {
+          return false;
+        }
+      };
       const notifyExtra = (event, detail) => {
         for (const fn of [...extraListeners]) {
+          if (isDeadFn(fn)) {
+            extraListeners.delete(fn);
+            continue;
+          }
           try {
             fn(event, detail);
-          } catch (_) {}
+          } catch (e) {
+            if (/dead object/i.test(String((e && e.message) || e || "")) || isDeadFn(fn)) {
+              extraListeners.delete(fn);
+            }
+          }
         }
       };
 
@@ -6582,9 +6640,17 @@
         const polyListeners = new Set();
         const notifyPoly = (event, detail) => {
           for (const fn of [...polyListeners]) {
+            if (isDeadFn(fn)) {
+              polyListeners.delete(fn);
+              continue;
+            }
             try {
               fn(event, detail);
-            } catch (_) {}
+            } catch (e) {
+              if (/dead object/i.test(String((e && e.message) || e || "")) || isDeadFn(fn)) {
+                polyListeners.delete(fn);
+              }
+            }
           }
         };
         existing.subscribe = function (listener) {
@@ -6753,8 +6819,16 @@
     const notify = (event, detail) => {
       for (const fn of [...listeners]) {
         try {
+          if (typeof Components !== "undefined" && Components.utils && typeof Components.utils.isDeadWrapper === "function" && Components.utils.isDeadWrapper(fn)) {
+            listeners.delete(fn);
+            continue;
+          }
           fn(event, detail);
-        } catch (_) {}
+        } catch (e) {
+          if (/dead object/i.test(String((e && e.message) || e || ""))) {
+            listeners.delete(fn);
+          }
+        }
       }
     };
 

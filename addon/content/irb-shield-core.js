@@ -68,12 +68,32 @@
   }
 
   function buildRealPattern(real) {
-    const parts = nfc(real)
-      .trim()
+    const clean = nfc(real).trim();
+    const exactParts = clean
       .split(/[\s_]+/)
       .filter(Boolean)
-      .map((part) => escapeRegex(part).replace(/['\u2018\u2019]/g, "['\\u2018\\u2019]"));
-    return parts.join("[\\s_]+");
+      .map((part) => escapeRegex(part).replace(/['\u2018\u2019]/g, "['\\u2018\\u2019]?"));
+    const exactPat = exactParts.join("[\\s_]+");
+    const wordTokens = clean
+      .replace(/['\u2018\u2019]/g, "")
+      .split(/[\s_.\-"/\\,;:+]+/)
+      .filter(Boolean);
+    const wordTokensSplitApos = clean
+      .split(/[\s_.\-'"\u2018\u2019/\\,;:+]+/)
+      .filter(Boolean);
+    const variants = [];
+    if (exactPat) variants.push(exactPat);
+    const addTokenVariant = (toks) => {
+      if (toks.length < 2) return;
+      const totalChars = toks.reduce((sum, t) => sum + t.length, 0);
+      if (totalChars < 4) return;
+      const pat = toks.map((w) => escapeRegex(w)).join("[\\s_.\\-'\"\\u2018\\u2019/\\\\,;:+]+");
+      if (pat && !variants.includes(pat)) variants.push(pat);
+    };
+    addTokenVariant(wordTokens);
+    addTokenVariant(wordTokensSplitApos);
+    if (!variants.length) return "";
+    return variants.length === 1 ? variants[0] : `(?:${variants.join("|")})`;
   }
 
   function isIrbKeyPath(relPath) {
@@ -86,7 +106,8 @@
   function normalizePseudonymStore(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
     let list = null;
-    if (Array.isArray(src.entries)) list = src.entries;
+    if (Array.isArray(raw)) list = raw;
+    else if (Array.isArray(src.entries)) list = src.entries;
     else if (Array.isArray(src.participants)) list = src.participants;
     else if (Array.isArray(src.pseudonyms)) list = src.pseudonyms;
     else if (Array.isArray(src.mappings)) list = src.mappings;
@@ -101,7 +122,7 @@
       const row = list[i];
       if (!row || typeof row !== "object") continue;
       if (row.enabled === false) continue;
-      const pseudonym = String(row.pseudonym || row.token || row.code || "").trim();
+      const pseudonym = String(row.pseudonym || row.pseudo || row.token || row.code || "").trim();
       const category = String(row.category || "person").trim().toLowerCase();
       if (!pseudonym) continue;
       const rawVariants = [
@@ -377,6 +398,13 @@
     });
   }
 
+  function containsUnscrubbedRealEntities(text, store, opts) {
+    const raw = String(text == null ? "" : text);
+    if (!raw) return false;
+    const res = scrubTextWithShield(raw, store, Object.assign({ force: true }, opts || {}));
+    return Boolean(res && res.replacements > 0);
+  }
+
   return {
     CORE_VERSION,
     IRB_SCHEMA,
@@ -390,6 +418,7 @@
     removeMapping,
     detectCandidateEntities,
     scrubTextWithShield,
+    containsUnscrubbedRealEntities,
     unscrubTextForLocalPeek,
   };
 });
