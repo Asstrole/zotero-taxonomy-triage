@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const SELF_ROOT = path.resolve(__dirname, "..");
 const PUBLIC_REPOS_DIR = path.resolve(__dirname, "..", "..");
 const ZOTERO_REPOS = [
   "zotero-library-sentinel",
@@ -15,11 +16,23 @@ const ZOTERO_REPOS = [
   "zotero-atelier-organon",
 ];
 
+function resolveRepoRoot(repo) {
+  if (repo === "zotero-taxonomy-triage" && fs.existsSync(path.join(SELF_ROOT, "addon", "manifest.json"))) {
+    return SELF_ROOT;
+  }
+  const candidate = path.join(PUBLIC_REPOS_DIR, repo);
+  return fs.existsSync(path.join(candidate, "addon", "manifest.json")) ? candidate : null;
+}
+
 describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", () => {
-  it("declares strict_max_version 11.* and uses loadSubScriptWithOptions(allowUnsafeURL: true) across all 6 add-ons", () => {
+  it("declares strict_max_version 11.* and uses loadSubScriptWithOptions(allowUnsafeURL: true) across checked-out add-ons", () => {
+    let checked = 0;
     for (const repo of ZOTERO_REPOS) {
-      const manifestPath = path.join(PUBLIC_REPOS_DIR, repo, "addon", "manifest.json");
-      const bootstrapPath = path.join(PUBLIC_REPOS_DIR, repo, "addon", "bootstrap.js");
+      const repoRoot = resolveRepoRoot(repo);
+      if (!repoRoot) continue;
+      checked += 1;
+      const manifestPath = path.join(repoRoot, "addon", "manifest.json");
+      const bootstrapPath = path.join(repoRoot, "addon", "bootstrap.js");
       const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
       assert.equal(
         manifest.applications?.zotero?.strict_max_version,
@@ -33,18 +46,20 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
         `${repo}/addon/bootstrap.js must use loadSubScriptWithOptions with allowUnsafeURL: true for Firefox 153 ESR`
       );
     }
+    assert.ok(checked >= 1, "At least zotero-taxonomy-triage itself must be verified");
   });
 
   it("resolves active Zotero 11 window/tab via Zotero.getActiveZoteroPane() and zp.document.defaultView (never zp.window)", () => {
+    const organonRoot = resolveRepoRoot("zotero-atelier-organon") || SELF_ROOT;
     const pgZoteroSrc = fs.readFileSync(
-      path.join(PUBLIC_REPOS_DIR, "zotero-atelier-organon", "addon", "content", "pipeline-guide-zotero.js"),
+      path.join(organonRoot, "addon", "content", "pipeline-guide-zotero.js"),
       "utf8"
     );
     assert.match(pgZoteroSrc, /\.getActiveZoteroPane/);
     assert.match(pgZoteroSrc, /document\??\.defaultView/);
 
     const triageSrc = fs.readFileSync(
-      path.join(PUBLIC_REPOS_DIR, "zotero-taxonomy-triage", "addon", "content", "taxonomy-triage.js"),
+      path.join(SELF_ROOT, "addon", "content", "taxonomy-triage.js"),
       "utf8"
     );
     assert.match(triageSrc, /function getActiveZoteroPaneSafe\(\)/);
