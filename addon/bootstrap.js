@@ -49,12 +49,18 @@ async function startup({ id, version, rootURI }, reason) {
   try {
     // Append version query token so Gecko's startupCache never serves stale bytecode across in-place XPI upgrades
     const verQ = `?v=${encodeURIComponent(version || "0")}`;
+    const loadSubScriptSafe = (url, target) => {
+      if (typeof Services.scriptloader.loadSubScriptWithOptions === "function") {
+        return Services.scriptloader.loadSubScriptWithOptions(url, { target, allowUnsafeURL: true });
+      }
+      return Services.scriptloader.loadSubScript(url, target);
+    };
     const loadFresh = (relPath, target) => {
       try {
-        Services.scriptloader.loadSubScript(`${rootURI}${relPath}${verQ}`, target);
+        loadSubScriptSafe(`${rootURI}${relPath}${verQ}`, target);
       } catch (err) {
         if (isSubScriptLoadUriError(err)) {
-          Services.scriptloader.loadSubScript(`${rootURI}${relPath}`, target);
+          loadSubScriptSafe(`${rootURI}${relPath}`, target);
         } else {
           throw err;
         }

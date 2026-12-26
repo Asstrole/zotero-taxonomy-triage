@@ -14,7 +14,7 @@
       "id": "zotero-taxonomy-triage@asstrole",
       "update_url": "https://raw.githubusercontent.com/Asstrole/zotero-taxonomy-triage/main/update.json",
       "strict_min_version": "6.999",
-      "strict_max_version": "10.*"
+      "strict_max_version": "11.*"
     }
   }
 }

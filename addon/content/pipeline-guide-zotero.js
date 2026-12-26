@@ -2761,6 +2761,16 @@
 
   function resolveMainZoteroCompartment(win, z) {
     try {
+      if (win && !win.closed && win.ZoteroPane) return win;
+    } catch (_) {}
+    try {
+      if (z && typeof z.getActiveZoteroPane === "function") {
+        const azp = z.getActiveZoteroPane();
+        const aw = azp && azp.document && azp.document.defaultView;
+        if (aw && !aw.closed) return aw;
+      }
+    } catch (_) {}
+    try {
       if (z && typeof z.getMainWindow === "function") {
         const mw = z.getMainWindow();
         if (mw && !mw.closed) return mw;

@@ -1,6 +1,6 @@
-# Testing & Software Status — Taxonomy Triage for Zotero 7–10
+# Testing & Software Status — Taxonomy Triage for Zotero 7–11
 
-This document describes what is tested automatically in **Taxonomy Triage for Zotero 7–10** (`v1.32.0`), how to run those checks locally, how deterministic logic is separated from optional AI integrations, and why the suite currently carries a **Public Beta** label.
+This document describes what is tested automatically in **Taxonomy Triage for Zotero 7–11** (`v1.32.0`), how to run those checks locally, how deterministic logic is separated from optional AI integrations, and why the suite currently carries a **Public Beta** label.
 
 ## Deterministic Core vs. Optional AI Boundary
 
@@ -9,7 +9,7 @@ This document describes what is tested automatically in **Taxonomy Triage for Zo
 
 ## 1. Repository-Local Automated Tests (Runnable Offline)
 
-Anyone cloning this repository can run the full local test suite (`142` passing unit and regression assertions across `9` test files) with zero API keys or companion plugins installed:
+Anyone cloning this repository can run the full local test suite (`144` passing unit and regression assertions across `10` test files) with zero API keys or companion plugins installed:
 
 ```bash
 git clone https://github.com/Asstrole/zotero-taxonomy-triage.git
@@ -29,6 +29,7 @@ python3 build.py
 - `test/visual-book.test.js`
 - `test/wave2-hardening.test.js`
 - `test/wave2-step08-zotero-regression.test.js`
+- `test/zotero11-compat.test.js`
 
 **Covered behaviors:** Verbatim PDF.js and Zotero Note quote verification (`triage-core.js`), `$0.00` deterministic offline triage, pure-vector `.svg`/`.pdf` Visual Book layout (`visual-book-core.js`), SQLite 3 FSRS `.apkg` integrity, REFI-QDA `.qdpx`/`.qdc` round-trips, 350k NotebookLM chunking, Group Library capability preflight, `/aporia-atelier/sync-write` loopback CSRF/Host/Origin/lowercase-hex/XSS guards, and fail-closed IRB scrubbing.
 
@@ -46,9 +47,9 @@ In addition to each repository's standalone CI workflow, tagged releases across 
 
 ## 3. Why This Release Is Labeled Public Beta (Known Scope Limits)
 
-Passing automated unit and integration suites confirms that defined contracts behave as specified on controlled fixtures; it does **not** replace diverse real-world usage. **Taxonomy Triage for Zotero 7–10** is labeled **Public Beta** because automated tests cannot exhaustively cover:
+Passing automated unit and integration suites confirms that defined contracts behave as specified on controlled fixtures; it does **not** replace diverse real-world usage. **Taxonomy Triage for Zotero 7–11** is labeled **Public Beta** because automated tests cannot exhaustively cover:
 
-- **Third-Party Ecosystem Combinations:** Interactions with every Obsidian community theme, custom CSS snippet, or third-party Zotero `7–10` add-on combination in the wild.
+- **Third-Party Ecosystem Combinations:** Interactions with every Obsidian community theme, custom CSS snippet, or third-party Zotero `7–11` add-on combination in the wild.
 - **Unusual Document Encodings:** Publisher-specific PDF text-layer quirks, complex multi-column margin headers/footers, non-standard Word/LibreOffice field nesting, or degraded OCR scans.
 - **OS & Window-Manager Edge Cases:** Platform-specific differences across Linux (Wayland/X11/Flatpak/Snap), macOS, Windows, iOS, and Android WebViews.
 - **External Model Variance:** Output formatting differences across user-selected BYOK cloud models or smaller quantized local Ollama/LM Studio models (where applicable).

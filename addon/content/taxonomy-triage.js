@@ -1026,8 +1026,8 @@
 
   async function launchLivePlayground(parentWin = null) {
     void parentWin;
-    const mainWin = Zotero.getMainWindow();
-    const zp = mainWin && mainWin.ZoteroPane;
+    const zp = getActiveZoteroPaneSafe();
+    const mainWin = (zp && zp.document && zp.document.defaultView) || Zotero.getMainWindow();
     const libID =
       (zp && typeof zp.getSelectedLibraryIDs === "function"
         ? zp.getSelectedLibraryIDs()?.[0]
@@ -2190,10 +2190,11 @@
   }
 
   async function selectZoteroAsset(itemID) {
-    const mainWin = Zotero.getMainWindow();
-    if (mainWin?.ZoteroPane && typeof mainWin.ZoteroPane.selectItem === "function") {
-      await mainWin.ZoteroPane.selectItem(Number(itemID), true);
-      if (typeof mainWin.focus === "function") mainWin.focus();
+    const zp = getActiveZoteroPaneSafe();
+    if (zp && typeof zp.selectItem === "function") {
+      await zp.selectItem(Number(itemID), true);
+      const paneWin = zp.document?.defaultView || Zotero.getMainWindow?.();
+      if (paneWin && typeof paneWin.focus === "function") paneWin.focus();
       return true;
     }
     return false;
@@ -2232,10 +2233,10 @@
         Zotero.getMainWindow()?.focus?.();
         return true;
       }
-      const mainWin = Zotero.getMainWindow();
-      if (mainWin?.ZoteroPane && typeof mainWin.ZoteroPane.selectItem === "function") {
-        await mainWin.ZoteroPane.selectItem(item.id);
-        mainWin.focus?.();
+      const zp = getActiveZoteroPaneSafe();
+      if (zp && typeof zp.selectItem === "function") {
+        await zp.selectItem(item.id);
+        (zp.document?.defaultView || Zotero.getMainWindow?.())?.focus?.();
         return true;
       }
     } catch (e) {
@@ -2272,9 +2273,9 @@
     }
     if (item.isNote()) {
       await selectZoteroAsset(item.id);
-      const mainWin = Zotero.getMainWindow();
-      if (mainWin?.ZoteroPane && typeof mainWin.ZoteroPane.openNoteWindow === "function") {
-        mainWin.ZoteroPane.openNoteWindow(item.id);
+      const zp = getActiveZoteroPaneSafe();
+      if (zp && typeof zp.openNoteWindow === "function") {
+        zp.openNoteWindow(item.id);
       }
       return true;
     }
@@ -4619,12 +4620,18 @@
 
   function ensurePipelineGuideLoaded(win) {
     if (!win || isDead(win)) return;
+    const loadSubScriptSafe = (url, target) => {
+      if (Services && Services.scriptloader && typeof Services.scriptloader.loadSubScriptWithOptions === "function") {
+        return Services.scriptloader.loadSubScriptWithOptions(url, { target, allowUnsafeURL: true });
+      }
+      return Services.scriptloader.loadSubScript(url, target);
+    };
     try {
       if (!win.AporiaPipelineGuideCore && Services && Services.scriptloader) {
-        Services.scriptloader.loadSubScript(rootURI + "content/pipeline-guide-core.js", win);
+        loadSubScriptSafe(rootURI + "content/pipeline-guide-core.js", win);
       }
       if (!win.AporiaPipelineGuideZotero && Services && Services.scriptloader) {
-        Services.scriptloader.loadSubScript(rootURI + "content/pipeline-guide-zotero.js", win);
+        loadSubScriptSafe(rootURI + "content/pipeline-guide-zotero.js", win);
       }
     } catch (_) {}
   }
@@ -5588,11 +5595,22 @@
 
   // ── Target PDF Resolution ─────────────────────────────────────────────────
 
+  function getActiveZoteroPaneSafe() {
+    try {
+      if (Zotero && typeof Zotero.getActiveZoteroPane === "function") {
+        const azp = Zotero.getActiveZoteroPane();
+        if (azp) return azp;
+      }
+      const mainWin = Zotero && typeof Zotero.getMainWindow === "function" ? Zotero.getMainWindow() : null;
+      return mainWin && !isDead(mainWin) ? mainWin.ZoteroPane || null : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   function getSelectedItemsFallback() {
     try {
-      const mainWin = Zotero && typeof Zotero.getMainWindow === "function" ? Zotero.getMainWindow() : null;
-      if (!mainWin || isDead(mainWin)) return [];
-      const zp = mainWin.ZoteroPane;
+      const zp = getActiveZoteroPaneSafe();
       if (!zp || typeof zp.getSelectedItems !== "function") return [];
       const res = zp.getSelectedItems();
       return Array.isArray(res) ? res : [];
@@ -5769,7 +5787,7 @@
   }
 
   async function getCollectionPDFs(collection = null) {
-    const col = collection || getActiveSelectedCollection(Zotero.getMainWindow()?.ZoteroPane) || null;
+    const col = collection || getActiveSelectedCollection(getActiveZoteroPaneSafe()) || null;
     if (!col) return { collectionName: "", collectionID: null, targets: [] };
     const items = typeof col.getChildItems === "function" ? col.getChildItems(false) : [];
     const targets = await resolveTargetPDFs(items);
@@ -6222,7 +6240,7 @@
 
   function getSelectedLibraryID() {
     try {
-      const zp = Zotero.getMainWindow()?.ZoteroPane;
+      const zp = getActiveZoteroPaneSafe();
       const id =
         zp && typeof zp.getSelectedLibraryIDs === "function"
           ? zp.getSelectedLibraryIDs()?.[0]
@@ -6674,8 +6692,7 @@
 
   function getSelectedCollectionInfo() {
     try {
-      const mainWin = Zotero && typeof Zotero.getMainWindow === "function" ? Zotero.getMainWindow() : null;
-      const zp = mainWin && !isDead(mainWin) ? mainWin.ZoteroPane : null;
+      const zp = getActiveZoteroPaneSafe();
       const col = zp ? getActiveSelectedCollection(zp) : null;
       const libID = getSelectedLibraryID();
       return {
@@ -13006,9 +13023,10 @@
   }
 
   async function launchTargetedBatchForObjective(prof = null, { collectionID = null, parentWin = null } = {}) {
-    const mainWin = Zotero.getMainWindow();
+    const activePane = getActiveZoteroPaneSafe();
+    const mainWin = activePane?.document?.defaultView || Zotero.getMainWindow();
     const win = parentWin || mainWin;
-    const pane = (win && win.ZoteroPane) || (mainWin && mainWin.ZoteroPane) || null;
+    const pane = (win && win.ZoteroPane) || activePane || (mainWin && mainWin.ZoteroPane) || null;
     const selectedLibID = getSelectedLibraryID();
 
     let col = null;
@@ -13571,12 +13589,43 @@
                       title: safeGetField(it, "title"),
                     });
                   }
+                  const activeReaderPages = [];
+                  try {
+                    const readers = Array.isArray(Zotero.Reader?._readers) ? Zotero.Reader._readers : [];
+                    for (const rd of readers) {
+                      if (!rd || !rd.itemID) continue;
+                      const attItem = Zotero.Items?.get?.(rd.itemID) || null;
+                      if (!attItem || attItem.deleted) continue;
+                      const parentItem = attItem.parentID ? Zotero.Items?.get?.(attItem.parentID) || null : null;
+                      const pIdxRaw =
+                        rd._state?.pageIndex ??
+                        rd._internalReader?._state?.primaryViewState?.pageIndex ??
+                        null;
+                      const pIdx = Number.isFinite(Number(pIdxRaw)) ? Math.max(0, Math.trunc(Number(pIdxRaw))) : 0;
+                      const pLbl = String(
+                        rd._state?.pageLabel ||
+                        rd._internalReader?._state?.primaryViewState?.pageLabel ||
+                        (pIdx + 1)
+                      ).trim() || String(pIdx + 1);
+                      activeReaderPages.push({
+                        attachmentKey: String(attItem.key || "").toUpperCase(),
+                        parentKey: parentItem ? String(parentItem.key || "").toUpperCase() : "",
+                        itemKey: String((parentItem || attItem).key || "").toUpperCase(),
+                        libraryID: attItem.libraryID ?? null,
+                        pageIndex: pIdx,
+                        page: pIdx + 1,
+                        pageLabel: pLbl,
+                      });
+                    }
+                  } catch (_) {}
                   const shield = await loadZoteroIrbScrubberFailClosed();
                   const payload = {
                     plugin_active: true,
                     zotero_running: true,
+                    zotero_version: String(Zotero.version || ""),
                     items: shield.active ? shield.scrubValue(out) : out,
                     collection: shield.active ? shield.scrubValue(col) : col,
+                    active_reader_pages: shield.active ? shield.scrubValue(activeReaderPages) : activeReaderPages,
                   };
                   return [
                     200,
@@ -14118,7 +14167,7 @@
                 };
 
                 const WHITELISTED_BIB_FIELDS = new Set([
-                  "title", "shortTitle", "date", "DOI", "url", "abstractNote",
+                  "title", "shortTitle", "date", "originalDate", "citationKey", "DOI", "url", "abstractNote",
                   "publicationTitle", "bookTitle", "proceedingsTitle", "journalAbbreviation",
                   "volume", "issue", "pages", "publisher", "place", "ISBN", "ISSN",
                   "edition", "series", "seriesNumber", "language", "rights", "extra",
@@ -14132,6 +14181,7 @@
                   doi: "DOI",
                   isbn: "ISBN",
                   issn: "ISSN",
+                  origDate: "originalDate",
                 };
 
                 const applyFieldsAndCreators = (targetItem, rawFields, rawCreators) => {
@@ -14166,7 +14216,14 @@
                           applied = true;
                         } catch (_) {}
                       }
-                      void applied;
+                      if (!applied && canon === "originalDate" && typeof targetItem.getField === "function" && typeof targetItem.setField === "function") {
+                        try {
+                          const curExtra = String(rawFields.extra !== undefined ? rawFields.extra : (targetItem.getField("extra") || ""));
+                          const lines = curExtra.split(/\r?\n/).filter((ln) => !/^\s*(?:Original Date|orig-date)\s*:/i.test(ln));
+                          if (strVal.trim()) lines.push("Original Date: " + strVal.trim());
+                          targetItem.setField("extra", lines.join("\n").trim());
+                        } catch (_) {}
+                      }
                     }
                   }
                   if (Array.isArray(rawCreators) && typeof targetItem.setCreators === "function") {
