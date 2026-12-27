@@ -163,20 +163,6 @@
       const userAttr = userRoot && typeof userRoot.getAttribute === "function" ? userRoot.getAttribute("data-user-theme") : "";
       if (userAttr === "light" || userAttr === "dark") return userAttr;
 
-      const win = doc && doc.defaultView;
-      const z = getZoteroRef(win);
-      if (win && typeof win.matchMedia === "function") {
-        if (win.matchMedia("(prefers-color-scheme: light)").matches) return "light";
-      }
-      if (z && z.Prefs && typeof z.Prefs.get === "function") {
-        const zScheme = z.Prefs.get("colorScheme");
-        if (zScheme === 1 || zScheme === "1" || zScheme === "light") return "light";
-        if (zScheme === 2 || zScheme === "2" || zScheme === "dark") return "dark";
-      }
-      if (win && typeof win.matchMedia === "function") {
-        if (win.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
-      }
-
       const scheme =
         (htmlEl && typeof htmlEl.getAttribute === "function" && htmlEl.getAttribute("data-color-scheme")) ||
         (doc && doc.body && typeof doc.body.getAttribute === "function" && doc.body.getAttribute("data-color-scheme")) ||
@@ -188,10 +174,129 @@
         htmlEl ||
         (doc && doc.body);
       const attr = rootEl && typeof rootEl.getAttribute === "function" ? rootEl.getAttribute("data-theme") : "";
-      if (attr === "light") return "light";
-      if (attr === "dark") return "dark";
+      if (attr === "light" || attr === "dark") return attr;
+
+      const win = doc && doc.defaultView;
+      if (win && typeof win.matchMedia === "function") {
+        if (win.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
+        if (win.matchMedia("(prefers-color-scheme: light)").matches) return "light";
+      }
+
+      const svc = (win && win.Services) || (typeof Services !== "undefined" ? Services : null);
+      if (svc && svc.prefs && typeof svc.prefs.getPrefType === "function" && svc.prefs.getPrefType("browser.theme.toolbar-theme") === 64) {
+        const tbTheme = svc.prefs.getIntPref("browser.theme.toolbar-theme");
+        if (tbTheme === 0) return "dark";
+        if (tbTheme === 1) return "light";
+      }
+
+      const z = getZoteroRef(win);
+      if (z && z.Prefs && typeof z.Prefs.get === "function") {
+        const zScheme = z.Prefs.get("colorScheme");
+        if (zScheme === 1 || zScheme === "1" || zScheme === "light") return "light";
+        if (zScheme === 0 || zScheme === "0" || zScheme === "dark") return "dark";
+      }
     } catch (_) {}
     return "dark";
+  }
+
+  function bindZoteroThemeWatcher(doc, onThemeChange, anchorEl) {
+    if (!doc || typeof onThemeChange !== "function") return () => {};
+    const boot = getBootstrapSingleton(doc.defaultView, _selfApiRef);
+    if (boot && typeof boot.bindZoteroThemeWatcher === "function") {
+      return boot.bindZoteroThemeWatcher(doc, onThemeChange, anchorEl);
+    }
+    const win = doc.defaultView;
+    const z = getZoteroRef(win);
+    const svc = (win && win.Services) || (typeof Services !== "undefined" ? Services : null);
+    const setTimer = (fn, ms) => ((win && win.setTimeout) || setTimeout)(fn, ms);
+    const clrTimer = (id) => ((win && win.clearTimeout) || clearTimeout)(id);
+    let timerId = null;
+    let cleaned = false;
+    let mqlDark = null;
+    let mo = null;
+    let zPrefObsId = null;
+    let svcObserver = null;
+
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      if (timerId != null) {
+        try { clrTimer(timerId); } catch (_) {}
+        timerId = null;
+      }
+      try {
+        if (mqlDark && typeof mqlDark.removeEventListener === "function") mqlDark.removeEventListener("change", schedule);
+      } catch (_) {}
+      mqlDark = null;
+      try {
+        if (mo && typeof mo.disconnect === "function") mo.disconnect();
+      } catch (_) {}
+      mo = null;
+      try {
+        if (zPrefObsId != null && z && z.Prefs && typeof z.Prefs.unregisterObserver === "function") {
+          z.Prefs.unregisterObserver(zPrefObsId);
+        }
+      } catch (_) {}
+      zPrefObsId = null;
+      try {
+        if (svcObserver && svc && svc.prefs && typeof svc.prefs.removeObserver === "function") {
+          svc.prefs.removeObserver("browser.theme.toolbar-theme", svcObserver);
+        }
+      } catch (_) {}
+      svcObserver = null;
+    };
+
+    const fire = () => {
+      timerId = null;
+      if (cleaned) return;
+      if ((win && (isDeadObj(win) || win.closed)) || (anchorEl && (isDeadObj(anchorEl) || anchorEl.isConnected === false))) {
+        cleanup();
+        return;
+      }
+      try {
+        onThemeChange(detectTheme(doc));
+      } catch (_) {}
+    };
+
+    function schedule() {
+      if (cleaned) return;
+      if ((win && (isDeadObj(win) || win.closed)) || (anchorEl && (isDeadObj(anchorEl) || anchorEl.isConnected === false))) {
+        cleanup();
+        return;
+      }
+      if (timerId != null) {
+        try { clrTimer(timerId); } catch (_) {}
+      }
+      timerId = setTimer(fire, 20);
+    }
+
+    if (win && typeof win.matchMedia === "function") {
+      try {
+        mqlDark = win.matchMedia("(prefers-color-scheme: dark)");
+        if (mqlDark && typeof mqlDark.addEventListener === "function") mqlDark.addEventListener("change", schedule);
+      } catch (_) {}
+    }
+    if (win && typeof win.MutationObserver === "function" && doc.documentElement) {
+      try {
+        mo = new win.MutationObserver(schedule);
+        mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-color-scheme", "data-theme", "data-user-theme"] });
+      } catch (_) {}
+    }
+    if (z && z.Prefs && typeof z.Prefs.registerObserver === "function") {
+      try {
+        zPrefObsId = z.Prefs.registerObserver("colorScheme", schedule);
+      } catch (_) {}
+    }
+    if (svc && svc.prefs && typeof svc.prefs.addObserver === "function") {
+      try {
+        svcObserver = { observe: schedule };
+        svc.prefs.addObserver("browser.theme.toolbar-theme", svcObserver);
+      } catch (_) {
+        svcObserver = null;
+      }
+    }
+    bindSafeWindowTeardown(win, cleanup);
+    return cleanup;
   }
 
   function getZoteroRef(win) {
@@ -3031,7 +3136,16 @@
         if (n > 0 && typeof btn.classList.add === "function") btn.classList.add("has-items");
         else if (n === 0 && typeof btn.classList.remove === "function") btn.classList.remove("has-items");
       }
-      const theme = detectTheme(doc);
+      const hostThemeEl = btn && btn.isConnected && typeof btn.closest === "function" ? btn.closest("[data-aa-theme]") : null;
+      const hostTheme = hostThemeEl && typeof hostThemeEl.getAttribute === "function" ? hostThemeEl.getAttribute("data-aa-theme") : "";
+      const theme =
+        hostTheme === "light" || hostTheme === "dark"
+          ? hostTheme
+          : !btn.isConnected && (o.isDark === true || o.isDark === false)
+          ? o.isDark
+            ? "dark"
+            : "light"
+          : detectTheme(doc);
       if (core && typeof core.renderCaptureCartSkeuomorphSVG === "function") {
         appendSafeSvg(
           doc,
@@ -3095,21 +3209,18 @@
     onUpdate._win = win;
     st.listeners.add(onUpdate);
 
-    let mql = null;
-    const onSchemeChange = () => {
-      try {
-        if (btn.isConnected !== false) paint();
-      } catch (_) {}
-    };
-    if (win && typeof win.matchMedia === "function") {
-      try {
-        mql = win.matchMedia("(prefers-color-scheme: light)");
-        if (mql && typeof mql.addEventListener === "function") mql.addEventListener("change", onSchemeChange);
-      } catch (_) {}
-    }
+    const unwatchCartTheme = bindZoteroThemeWatcher(
+      doc,
+      () => {
+        try {
+          if (btn.isConnected !== false) paint();
+        } catch (_) {}
+      },
+      btn
+    );
     bindSafeWindowTeardown(win, () => {
       try { st.listeners.delete(onUpdate); } catch (_) {}
-      try { if (mql && typeof mql.removeEventListener === "function") mql.removeEventListener("change", onSchemeChange); } catch (_) {}
+      try { unwatchCartTheme(); } catch (_) {}
     });
 
     btn.addEventListener("click", (ev) => {
@@ -3190,43 +3301,14 @@
   }
 
   function bindOverlayThemeWatcher(doc, win, backdrop, onThemeChange) {
-    let mql = null;
-    let prefObsId = null;
-    const z = getZoteroRef(win);
-    const handler = () => {
-      try {
-        if (!backdrop || backdrop.isConnected === false || (win && win.closed)) {
-          cleanup();
-          return;
-        }
+    return bindZoteroThemeWatcher(
+      doc,
+      () => {
+        if (!backdrop || backdrop.isConnected === false || (win && win.closed)) return;
         onThemeChange();
-      } catch (_) {}
-    };
-    const cleanup = () => {
-      try {
-        if (mql && typeof mql.removeEventListener === "function") mql.removeEventListener("change", handler);
-      } catch (_) {}
-      mql = null;
-      try {
-        if (prefObsId != null && z && z.Prefs && typeof z.Prefs.unregisterObserver === "function") {
-          z.Prefs.unregisterObserver(prefObsId);
-        }
-      } catch (_) {}
-      prefObsId = null;
-    };
-    if (win && typeof win.matchMedia === "function") {
-      try {
-        mql = win.matchMedia("(prefers-color-scheme: light)");
-        if (mql && typeof mql.addEventListener === "function") mql.addEventListener("change", handler);
-      } catch (_) {}
-    }
-    if (z && z.Prefs && typeof z.Prefs.registerObserver === "function") {
-      try {
-        prefObsId = z.Prefs.registerObserver("colorScheme", handler);
-      } catch (_) {}
-    }
-    bindSafeWindowTeardown(win, cleanup);
-    return cleanup;
+      },
+      backdrop
+    );
   }
 
   function openZoteroCaptureCartDrawer(doc, opts) {
@@ -7558,7 +7640,7 @@
   }
 
   const ZOTERO_FLOATING_APPS_STYLE_ID = "aa-zpane-floating-apps-style";
-  const ZOTERO_FLOATING_APPS_STYLE_REV = "4";
+  const ZOTERO_FLOATING_APPS_STYLE_REV = "5";
 
   function ensureZoteroPaneFloatingAppsStyle(doc) {
     if (!doc || typeof doc.getElementById !== "function") return;
@@ -7587,6 +7669,7 @@
       "button.aa-zcart-icon-btn.is-pane-micro:hover { border-color:var(--aa-zpane-c, #a78bfa); background:rgba(124,58,237,0.16); }",
       "@media (prefers-color-scheme: light) { button.aa-zcart-icon-btn.is-pane-micro:not(.has-items) { background:#f8fafc; border-color:#cbd5e1; color:#334155; } }",
       "[data-aa-theme='light'] button.aa-zcart-icon-btn.is-pane-micro:not(.has-items) { background:#f8fafc; border-color:#cbd5e1; color:#334155; }",
+      "[data-aa-theme='dark'] button.aa-zcart-icon-btn.is-pane-micro:not(.has-items) { background:rgba(15,23,42,0.48); border-color:rgba(148,163,184,0.38); color:#e2e8f0; }",
       "button.aa-zcart-icon-btn.is-pane-micro svg { display:block; height:13px; width:auto; }",
       ".aa-zpane-floating-dock { position:absolute; top:calc(100% - 3px); right:2px; max-width:calc(100% - 4px); box-sizing:border-box; z-index:45; display:none; align-items:center; flex-wrap:wrap; gap:3px; padding:4.5px 6px; border-radius:8px; border:1px solid rgba(148,163,184,0.34); border-top:2px solid var(--aa-zpane-c, #a78bfa); background:rgba(11,17,29,0.97); color:#e2e8f0; box-shadow:0 12px 26px rgba(2,6,23,0.52), inset 0 1px 0 rgba(255,255,255,0.06); backdrop-filter:blur(10px); }",
       "@media (prefers-color-scheme: light) { .aa-zpane-floating-dock { background:rgba(255,255,255,0.98); border-color:#cbd5e1; color:#0f172a; box-shadow:0 10px 24px rgba(15,23,42,0.16), inset 0 1px 0 #ffffff; } }",
@@ -7619,9 +7702,13 @@
       headEl.setAttribute("data-aa-theme", t);
       const accent = t === "light" ? (o.accentLight || "#6d28d9") : (o.accentDark || "#a78bfa");
       setCssVar(headEl, "--aa-zpane-c", accent);
+      const cartBtn = rightClusterEl && typeof rightClusterEl.querySelector === "function" ? rightClusterEl.querySelector("button.aa-zcart-icon-btn") : null;
+      if (cartBtn && typeof cartBtn.__aaPaintCartBtn === "function") {
+        try { cartBtn.__aaPaintCartBtn(); } catch (_) {}
+      }
       return t;
     };
-    applyPaneTheme(true);
+    const initialPaneTheme = applyPaneTheme(true);
     headEl.classList.add("aa-zpane-head-float");
 
     if (dockEl.parentNode) dockEl.parentNode.removeChild(dockEl);
@@ -7659,12 +7746,16 @@
       const microCartBtn = createCaptureCartButton(doc, {
         compact: true,
         paneMicro: true,
+        isDark: initialPaneTheme === "dark",
         cssUri: o.cssUri || "",
         stageId: resolvedMeta.stageId,
         sourcePluginId: resolvedMeta.sourcePluginId,
         sourcePluginName: resolvedMeta.sourcePluginName,
       });
       rightClusterEl.insertBefore(microCartBtn, docAnchor || null);
+      if (microCartBtn && typeof microCartBtn.__aaPaintCartBtn === "function") {
+        try { microCartBtn.__aaPaintCartBtn(); } catch (_) {}
+      }
     }
     bindF4DoctorShortcut(doc, {
       cssUri: o.cssUri || "",
@@ -7680,21 +7771,13 @@
     let suppressHoverUntil = 0;
     let pinned = Boolean(pinnedStore.has(pinKey));
 
-    if (win && typeof win.matchMedia === "function") {
-      try {
-        const mql = win.matchMedia("(prefers-color-scheme: dark)");
-        const onThemeChange = () => {
-          if (headEl.isConnected === false) {
-            if (typeof mql.removeEventListener === "function") mql.removeEventListener("change", onThemeChange);
-            return;
-          }
-          applyPaneTheme(false);
-        };
-        if (mql && typeof mql.addEventListener === "function") {
-          mql.addEventListener("change", onThemeChange);
-        }
-      } catch (_) {}
-    }
+    bindZoteroThemeWatcher(
+      doc,
+      () => {
+        if (headEl.isConnected !== false) applyPaneTheme(false);
+      },
+      headEl
+    );
 
     const syncPinUi = (openState) => {
       chip.textContent = pinned ? "Apps ▴" : "Apps ▾";
@@ -10045,6 +10128,7 @@
     registerAporiaLocalBridgeOwner,
     unregisterAporiaLocalBridgeOwner,
     detectTheme,
+    bindZoteroThemeWatcher,
     isDeadObj,
     attachZoteroPaneFloatingAppsBar,
     appendStagePill,

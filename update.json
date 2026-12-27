@@ -5,7 +5,7 @@
         {
           "version": "1.32.0",
           "update_link": "https://github.com/Asstrole/zotero-taxonomy-triage/releases/download/v1.32.0/zotero-taxonomy-triage.xpi",
-          "update_hash": "sha512:efd0cd135bd1ae9d2f58269e285e1293195338ea32cafcdead9f58f1161e4a2975aad055be0d2f3dc6e7a54507899d3b03889945d1f40b8a1236a70d42807104",
+          "update_hash": "sha512:425afdab0da11c58cc73ff31f20643dfbe909ef8e2e3a5eb196cebbc120adb6e96d9cf3a53d9b9b01ed40debdef4b9144b72021c90c42dc3e1eed66a164223b9",
           "applications": {
             "zotero": {
               "strict_min_version": "6.999",

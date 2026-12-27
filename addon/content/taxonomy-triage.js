@@ -10636,9 +10636,13 @@
   // ── Pillar 5 (v1.18.0–v1.27.0): Zotero 7 Item Pane Research Radar V2 & Targeted Batch ─
 
   function ensureRadarPaneStyle(doc) {
-    if (!doc || doc.getElementById(RADAR_STYLE_ID)) return;
-    const style = doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
+    if (!doc) return;
+    const existing = doc.getElementById(RADAR_STYLE_ID);
+    if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "3" : existing._aaRev === "3")) return;
+    const style = existing || doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
     style.id = RADAR_STYLE_ID;
+    style._aaRev = "3";
+    if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "3");
     style.textContent = [
       ".zotero-view-item-main { min-width:0; }",
       ".zotero-view-item { min-width:0; overflow-x:hidden; }",
@@ -10670,7 +10674,7 @@
       ".tpt-zradar-dock-btn { appearance:none; box-sizing:border-box; margin:0; width:18px; height:18px; min-width:18px; padding:0; border-radius:4.5px; border:1px solid rgba(148,163,184,0.24); background:rgba(15,23,42,0.08); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex:0 0 18px; }",
       "@media (prefers-color-scheme: dark) { .tpt-zradar-dock-btn { background:rgba(15,23,42,0.38); } }",
       ".tpt-zradar-dock-btn:hover { border-color:currentColor; }",
-      ".tpt-zradar-sub { font-size:10.2px; opacity:0.78; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+      ".tpt-zradar-sub { font-size:10.2px; opacity:0.78; line-height:1.35; padding-bottom:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
       ".tpt-zradar-slot-chips { display:flex; flex-wrap:wrap; gap:3px; align-items:center; }",
       ".tpt-zradar-slot-chip { display:inline-flex; align-items:center; gap:3px; padding:1px 5px; border-radius:999px; font-size:9.6px; font-weight:700; border:1px solid rgba(148,163,184,0.32); background:rgba(148,163,184,0.08); color:inherit; cursor:pointer; }",
       ".tpt-zradar-slot-chip.is-selected { border-color:#38bdf8; background:rgba(56,189,248,0.18); }",
@@ -10698,7 +10702,7 @@
       ".tpt-zradar-lamp.is-orange .tpt-zradar-led { box-shadow:0 0 5px rgba(249,115,22,0.72); }",
       ".tpt-zradar-pills { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }",
       ".tpt-zradar-badge { display:inline-flex; align-items:center; gap:3px; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:650; border:1px solid rgba(148,163,184,0.34); background:rgba(148,163,184,0.12); max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
-      ".tpt-zradar-badge.is-mono { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; max-width:132px; }",
+      ".tpt-zradar-badge.is-mono { display:inline-block; vertical-align:middle; box-sizing:border-box; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; max-width:136px; padding:1px 7px; line-height:1.4; color:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }",
       ".tpt-zradar-badge.is-rose { border-color:rgba(251,113,133,0.48); background:rgba(251,113,133,0.16); color:#e11d48; }",
       ".tpt-zradar-badge.is-sky { border-color:rgba(34,211,238,0.48); background:rgba(34,211,238,0.14); color:#0891b2; }",
       ".tpt-zradar-badge.is-amber { border-color:rgba(251,191,36,0.48); background:rgba(251,191,36,0.16); color:#b45309; }",
@@ -10747,7 +10751,9 @@
       ".tpt-zradar-pivot { font-size:10.2px; font-weight:600; opacity:0.82; background:rgba(148,163,184,0.12); padding:2px 5px; border-radius:4px; }",
       ".tpt-zradar-mquote { font-size:10.6px; line-height:1.38; opacity:0.92; overflow-wrap:anywhere; }",
       ".tpt-zradar-acts { display:flex; flex-wrap:wrap; gap:5px; margin-top:2px; min-width:0; }",
-      ".tpt-zradar-btn { padding:3.5px 7.5px; border-radius:6px; border:1px solid #cbd5e1; background:linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%); color:#0f172a; box-shadow:0 1px 2px rgba(15,23,42,0.06); font-size:10.4px; font-weight:650; cursor:pointer; }",
+      ".tpt-zradar-dossier-acts { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:5px; width:100%; min-width:0; margin-top:1px; }",
+      ".tpt-zradar-btn { display:inline-flex; align-items:center; justify-content:center; gap:4.5px; min-width:0; padding:3.5px 7.5px; border-radius:6px; border:1px solid #cbd5e1; background:linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%); color:#0f172a; box-shadow:0 1px 2px rgba(15,23,42,0.06); font-size:10.4px; font-weight:650; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+      ".tpt-zradar-btn svg { flex:0 0 auto; display:block; }",
       ".tpt-zradar-btn.is-cta { border-color:rgba(14,165,233,0.65); background:linear-gradient(180deg, #e0f2fe 0%, #bae6fd 100%); color:#0369a1; font-weight:750; }",
       "@media (prefers-color-scheme: dark) { .tpt-zradar-btn { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.72); color:#f1f5f9; box-shadow:none; } .tpt-zradar-btn.is-cta { border-color:rgba(56,189,248,0.62); background:linear-gradient(135deg, rgba(14,165,233,0.28), rgba(20,184,166,0.22)); color:#7dd3fc; } }",
       ":root[data-color-scheme=\"dark\"] .tpt-zradar-btn { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.72); color:#f1f5f9; box-shadow:none; }",
@@ -10761,7 +10767,7 @@
       "@media (prefers-color-scheme: dark) { .tpt-zradar-badge.is-rose { color:#fb7185; } .tpt-zradar-badge.is-sky { color:#22d3ee; } .tpt-zradar-badge.is-amber { color:#fbbf24; } .tpt-zradar-badge.is-emerald { color:#34d399; } .tpt-zradar-badge.is-violet { color:#a78bfa; } .tpt-zradar-badge.is-warn { color:#fbbf24; } .tpt-zradar-cov-pill.is-ok { color:#34d399; } .tpt-zradar-cov-pill.is-warn { color:#fbbf24; } }",
     ].join("\n");
     const head = doc.head || doc.documentElement;
-    if (head) head.appendChild(style);
+    if (!existing && head) head.appendChild(style);
   }
 
   function copyZoteroRadarText(text) {
@@ -11112,11 +11118,9 @@
     const win = doc.defaultView || Zotero.getMainWindow();
 
     // Top Bento Logo Header matching Handyman's Workbench & Snapshot Time-Machine (100% inline pure-vector SVG so hot XPI reloads never fall back to broken alt text)
-    const zColorPref = Zotero.Prefs && typeof Zotero.Prefs.get === "function" ? Zotero.Prefs.get("colorScheme") : null;
-    const isDarkTheme = zColorPref === 1 || zColorPref === "1" || zColorPref === "light"
-      ? false
-      : zColorPref === 2 || zColorPref === "2" || zColorPref === "dark"
-      ? true
+    const pgZot = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || Zotero.AporiaPipelineGuideZotero || null;
+    const isDarkTheme = pgZot && typeof pgZot.detectTheme === "function"
+      ? pgZot.detectTheme(doc) === "dark"
       : Boolean(
           doc.documentElement?.getAttribute("data-color-scheme") === "dark" ||
             win?.matchMedia?.("(prefers-color-scheme: dark)")?.matches
@@ -11521,12 +11525,26 @@
       hostPills.appendChild(grp);
     };
 
+    const makeCcGridSvg = () => {
+      const sv = doc.createElementNS(SVG_NS, "svg");
+      sv.setAttribute("viewBox", "0 0 24 24");
+      sv.setAttribute("width", "11");
+      sv.setAttribute("height", "11");
+      sv.setAttribute("fill", "none");
+      sv.setAttribute("stroke", isDarkTheme ? "#38bdf8" : "#0284c7");
+      sv.setAttribute("stroke-width", "2.1");
+      sv.setAttribute("stroke-linecap", "round");
+      sv.setAttribute("stroke-linejoin", "round");
+      sv.setAttribute("aria-hidden", "true");
+      const p = doc.createElementNS(SVG_NS, "path");
+      p.setAttribute("d", "M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z");
+      sv.appendChild(p);
+      return sv;
+    };
+
     if (!snap || !snap.isTriaged) {
       const dossierBezel = mk("div", "tpt-zradar-bezel");
       dossierBezel.appendChild(mk("div", "tpt-zradar-kicker", "PRE-FLIGHT DOSSIER"));
-      const topRow = mk("div", "tpt-zradar-pills");
-      topRow.style.justifyContent = "space-between";
-      topRow.style.alignItems = "center";
       const leftPills = mk("div", "tpt-zradar-pills");
       leftPills.appendChild(mk("span", "tpt-zradar-badge", "Untriaged"));
       if (snap?.citekey) {
@@ -11544,6 +11562,9 @@
       if (caps && caps.isGroup && !canWrite) {
         leftPills.appendChild(mk("span", "tpt-zradar-badge is-warn", "🔒 Read-Only Group"));
       }
+      dossierBezel.appendChild(leftPills);
+
+      const dossierActs = mk("div", "tpt-zradar-dossier-acts");
       const btnTriage = mk("button", "tpt-zradar-btn is-cta", "▶ Triage This Paper");
       btnTriage.type = "button";
       btnTriage.disabled = !canWrite;
@@ -11556,9 +11577,17 @@
         }
         openSinglePdfWorkspace(att).catch(logError);
       });
-      topRow.appendChild(leftPills);
-      topRow.appendChild(btnTriage);
-      dossierBezel.appendChild(topRow);
+      dossierActs.appendChild(btnTriage);
+
+      const btnCc = mk("button", "tpt-zradar-btn");
+      btnCc.type = "button";
+      btnCc.title = "Open Aporia Atelier Command Center";
+      btnCc.appendChild(makeCcGridSvg());
+      btnCc.appendChild(doc.createTextNode("Command Center"));
+      btnCc.addEventListener("click", () => openCommandCenterWindow({ parentWin: win, tab: "objectives" }));
+      dossierActs.appendChild(btnCc);
+      dossierBezel.appendChild(dossierActs);
+
       dossierBezel.appendChild(
         mk(
           "div",
@@ -11592,12 +11621,6 @@
         preCard.appendChild(preRow);
         root.appendChild(preCard);
       }
-      const acts = mk("div", "tpt-zradar-acts");
-      const btnCc = mk("button", "tpt-zradar-btn", "🎛️ Command Center");
-      btnCc.type = "button";
-      btnCc.addEventListener("click", () => openCommandCenterWindow({ parentWin: win, tab: "objectives" }));
-      acts.appendChild(btnCc);
-      root.appendChild(acts);
       body.appendChild(root);
       return;
     }
@@ -12174,8 +12197,11 @@
     });
     acts.appendChild(btnCon);
 
-    const btnCc = mk("button", "tpt-zradar-btn", "🎛️ Command Center");
+    const btnCc = mk("button", "tpt-zradar-btn");
     btnCc.type = "button";
+    btnCc.title = "Open Aporia Atelier Command Center";
+    btnCc.appendChild(makeCcGridSvg());
+    btnCc.appendChild(doc.createTextNode("Command Center"));
     btnCc.addEventListener("click", () => openCommandCenterWindow({ parentWin: win, tab: "objectives" }));
     acts.appendChild(btnCc);
 
@@ -12299,20 +12325,25 @@
                 if (!alive || !ctx || !ctx.item || ctx.item.deleted || !body.isConnected) return;
                 renderZoteroRadarDom(ctx);
               };
-              try {
-                if (winForWatch && typeof winForWatch.MutationObserver === "function") {
-                  const mo = new winForWatch.MutationObserver(rerenderRadarTheme);
-                  mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-color-scheme"] });
-                  winForWatch.addEventListener("unload", () => { try { mo.disconnect(); } catch (_) {} }, { once: true });
-                }
-                if (winForWatch && typeof winForWatch.matchMedia === "function") {
-                  const mq = winForWatch.matchMedia("(prefers-color-scheme: dark)");
-                  if (typeof mq.addEventListener === "function") {
-                    mq.addEventListener("change", rerenderRadarTheme);
-                    winForWatch.addEventListener("unload", () => { try { mq.removeEventListener("change", rerenderRadarTheme); } catch (_) {} }, { once: true });
+              const pgZotWatch = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || Zotero.AporiaPipelineGuideZotero || null;
+              if (pgZotWatch && typeof pgZotWatch.bindZoteroThemeWatcher === "function") {
+                pgZotWatch.bindZoteroThemeWatcher(doc, rerenderRadarTheme, body);
+              } else {
+                try {
+                  if (winForWatch && typeof winForWatch.MutationObserver === "function") {
+                    const mo = new winForWatch.MutationObserver(rerenderRadarTheme);
+                    mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-color-scheme"] });
+                    winForWatch.addEventListener("unload", () => { try { mo.disconnect(); } catch (_) {} }, { once: true });
                   }
-                }
-              } catch (_) {}
+                  if (winForWatch && typeof winForWatch.matchMedia === "function") {
+                    const mq = winForWatch.matchMedia("(prefers-color-scheme: dark)");
+                    if (typeof mq.addEventListener === "function") {
+                      mq.addEventListener("change", rerenderRadarTheme);
+                      winForWatch.addEventListener("unload", () => { try { mq.removeEventListener("change", rerenderRadarTheme); } catch (_) {} }, { once: true });
+                    }
+                  }
+                } catch (_) {}
+              }
             }
             renderZoteroRadarDom({ doc, body, item, snap, selectedIdx: 0 });
           } catch (e) {
