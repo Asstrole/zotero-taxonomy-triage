@@ -2431,7 +2431,7 @@
     const defs = [
       { target: "library-sentinel", stageId: "l0", tone: "sentinel", label: "L0 · Library Sentinel — Open Hygiene & Citation Chaser" },
       { target: "taxonomy-notetaker", stageId: "l1", tone: "notetaker", label: "L1 · Taxonomy Note-Taker — Open Nested Tag Tree & Digest" },
-      { target: "command-center", stageId: "l2", tone: "cc", label: "L2 · Taxonomy Triage — Open Aporia Atelier Command" },
+      { target: "command-center", stageId: "l2", tone: "cc", label: "Aporia Atelier Command Center" },
       { target: "taxonomy-constellation", stageId: "l3", tone: "constellation", label: "L3 · Taxonomy Constellation — Open Epistemic Graph" },
       { target: "citation-provenance", stageId: "l4", tone: "shield", label: "L4 · Citation Provenance — Open Quote & Retraction Auditor" },
       { target: "atelier-organon", stageId: "l5-ai", tone: "organon", label: "L5 · Atelier Organon — Open Multi-Model AI Workbench" },
@@ -6170,12 +6170,13 @@
             togglePop(ev, true);
           }
         });
-        for (const z of [logoCol, titleRow].filter(Boolean)) {
+        for (const z of [appsCueEl].filter(Boolean)) {
           addBound(z, "pointerdown", (ev) => {
             lastPointerType = (ev && ev.pointerType) || "mouse";
           });
-          addBound(z, "mouseenter", () => {
+          addBound(z, "mouseenter", (ev) => {
             if (lastPointerType === "touch" || lastPointerType === "pen") return;
+            if (ev && typeof ev.buttons === "number" && ev.buttons !== 0) return;
             openPop();
           });
           addBound(z, "mouseleave", () => scheduleClose(220));
@@ -7831,8 +7832,11 @@
       setOpen(true);
     };
 
-    headEl.addEventListener("mouseenter", cancelClose);
-    headEl.addEventListener("mouseleave", scheduleClose);
+    chip.addEventListener("mouseenter", (ev) => {
+      if (ev && typeof ev.buttons === "number" && ev.buttons !== 0) return;
+      cancelClose();
+    });
+    chip.addEventListener("mouseleave", scheduleClose);
     dockEl.addEventListener("mouseenter", cancelClose);
     dockEl.addEventListener("mouseleave", scheduleClose);
     chip.addEventListener("click", (ev) => {

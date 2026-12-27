@@ -11348,7 +11348,7 @@
       {
         ok: true,
         color: isDarkTheme ? "#38bdf8" : "#0284c7",
-        tip: "L2 · Taxonomy Triage — Open Aporia Atelier Command",
+        tip: "Aporia Atelier Command Center",
         path: "M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z",
         run: () => openCommandCenterWindow({ parentWin: win, tab: "objectives" }),
       },
@@ -11581,7 +11581,7 @@
 
       const btnCc = mk("button", "tpt-zradar-btn");
       btnCc.type = "button";
-      btnCc.title = "Open Aporia Atelier Command Center";
+      btnCc.title = "Aporia Atelier Command Center";
       btnCc.appendChild(makeCcGridSvg());
       btnCc.appendChild(doc.createTextNode("Command Center"));
       btnCc.addEventListener("click", () => openCommandCenterWindow({ parentWin: win, tab: "objectives" }));
@@ -12199,7 +12199,7 @@
 
     const btnCc = mk("button", "tpt-zradar-btn");
     btnCc.type = "button";
-    btnCc.title = "Open Aporia Atelier Command Center";
+    btnCc.title = "Aporia Atelier Command Center";
     btnCc.appendChild(makeCcGridSvg());
     btnCc.appendChild(doc.createTextNode("Command Center"));
     btnCc.addEventListener("click", () => openCommandCenterWindow({ parentWin: win, tab: "objectives" }));
