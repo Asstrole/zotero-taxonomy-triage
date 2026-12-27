@@ -12207,6 +12207,7 @@
         renderSeqByBody.set(b, next);
         return next;
       };
+      try { AporiaPipelineGuideZotero?.seedCalmItemPaneDefault?.(Zotero, addonID, "taxonomy-research-radar", true); } catch (_) {}
       radarSectionID = Zotero.ItemPaneManager.registerSection({
         paneID: "taxonomy-research-radar",
         pluginID: addonID,
@@ -15357,6 +15358,14 @@
               },
             };
             Zotero.Server.Endpoints["/aporia-atelier/sync-write"] = SyncWriteEndpoint;
+            try {
+              const pgz = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || Zotero.AporiaPipelineGuideZotero;
+              pgz?.registerAporiaLocalBridgeOwner?.(Zotero, {
+                ownerId: addonID || "zotero-taxonomy-triage@asstrole",
+                addonVersion,
+                preferredEndpoints: { selection: SelectionEndpoint, suite: SuiteIntelEndpoint, syncWrite: SyncWriteEndpoint },
+              });
+            } catch (_) {}
           }
         } catch (_) {}
         log(`v${addonVersion} started`);
@@ -15392,7 +15401,10 @@
           consolidateMenusObserverId = null;
         }
         try {
-          if (Zotero.Server && Zotero.Server.Endpoints) {
+          const pgz = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || Zotero.AporiaPipelineGuideZotero;
+          if (pgz && typeof pgz.unregisterAporiaLocalBridgeOwner === "function" && Zotero.AporiaLocalBridge) {
+            pgz.unregisterAporiaLocalBridgeOwner(Zotero, addonID || "zotero-taxonomy-triage@asstrole");
+          } else if (Zotero.Server && Zotero.Server.Endpoints) {
             if (Zotero.Server.Endpoints["/aporia-atelier/selection"]) {
               delete Zotero.Server.Endpoints["/aporia-atelier/selection"];
             }

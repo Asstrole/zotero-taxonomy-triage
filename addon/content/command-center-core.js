@@ -9,6 +9,70 @@
 })(function () {
   "use strict";
 
+  const _AA_FM_FALLBACK_DEFAULTS = {
+    citekey: ["citekey", "citationKey", "citation-key", "citation_key", "aporia_citekey"],
+    zoteroKey: ["zotero-key", "zotero_key", "aporia_zotero_key"],
+    readingTier: ["reading_tier", "aporia_reading_tier", "tpt_reading_tier"],
+    thesis: ["thesis", "aporia_thesis", "tpt_thesis"],
+    methods: ["methods", "aporia_methods", "tpt_methods"],
+    findingsCount: ["findings_count", "aporia_findings_count", "tpt_findings_count"],
+    verifiedCount: ["verified_count", "aporia_verified_count", "tpt_verified_count"],
+    slotsUsed: ["slots_used", "aporia_slots_used", "tpt_slots_used", "tpt_slots_covered"],
+    lensAlignment: ["lens_alignment", "aporia_lens_alignment", "tpt_lens_alignment"],
+    openGaps: ["open_gaps", "aporia_open_gaps", "tpt_open_gaps", "tct_open_gaps"],
+    visualBook: ["visual_book", "aporia_visual_book", "tpt_visual_book"],
+    slideDeck: ["slide_deck", "aporia_slide_deck", "tpt_slide_deck"],
+    cluster: ["cluster", "aporia_cluster", "tct_cluster"],
+    studyDesign: ["study_design", "aporia_study_design", "tct_design"],
+    sampleN: ["sample_n", "aporia_sample_n", "tct_sample_n"],
+    maverick: ["maverick", "aporia_maverick", "tct_maverick"],
+    stance: ["stance", "aporia_stance", "tct_stance"],
+    auditStatus: ["audit_status", "aporia_audit_status", "tct_audit", "tpt_audit_health", "audit_health"],
+    auditScore: ["audit_score", "aporia_audit_score", "tct_audit_score"],
+    auditDate: ["audit_date", "aporia_audit_date", "tct_audit_date"],
+  };
+
+  function _aaResolveFmKey(fieldId, overrideMap) {
+    const g = typeof globalThis !== "undefined" ? globalThis : null;
+    if (g && g.AporiaPipelineGuideCore && typeof g.AporiaPipelineGuideCore.resolveFrontmatterKey === "function") {
+      return g.AporiaPipelineGuideCore.resolveFrontmatterKey(fieldId, overrideMap);
+    }
+    const mapSrc = overrideMap || (g && g.__aporiaFrontmatterPropertyMap);
+    const keysObj = mapSrc && typeof mapSrc === "object" ? (mapSrc.keys && typeof mapSrc.keys === "object" ? mapSrc.keys : mapSrc) : null;
+    if (keysObj && typeof keysObj[fieldId] === "string" && keysObj[fieldId].trim()) {
+      return keysObj[fieldId].trim();
+    }
+    const list = _AA_FM_FALLBACK_DEFAULTS[fieldId];
+    return (list && list[0]) || fieldId;
+  }
+
+  function _aaListFmKeys(fieldId, overrideMap) {
+    const g = typeof globalThis !== "undefined" ? globalThis : null;
+    if (g && g.AporiaPipelineGuideCore && typeof g.AporiaPipelineGuideCore.listFrontmatterCandidateKeys === "function") {
+      return g.AporiaPipelineGuideCore.listFrontmatterCandidateKeys(fieldId, overrideMap);
+    }
+    const active = _aaResolveFmKey(fieldId, overrideMap);
+    const base = _AA_FM_FALLBACK_DEFAULTS[fieldId] || [fieldId];
+    const out = [active];
+    for (let i = 0; i < base.length; i++) {
+      if (out.indexOf(base[i]) === -1) out.push(base[i]);
+    }
+    return out;
+  }
+
+  function _aaReadFm(fmObj, fieldId, overrideMap) {
+    if (!fmObj || typeof fmObj !== "object") return undefined;
+    const cands = _aaListFmKeys(fieldId, overrideMap);
+    for (let i = 0; i < cands.length; i++) {
+      const k = cands[i];
+      if (Object.prototype.hasOwnProperty.call(fmObj, k)) {
+        const v = fmObj[k];
+        if (v !== undefined && v !== null && v !== "") return v;
+      }
+    }
+    return undefined;
+  }
+
   const STUDY_PACK_SCHEMA = "tpt-study-pack-v1";
   const PALETTE_SCHEMA = "tnt-palette-v1";
   const RUN_LEDGER_SCHEMA = "tpt-run-v1";
@@ -2559,7 +2623,8 @@
         "This file is an Excalidraw Visual Book, not a Methodology Pack (.md). Choose a Share Kit (.zip), Methodology Pack (.md), REFI-QDA (.qdpx/.qdc), or Palette (.json)."
       );
     }
-    if (/^tpt_schema\s*:\s*"?tpt-batch-report-v1"?/m.test(rawText) || /^tpt_reading_tier\s*:/m.test(rawText)) {
+
+    if (/^tpt_schema\s*:\s*"?tpt-batch-report-v1"?/m.test(rawText) || /^(?:reading_tier|aporia_reading_tier|tpt_reading_tier)\s*:/m.test(rawText)) {
       throw new Error(
         "This file is a Triage Report or Literature Note, not a Methodology Pack (.md). Choose a Share Kit (.zip), Methodology Pack (.md), REFI-QDA (.qdpx/.qdc), or Palette (.json)."
       );
@@ -5206,7 +5271,7 @@
       /ai\s+taxonomy\s+summary/i.test(title) ||
       tagSet.has("#triage-report") ||
       tagSet.has("#ai-summary") ||
-      (fm && (fm.tpt_schema === "tpt-batch-report-v1" || fm.tpt_reading_tier)) ||
+      (fm && (fm.tpt_schema === "tpt-batch-report-v1" || _aaReadFm(fm, "readingTier"))) ||
       collectionLower.includes("triage reports")
     ) {
       category = "triage_report";
@@ -5256,7 +5321,7 @@
     const isArchived = Boolean(m.isArchived || /(?:^|\/)_archive\//i.test(pathStr));
     const subtypeKey = inferAssetSubtypeKey(category, ext, fileLower);
     const citekey = String(m.citekey || (fm && fm.citekey) || "").replace(/^@/, "").trim();
-    const readingTier = String(m.readingTier || (fm && fm.tpt_reading_tier) || "").trim();
+    const readingTier = String(m.readingTier || _aaReadFm(fm, "readingTier") || "").trim();
 
     return Object.assign({}, m, {
       id,
@@ -13385,7 +13450,15 @@
     const totalQuotes = Object.values(slotCounts).reduce((a, b) => a + b, 0);
     const slotsUsed = Object.values(slotCounts).filter((n) => n > 0).length;
 
-    let readingTier = String(fm.tpt_reading_tier || "").trim();
+    const propMap = arguments[2] && arguments[2].propertyMap ? arguments[2].propertyMap : null;
+    const kTier = _aaResolveFmKey("readingTier", propMap);
+    const kVerified = _aaResolveFmKey("verifiedCount", propMap);
+    const kSlots = _aaResolveFmKey("slotsUsed", propMap);
+    const existingTierVal = _aaReadFm(fm, "readingTier", propMap);
+    const existingVerifiedVal = _aaReadFm(fm, "verifiedCount", propMap);
+    const existingSlotsVal = _aaReadFm(fm, "slotsUsed", propMap);
+
+    let readingTier = String(existingTierVal || "").trim();
     if (!readingTier) {
       const tierBanner = /(Tier\s*1[^|\n]*Full\s*Read|Tier\s*2[^|\n]*(?:Skim|Targeted|Selective)|Tier\s*3[^|\n]*(?:Parked|Reference|Archive))/i.exec(txt);
       if (tierBanner) {
@@ -13402,12 +13475,12 @@
     }
 
     const patch = {};
-    if (!fm.tpt_reading_tier) patch.tpt_reading_tier = readingTier;
-    if (fm.tpt_verified_count === undefined || fm.tpt_verified_count === null || fm.tpt_verified_count === "") {
-      patch.tpt_verified_count = totalQuotes;
+    if (!existingTierVal) patch[kTier] = readingTier;
+    if (existingVerifiedVal === undefined || existingVerifiedVal === null || existingVerifiedVal === "") {
+      patch[kVerified] = totalQuotes;
     }
-    if (fm.tpt_slots_used === undefined || fm.tpt_slots_used === null) {
-      patch.tpt_slots_used = slotsUsed;
+    if (existingSlotsVal === undefined || existingSlotsVal === null) {
+      patch[kSlots] = slotsUsed;
     }
     return {
       patch,
@@ -13449,7 +13522,7 @@
       icon: "📋",
       obsidianTitle: "Missing Legacy Triage YAML Frontmatter",
       zoteroTitle: "Legacy #ai-summary Missing Run Ledger",
-      desc: "Safely backfills missing tpt_reading_tier / tpt_verified_count frontmatter (Obsidian) or tpt-run-v1 ledger blocks (Zotero) without touching prose.",
+      desc: "Safely backfills missing reading_tier / verified_count frontmatter (Obsidian) or tpt-run-v1 ledger blocks (Zotero) without touching prose.",
     },
     {
       id: "orphan_summary_callout",
@@ -13681,10 +13754,13 @@
           });
         }
       } else if (hasObsSummary) {
-        const missingTier = !fm.tpt_reading_tier;
-        const missingCount = fm.tpt_verified_count === undefined || fm.tpt_verified_count === null || fm.tpt_verified_count === "";
+        const kTierHm = _aaResolveFmKey("readingTier");
+        const kVerifiedHm = _aaResolveFmKey("verifiedCount");
+        const missingTier = !_aaReadFm(fm, "readingTier");
+        const exVer = _aaReadFm(fm, "verifiedCount");
+        const missingCount = exVer === undefined || exVer === null || exVer === "";
         if (missingTier || missingCount) {
-          const missingFields = [missingTier ? "tpt_reading_tier" : "", missingCount ? "tpt_verified_count" : ""].filter(Boolean);
+          const missingFields = [missingTier ? kTierHm : "", missingCount ? kVerifiedHm : ""].filter(Boolean);
           const derived = deriveBackfillTriageFrontmatter(scanContent, fm, { taxonomy: canonicalSlots });
           addIssue({
             id: `fm_${fnv1aHash(refId)}`,

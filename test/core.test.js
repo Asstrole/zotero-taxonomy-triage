@@ -1382,7 +1382,7 @@ describe("triage-core", () => {
     assert.ok(tsv.split("\n")[0].includes("title\tcitekey\tyear"));
 
     const baseYaml = core.formatObsidianLiteratureBase({ scopeName: "Dissertation Matrix", dateISO: "2026-12-16" });
-    assert.ok(baseYaml.includes("views:") && baseYaml.includes("tpt_reading_tier") && baseYaml.includes("Tier 1 Full Read Queue"));
+    assert.ok(baseYaml.includes("views:") && baseYaml.includes("reading_tier") && baseYaml.includes("Tier 1 Full Read Queue"));
 
     const existingNote = "---\ntitle: Original\ntags:\n  - lit\ntpt_reading_tier: old\n---\n\nBody text.\n";
     const hydrated = core.upsertFrontmatterProperties(existingNote, { tpt_reading_tier: tier1.label, tpt_findings_count: 2, citekey: "alpha2025" });

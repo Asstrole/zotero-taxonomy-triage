@@ -2087,9 +2087,9 @@ describe("Pillar 7 (v1.17.0): Handyman's Workbench mottos, 6-category diagnostic
     ].join("\n");
     const bf = cc.deriveBackfillTriageFrontmatter(legacyMd, {});
     assert.equal(bf.needsBackfill, true);
-    assert.equal(bf.patch.tpt_reading_tier, "Tier 1 Full Read");
-    assert.equal(bf.patch.tpt_verified_count, 3);
-    assert.equal(bf.patch.tpt_slots_used, 2);
+    assert.equal(bf.patch.reading_tier, "Tier 1 Full Read");
+    assert.equal(bf.patch.verified_count, 3);
+    assert.equal(bf.patch.slots_used, 2);
 
     // Full 6-category diagnostic sweep
     const driftedPeerSlots = cc.DEFAULT_SLOTS.map((s) => (String(s.num) === "4" ? Object.assign({}, s, { hex: "#112233" }) : s));
