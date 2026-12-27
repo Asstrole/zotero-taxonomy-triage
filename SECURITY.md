@@ -1,4 +1,4 @@
-# Security Policy — Taxonomy Triage for Zotero 7–10
+# Security Policy — Taxonomy Triage for Zotero 7–11
 
 ## Supported Versions
 
@@ -9,7 +9,7 @@
 
 ## Local-First & Privacy Architecture
 
-- **Zero Telemetry:** **Taxonomy Triage for Zotero 7–10** collects zero analytics, crash telemetry, or background usage data.
+- **Zero Telemetry:** **Taxonomy Triage for Zotero 7–11** collects zero analytics, crash telemetry, or background usage data.
 - **Explicit Network Boundaries:** Core local workflows run offline. Any optional external API call (such as user-configured BYOK LLM endpoints or opt-in DOI/dictionary lookups) fires strictly on explicit user action and never uploads vault configurations or credentials.
 - **Credential & IRB Isolation:** Secrets stay confined to platform credential stores (Obsidian `SecretStorage`, local Zotero `prefs.js`, or `0600` local config files outside vault directories), and active `_IRB_Key_Local_Only/pseudonyms.json` mappings fail closed across exports, Share Kits, MCP outputs, and Suite Doctor reports.
 

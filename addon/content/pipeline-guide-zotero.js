@@ -1,4 +1,4 @@
-/* Aporia Atelier — Shared Interactive Pipeline Pill & Architecture Dialog for Zotero 7–10
+/* Aporia Atelier — Shared Interactive Pipeline Pill & Architecture Dialog for Zotero 7–11
  *
  * Pure DOM (createElementNS XHTML) + pure-vector SVG (DOMParser + importNode).
  * Zero markup string assignment, zero CSS overrides, zero network calls.
@@ -2469,7 +2469,7 @@
     return dock;
   }
 
-  // ── Suite Doctor (F4) & Privacy-First GitHub Issue Reporter for Zotero 7–10 ──
+  // ── Suite Doctor (F4) & Privacy-First GitHub Issue Reporter for Zotero 7–11 ──
 
   const ZOTERO_STAGE_TO_PLUGIN = {
     "l0": { id: "zotero-library-sentinel@asstrole", repo: "zotero-library-sentinel", name: "Library Sentinel (Zotero)", platform: "zotero", layer: "L0" },
@@ -4124,7 +4124,7 @@
       const tabs = h(doc, "div", "aa-zunderline-tabs");
       for (const [tId, tLbl] of [
         ["all", `All (${catalog.length})`],
-        ["zotero", `Zotero 7–10 (${catalog.filter((c) => c.platform === "zotero").length})`],
+        ["zotero", `Zotero 7–11 (${catalog.filter((c) => c.platform === "zotero").length})`],
         ["obsidian", `Obsidian (${catalog.filter((c) => c.platform === "obsidian").length})`],
         ["mcp", `CLI & MCP (${catalog.filter((c) => c.platform === "mcp").length})`],
       ]) {
@@ -4243,7 +4243,7 @@
       const theme = detectTheme(doc);
       const spec = core && typeof core.resolveComponentVisualSpec === "function"
         ? core.resolveComponentVisualSpec(currentId, theme)
-        : { id: currentId, name: currentId, pillLabel: "L5 · AI", platformLabel: "Zotero 7–10", accent: "#c084fc", bg: "rgba(192,132,252,0.14)", border: "rgba(192,132,252,0.42)" };
+        : { id: currentId, name: currentId, pillLabel: "L5 · AI", platformLabel: "Zotero 7–11", accent: "#c084fc", bg: "rgba(192,132,252,0.14)", border: "rgba(192,132,252,0.42)" };
       setCssVar(btn, "--aa-zcomp-c", spec.accent);
       setCssVar(btn, "--aa-zcomp-bg", spec.bg);
       setCssVar(btn, "--aa-zcomp-bd", spec.border);
@@ -4761,7 +4761,7 @@
       tLine.appendChild(h(doc, "span", "aa-zdoc-title aa-uhead-title", "Organon Suite Doctor"));
       tLine.appendChild(h(doc, "span", "aa-zdoc-kbd aa-uhead-kbd", "F4"));
       tWrap.appendChild(tLine);
-      tWrap.appendChild(h(doc, "div", "aa-zdoc-sub aa-uhead-sub", `${snapshot.sourcePluginName} · Zotero ${snapshot.hostVersion || "7–10"}`));
+      tWrap.appendChild(h(doc, "div", "aa-zdoc-sub aa-uhead-sub", `${snapshot.sourcePluginName} · Zotero ${snapshot.hostVersion || "7–11"}`));
       hLeft.appendChild(tWrap);
       head.appendChild(hLeft);
 
@@ -4911,7 +4911,7 @@
       if (showDoctorHelp) {
         const gWrap = h(doc, "div", "aa-zdoc-guide-wrap");
         const gHead = h(doc, "div", "aa-zdoc-guide-hero");
-        gHead.appendChild(h(doc, "div", "aa-zdoc-card-title", "Organon Suite Doctor — Quick Guide (Zotero 7–10)"));
+        gHead.appendChild(h(doc, "div", "aa-zdoc-card-title", "Organon Suite Doctor — Quick Guide (Zotero 7–11)"));
         gHead.appendChild(h(doc, "div", "aa-zdoc-sub", "Instant $0.00 offline diagnostics, Study Chronicle staleness checks, local blackout redaction, and privacy-scrubbed GitHub reporting across all 16 suite repos."));
         gWrap.appendChild(gHead);
         const gGrid = h(doc, "div", "aa-zdoc-guide-grid");

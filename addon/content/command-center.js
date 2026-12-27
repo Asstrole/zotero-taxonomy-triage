@@ -1,4 +1,4 @@
-/* Taxonomy Triage for Zotero 7–10 — Aporia Atelier Command Center Window */
+/* Taxonomy Triage for Zotero 7–11 — Aporia Atelier Command Center Window */
 /* global window, document */
 "use strict";
 
@@ -4995,7 +4995,7 @@ window.TaxonomyTriageCommandCenter = (function () {
       '<path d="M394 38 L426 38 M420 33 L426 38 L420 43" fill="none" stroke="' + arrowBlue + '" stroke-width="1.7" stroke-linecap="round"/>',
       '<path d="M426 58 L394 58 M400 53 L394 58 L400 63" fill="none" stroke="' + arrowGreen + '" stroke-width="1.7" stroke-linecap="round"/>',
       '<rect x="428" y="14" width="178" height="68" rx="8" fill="' + cardFill + '" stroke="#ef4444" stroke-opacity="0.7"/>',
-      '<text x="517" y="38" text-anchor="middle" fill="' + titleFill + '" font-size="12" font-weight="700" font-family="Inter,system-ui,sans-serif">Zotero 7–10 SQLite</text>',
+      '<text x="517" y="38" text-anchor="middle" fill="' + titleFill + '" font-size="12" font-weight="700" font-family="Inter,system-ui,sans-serif">Zotero 7–11 SQLite</text>',
       '<text x="517" y="55" text-anchor="middle" fill="' + subFill + '" font-size="10" font-family="Inter,system-ui,sans-serif">Annotations · Notes · Links</text>',
       '</svg>'
     ].join("");

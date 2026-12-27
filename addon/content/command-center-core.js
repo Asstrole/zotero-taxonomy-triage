@@ -1512,7 +1512,7 @@
       summary: "Monitor Zotero Desktop :23119 Local API & direct ZOTERO PDF triage bridge, all 9 Obsidian plugins, all 6 Zotero companions, 33-tool Aporia Atelier MCP Server, multi-coder Cohen's/Fleiss' κ reliability, and Handyman diagnostics.",
       guideHeadline: "Birds-Eye 16-Repo Suite Health & Team Coding",
       guideCards: [
-        { title: "Full 16-Repo Fleet & :23119 Bridge", svgSummary: "9 Obsidian + 6 Zotero + :23119 ZOTERO PDF", desc: "Verifies Zotero 7–10 :23119 Local API & Write Bridge (powering direct zero-import Zotero Desk ZOTERO PDF triage), detects all 16 suite components, and repairs palette drift in 1 click." },
+        { title: "Full 16-Repo Fleet & :23119 Bridge", svgSummary: "9 Obsidian + 6 Zotero + :23119 ZOTERO PDF", desc: "Verifies Zotero 7–11 :23119 Local API & Write Bridge (powering direct zero-import Zotero Desk ZOTERO PDF triage), detects all 16 suite components, and repairs palette drift in 1 click." },
         { title: "Inter-Rater Reliability (IRR)", svgSummary: "Cohen's & Fleiss' κ + 9×9 confusion matrix", desc: "Compute Cohen's κ and Fleiss' κ across #coder-ID notes, tpt-irr-bundle-v1 JSON, or REFI-QDA (.qdpx) exports, inspect confusion matrices, and adjudicate disagreements." },
         { title: "Handyman's Workbench", svgSummary: "Dry-run URI, YAML & sync diagnostics", desc: "Run 1-click diagnostics, fix malformed zotero:// URIs, and backfill frontmatter metadata across your vault." },
       ],
@@ -4355,7 +4355,7 @@
       "2. Click **Load Colleague Kit / Pack** and choose either this `.zip` archive or `Methodology_Pack.md`.",
       "3. Review the side-by-side color & lens diff, check the items you want, and click **Merge Selected (Auto-Snapshot)** (your previous setup is automatically backed up for 1-click rollback).",
       "",
-      "### 2. Zotero 7–10 (`Zotero Taxonomy Triage` / `Zotero Taxonomy Note-Taker`)",
+      "### 2. Zotero 7–11 (`Zotero Taxonomy Triage` / `Zotero Taxonomy Note-Taker`)",
       "1. Open **Tools → 🎛️ Aporia Atelier Command Center…** → **📤 Colleague Share, Diff & Methods**.",
       "2. Load this `.zip` or `Methodology_Pack.md` to preview and selectively merge palette slots and Research Objectives.",
       "",

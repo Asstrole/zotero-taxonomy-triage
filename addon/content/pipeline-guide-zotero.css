@@ -1,4 +1,4 @@
-/* Aporia Atelier — Shared Compact Clickable Pipeline Stage Pill & Interactive Guide Dialog (Zotero 7–10) */
+/* Aporia Atelier — Shared Compact Clickable Pipeline Stage Pill & Interactive Guide Dialog (Zotero 7–11) */
 
 button.aa-stage-pill,
 .aa-stage-pill {
@@ -576,7 +576,7 @@ button.aa-pipe-nav-btn.is-primary:hover {
   background: var(--aa-accent-hi);
 }
 
-/* ── Unified Aporia Atelier Purple ? Guide Icon Button (Zotero 7–10) ─────── */
+/* ── Unified Aporia Atelier Purple ? Guide Icon Button (Zotero 7–11) ─────── */
 
 button.aa-guide-icon-btn {
   display: inline-flex;
@@ -667,7 +667,7 @@ body.is-light button.aa-guide-icon-btn.is-active {
   color: #4c1d95;
 }
 
-/* ── Organon Suite Doctor (F4) Header Button & Bottom Drawer (Zotero 7–10) ── */
+/* ── Organon Suite Doctor (F4) Header Button & Bottom Drawer (Zotero 7–11) ── */
 button.aa-doctor-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -2608,7 +2608,7 @@ kbd.aa-sguide-kbd,
 }
 
 /* === APORIA_UNIFIED_HEADER_CSS_START === */
-/* Aporia Atelier — Canonical CSS-Driven Unified Header System (Obsidian + Zotero 7–10)
+/* Aporia Atelier — Canonical CSS-Driven Unified Header System (Obsidian + Zotero 7–11)
  * Edit any --aa-uh-* custom property on :root to resize or restyle every header suite-wide in lockstep.
  */
 :root,
@@ -3427,7 +3427,7 @@ body.theme-light button.aa-suite-btn.is-dock-fleet,
 .theme-light button.aa-zsuite-btn.is-dock-fleet,
 [data-theme="light"] button.aa-zsuite-btn.is-dock-fleet,
 [data-aa-theme="light"] button.aa-zsuite-btn.is-dock-fleet { color: #6d28d9; }
-/* Suite Doctor v2 & 2-Column Capture Cart Grid (Zotero 7-10) */
+/* Suite Doctor v2 & 2-Column Capture Cart Grid (Zotero 7-11) */
 .aa-zcart-grid {
   display: flex;
   flex-direction: column;

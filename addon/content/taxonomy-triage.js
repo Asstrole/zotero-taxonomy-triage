@@ -1,4 +1,4 @@
-/* Taxonomy Triage for Zotero 7–10 — core runtime */
+/* Taxonomy Triage for Zotero 7–11 — core runtime */
 /* global Zotero, Services, Components, IOUtils, PathUtils, rootURI, addonID, addonVersion, TriageCore, VisualBookCore, CommandCenterCore, AporiaPipelineGuideCore, AporiaPipelineGuideZotero */
 "use strict";
 
@@ -12631,7 +12631,7 @@
     removeRadarPaneStyles();
   }
 
-  // ── Native Zotero 7–10 Item-Tree "Suite" Column (1:1 Zotero Desk Parity) ──
+  // ── Native Zotero 7–11 Item-Tree "Suite" Column (1:1 Zotero Desk Parity) ──
   const SUITE_COLUMN_DATA_KEY = "tpt-aporia-suite";
   const SUITE_COLUMN_STYLE_ID = "tpt-suite-col-style";
   const SUITE_COLUMN_POPUP_ID = "tpt-suite-col-popup";

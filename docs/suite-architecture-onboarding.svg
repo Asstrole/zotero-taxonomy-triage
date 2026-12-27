@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 410" width="960" height="410" role="img" aria-label="Aporia Atelier Scholarly Research Suite — Modular Local-First Architecture across Obsidian, Zotero 7–10, and MCP">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 410" width="960" height="410" role="img" aria-label="Aporia Atelier Scholarly Research Suite — Modular Local-First Architecture across Obsidian, Zotero 7–11, and MCP">
   <defs>
     <linearGradient id="aa-bg" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#070a12"/>
@@ -20,7 +20,7 @@
   <rect x="22" y="18" width="136" height="26" rx="13" fill="url(#aa-pill)"/>
   <circle cx="38" cy="31" r="4.5" fill="#e0e7ff"/>
   <text x="50" y="35" fill="#ffffff" font-family="Inter, system-ui, sans-serif" font-size="11.5" font-weight="700">Aporia Atelier</text>
-  <text x="172" y="35" fill="#f8fafc" font-family="Inter, system-ui, sans-serif" font-size="15.5" font-weight="700">Modular Local-First Scholarly Research Suite — Obsidian · Zotero 7–10 · MCP</text>
+  <text x="172" y="35" fill="#f8fafc" font-family="Inter, system-ui, sans-serif" font-size="15.5" font-weight="700">Modular Local-First Scholarly Research Suite — Obsidian · Zotero 7–11 · MCP</text>
   <text x="22" y="58" fill="#94a3b8" font-family="Inter, system-ui, sans-serif" font-size="11.5">Install any single plugin standalone (zero hard dependencies), click L0–L5 stage pills to navigate, or launch $0.00 offline demos.</text>
 
   <!-- Row 1: Core Research Pipeline (Layers 0 -> 2) -->

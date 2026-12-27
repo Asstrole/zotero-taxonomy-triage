@@ -25,7 +25,7 @@ describe("Aporia Atelier Zotero Local 2-Way Sync Write Bridge (/aporia-atelier/s
     assert.ok(src.includes('"patch-item"'));
   });
 
-  it("executes all 6 write actions end-to-end against a mock Zotero 7-10 Gecko runtime", async () => {
+  it("executes all 6 write actions end-to-end against a mock Zotero 7-11 Gecko runtime", async () => {
     // Extract SyncWriteEndpoint constructor cleanly from source
     const startIdx = src.indexOf("const SyncWriteEndpoint = function () {};");
     const endIdx = src.indexOf('Zotero.Server.Endpoints["/aporia-atelier/sync-write"] = SyncWriteEndpoint;');
@@ -162,7 +162,7 @@ describe("Aporia Atelier Zotero Local 2-Way Sync Write Bridge (/aporia-atelier/s
     assert.equal(creJson.item.data.annotationColor, "#5fb236");
     assert.equal(creJson.item.data.annotationSortIndex, "00002|000045|00000");
 
-    // 4b. Note-type annotation ignores annotationText (Zotero 7-10 validator rejects text on note annotations)
+    // 4b. Note-type annotation ignores annotationText (Zotero 7-11 validator rejects text on note annotations)
     const [stNoteAnn, , bNoteAnn] = await ep.init({
       method: "POST",
       headers: hdr,

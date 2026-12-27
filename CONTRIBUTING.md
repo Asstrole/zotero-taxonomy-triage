@@ -1,6 +1,6 @@
-# Contributing to Taxonomy Triage for Zotero 7–10
+# Contributing to Taxonomy Triage for Zotero 7–11
 
-Thank you for contributing to **Taxonomy Triage for Zotero 7–10** (Layer 2 · Verbatim Triage, Local Write Bridge & Command Center of the **Aporia Atelier** Scholarly Research Suite).
+Thank you for contributing to **Taxonomy Triage for Zotero 7–11** (Layer 2 · Verbatim Triage, Local Write Bridge & Command Center of the **Aporia Atelier** Scholarly Research Suite).
 
 ## Reporting Bugs & Feature Suggestions
 

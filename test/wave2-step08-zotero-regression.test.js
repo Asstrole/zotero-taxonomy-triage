@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-describe("Wave 2 Step 08 Regressions — Zotero 7–10 XPCOM, Bridge, IRB & Teardown", () => {
+describe("Wave 2 Step 08 Regressions — Zotero 7–11 XPCOM, Bridge, IRB & Teardown", () => {
   const contentDir = path.join(__dirname, "../addon/content");
   const pgZotSrc = fs.readFileSync(path.join(contentDir, "pipeline-guide-zotero.js"), "utf8");
   const pgCoreSrc = fs.readFileSync(path.join(contentDir, "pipeline-guide-core.js"), "utf8");

@@ -16,7 +16,7 @@
   <text x="96" y="42" fill="#f8fafc" font-family="Inter, system-ui, sans-serif" font-size="15.5" font-weight="700">Aporia Atelier Command Center</text>
   <rect x="348" y="27" width="76" height="19" rx="9.5" fill="#0c4a6e" stroke="#38bdf8" stroke-width="1"/>
   <text x="360" y="40" fill="#e0f2fe" font-family="Inter, system-ui, sans-serif" font-size="9.5" font-weight="700">L2 · TRIAGE</text>
-  <text x="96" y="59" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="10.5">Taxonomy Triage v1.33.0 (Obsidian) · v1.32.0 (Zotero 7–10) · 16-Repo Suite Cockpit</text>
+  <text x="96" y="59" fill="#94a3b8" font-family="ui-monospace, monospace" font-size="10.5">Taxonomy Triage v1.33.0 (Obsidian) · v1.32.0 (Zotero 7–11) · 16-Repo Suite Cockpit</text>
 
   <rect x="610" y="31" width="118" height="28" rx="7" fill="#064e3b" stroke="#10b981"/>
   <text x="622" y="49" fill="#d1fae5" font-family="Inter, system-ui, sans-serif" font-size="11" font-weight="600">🛡 Sentinel</text>
@@ -60,7 +60,7 @@
 
   <!-- Right Panel: All 6 Zotero Plugins + MCP -->
   <rect x="498" y="122" width="466" height="278" rx="10" fill="#111827" stroke="#24324a"/>
-  <text x="514" y="146" fill="#34d399" font-family="Inter, system-ui, sans-serif" font-size="12.5" font-weight="700">ZOTERO 7–10 COMPANIONS (6) + MCP SERVER (/aporia-atelier/suite)</text>
+  <text x="514" y="146" fill="#34d399" font-family="Inter, system-ui, sans-serif" font-size="12.5" font-weight="700">ZOTERO 7–11 COMPANIONS (6) + MCP SERVER (/aporia-atelier/suite)</text>
   <g font-family="ui-monospace, monospace" font-size="10.8" fill="#e2e8f0">
     <text x="514" y="176">L0   Zotero Library Sentinel      v1.3.0    [Hygiene · Chaser]</text>
     <text x="514" y="204">L1   Zotero Taxonomy Note-Taker   v1.16.0   [Sync Zones · CIE76]</text>
