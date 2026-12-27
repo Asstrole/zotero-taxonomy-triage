@@ -7641,7 +7641,7 @@
   }
 
   const ZOTERO_FLOATING_APPS_STYLE_ID = "aa-zpane-floating-apps-style";
-  const ZOTERO_FLOATING_APPS_STYLE_REV = "5";
+  const ZOTERO_FLOATING_APPS_STYLE_REV = "6";
 
   function ensureZoteroPaneFloatingAppsStyle(doc) {
     if (!doc || typeof doc.getElementById !== "function") return;
@@ -7656,6 +7656,9 @@
     style.setAttribute("data-aa-rev", ZOTERO_FLOATING_APPS_STYLE_REV);
     style.textContent = [
       ".aa-zpane-head-float { position:relative; overflow:visible; }",
+      ".aa-zpane-subrow { display:flex; align-items:center; justify-content:space-between; gap:5px; width:100%; min-width:0; }",
+      ".aa-zpane-subrow > :first-child { flex:1 1 0; min-width:0; }",
+      ".aa-zpane-subrow .aa-zpane-apps-chip { margin-left:auto; flex:0 0 auto; }",
       ".aa-zpane-apps-chip { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; gap:2.5px; height:18px; padding:0 5.5px; border-radius:5px; border:1px solid rgba(148,163,184,0.34); background:rgba(15,23,42,0.52); color:#cbd5e1; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.2px; font-weight:750; letter-spacing:0.03em; line-height:1; cursor:pointer; flex:0 0 auto; white-space:nowrap; transition:background 120ms ease, border-color 120ms ease, color 120ms ease; }",
       "@media (prefers-color-scheme: light) { .aa-zpane-apps-chip { background:#f8fafc; border-color:#cbd5e1; color:#334155; } }",
       "[data-aa-theme='light'] .aa-zpane-apps-chip { background:#f8fafc; border-color:#cbd5e1; color:#334155; }",
@@ -7726,7 +7729,27 @@
     chip.setAttribute("aria-expanded", "false");
     chip.setAttribute("aria-pressed", "false");
     chip.setAttribute("title", "Hover or click to toggle companion Aporia Atelier Zotero workspaces");
-    rightClusterEl.insertBefore(chip, rightClusterEl.firstChild);
+    const subEl =
+      o.subEl ||
+      (typeof headEl.querySelector === "function"
+        ? headEl.querySelector(".zls-pane-sub, .tpt-zradar-sub, .zcp-pane-sub, .zao-pane-sub")
+        : null);
+    if (subEl && subEl.parentNode) {
+      let subRow = subEl.parentNode;
+      const isAlreadySubrow =
+        subRow &&
+        subRow.classList &&
+        typeof subRow.classList.contains === "function" &&
+        subRow.classList.contains("aa-zpane-subrow");
+      if (!isAlreadySubrow) {
+        subRow = h(doc, "div", "aa-zpane-subrow");
+        subEl.parentNode.insertBefore(subRow, subEl);
+        subRow.appendChild(subEl);
+      }
+      subRow.appendChild(chip);
+    } else {
+      rightClusterEl.insertBefore(chip, rightClusterEl.firstChild);
+    }
 
     const paneMetaMap = {
       "research-radar": { stageId: "l2", sourcePluginId: "zotero-taxonomy-triage@asstrole", sourcePluginName: "Research Radar (Zotero)" },
@@ -7743,7 +7766,7 @@
     if (!rightClusterEl.querySelector(".aa-zcart-icon-btn")) {
       const docAnchor =
         rightClusterEl.querySelector("[class*='-doc-btn'], .aa-doctor-icon-btn") ||
-        chip.nextSibling;
+        (chip.parentNode === rightClusterEl ? chip.nextSibling : rightClusterEl.firstChild);
       const microCartBtn = createCaptureCartButton(doc, {
         compact: true,
         paneMicro: true,

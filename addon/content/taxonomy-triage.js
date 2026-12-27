@@ -10638,11 +10638,11 @@
   function ensureRadarPaneStyle(doc) {
     if (!doc) return;
     const existing = doc.getElementById(RADAR_STYLE_ID);
-    if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "3" : existing._aaRev === "3")) return;
+    if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "4" : existing._aaRev === "4")) return;
     const style = existing || doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
     style.id = RADAR_STYLE_ID;
-    style._aaRev = "3";
-    if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "3");
+    style._aaRev = "4";
+    if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "4");
     style.textContent = [
       ".zotero-view-item-main { min-width:0; }",
       ".zotero-view-item { min-width:0; overflow-x:hidden; }",
@@ -10653,6 +10653,11 @@
       ".tpt-zradar-brand { display:flex; align-items:flex-start; gap:7px; min-width:0; flex:1 1 0; width:0; overflow:hidden; }",
       ".tpt-zradar-logo-col { display:flex; flex-direction:column; align-items:center; gap:2.5px; flex:0 0 48px; }",
       ".tpt-zradar-right { display:inline-flex; align-items:center; gap:2px; flex:0 0 auto; }",
+      ".tpt-zradar-icon-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; min-width:18px; padding:0; border-radius:5px; border:1px solid rgba(148,163,184,0.36); background:#f8fafc; color:#334155; flex:0 0 18px; cursor:pointer; }",
+      ".tpt-zradar-icon-btn:hover { border-color:#0284c7; color:#0284c7; background:rgba(56,189,248,0.12); }",
+      "@media (prefers-color-scheme: dark) { .tpt-zradar-icon-btn { background:rgba(15,23,42,0.52); border-color:rgba(148,163,184,0.36); color:#cbd5e1; } .tpt-zradar-icon-btn:hover { border-color:#22d3ee; color:#38bdf8; background:rgba(34,211,238,0.16); } }",
+      ":root[data-color-scheme=\"dark\"] .tpt-zradar-icon-btn { background:rgba(15,23,42,0.52); border-color:rgba(148,163,184,0.36); color:#cbd5e1; }",
+      ":root[data-color-scheme=\"light\"] .tpt-zradar-icon-btn { background:#f8fafc; border-color:#cbd5e1; color:#334155; }",
       ".tpt-zradar-doc-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; min-width:18px; padding:0; border-radius:5px; border:1px solid rgba(16,185,129,0.48); background:rgba(16,185,129,0.14); color:#059669; flex:0 0 18px; cursor:pointer; }",
       ".tpt-zradar-doc-btn:hover { background:rgba(16,185,129,0.26); border-color:rgba(16,185,129,0.82); }",
       ".tpt-zradar-help-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; min-width:18px; padding:0; border-radius:5px; border:1px solid rgba(124,58,237,0.45); background:rgba(124,58,237,0.12); color:#6d28d9; flex:0 0 18px; cursor:pointer; }",
@@ -10675,6 +10680,28 @@
       "@media (prefers-color-scheme: dark) { .tpt-zradar-dock-btn { background:rgba(15,23,42,0.38); } }",
       ".tpt-zradar-dock-btn:hover { border-color:currentColor; }",
       ".tpt-zradar-sub { font-size:10.2px; opacity:0.78; line-height:1.35; padding-bottom:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+      ".tpt-zradar-sub-btn { appearance:none; border:none; background:transparent; padding:0; margin:0; color:inherit; font:inherit; font-size:9.8px; text-align:left; cursor:pointer; max-width:100%; }",
+      ".tpt-zradar-sub-btn:hover { opacity:1; color:#0284c7; }",
+      "@media (prefers-color-scheme: dark) { .tpt-zradar-sub-btn:hover { color:#38bdf8; } }",
+      ".tpt-zradar-target-bar { display:flex; align-items:center; gap:4px; min-width:0; width:100%; box-sizing:border-box; padding:3.5px 4.5px 3.5px 7px; border-radius:7.5px; border:1px solid #cbd5e1; background:linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.88); }",
+      "@media (prefers-color-scheme: dark) { .tpt-zradar-target-bar { border-color:rgba(56,189,248,0.25); background:linear-gradient(180deg, rgba(15,23,42,0.58) 0%, rgba(9,14,26,0.74) 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.04); } }",
+      ".tpt-zradar-target-bar.is-pinned { border-color:rgba(8,145,178,0.52); box-shadow:inset 2.5px 0 0 #0891b2, inset 0 1px 0 rgba(255,255,255,0.9); }",
+      "@media (prefers-color-scheme: dark) { .tpt-zradar-target-bar.is-pinned { border-color:rgba(34,211,238,0.58); box-shadow:inset 2.5px 0 0 #22d3ee, inset 0 1px 0 rgba(255,255,255,0.05); } }",
+      ".tpt-zradar-target-tag { flex:0 0 auto; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.2px; font-weight:800; letter-spacing:0.06em; color:#0369a1; user-select:none; }",
+      "@media (prefers-color-scheme: dark) { .tpt-zradar-target-tag { color:#38bdf8; } }",
+      ".tpt-zradar-target-sel { flex:1 1 auto; min-width:0; width:0; height:22px; padding:1px 5px; border-radius:5px; border:1px solid #cbd5e1; background:#ffffff; color:#0f172a; font-size:10px; box-sizing:border-box; }",
+      "@media (prefers-color-scheme: dark) { .tpt-zradar-target-sel { border-color:rgba(148,163,184,0.28); background:rgba(9,14,26,0.75); color:#e2e8f0; } }",
+      ":root[data-color-scheme=\"dark\"] .tpt-zradar-target-sel { border-color:rgba(148,163,184,0.28); background:rgba(9,14,26,0.75); color:#e2e8f0; }",
+      ":root[data-color-scheme=\"light\"] .tpt-zradar-target-sel { border-color:#cbd5e1; background:#ffffff; color:#0f172a; }",
+      ".tpt-zradar-pin-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:22px; min-width:22px; height:22px; padding:0; border-radius:5.5px; border:1px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer; flex:0 0 22px; }",
+      "@media (prefers-color-scheme: dark) { .tpt-zradar-pin-btn { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.72); color:#cbd5e1; } }",
+      ".tpt-zradar-pin-btn:hover { border-color:#0284c7; color:#0284c7; background:rgba(56,189,248,0.12); }",
+      "@media (prefers-color-scheme: dark) { .tpt-zradar-pin-btn:hover { border-color:#38bdf8; color:#38bdf8; background:rgba(56,189,248,0.16); } }",
+      ".tpt-zradar-pin-btn.is-active { border-color:#0891b2; background:rgba(8,145,178,0.16); color:#0891b2; }",
+      "@media (prefers-color-scheme: dark) { .tpt-zradar-pin-btn.is-active { border-color:#22d3ee; background:rgba(34,211,238,0.18); color:#22d3ee; } }",
+      ".tpt-zradar-doc-head { display:flex; flex-direction:column; gap:1.5px; min-width:0; }",
+      ".tpt-zradar-doc-title { font-size:10.9px; font-weight:750; line-height:1.28; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }",
+      ".tpt-zradar-doc-byline { font-size:9.8px; opacity:0.76; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }",
       ".tpt-zradar-slot-chips { display:flex; flex-wrap:wrap; gap:3px; align-items:center; }",
       ".tpt-zradar-slot-chip { display:inline-flex; align-items:center; gap:3px; padding:1px 5px; border-radius:999px; font-size:9.6px; font-weight:700; border:1px solid rgba(148,163,184,0.32); background:rgba(148,163,184,0.08); color:inherit; cursor:pointer; }",
       ".tpt-zradar-slot-chip.is-selected { border-color:#38bdf8; background:rgba(56,189,248,0.18); }",
@@ -10852,7 +10879,10 @@
     const activeTax = resolveTaxonomy();
     const normSlots = CommandCenterCore.normalizePaletteSlots(activeTax.slots);
 
-    const title = safeGetField(parent, "title") || String(parent.key || "Untitled Item");
+    const title =
+      safeGetField(parent, "title") ||
+      (typeof parent.getNoteTitle === "function" ? String(parent.getNoteTitle() || "").trim() : "") ||
+      String(parent.key || "Untitled Item");
     const abstractNote = safeGetField(parent, "abstractNote");
     const publication = (
       safeGetField(parent, "publicationTitle") || safeGetField(parent, "bookTitle") || safeGetField(parent, "conferenceName") || ""
@@ -11101,6 +11131,38 @@
     { key: "shared", label: "Shared", color: "#38BDF8", matchKinds: ["shared-lens", "taxonomy-twin", "direct-citation"] },
   ];
 
+  let _zRadarPinnedItemID = null;
+
+  function resolveEffectiveRadarItem(selectedItem) {
+    if (_zRadarPinnedItemID != null && Zotero?.Items?.get) {
+      try {
+        const pinned = Zotero.Items.get(_zRadarPinnedItemID);
+        if (pinned && !pinned.deleted) {
+          return { effectiveItem: pinned, isPinned: true };
+        }
+      } catch (_) {}
+      _zRadarPinnedItemID = null;
+    }
+    return { effectiveItem: selectedItem, isPinned: false };
+  }
+
+  function resolveActiveStudyPackLabel() {
+    try {
+      const packId = typeof getActiveStudyPackId === "function" ? getActiveStudyPackId() : "";
+      if (!packId) return "Custom";
+      const allPacks = [
+        ...((typeof CommandCenterCore !== "undefined" && typeof CommandCenterCore.getBuiltInStudyPacks === "function")
+          ? CommandCenterCore.getBuiltInStudyPacks()
+          : []),
+        ...(typeof getSavedPacks === "function" ? getSavedPacks() : []),
+      ];
+      const hit = allPacks.find((p) => p && String(p.id || "") === packId);
+      return (hit && String(hit.name || "").trim()) || "Custom";
+    } catch (_) {
+      return "Custom";
+    }
+  }
+
   function renderZoteroRadarDom({ doc, body, item, snap, selectedIdx = 0 }) {
     const NS = "http://www.w3.org/1999/xhtml";
     const mk = (tag, cls = "", txt = null) => {
@@ -11198,8 +11260,8 @@
     const rightCluster = mk("div", "tpt-zradar-right");
     const mkSvgIcon = (kind) => {
       const svg = doc.createElementNS(SVG_NS, "svg");
-      svg.setAttribute("width", "11");
-      svg.setAttribute("height", "11");
+      svg.setAttribute("width", kind === "pin" ? "12" : "11");
+      svg.setAttribute("height", kind === "pin" ? "12" : "11");
       svg.setAttribute("aria-hidden", "true");
       if (kind === "doctor") {
         svg.setAttribute("viewBox", "0 0 24 24");
@@ -11217,6 +11279,33 @@
         c.setAttribute("cy", "10.2");
         c.setAttribute("r", "2.3");
         svg.append(p1, p2, c);
+      } else if (kind === "refresh") {
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "2.2");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        const p1 = doc.createElementNS(SVG_NS, "path");
+        p1.setAttribute("d", "M21 12a9 9 0 1 1-2.64-6.36");
+        const p2 = doc.createElementNS(SVG_NS, "polyline");
+        p2.setAttribute("points", "21 3 21 9 15 9");
+        svg.append(p1, p2);
+      } else if (kind === "pin") {
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "2.1");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        const p1 = doc.createElementNS(SVG_NS, "line");
+        p1.setAttribute("x1", "12");
+        p1.setAttribute("y1", "17");
+        p1.setAttribute("x2", "12");
+        p1.setAttribute("y2", "22");
+        const p2 = doc.createElementNS(SVG_NS, "path");
+        p2.setAttribute("d", "M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z");
+        svg.append(p1, p2);
       } else {
         svg.setAttribute("viewBox", "0 0 16 16");
         const txt = doc.createElementNS(SVG_NS, "text");
@@ -11232,6 +11321,23 @@
       }
       return svg;
     };
+
+    const refBtn = mk("button", "tpt-zradar-icon-btn");
+    refBtn.setAttribute("type", "button");
+    refBtn.setAttribute("title", "Refresh Research Radar & active target snapshot");
+    refBtn.setAttribute("aria-label", "Refresh Research Radar");
+    refBtn.appendChild(mkSvgIcon("refresh"));
+    refBtn.addEventListener("click", async () => {
+      try {
+        const freshSnap = await buildItemRadarSnapshot(parent || item);
+        const nextCtx = { doc, body, item: parent || item, snap: freshSnap, selectedIdx: 0 };
+        body._tptRadarLiveCtx = nextCtx;
+        renderZoteroRadarDom(nextCtx);
+      } catch (e) {
+        logError(e);
+      }
+    });
+    rightCluster.appendChild(refBtn);
 
     const docBtn = mk("button", "tpt-zradar-doc-btn");
     docBtn.setAttribute("type", "button");
@@ -11415,10 +11521,16 @@
       titles.appendChild(dock);
     }
 
-    const objCount = (getResearchProfiles() || []).filter((o) => o && !o.archived).length;
-    titles.appendChild(
-      mk("div", "tpt-zradar-sub", snap?.authorByline || `${objCount} active objective${objCount === 1 ? "" : "s"}`)
+    const objCount = (getResearchProfiles() || []).filter((o) => o && !o.archived && o.enabled !== false).length;
+    const packName = resolveActiveStudyPackLabel();
+    const packSubBtn = mk("button", "tpt-zradar-sub tpt-zradar-sub-btn", `Pack: ${packName} · ${objCount} Obj`);
+    packSubBtn.setAttribute("type", "button");
+    packSubBtn.setAttribute(
+      "title",
+      `Active Study Pack: ${packName} · ${objCount} Research Objective(s) armed — Click to manage in Command Center`
     );
+    packSubBtn.addEventListener("click", () => openCommandCenterWindow({ parentWin: win, tab: "objectives" }));
+    titles.appendChild(packSubBtn);
     brand.appendChild(titles);
     head.appendChild(brand);
     if (
@@ -11482,6 +11594,134 @@
         root.appendChild(chronBar);
       }
     } catch (_) {}
+
+    // TARGET Switcher & Pin Bar (1:1 parity with Obsidian Research Radar)
+    {
+      const isTargetPinned = Boolean(parent && parent.id != null && _zRadarPinnedItemID === parent.id);
+      const targetBar = mk("div", `tpt-zradar-target-bar${isTargetPinned ? " is-pinned" : ""}`);
+      const targetTag = mk("span", "tpt-zradar-target-tag", "TARGET");
+      targetTag.setAttribute(
+        "title",
+        isTargetPinned
+          ? "Target paper is pinned — Research Radar stays locked on this paper while you browse other Zotero items"
+          : "Active Target paper — automatically follows your selected Zotero item unless pinned"
+      );
+      targetBar.appendChild(targetTag);
+
+      const sel = mk("select", "tpt-zradar-target-sel");
+      sel.setAttribute("aria-label", "Switch Research Radar target paper");
+      const seenIds = new Set();
+      const formatOptLabel = (ck, ttl, prefix = "") => {
+        const cleanCk = String(ck || "").replace(/^@/, "").trim();
+        const shortT = String(ttl || "Untitled Item").trim().slice(0, 52);
+        return `${prefix}${cleanCk ? `@${cleanCk} · ` : ""}${shortT}`;
+      };
+      const addTargetOption = (itemId, label, selected = false) => {
+        if (itemId == null || seenIds.has(String(itemId))) return;
+        seenIds.add(String(itemId));
+        const opt = mk("option", "", label);
+        opt.value = String(itemId);
+        if (selected) opt.selected = true;
+        sel.appendChild(opt);
+      };
+      if (parent && parent.id != null) {
+        const curTitle = snap?.title || safeGetField(parent, "title") || "Selected Item";
+        addTargetOption(parent.id, formatOptLabel(snap?.citekey, curTitle), true);
+      }
+      const rawSelected = body && body._tptRadarRawSelectedItem ? resolveRadarParentItemSync(body._tptRadarRawSelectedItem) : null;
+      if (rawSelected && rawSelected.id != null && (!parent || rawSelected.id !== parent.id) && !rawSelected.deleted) {
+        const rawT = safeGetField(rawSelected, "title") || "Selected Item";
+        addTargetOption(rawSelected.id, formatOptLabel("", rawT, "[Selected] "), false);
+      }
+      const corpusPool = Array.isArray(lastCorpusSaturationItems) ? lastCorpusSaturationItems : [];
+      const sortedPool = corpusPool
+        .filter((it) => it && it.id && !seenIds.has(String(it.id)))
+        .slice()
+        .sort((a, b) => {
+          const tRank = (s) => (/tier\s*1/i.test(s || "") ? 0 : /tier\s*2/i.test(s || "") ? 1 : /tier\s*3/i.test(s || "") ? 2 : 3);
+          return tRank(a.readingTier) - tRank(b.readingTier);
+        });
+      for (const it of sortedPool) {
+        if (seenIds.size >= 41) break;
+        addTargetOption(it.id, formatOptLabel(it.citekey, it.title || it.key), false);
+      }
+      if (seenIds.size < 12 && Zotero?.Items?.getTopLevel) {
+        try {
+          const libId = parent?.libraryID || getSelectedLibraryID();
+          const topCandidates = win?.ZoteroPane?.getSortedItems ? (win.ZoteroPane.getSortedItems() || []).slice(0, 35) : [];
+          for (const cand of topCandidates) {
+            if (seenIds.size >= 36) break;
+            if (!cand || cand.deleted || (cand.libraryID && libId && cand.libraryID !== libId)) continue;
+            if (typeof cand.isRegularItem === "function" && !cand.isRegularItem()) continue;
+            addTargetOption(cand.id, formatOptLabel("", safeGetField(cand, "title") || cand.key), false);
+          }
+        } catch (_) {}
+      }
+      sel.addEventListener("change", async () => {
+        const nextId = Number(sel.value);
+        if (!Number.isFinite(nextId) || !Zotero?.Items?.get) return;
+        const chosen = Zotero.Items.get(nextId);
+        if (!chosen || chosen.deleted) return;
+        const rawSelParent = body && body._tptRadarRawSelectedItem ? resolveRadarParentItemSync(body._tptRadarRawSelectedItem) : null;
+        _zRadarPinnedItemID = rawSelParent && rawSelParent.id === chosen.id ? null : chosen.id;
+        try {
+          const freshSnap = await buildItemRadarSnapshot(chosen);
+          const nextCtx = { doc, body, item: chosen, snap: freshSnap, selectedIdx: 0 };
+          body._tptRadarLiveCtx = nextCtx;
+          renderZoteroRadarDom(nextCtx);
+        } catch (e) {
+          logError(e);
+        }
+      });
+      targetBar.appendChild(sel);
+
+      const pinBtn = mk("button", `tpt-zradar-pin-btn${isTargetPinned ? " is-active" : ""}`);
+      pinBtn.setAttribute("type", "button");
+      pinBtn.setAttribute("aria-pressed", isTargetPinned ? "true" : "false");
+      pinBtn.setAttribute(
+        "title",
+        isTargetPinned
+          ? "Target pinned — click to unpin so Research Radar follows your selected Zotero item again"
+          : "Pin Target paper — lock Research Radar on this paper while browsing other Zotero items"
+      );
+      pinBtn.appendChild(mkSvgIcon("pin"));
+      pinBtn.addEventListener("click", async () => {
+        if (!parent || parent.id == null) return;
+        if (isTargetPinned) {
+          _zRadarPinnedItemID = null;
+          const fallbackItem = (body && body._tptRadarRawSelectedItem && !body._tptRadarRawSelectedItem.deleted)
+            ? body._tptRadarRawSelectedItem
+            : parent;
+          try {
+            const freshSnap = await buildItemRadarSnapshot(fallbackItem);
+            const nextCtx = { doc, body, item: fallbackItem, snap: freshSnap, selectedIdx: 0 };
+            body._tptRadarLiveCtx = nextCtx;
+            renderZoteroRadarDom(nextCtx);
+          } catch (e) {
+            logError(e);
+          }
+        } else {
+          _zRadarPinnedItemID = parent.id;
+          renderZoteroRadarDom({ doc, body, item: parent, snap, selectedIdx });
+        }
+      });
+      targetBar.appendChild(pinBtn);
+      root.appendChild(targetBar);
+    }
+
+    // Compact target title + author/year header when inspecting or pinned
+    if (snap?.title || snap?.authorByline) {
+      const docHead = mk("div", "tpt-zradar-doc-head");
+      if (snap?.title) {
+        const dt = mk("div", "tpt-zradar-doc-title", snap.title);
+        dt.setAttribute("title", snap.title);
+        docHead.appendChild(dt);
+      }
+      if (snap?.authorByline) {
+        docHead.appendChild(mk("div", "tpt-zradar-doc-byline", snap.authorByline));
+      }
+      root.appendChild(docHead);
+    }
 
     const renderTierQuickGroup = (hostPills) => {
       if (!parent || typeof parent.getTags !== "function" || typeof parent.addTag !== "function") return;
@@ -12260,23 +12500,25 @@
           }
         },
         onItemChange: ({ item, setEnabled, setSectionSummary }) => {
+          const { effectiveItem, isPinned } = resolveEffectiveRadarItem(item);
+          const checkItem = isPinned ? effectiveItem : item;
           const isFeed = Boolean(
-            item &&
-              (item.isFeedItem ||
-                (typeof item.isFeedItem === "function" && item.isFeedItem()) ||
-                (Zotero.Libraries && Zotero.Libraries.get?.(item.libraryID)?.libraryType === "feed"))
+            checkItem &&
+              (checkItem.isFeedItem ||
+                (typeof checkItem.isFeedItem === "function" && checkItem.isFeedItem()) ||
+                (Zotero.Libraries && Zotero.Libraries.get?.(checkItem.libraryID)?.libraryType === "feed"))
           );
           const eligible = Boolean(
-            item &&
-              !item.deleted &&
+            checkItem &&
+              !checkItem.deleted &&
               !isFeed &&
-              (item.isRegularItem?.() ||
-                (item.isAttachment?.() && item.isPDFAttachment?.()) ||
-                (item.isNote?.() && item.parentID))
+              (checkItem.isRegularItem?.() ||
+                (checkItem.isAttachment?.() && checkItem.isPDFAttachment?.()) ||
+                (checkItem.isNote?.() && checkItem.parentID))
           );
           if (typeof setEnabled === "function") setEnabled(eligible);
           if (eligible && typeof setSectionSummary === "function") {
-            const parent = resolveRadarParentItemSync(item) || item;
+            const parent = resolveRadarParentItemSync(checkItem) || checkItem;
             let tags = [];
             try {
               tags = (parent.getTags?.() || []).map((t) => String(t.tag || ""));
@@ -12288,13 +12530,26 @@
               : tags.some((t) => /triage-tier-3/i.test(t))
               ? "Tier 3"
               : "";
-            setSectionSummary(tier);
+            setSectionSummary(isPinned ? (tier ? `📌 ${tier}` : "📌 Pinned") : tier);
           }
         },
         onRender: ({ doc, body, item }) => {
           ensureRadarPaneStyle(doc);
+          if (body) body._tptRadarRawSelectedItem = item || null;
+          const { effectiveItem, isPinned } = resolveEffectiveRadarItem(item);
+          if (
+            isPinned &&
+            body &&
+            body._tptRadarLiveCtx &&
+            body._tptRadarLiveCtx.item &&
+            effectiveItem &&
+            (resolveRadarParentItemSync(body._tptRadarLiveCtx.item)?.id === resolveRadarParentItemSync(effectiveItem)?.id) &&
+            body.firstChild
+          ) {
+            return;
+          }
           bumpSeq(body);
-          if (!item || item.deleted) return;
+          if (!effectiveItem || effectiveItem.deleted) return;
           // Immediate lightweight placeholder before async hydration completes
           while (body.firstChild) body.removeChild(body.firstChild);
           const p = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
@@ -12303,20 +12558,21 @@
           body.appendChild(p);
         },
         onAsyncRender: async ({ doc, body, item, setSectionSummary }) => {
+          if (body) body._tptRadarRawSelectedItem = item || null;
+          const { effectiveItem, isPinned } = resolveEffectiveRadarItem(item);
           const seq = bumpSeq(body);
-          if (!alive || !item || item.deleted) return;
+          if (!alive || !effectiveItem || effectiveItem.deleted) return;
           ensureRadarPaneStyle(doc);
           try {
-            const snap = await buildItemRadarSnapshot(item);
+            const snap = await buildItemRadarSnapshot(effectiveItem);
             if (!alive || renderSeqByBody.get(body) !== seq) return;
             if (typeof setSectionSummary === "function") {
-              setSectionSummary(
-                snap.isTriaged
-                  ? `${snap.latestRunVersion || (snap.triageOrigin === "highlights" ? "HL" : "v1")} · ${snap.verifiedCount}q`
-                  : ""
-              );
+              const baseSum = snap.isTriaged
+                ? `${snap.latestRunVersion || (snap.triageOrigin === "highlights" ? "HL" : "v1")} · ${snap.verifiedCount}q`
+                : "";
+              setSectionSummary(isPinned ? (baseSum ? `📌 ${baseSum}` : "📌 Pinned") : baseSum);
             }
-            body._tptRadarLiveCtx = { doc, body, item, snap, selectedIdx: 0 };
+            body._tptRadarLiveCtx = { doc, body, item: effectiveItem, snap, selectedIdx: 0 };
             if (!body._tptRadarThemeWatchBound && doc && doc.documentElement) {
               body._tptRadarThemeWatchBound = true;
               const winForWatch = doc.defaultView || Zotero.getMainWindow?.();
@@ -12345,7 +12601,7 @@
                 } catch (_) {}
               }
             }
-            renderZoteroRadarDom({ doc, body, item, snap, selectedIdx: 0 });
+            renderZoteroRadarDom({ doc, body, item: effectiveItem, snap, selectedIdx: 0 });
           } catch (e) {
             logError(e);
           }
