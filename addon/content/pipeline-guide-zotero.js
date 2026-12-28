@@ -7675,7 +7675,9 @@
         kickerRow.appendChild(b);
       }
       hero.appendChild(kickerRow);
-      hero.appendChild(h(doc, "h3", "aa-pipe-detail-title aa-sguide-hero-title", curTab.title));
+      const heroTitleEl = h(doc, "h3", "aa-pipe-detail-title aa-sguide-hero-title");
+      appendZoteroGuideRichText(doc, heroTitleEl, curTab.title);
+      hero.appendChild(heroTitleEl);
       if (curTab.summary) {
         const sumEl = h(doc, "div", "aa-pipe-detail-tag aa-sguide-summary");
         appendZoteroGuideRichText(doc, sumEl, curTab.summary);
@@ -7709,7 +7711,9 @@
           const numBadge = h(doc, "span", "aa-sguide-num", stepStr);
           setCssVar(numBadge, "--aa-sguide-c", tabAccent);
           cHead.appendChild(numBadge);
-          cHead.appendChild(h(doc, "h4", "aa-sguide-card-title", c.heading));
+          const cardTitleEl = h(doc, "h4", "aa-sguide-card-title");
+          appendZoteroGuideRichText(doc, cardTitleEl, c.heading);
+          cHead.appendChild(cardTitleEl);
           card.appendChild(cHead);
           if (c.body) {
             const cBody = h(doc, "div", "aa-sguide-card-body");

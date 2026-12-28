@@ -1650,6 +1650,18 @@ window.TaxonomyTriageCommandCenter = (function () {
             })
           );
         }
+        if (typeof AporiaPipelineGuideZotero.createGuideIconButton === "function") {
+          hActs.appendChild(
+            AporiaPipelineGuideZotero.createGuideIconButton(document, {
+              title: "Open Study Runs & Share Kit Guide",
+              onClick: () => {
+                quickPeekRun = null;
+                activeGuideTabId = "studies";
+                render();
+              },
+            })
+          );
+        }
       }
       const qpSeal = h("button", { type: "button", cls: "tpt-aa-corner-seal", title: "Aporia Atelier · Cockpit" });
       qpSeal.appendChild(h("img", { src: "chrome://taxonomy-triage/content/icons/aporia-atelier.svg", width: "22", height: "22", alt: "" }));
@@ -4958,6 +4970,20 @@ window.TaxonomyTriageCommandCenter = (function () {
         stageId: "l2",
         sourcePluginId: "zotero-taxonomy-triage@asstrole",
         sourcePluginName: "2-Way Sync Bridge & Auto-Sync Control",
+      }));
+    }
+    if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.createGuideIconButton === "function") {
+      right.appendChild(AporiaPipelineGuideZotero.createGuideIconButton(document, {
+        title: "Open Zotero Desk & 2-Way Local Sync Bridge Guide",
+        onClick: () => {
+          if (typeof AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
+            AporiaPipelineGuideZotero.openStudioGuideDialog(document, "zotero-desk", { initialTab: "library-sync" });
+          } else {
+            ov.remove();
+            activeGuideTabId = "cockpit";
+            render();
+          }
+        },
       }));
     }
     const mOrb = h("button", { type: "button", cls: "tpt-aa-corner-seal" });
