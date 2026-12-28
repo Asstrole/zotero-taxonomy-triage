@@ -8138,7 +8138,7 @@
 
   function buildStandaloneBridgeEndpoints(zotero, bridgeState) {
     const Zotero = zotero;
-    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.0");
+    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.1");
     const safeGetField = (item, field) => {
       if (!item || typeof item.getField !== "function") return "";
       try {
@@ -10288,7 +10288,7 @@
       z.AporiaLocalBridge = {
         protocolVersion: 2,
         owners: new Map(),
-        latestVersion: "1.32.0",
+        latestVersion: "1.32.1",
         standaloneEndpoints: null,
       };
     }

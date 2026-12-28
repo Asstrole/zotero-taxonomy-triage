@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.32.1] - 2026-12-28
+
+- Native `[Orb] Atelier` Zotero Item-Tree column header, optional `22px` bottom status bar & smart-sorted L0-L5 Violet Orb menu, two-tone Violet/Cyan `APORIA ATELIER COMMAND CENTER` header, `🔧 Run Handyman Sweep` yellow-orange launcher, and multi-hop Dark/Light Item-Pane refresh.
+
 ## [1.32.0] - 2026-12-25
 
 - **Zotero 11 (`Firefox 153 ESR`) Compatibility, Multi-Window Active-Pane Resolution, Active Reader Page Telemetry & `Original Date` Write-Back (`2026-12-26`):** Bumped `strict_max_version` to `"11.*"`, migrated `bootstrap.js` and `ensurePipelineGuideLoaded` to `Services.scriptloader.loadSubScriptWithOptions(..., { allowUnsafeURL: true })` (with Zotero 7 fallback), resolved active Zotero 11 multi-window (`Ctrl+N`) and multi-tab (`Ctrl+T`) panes via `Zotero.getActiveZoteroPane()` and `zp.document?.defaultView`, enriched `/aporia-atelier/selection` with `zotero_version` and live `active_reader_pages` from `Zotero.Reader._readers`, and whitelisted `originalDate` + `citationKey` in `/aporia-atelier/sync-write` `patch-item` with `Extra: Original Date:` schema fallback (`144` offline assertions across `10` test files).
