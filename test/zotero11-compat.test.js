@@ -284,6 +284,30 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
     assert.equal(barEl.hasAttribute("hidden"), true);
     assert.equal(topOrb.hasAttribute("hidden"), false);
 
+    // Unified Zotero Aporia Orb contract: Click opens L0->L5 Suite Menu (+ [MAP] Pipeline Architecture Guide), Shift+Click opens Command Center
+    let openedCcTab = null;
+    mockZotero.TaxonomyTriage = {
+      api: {
+        openCommandCenterWindow: ({ tab }) => { openedCcTab = tab; },
+      },
+    };
+    const paneOrb = makeEl("button", idMap);
+    paneOrb.setAttribute("class", "zcp-pane-aa-mark");
+    paneOrb.ownerDocument = mockDoc;
+    body.appendChild(paneOrb);
+
+    const clickRes = pgZotero.handleZoteroAporiaOrbActivation(mockWin, mockDoc, paneOrb, { shiftKey: false }, { ctrl });
+    assert.equal(clickRes, "suite-menu");
+    const orbMenuEl = mockDoc.getElementById("aa-zotero-status-menu");
+    assert.ok(orbMenuEl, "clicking any Zotero Aporia Orb must open #aa-zotero-status-menu");
+    assert.match(orbMenuEl.textContent, /Pipeline Architecture Guide/);
+    assert.equal(openedCcTab, null, "normal Click must not jump straight to Command Center");
+
+    const shiftRes = pgZotero.handleZoteroAporiaOrbActivation(mockWin, mockDoc, paneOrb, { shiftKey: true }, { ctrl });
+    assert.equal(shiftRes, "command-center");
+    assert.equal(openedCcTab, "cockpit", "Shift+Click on any Zotero Aporia Orb must open Command Center");
+    assert.equal(mockDoc.getElementById("aa-zotero-status-menu"), null, "Shift+Click must dismiss any open status menu");
+
     // Clean teardown leaves zero DOM residue
     pgZotero.teardownZoteroSuiteStatusBar(mockWin, mockDoc);
     assert.equal(mockDoc.getElementById("aa-zotero-status-bar"), null);
