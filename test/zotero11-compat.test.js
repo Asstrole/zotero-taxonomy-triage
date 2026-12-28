@@ -68,124 +68,125 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
     assert.match(triageSrc, /"originalDate"/);
   });
 
+  function makeEl(tag, idMap) {
+    const attrs = new Map();
+    const classes = new Set();
+    const listeners = new Map();
+    const el = {
+      tagName: String(tag || "div").toUpperCase(),
+      children: [],
+      parentNode: null,
+      isConnected: true,
+      style: {},
+      _text: "",
+      get firstChild() { return this.children[0] || null; },
+      get textContent() {
+        if (this.children.length === 0) return this._text;
+        return this._text + this.children.map((c) => c.textContent || "").join("");
+      },
+      set textContent(v) {
+        this._text = String(v == null ? "" : v);
+        this.children = [];
+      },
+      get className() { return Array.from(classes).join(" "); },
+      set className(v) {
+        classes.clear();
+        String(v || "").split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+      },
+      classList: {
+        add: (...cs) => cs.forEach((c) => c && classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        contains: (c) => classes.has(c),
+        toggle: (c, force) => {
+          const on = force === undefined ? !classes.has(c) : Boolean(force);
+          if (on) classes.add(c); else classes.delete(c);
+          return on;
+        },
+      },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+        if (k === "id") idMap.set(String(v), el);
+        if (k === "class") el.className = String(v);
+      },
+      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      hasAttribute(k) { return attrs.has(k); },
+      removeAttribute(k) {
+        if (k === "id" && attrs.has("id")) idMap.delete(attrs.get("id"));
+        attrs.delete(k);
+      },
+      appendChild(ch) {
+        if (!ch) return ch;
+        if (ch.parentNode && ch.parentNode.children) {
+          ch.parentNode.children = ch.parentNode.children.filter((x) => x !== ch);
+        }
+        ch.parentNode = el;
+        ch.isConnected = true;
+        el.children.push(ch);
+        return ch;
+      },
+      insertBefore(ch, ref) {
+        if (!ref) return el.appendChild(ch);
+        const idx = el.children.indexOf(ref);
+        if (idx < 0) return el.appendChild(ch);
+        ch.parentNode = el;
+        ch.isConnected = true;
+        el.children.splice(idx, 0, ch);
+        return ch;
+      },
+      removeChild(ch) {
+        el.children = el.children.filter((x) => x !== ch);
+        if (ch) {
+          ch.parentNode = null;
+          ch.isConnected = false;
+          if (ch.getAttribute && ch.getAttribute("id")) idMap.delete(ch.getAttribute("id"));
+        }
+        return ch;
+      },
+      append(...nodes) {
+        for (const n of nodes) el.appendChild(n);
+      },
+      contains(target) {
+        if (target === el) return true;
+        return el.children.some((c) => c.contains && c.contains(target));
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      removeEventListener(type, fn) {
+        if (!listeners.has(type)) return;
+        listeners.set(type, listeners.get(type).filter((f) => f !== fn));
+      },
+      click() {
+        for (const fn of listeners.get("click") || []) {
+          fn({ target: el, preventDefault() {}, stopPropagation() {} });
+        }
+      },
+      getBoundingClientRect: () => ({ left: 960, right: 1410, top: 878, bottom: 900, width: 450, height: 22 }),
+      querySelectorAll(sel) {
+        const out = [];
+        const visit = (node) => {
+          for (const c of node.children || []) {
+            if (sel === ".aa-zsmenu-lvl-pill" && c.classList.contains("aa-zsmenu-lvl-pill")) out.push(c);
+            if (sel === "button.aa-zsmenu-item" && c.tagName === "BUTTON" && c.classList.contains("aa-zsmenu-item")) out.push(c);
+            if (sel === "button" && c.tagName === "BUTTON") out.push(c);
+            if (sel === "svg" && c.tagName === "SVG") out.push(c);
+            visit(c);
+          }
+        };
+        visit(el);
+        return out;
+      },
+      querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+    };
+    return el;
+  }
+
   it("mounts optional 22px Zotero bottom status bar, smart-sorted L0->L5 menu with Violet Orb, reactive Chronicle updates, topbar minimize, and clean teardown", async () => {
     const pgCore = require("../addon/content/pipeline-guide-core.js");
     globalThis.AporiaPipelineGuideCore = pgCore;
     delete require.cache[require.resolve("../addon/content/pipeline-guide-zotero.js")];
     const pgZotero = require("../addon/content/pipeline-guide-zotero.js");
-
-    function makeEl(tag, idMap) {
-      const attrs = new Map();
-      const classes = new Set();
-      const listeners = new Map();
-      const el = {
-        tagName: String(tag || "div").toUpperCase(),
-        children: [],
-        parentNode: null,
-        isConnected: true,
-        style: {},
-        _text: "",
-        get firstChild() { return this.children[0] || null; },
-        get textContent() {
-          if (this.children.length === 0) return this._text;
-          return this._text + this.children.map((c) => c.textContent || "").join("");
-        },
-        set textContent(v) {
-          this._text = String(v == null ? "" : v);
-          this.children = [];
-        },
-        get className() { return Array.from(classes).join(" "); },
-        set className(v) {
-          classes.clear();
-          String(v || "").split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
-        },
-        classList: {
-          add: (...cs) => cs.forEach((c) => c && classes.add(c)),
-          remove: (...cs) => cs.forEach((c) => classes.delete(c)),
-          contains: (c) => classes.has(c),
-          toggle: (c, force) => {
-            const on = force === undefined ? !classes.has(c) : Boolean(force);
-            if (on) classes.add(c); else classes.delete(c);
-            return on;
-          },
-        },
-        setAttribute(k, v) {
-          attrs.set(k, String(v));
-          if (k === "id") idMap.set(String(v), el);
-          if (k === "class") el.className = String(v);
-        },
-        getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
-        hasAttribute(k) { return attrs.has(k); },
-        removeAttribute(k) {
-          if (k === "id" && attrs.has("id")) idMap.delete(attrs.get("id"));
-          attrs.delete(k);
-        },
-        appendChild(ch) {
-          if (!ch) return ch;
-          if (ch.parentNode && ch.parentNode.children) {
-            ch.parentNode.children = ch.parentNode.children.filter((x) => x !== ch);
-          }
-          ch.parentNode = el;
-          ch.isConnected = true;
-          el.children.push(ch);
-          return ch;
-        },
-        insertBefore(ch, ref) {
-          if (!ref) return el.appendChild(ch);
-          const idx = el.children.indexOf(ref);
-          if (idx < 0) return el.appendChild(ch);
-          ch.parentNode = el;
-          ch.isConnected = true;
-          el.children.splice(idx, 0, ch);
-          return ch;
-        },
-        removeChild(ch) {
-          el.children = el.children.filter((x) => x !== ch);
-          if (ch) {
-            ch.parentNode = null;
-            ch.isConnected = false;
-            if (ch.getAttribute && ch.getAttribute("id")) idMap.delete(ch.getAttribute("id"));
-          }
-          return ch;
-        },
-        append(...nodes) {
-          for (const n of nodes) el.appendChild(n);
-        },
-        contains(target) {
-          if (target === el) return true;
-          return el.children.some((c) => c.contains && c.contains(target));
-        },
-        addEventListener(type, fn) {
-          if (!listeners.has(type)) listeners.set(type, []);
-          listeners.get(type).push(fn);
-        },
-        removeEventListener(type, fn) {
-          if (!listeners.has(type)) return;
-          listeners.set(type, listeners.get(type).filter((f) => f !== fn));
-        },
-        click() {
-          for (const fn of listeners.get("click") || []) {
-            fn({ target: el, preventDefault() {}, stopPropagation() {} });
-          }
-        },
-        getBoundingClientRect: () => ({ left: 960, right: 1410, top: 878, bottom: 900, width: 450, height: 22 }),
-        querySelectorAll(sel) {
-          const out = [];
-          const visit = (node) => {
-            for (const c of node.children || []) {
-              if (sel === ".aa-zsmenu-lvl-pill" && c.classList.contains("aa-zsmenu-lvl-pill")) out.push(c);
-              if (sel === "button.aa-zsmenu-item" && c.tagName === "BUTTON" && c.classList.contains("aa-zsmenu-item")) out.push(c);
-              if (sel === "svg" && c.tagName === "SVG") out.push(c);
-              visit(c);
-            }
-          };
-          visit(el);
-          return out;
-        },
-        querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
-      };
-      return el;
-    }
 
     const idMap = new Map();
     const docEl = makeEl("window", idMap);
@@ -314,5 +315,149 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
     assert.equal(mockDoc.getElementById("aa-zotero-top-orb-btn"), null);
     assert.equal(mockDoc.getElementById("aa-zotero-status-menu"), null);
     assert.equal(mockDoc.getElementById("aa-zotero-status-style"), null);
+  });
+
+  it("survives pre-mount Dark -> Light -> Dark round-trips and launches Handyman Sweep with 🔧 yellow-orange styling", () => {
+    const pgCore = require("../addon/content/pipeline-guide-core.js");
+    globalThis.AporiaPipelineGuideCore = pgCore;
+    delete require.cache[require.resolve("../addon/content/pipeline-guide-zotero.js")];
+    const pgZotero = require("../addon/content/pipeline-guide-zotero.js");
+    const idMap = new Map();
+    const docEl = makeEl("window", idMap);
+    const body = makeEl("body", idMap);
+    docEl.appendChild(body);
+
+    let osPrefersDark = true;
+    let colorSchemeVal = 0; // 0 = Automatic, 1 = Light, 2 = Dark
+    const colorSchemeObservers = new Set();
+    const mqlListeners = new Set();
+
+    const mockZotero = {
+      Prefs: {
+        get: (k) => (k === "colorScheme" ? colorSchemeVal : undefined),
+        set: (k, v) => {
+          if (k === "colorScheme") {
+            colorSchemeVal = v;
+            for (const fn of Array.from(colorSchemeObservers)) fn();
+          }
+        },
+        registerObserver: (k, fn) => {
+          if (k === "colorScheme") colorSchemeObservers.add(fn);
+          return fn;
+        },
+        unregisterObserver: (fn) => {
+          colorSchemeObservers.delete(fn);
+        },
+      },
+      TaxonomyTriage: null,
+    };
+
+    let ccLaunchPayload = null;
+    mockZotero.TaxonomyTriage = {
+      api: {
+        openCommandCenterWindow: (payload) => {
+          ccLaunchPayload = payload;
+        },
+      },
+    };
+
+    const mockDoc = {
+      nodeType: 9,
+      documentElement: docEl,
+      head: docEl,
+      body,
+      defaultView: null,
+      createElementNS: (_ns, tag) => {
+        const el = makeEl(tag, idMap);
+        el.ownerDocument = mockDoc;
+        return el;
+      },
+      createTextNode: (txt) => {
+        const el = makeEl("#text", idMap);
+        el._text = String(txt == null ? "" : txt);
+        el.ownerDocument = mockDoc;
+        return el;
+      },
+      getElementById: (id) => idMap.get(id) || null,
+      querySelector: (sel) => docEl.querySelector(sel),
+      querySelectorAll: (sel) => docEl.querySelectorAll(sel),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    docEl.ownerDocument = mockDoc;
+    body.ownerDocument = mockDoc;
+
+    const mockWin = {
+      Zotero: mockZotero,
+      document: mockDoc,
+      closed: false,
+      innerWidth: 1440,
+      innerHeight: 900,
+      matchMedia: (q) => ({
+        get matches() {
+          return q.includes("dark") ? osPrefersDark : !osPrefersDark;
+        },
+        addEventListener: (_ev, fn) => mqlListeners.add(fn),
+        removeEventListener: (_ev, fn) => mqlListeners.delete(fn),
+      }),
+      addEventListener() {},
+      removeEventListener() {},
+      setTimeout: (fn) => { fn(); return 1; },
+      clearTimeout() {},
+    };
+    mockDoc.defaultView = mockWin;
+
+    // 1. Verify Zotero 7-11 colorScheme enum precedence (0=Auto/OS, 1=Light, 2=Dark)
+    assert.equal(pgZotero.detectTheme(mockDoc), "dark", "colorScheme=0 falls through to OS dark");
+    mockZotero.Prefs.set("colorScheme", 1);
+    assert.equal(pgZotero.detectTheme(mockDoc), "light", "colorScheme=1 forces light even when OS matchMedia is dark");
+    mockZotero.Prefs.set("colorScheme", 2);
+    assert.equal(pgZotero.detectTheme(mockDoc), "dark", "colorScheme=2 forces dark");
+    osPrefersDark = false;
+    mockZotero.Prefs.set("colorScheme", 0);
+    assert.equal(pgZotero.detectTheme(mockDoc), "light", "colorScheme=0 on Light OS resolves to light (not dark)");
+    osPrefersDark = true;
+
+    // 2. Verify persistent Item-Pane body watcher does NOT self-dispose when bound while isConnected===false
+    const sectionBody = mockDoc.createElementNS("http://www.w3.org/1999/xhtml", "div");
+    sectionBody.isConnected = false;
+    const seenThemes = [];
+    const unwatch = pgZotero.bindZoteroThemeWatcher(
+      mockDoc,
+      (t) => seenThemes.push(t),
+      sectionBody,
+      { persistent: true }
+    );
+    // Fire theme event while still pre-mounted (isConnected === false): must NOT kill the watcher
+    mockZotero.Prefs.set("colorScheme", 1);
+    assert.equal(seenThemes.length, 0, "defers callback while pre-mount body is disconnected");
+    // Mount sectionBody and run Dark -> Light -> Dark round-trip
+    sectionBody.isConnected = true;
+    body.appendChild(sectionBody);
+    mockZotero.Prefs.set("colorScheme", 1);
+    mockZotero.Prefs.set("colorScheme", 0);
+    mockZotero.Prefs.set("colorScheme", 1);
+    mockZotero.Prefs.set("colorScheme", 2);
+    assert.deepEqual(seenThemes, ["light", "dark", "light", "dark"], "fires every hop across multi-hop Light <-> Dark transitions");
+    unwatch();
+
+    // 3. Verify Organon Suite Doctor renders 🔧 Run Handyman Sweep (.is-handyman) and launches Handyman Workbench
+    pgZotero.openSuiteDoctorDialog(mockDoc, {
+      stageId: "l5-ai",
+      sourcePluginId: "zotero-atelier-organon@asstrole",
+      sourcePluginName: "Atelier Organon (Zotero)",
+    });
+    const docBackdrop = mockDoc.getElementById("aa-zdoc-backdrop");
+    assert.ok(docBackdrop, "Suite Doctor backdrop opens");
+    const handymanBtn = docBackdrop
+      .querySelectorAll("button")
+      .find((b) => String(b.getAttribute("class") || "").includes("is-handyman"));
+    assert.ok(handymanBtn, "renders .aa-zdoc-act-btn.is-handyman button");
+    assert.match(handymanBtn.textContent, /^🔧\s+Run Handyman Sweep/, "prefixes wrench icon matching Command Center");
+    handymanBtn.click();
+    assert.ok(ccLaunchPayload, "clicking 🔧 Run Handyman Sweep invokes openCommandCenterWindow");
+    assert.equal(ccLaunchPayload.tab, "cockpit");
+    assert.equal(ccLaunchPayload.openHandyman, true, "passes openHandyman: true so Handyman Workbench pops open");
+    assert.equal(ccLaunchPayload.autoSweep, true, "passes autoSweep: true");
   });
 });

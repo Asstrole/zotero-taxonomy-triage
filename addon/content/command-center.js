@@ -8951,6 +8951,9 @@ window.TaxonomyTriageCommandCenter = (function () {
         }
       }
       refreshData({ rescanLibrary: true });
+      if (io.initialOpenHandyman) {
+        openHandymanWorkbench({ autoSweep: io.initialAutoSweep !== false });
+      }
       if (io.initialShowGuide && activeTab === "chronicle" && typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openStudyChronicleGuideDialog === "function") {
         AporiaPipelineGuideZotero.openStudyChronicleGuideDialog(document, "overview");
       }
@@ -8989,6 +8992,9 @@ window.TaxonomyTriageCommandCenter = (function () {
         }
       }
       render();
+      if (opts && opts.openHandyman) {
+        openHandymanWorkbench({ autoSweep: opts.autoSweep !== false });
+      }
       if (opts && opts.showGuide && activeTab === "chronicle" && typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.openStudyChronicleGuideDialog === "function") {
         AporiaPipelineGuideZotero.openStudyChronicleGuideDialog(document, "overview");
       }

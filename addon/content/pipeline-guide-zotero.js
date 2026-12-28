@@ -32,7 +32,7 @@
     typeof window === "undefined"
   );
   const api = factory();
-  api._rev = 8;
+  api._rev = 9;
   if (isBootstrapLoad) {
     api._isBootstrapInstance = true;
   }
@@ -49,13 +49,25 @@
       window.AporiaPipelineGuideZotero = api;
     } catch (_) {}
   }
-  if (typeof Zotero !== "undefined" && Zotero && typeof Zotero === "object") {
+  let bootZoteroRef =
+    typeof Zotero !== "undefined" && Zotero && (typeof Zotero === "object" || typeof Zotero === "function")
+      ? Zotero
+      : null;
+  if (!bootZoteroRef) {
     try {
-      const cur = Zotero.AporiaPipelineGuideZotero;
+      if (typeof Components !== "undefined" && Components.classes && Components.classes["@zotero.org/Zotero;1"]) {
+        const zSvc = Components.classes["@zotero.org/Zotero;1"].getService(Components.interfaces.nsISupports);
+        bootZoteroRef = (zSvc && zSvc.wrappedJSObject) || null;
+      }
+    } catch (_) {}
+  }
+  if (bootZoteroRef && (typeof bootZoteroRef === "object" || typeof bootZoteroRef === "function")) {
+    try {
+      const cur = bootZoteroRef.AporiaPipelineGuideZotero;
       const curAlive = Boolean(cur && !isDeadWrapperSafe(cur) && !isClosedGlobalSafe(cur));
       const curRev = curAlive ? (Number(cur._rev) || 0) : -1;
       if (!curAlive || (isBootstrapLoad && api._rev >= curRev)) {
-        Zotero.AporiaPipelineGuideZotero = api;
+        bootZoteroRef.AporiaPipelineGuideZotero = api;
       }
     } catch (_) {}
   }
@@ -158,70 +170,103 @@
   function detectTheme(doc) {
     try {
       const htmlEl = doc && doc.documentElement;
-      const userRoot =
-        (doc && typeof doc.querySelector === "function" && doc.querySelector("[data-user-theme]")) ||
-        htmlEl ||
-        (doc && doc.body);
-      const userAttr = userRoot && typeof userRoot.getAttribute === "function" ? userRoot.getAttribute("data-user-theme") : "";
-      if (userAttr === "light" || userAttr === "dark") return userAttr;
+      const bodyEl = doc && doc.body;
+      const readRootAttr = (attrName) => {
+        const hv = htmlEl && typeof htmlEl.getAttribute === "function" ? htmlEl.getAttribute(attrName) : "";
+        if (hv === "light" || hv === "dark") return hv;
+        const bv = bodyEl && typeof bodyEl.getAttribute === "function" ? bodyEl.getAttribute(attrName) : "";
+        if (bv === "light" || bv === "dark") return bv;
+        return "";
+      };
 
-      const scheme =
-        (htmlEl && typeof htmlEl.getAttribute === "function" && htmlEl.getAttribute("data-color-scheme")) ||
-        (doc && doc.body && typeof doc.body.getAttribute === "function" && doc.body.getAttribute("data-color-scheme")) ||
-        "";
-      if (scheme === "light" || scheme === "dark") return scheme;
+      const userAttr = readRootAttr("data-user-theme");
+      if (userAttr) return userAttr;
 
-      const rootEl =
-        (doc && typeof doc.querySelector === "function" && doc.querySelector("[data-theme]")) ||
-        htmlEl ||
-        (doc && doc.body);
-      const attr = rootEl && typeof rootEl.getAttribute === "function" ? rootEl.getAttribute("data-theme") : "";
-      if (attr === "light" || attr === "dark") return attr;
+      const scheme = readRootAttr("data-color-scheme");
+      if (scheme) return scheme;
+
+      const rootTheme = readRootAttr("data-theme") || readRootAttr("data-aa-theme");
+      if (rootTheme) return rootTheme;
 
       const win = doc && doc.defaultView;
-      if (win && typeof win.matchMedia === "function") {
-        if (win.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
-        if (win.matchMedia("(prefers-color-scheme: light)").matches) return "light";
-      }
-
       const svc = (win && win.Services) || (typeof Services !== "undefined" ? Services : null);
-      if (svc && svc.prefs && typeof svc.prefs.getPrefType === "function" && svc.prefs.getPrefType("browser.theme.toolbar-theme") === 64) {
-        const tbTheme = svc.prefs.getIntPref("browser.theme.toolbar-theme");
-        if (tbTheme === 0) return "dark";
-        if (tbTheme === 1) return "light";
+      if (svc && svc.prefs && typeof svc.prefs.getPrefType === "function") {
+        if (svc.prefs.getPrefType("layout.css.prefers-color-scheme.content-override") === 64) {
+          const co = svc.prefs.getIntPref("layout.css.prefers-color-scheme.content-override");
+          if (co === 0) return "dark";
+          if (co === 1) return "light";
+        }
+        if (svc.prefs.getPrefType("browser.theme.toolbar-theme") === 64) {
+          const tbTheme = svc.prefs.getIntPref("browser.theme.toolbar-theme");
+          if (tbTheme === 0) return "dark";
+          if (tbTheme === 1) return "light";
+        }
       }
 
       const z = getZoteroRef(win);
       if (z && z.Prefs && typeof z.Prefs.get === "function") {
         const zScheme = z.Prefs.get("colorScheme");
         if (zScheme === 1 || zScheme === "1" || zScheme === "light") return "light";
-        if (zScheme === 0 || zScheme === "0" || zScheme === "dark") return "dark";
+        if (zScheme === 2 || zScheme === "2" || zScheme === "dark") return "dark";
+      }
+
+      if (win && typeof win.matchMedia === "function") {
+        if (win.matchMedia("(prefers-color-scheme: dark)").matches) return "dark";
+        if (win.matchMedia("(prefers-color-scheme: light)").matches) return "light";
       }
     } catch (_) {}
     return "dark";
   }
 
-  function bindZoteroThemeWatcher(doc, onThemeChange, anchorEl) {
+  const ZOTERO_THEME_PREF_TOPICS = [
+    "browser.theme.toolbar-theme",
+    "layout.css.prefers-color-scheme.content-override",
+    "ui.systemUsesDarkTheme",
+    "extensions.zotero.darkMode",
+  ];
+
+  function bindZoteroThemeWatcher(doc, onThemeChange, anchorEl, watchOpts) {
     if (!doc || typeof onThemeChange !== "function") return () => {};
     const boot = getBootstrapSingleton(doc.defaultView, _selfApiRef);
     if (boot && typeof boot.bindZoteroThemeWatcher === "function") {
-      return boot.bindZoteroThemeWatcher(doc, onThemeChange, anchorEl);
+      return boot.bindZoteroThemeWatcher(doc, onThemeChange, anchorEl, watchOpts);
     }
+    const o = watchOpts && typeof watchOpts === "object" ? watchOpts : {};
+    const persistentAnchor = Boolean(o.persistent);
     const win = doc.defaultView;
     const z = getZoteroRef(win);
     const svc = (win && win.Services) || (typeof Services !== "undefined" ? Services : null);
-    const setTimer = (fn, ms) => ((win && win.setTimeout) || setTimeout)(fn, ms);
-    const clrTimer = (id) => ((win && win.clearTimeout) || clearTimeout)(id);
+    const setTimer = (fn, ms) => (win && typeof win.setTimeout === "function" ? win.setTimeout(fn, ms) : setTimeout(fn, ms));
+    const clrTimer = (id) => (win && typeof win.clearTimeout === "function" ? win.clearTimeout(id) : clearTimeout(id));
     let timerId = null;
     let cleaned = false;
+    let everConnected = Boolean(anchorEl && !isDeadObj(anchorEl) && anchorEl.isConnected === true);
     let mqlDark = null;
     let mo = null;
     let zPrefObsId = null;
     let svcObserver = null;
+    const observedTopics = [];
+    let watcherRegistry = null;
+    let watcherEntry = null;
+
+    const isAnchorDisposed = () => {
+      if (!anchorEl) return false;
+      if (isDeadObj(anchorEl)) return true;
+      if (anchorEl.isConnected === true) {
+        everConnected = true;
+        return false;
+      }
+      if (persistentAnchor) return false;
+      return everConnected && anchorEl.isConnected === false;
+    };
 
     const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
+      if (watcherRegistry && watcherEntry) {
+        try { watcherRegistry.delete(watcherEntry); } catch (_) {}
+      }
+      watcherEntry = null;
       if (timerId != null) {
         try { clrTimer(timerId); } catch (_) {}
         timerId = null;
@@ -240,21 +285,23 @@
         }
       } catch (_) {}
       zPrefObsId = null;
-      try {
-        if (svcObserver && svc && svc.prefs && typeof svc.prefs.removeObserver === "function") {
-          svc.prefs.removeObserver("browser.theme.toolbar-theme", svcObserver);
+      if (svcObserver && svc && svc.prefs && typeof svc.prefs.removeObserver === "function") {
+        for (const topic of observedTopics) {
+          try { svc.prefs.removeObserver(topic, svcObserver); } catch (_) {}
         }
-      } catch (_) {}
+      }
+      observedTopics.length = 0;
       svcObserver = null;
     };
 
     const fire = () => {
       timerId = null;
       if (cleaned) return;
-      if ((win && (isDeadObj(win) || win.closed)) || (anchorEl && (isDeadObj(anchorEl) || anchorEl.isConnected === false))) {
+      if ((win && (isDeadObj(win) || win.closed)) || isAnchorDisposed()) {
         cleanup();
         return;
       }
+      if (anchorEl && anchorEl.isConnected === false) return;
       try {
         onThemeChange(detectTheme(doc));
       } catch (_) {}
@@ -262,7 +309,7 @@
 
     function schedule() {
       if (cleaned) return;
-      if ((win && (isDeadObj(win) || win.closed)) || (anchorEl && (isDeadObj(anchorEl) || anchorEl.isConnected === false))) {
+      if ((win && (isDeadObj(win) || win.closed)) || isAnchorDisposed()) {
         cleanup();
         return;
       }
@@ -281,7 +328,7 @@
     if (win && typeof win.MutationObserver === "function" && doc.documentElement) {
       try {
         mo = new win.MutationObserver(schedule);
-        mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-color-scheme", "data-theme", "data-user-theme"] });
+        mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-color-scheme", "data-theme", "data-user-theme", "data-aa-theme"] });
       } catch (_) {}
     }
     if (z && z.Prefs && typeof z.Prefs.registerObserver === "function") {
@@ -290,12 +337,24 @@
       } catch (_) {}
     }
     if (svc && svc.prefs && typeof svc.prefs.addObserver === "function") {
-      try {
-        svcObserver = { observe: schedule };
-        svc.prefs.addObserver("browser.theme.toolbar-theme", svcObserver);
-      } catch (_) {
-        svcObserver = null;
+      svcObserver = { observe: schedule };
+      for (const topic of ZOTERO_THEME_PREF_TOPICS) {
+        try {
+          svc.prefs.addObserver(topic, svcObserver);
+          observedTopics.push(topic);
+        } catch (_) {}
       }
+      if (!observedTopics.length) svcObserver = null;
+    }
+    if (win && typeof win === "object") {
+      try {
+        if (!win.__aaZoteroThemeWatchers || isDeadObj(win.__aaZoteroThemeWatchers)) {
+          win.__aaZoteroThemeWatchers = new Set();
+        }
+        watcherRegistry = win.__aaZoteroThemeWatchers;
+        watcherEntry = { cleanup, schedule, mqlDark, mo, svcObserver, zPrefObsId };
+        watcherRegistry.add(watcherEntry);
+      } catch (_) {}
     }
     bindSafeWindowTeardown(win, cleanup);
     return cleanup;
@@ -304,9 +363,14 @@
   function getZoteroRef(win) {
     try {
       if (win && win.Zotero) return win.Zotero;
+      if (win && win.wrappedJSObject && win.wrappedJSObject.Zotero) return win.wrappedJSObject.Zotero;
       if (win && win.arguments && win.arguments[0] && win.arguments[0].Zotero) return win.arguments[0].Zotero;
       if (win && win.opener && win.opener.Zotero) return win.opener.Zotero;
       if (typeof Zotero !== "undefined" && Zotero) return Zotero;
+      if (typeof Components !== "undefined" && Components.classes && Components.classes["@zotero.org/Zotero;1"]) {
+        const zSvc = Components.classes["@zotero.org/Zotero;1"].getService(Components.interfaces.nsISupports);
+        if (zSvc && zSvc.wrappedJSObject) return zSvc.wrappedJSObject;
+      }
     } catch (_) {}
     return null;
   }
@@ -482,13 +546,19 @@
     setCssVar(el, "--aa-stage-bd", isLight ? tok.borderLight : tok.borderDark);
   }
 
+  const ZOTERO_PIPELINE_CSS_REV = "9";
+
   function ensureZoteroPipelineStylesheet(doc, opts) {
     if (!doc) return;
     try {
       bindUnifiedZoteroOrbsInDoc(doc, doc.defaultView);
     } catch (_) {}
     try {
-      if (typeof doc.querySelector === "function" && doc.querySelector('link[href*="pipeline-guide-zotero.css"], #aa-zpipe-dyn-css')) {
+      const existingDyn = typeof doc.getElementById === "function" ? doc.getElementById("aa-zpipe-dyn-css") : null;
+      if (existingDyn && existingDyn.getAttribute("data-aa-rev") === ZOTERO_PIPELINE_CSS_REV) {
+        return;
+      }
+      if (!existingDyn && typeof doc.querySelector === "function" && doc.querySelector('link[href*="pipeline-guide-zotero.css"]:not(#aa-zpipe-dyn-css)')) {
         return;
       }
       const o = opts && typeof opts === "object" ? opts : {};
@@ -504,12 +574,20 @@
         else if (z && z.AtelierOrganon) href = "chrome://atelier-organon/content/pipeline-guide-zotero.css";
         else href = "chrome://taxonomy-triage/content/pipeline-guide-zotero.css";
       }
+      const cleanHref = href.split("?")[0];
+      const versionedHref = `${cleanHref}?rev=${ZOTERO_PIPELINE_CSS_REV}`;
+      if (existingDyn) {
+        existingDyn.setAttribute("data-aa-rev", ZOTERO_PIPELINE_CSS_REV);
+        existingDyn.setAttribute("href", versionedHref);
+        return;
+      }
       const target = doc.head || doc.documentElement;
       if (!target || typeof doc.createElementNS !== "function") return;
       const link = doc.createElementNS(XHTML_NS, "link");
       link.setAttribute("id", "aa-zpipe-dyn-css");
       link.setAttribute("rel", "stylesheet");
-      link.setAttribute("href", href);
+      link.setAttribute("data-aa-rev", ZOTERO_PIPELINE_CSS_REV);
+      link.setAttribute("href", versionedHref);
       target.appendChild(link);
     } catch (_) {}
   }
@@ -4393,6 +4471,9 @@
       if (!findings.length) {
         findings.push(`No blocking Zotero faults detected (${snapshot.installedPlugins.length} suite plugin(s) active).`);
       }
+      if (z && z.TaxonomyTriage) {
+        acts.push({ action: "run-handyman-sweep", label: "Run Handyman Sweep" });
+      }
       acts.push({ action: "prepare-github-issue", label: "Prepare GitHub Issue" });
       return { findings, recommendations: recs, suggestedActions: acts };
     };
@@ -4678,15 +4759,22 @@
         } catch (_) {}
       }
       if (act.action === "open-handyman" || act.action === "run-handyman-sweep" || act.action === "open-command-center" || act.action === "open-sync-settings") {
-        if (act.tab && z && z.TaxonomyTriage && z.TaxonomyTriage.api && typeof z.TaxonomyTriage.api.openCommandCenterWindow === "function") {
+        const mainWin = resolveMainZoteroCompartment(win, z) || win;
+        const isHandymanAct = act.action === "open-handyman" || act.action === "run-handyman-sweep";
+        if (z && z.TaxonomyTriage && z.TaxonomyTriage.api && typeof z.TaxonomyTriage.api.openCommandCenterWindow === "function") {
           close();
-          z.TaxonomyTriage.api.openCommandCenterWindow({ parentWin: win, tab: act.tab });
+          z.TaxonomyTriage.api.openCommandCenterWindow({
+            parentWin: mainWin,
+            tab: act.tab || "cockpit",
+            openHandyman: isHandymanAct,
+            autoSweep: true,
+          });
           return;
         }
         const b = getZoteroStageBinding(z, "l2");
         if (b && b.open) {
           close();
-          b.open(win);
+          b.open(mainWin);
           return;
         }
         statusMsg = "Install or enable Taxonomy Triage (Zotero) to open Command Center & Handyman.";
@@ -4988,8 +5076,19 @@
 
         const aRow = h(doc, "div", "aa-zdoc-actions");
         for (const act of (lastDiag.suggestedActions || [])) {
-          const ab = h(doc, "button", "aa-zdoc-act-btn" + (act.action === "prepare-github-issue" ? " is-issue" : ""), act.label);
+          const isHandymanAct = act.action === "run-handyman-sweep" || act.action === "open-handyman";
+          const rawLbl = String(act.label || "");
+          const btnLbl = isHandymanAct && !/🔧/.test(rawLbl) ? `🔧 ${rawLbl}` : rawLbl;
+          const ab = h(
+            doc,
+            "button",
+            "aa-zdoc-act-btn" +
+              (act.action === "prepare-github-issue" ? " is-issue" : "") +
+              (isHandymanAct ? " is-handyman" : ""),
+            btnLbl
+          );
           ab.setAttribute("type", "button");
+          if (act.reason) ab.setAttribute("title", String(act.reason));
           ab.addEventListener("click", () => runAction(act));
           aRow.appendChild(ab);
         }
@@ -7784,6 +7883,32 @@
       headEl.setAttribute("data-aa-theme", t);
       const accent = t === "light" ? (o.accentLight || "#6d28d9") : (o.accentDark || "#a78bfa");
       setCssVar(headEl, "--aa-zpane-c", accent);
+      // Keep inline Item-Pane Bento SVG shell & card rects synchronized immediately across live Dark <-> Light toggles
+      try {
+        const darkStrokeFallback =
+          baseHeadCls.includes("zls-") ? "#1e3a34"
+          : baseHeadCls.includes("zcp-") ? "#4a3714"
+          : baseHeadCls.includes("zao-") ? "#3b2363"
+          : "#24324a";
+        const logoRects = typeof headEl.querySelectorAll === "function"
+          ? headEl.querySelectorAll(".zls-pane-logo rect, .tpt-zradar-logo svg rect, .zcp-pane-logo rect, .zao-pane-logo rect")
+          : [];
+        for (let idx = 0; idx < logoRects.length; idx++) {
+          const r = logoRects[idx];
+          const curFill = String(r.getAttribute("fill") || "").toLowerCase();
+          if (curFill === "#f8fafc" || curFill === "#0b101b" || curFill === "#0b111c") {
+            const curStroke = String(r.getAttribute("stroke") || "").toLowerCase();
+            if (curStroke && curStroke !== "#cbd5e1" && !r.getAttribute("data-aa-dark-stroke")) {
+              r.setAttribute("data-aa-dark-stroke", curStroke);
+            }
+            const darkFill = baseHeadCls.includes("zls-") || baseHeadCls.includes("zcp-") ? "#0b111c" : "#0b101b";
+            r.setAttribute("fill", t === "light" ? "#f8fafc" : darkFill);
+            r.setAttribute("stroke", t === "light" ? "#cbd5e1" : (r.getAttribute("data-aa-dark-stroke") || darkStrokeFallback));
+          } else if (curFill === "#ffffff" || curFill === "#111827") {
+            r.setAttribute("fill", t === "light" ? "#ffffff" : "#111827");
+          }
+        }
+      } catch (_) {}
       const cartBtn = rightClusterEl && typeof rightClusterEl.querySelector === "function" ? rightClusterEl.querySelector("button.aa-zcart-icon-btn") : null;
       if (cartBtn && typeof cartBtn.__aaPaintCartBtn === "function") {
         try { cartBtn.__aaPaintCartBtn(); } catch (_) {}
@@ -10629,7 +10754,7 @@
     if (boot && typeof boot.bindUnifiedZoteroOrbsInDoc === "function") {
       return boot.bindUnifiedZoteroOrbsInDoc(targetDoc, targetWin);
     }
-    if (targetDoc.__aaUnifiedZoteroOrbsRev === 8 && typeof targetDoc.__aaUnifiedZoteroOrbsCleanup === "function") {
+    if (targetDoc.__aaUnifiedZoteroOrbsRev === 9 && typeof targetDoc.__aaUnifiedZoteroOrbsCleanup === "function") {
       return;
     }
     if (typeof targetDoc.__aaUnifiedZoteroOrbsCleanup === "function") {
@@ -10699,7 +10824,7 @@
     targetDoc.addEventListener("click", onClick, true);
     targetDoc.addEventListener("keydown", onKeyDown, true);
     targetDoc.__aaUnifiedZoteroOrbsCleanup = cleanup;
-    targetDoc.__aaUnifiedZoteroOrbsRev = 8;
+    targetDoc.__aaUnifiedZoteroOrbsRev = 9;
     if (targetWin) bindSafeWindowTeardown(targetWin, cleanup);
   }
 
@@ -11126,8 +11251,11 @@
     if (!appContent || !paneStack) return null;
 
     if (targetWin.__aaZoteroStatusBarCtrl && !isDeadObj(targetWin.__aaZoteroStatusBarCtrl)) {
-      targetWin.__aaZoteroStatusBarCtrl.scheduleRefresh(15);
-      return targetWin.__aaZoteroStatusBarCtrl;
+      if ((Number(targetWin.__aaZoteroStatusBarCtrl._rev) || 0) >= 9 && !targetWin.__aaZoteroStatusBarCtrl._disposed) {
+        targetWin.__aaZoteroStatusBarCtrl.scheduleRefresh(15);
+        return targetWin.__aaZoteroStatusBarCtrl;
+      }
+      teardownZoteroSuiteStatusBar(targetWin, targetDoc);
     }
 
     bindUnifiedZoteroOrbsInDoc(targetDoc, targetWin);
@@ -11292,10 +11420,12 @@
     };
 
     const ctrl = {
+      _rev: 9,
+      _disposed: false,
       refresh,
       scheduleRefresh: (ms) => {
-        const setT = (targetWin && targetWin.setTimeout) || setTimeout;
-        const clrT = (targetWin && targetWin.clearTimeout) || clearTimeout;
+        const setT = (fn, delay) => (targetWin && typeof targetWin.setTimeout === "function" ? targetWin.setTimeout(fn, delay) : setTimeout(fn, delay));
+        const clrT = (id) => (targetWin && typeof targetWin.clearTimeout === "function" ? targetWin.clearTimeout(id) : clearTimeout(id));
         if (refreshTimer) clrT(refreshTimer);
         refreshTimer = setT(() => {
           refreshTimer = null;
@@ -11303,7 +11433,8 @@
         }, ms || 16);
       },
       dispose: () => {
-        const clrT = (targetWin && targetWin.clearTimeout) || clearTimeout;
+        ctrl._disposed = true;
+        const clrT = (id) => (targetWin && typeof targetWin.clearTimeout === "function" ? targetWin.clearTimeout(id) : clearTimeout(id));
         if (refreshTimer) clrT(refreshTimer);
         refreshTimer = null;
         if (typeof unwatchTheme === "function") { try { unwatchTheme(); } catch (_) {} }

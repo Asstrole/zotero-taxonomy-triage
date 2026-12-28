@@ -3768,6 +3768,8 @@
     focusLevel = "",
     showGuide = false,
     openDoctor = false,
+    openHandyman = false,
+    autoSweep = true,
   } = {}) {
     const tabOpts = {
       contextCollection,
@@ -3776,18 +3778,30 @@
       focusLevel: String(focusLevel || ""),
       showGuide: Boolean(showGuide),
       openDoctor: Boolean(openDoctor),
+      openHandyman: Boolean(openHandyman),
+      autoSweep: autoSweep !== false,
     };
     try {
       const existing =
         (commandCenterWin && !isDead(commandCenterWin) ? commandCenterWin : null) ||
         Services.wm.getMostRecentWindow("tpt-command-center-window");
       if (existing && !isDead(existing)) {
-        existing.focus();
-        if (existing.TaxonomyTriageCommandCenter?.selectTab) {
-          existing.TaxonomyTriageCommandCenter.selectTab(tab || "objectives", tabOpts);
+        const docUri = String(existing.document?.documentURI || "");
+        const isBrokenShell = docUri.startsWith("about:neterror") || docUri.startsWith("about:certerror");
+        if (isBrokenShell) {
+          try { existing.close(); } catch (_) {}
+          commandCenterWin = null;
+        } else {
+          existing.focus();
+          if (existing.TaxonomyTriageCommandCenter?.selectTab) {
+            existing.TaxonomyTriageCommandCenter.selectTab(tab || "objectives", tabOpts);
+          }
+          try {
+            existing.setTimeout?.(() => { try { existing.focus(); } catch (_) {} }, 30);
+          } catch (_) {}
+          commandCenterWin = existing;
+          return existing;
         }
-        commandCenterWin = existing;
-        return existing;
       }
     } catch (_) {}
 
@@ -3807,6 +3821,8 @@
       initialFocusLevel: String(focusLevel || ""),
       initialShowGuide: Boolean(showGuide),
       initialOpenDoctor: Boolean(openDoctor),
+      initialOpenHandyman: Boolean(openHandyman),
+      initialAutoSweep: autoSweep !== false,
     };
     const features = "chrome,dialog=no,centerscreen,resizable,width=1240,height=860";
     const dlg = win.openDialog(
@@ -12583,7 +12599,7 @@
               };
               const pgZotWatch = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || Zotero.AporiaPipelineGuideZotero || null;
               if (pgZotWatch && typeof pgZotWatch.bindZoteroThemeWatcher === "function") {
-                pgZotWatch.bindZoteroThemeWatcher(doc, rerenderRadarTheme, body);
+                pgZotWatch.bindZoteroThemeWatcher(doc, rerenderRadarTheme, body, { persistent: true });
               } else {
                 try {
                   if (winForWatch && typeof winForWatch.MutationObserver === "function") {

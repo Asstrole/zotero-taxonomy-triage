@@ -874,6 +874,17 @@ body.is-light button.aa-doctor-icon-btn {
   color: #ddd6fe;
 }
 
+.aa-zdoc-act-btn.is-handyman {
+  border-color: rgba(245, 158, 11, 0.58);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+
+.aa-zdoc-act-btn.is-handyman:hover {
+  border-color: rgba(245, 158, 11, 0.85);
+  background: rgba(245, 158, 11, 0.24);
+}
+
 .aa-zdoc-backdrop[data-aa-theme="light"] .aa-zdoc-tab.is-active,
 .aa-zdoc-backdrop[data-aa-theme="light"] .aa-zdoc-act-btn,
 .aa-zcart-backdrop[data-aa-theme="light"] .aa-zdoc-tab,
@@ -883,6 +894,17 @@ body.is-light button.aa-doctor-icon-btn {
 
 .aa-zdoc-backdrop[data-aa-theme="light"] .aa-zdoc-act-btn.is-issue {
   color: #4c1d95;
+}
+
+.aa-zdoc-backdrop[data-aa-theme="light"] .aa-zdoc-act-btn.is-handyman {
+  border-color: rgba(217, 119, 6, 0.55);
+  background: rgba(245, 158, 11, 0.16);
+  color: #b45309;
+}
+
+.aa-zdoc-backdrop[data-aa-theme="light"] .aa-zdoc-act-btn.is-handyman:hover {
+  border-color: rgba(180, 83, 9, 0.78);
+  background: rgba(245, 158, 11, 0.24);
 }
 
 .aa-zdoc-pill {
