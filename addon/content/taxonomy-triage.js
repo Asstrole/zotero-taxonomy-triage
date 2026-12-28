@@ -12645,6 +12645,8 @@
     style.id = SUITE_COLUMN_STYLE_ID;
     style.textContent = [
       ".tpt-suite-col-wrap { display:inline-flex; align-items:center; gap:3.5px; vertical-align:middle; overflow:hidden; max-width:100%; height:100%; }",
+      ".virtualized-table-header .cell span.label[class*='tpt-aporia-suite'] { display:inline-flex; align-items:center; gap:4.5px; }",
+      ".virtualized-table-header .cell span.label[class*='tpt-aporia-suite']::before { content:''; display:inline-block; width:12.5px; height:12.5px; flex:0 0 12.5px; background-repeat:no-repeat; background-position:center; background-size:12.5px 12.5px; background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M19.8 4.2A11.4 11.4 0 1 0 23.8 8.2' fill='none' stroke='%234F46E5' stroke-width='2.15' stroke-linecap='round'/%3E%3Ccircle cx='22.3' cy='5.7' r='1.75' fill='%237C3AED'/%3E%3Cpath d='M8.6 20.4L14 7.0L19.4 20.4' fill='none' stroke='%236D28D9' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cline x1='10.6' y1='15.8' x2='17.4' y2='15.8' stroke='%235B21B6' stroke-width='1.7' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='15.8' r='1.9' fill='%235B21B6' stroke='%23DDD6FE' stroke-width='0.95'/%3E%3C/svg%3E\"); }",
       ".tpt-suite-pill { display:inline-flex; align-items:center; justify-content:center; height:16px; padding:0 4.5px; border-radius:3.5px; border:1px solid rgba(100,116,139,0.22); background:rgba(214,220,229,0.8); color:inherit; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:9.2px; font-weight:700; line-height:1; cursor:pointer; white-space:nowrap; flex-shrink:0; user-select:none; box-sizing:border-box; }",
       ".tpt-suite-pill:hover { filter:brightness(1.08); }",
       ".tpt-suite-pill.is-full { color:#047857; }",
@@ -12660,6 +12662,7 @@
       ".row.selected .tpt-suite-pill { background:rgba(30,41,59,0.75); border-color:rgba(255,255,255,0.28); }",
       ".row.selected .tpt-suite-act-btn { background:rgba(30,41,59,0.75); border-color:rgba(221,214,254,0.45); color:#ddd6fe; }",
       "@media (prefers-color-scheme: dark) {",
+      "  .virtualized-table-header .cell span.label[class*='tpt-aporia-suite']::before { background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M19.8 4.2A11.4 11.4 0 1 0 23.8 8.2' fill='none' stroke='%236366F1' stroke-width='2.15' stroke-linecap='round'/%3E%3Ccircle cx='22.3' cy='5.7' r='1.75' fill='%23A78BFA'/%3E%3Cpath d='M8.6 20.4L14 7.0L19.4 20.4' fill='none' stroke='%238B5CF6' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cline x1='10.6' y1='15.8' x2='17.4' y2='15.8' stroke='%237C3AED' stroke-width='1.7' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='15.8' r='1.9' fill='%237C3AED' stroke='%23C4B5FD' stroke-width='0.95'/%3E%3C/svg%3E\"); }",
       "  .tpt-suite-pill { background:rgba(51,55,64,0.8); border-color:rgba(148,163,184,0.16); }",
       "  .tpt-suite-pill.is-full { color:#34d399; }",
       "  .tpt-suite-pill.is-skim { color:#38bdf8; }",
@@ -13126,12 +13129,12 @@
       const zMajor = (Zotero && Zotero.version) ? (parseInt(String(Zotero.version), 10) || 0) : 0;
       const colSpec = {
         dataKey: SUITE_COLUMN_DATA_KEY,
-        label: "Aporia Atelier",
+        label: "Atelier",
         pluginID: addonID || "zotero-taxonomy-triage@asstrole",
         enabledTreeIDs: ["main"],
         flex: 0,
-        minWidth: 118,
-        width: "142",
+        minWidth: 88,
+        width: "108",
         showInColumnPicker: true,
         columnPickerSubMenu: false,
         zoteroPersist: ["width", "hidden", "sortDirection"],
@@ -13266,6 +13269,11 @@
       if (!zMajor || zMajor < 10) colSpec.defaultIn = ["default"];
       const regID = await Zotero.ItemTreeManager.registerColumn(colSpec);
       suiteColumnID = regID || null;
+      if (suiteColumnID && typeof Zotero.getMainWindows === "function") {
+        for (const w of Zotero.getMainWindows()) {
+          if (!isDead(w) && w.document) ensureSuiteColumnStyle(w.document);
+        }
+      }
     } catch (e) {
       logError(e);
       suiteColumnID = null;
@@ -15659,6 +15667,9 @@
       },
       async onMainWindowLoad(win) {
         addMainMenus(win);
+        if (getPref("enableSuiteColumn", true) !== false && win?.document) {
+          ensureSuiteColumnStyle(win.document);
+        }
         try {
           const pgz =
             win?.AporiaPipelineGuideZotero ||

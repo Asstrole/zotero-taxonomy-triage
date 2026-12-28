@@ -571,8 +571,8 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     assert.equal(colId, "col-tpt-aporia-suite");
     assert.ok(registeredCol);
     assert.equal(registeredCol.dataKey, "tpt-aporia-suite");
-    assert.equal(registeredCol.label, "Aporia Atelier");
-    assert.equal(registeredCol.width, "142");
+    assert.equal(registeredCol.label, "Atelier");
+    assert.equal(registeredCol.width, "108");
     assert.deepEqual([...registeredCol.defaultIn], ["default"]);
     assert.deepEqual([...registeredCol.enabledTreeIDs], ["main"]);
 
@@ -581,6 +581,11 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
 
     // Render cell with `this === undefined` (exact Zotero 10 PluginAPIBase arrow-wrapper behavior)
     const cell = registeredCol.renderCell.call(undefined, 0, sortVal, { className: "tpt-aporia-suite" }, false, mockDoc);
+    const colStyleEl = mockDoc.getElementById("tpt-suite-col-style");
+    assert.ok(
+      colStyleEl && colStyleEl.textContent.includes(".virtualized-table-header .cell span.label[class*='tpt-aporia-suite']::before"),
+      "must inject Violet Aporia Orb SVG ::before rule for the Atelier column header"
+    );
     assert.ok(cell, "renderCell must return outer span.cell");
     assert.ok(cell.classList.contains("cell"));
     const wrap = cell.querySelector(".tpt-suite-col-wrap");

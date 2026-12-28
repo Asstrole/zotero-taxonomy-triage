@@ -67,4 +67,228 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
     assert.match(triageSrc, /zotero_version/);
     assert.match(triageSrc, /"originalDate"/);
   });
+
+  it("mounts optional 22px Zotero bottom status bar, smart-sorted L0->L5 menu with Violet Orb, reactive Chronicle updates, topbar minimize, and clean teardown", async () => {
+    const pgCore = require("../addon/content/pipeline-guide-core.js");
+    globalThis.AporiaPipelineGuideCore = pgCore;
+    delete require.cache[require.resolve("../addon/content/pipeline-guide-zotero.js")];
+    const pgZotero = require("../addon/content/pipeline-guide-zotero.js");
+
+    function makeEl(tag, idMap) {
+      const attrs = new Map();
+      const classes = new Set();
+      const listeners = new Map();
+      const el = {
+        tagName: String(tag || "div").toUpperCase(),
+        children: [],
+        parentNode: null,
+        isConnected: true,
+        style: {},
+        _text: "",
+        get firstChild() { return this.children[0] || null; },
+        get textContent() {
+          if (this.children.length === 0) return this._text;
+          return this._text + this.children.map((c) => c.textContent || "").join("");
+        },
+        set textContent(v) {
+          this._text = String(v == null ? "" : v);
+          this.children = [];
+        },
+        get className() { return Array.from(classes).join(" "); },
+        set className(v) {
+          classes.clear();
+          String(v || "").split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+        },
+        classList: {
+          add: (...cs) => cs.forEach((c) => c && classes.add(c)),
+          remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+          contains: (c) => classes.has(c),
+          toggle: (c, force) => {
+            const on = force === undefined ? !classes.has(c) : Boolean(force);
+            if (on) classes.add(c); else classes.delete(c);
+            return on;
+          },
+        },
+        setAttribute(k, v) {
+          attrs.set(k, String(v));
+          if (k === "id") idMap.set(String(v), el);
+          if (k === "class") el.className = String(v);
+        },
+        getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+        hasAttribute(k) { return attrs.has(k); },
+        removeAttribute(k) {
+          if (k === "id" && attrs.has("id")) idMap.delete(attrs.get("id"));
+          attrs.delete(k);
+        },
+        appendChild(ch) {
+          if (!ch) return ch;
+          if (ch.parentNode && ch.parentNode.children) {
+            ch.parentNode.children = ch.parentNode.children.filter((x) => x !== ch);
+          }
+          ch.parentNode = el;
+          ch.isConnected = true;
+          el.children.push(ch);
+          return ch;
+        },
+        insertBefore(ch, ref) {
+          if (!ref) return el.appendChild(ch);
+          const idx = el.children.indexOf(ref);
+          if (idx < 0) return el.appendChild(ch);
+          ch.parentNode = el;
+          ch.isConnected = true;
+          el.children.splice(idx, 0, ch);
+          return ch;
+        },
+        removeChild(ch) {
+          el.children = el.children.filter((x) => x !== ch);
+          if (ch) {
+            ch.parentNode = null;
+            ch.isConnected = false;
+            if (ch.getAttribute && ch.getAttribute("id")) idMap.delete(ch.getAttribute("id"));
+          }
+          return ch;
+        },
+        append(...nodes) {
+          for (const n of nodes) el.appendChild(n);
+        },
+        contains(target) {
+          if (target === el) return true;
+          return el.children.some((c) => c.contains && c.contains(target));
+        },
+        addEventListener(type, fn) {
+          if (!listeners.has(type)) listeners.set(type, []);
+          listeners.get(type).push(fn);
+        },
+        removeEventListener(type, fn) {
+          if (!listeners.has(type)) return;
+          listeners.set(type, listeners.get(type).filter((f) => f !== fn));
+        },
+        click() {
+          for (const fn of listeners.get("click") || []) {
+            fn({ target: el, preventDefault() {}, stopPropagation() {} });
+          }
+        },
+        getBoundingClientRect: () => ({ left: 960, right: 1410, top: 878, bottom: 900, width: 450, height: 22 }),
+        querySelectorAll(sel) {
+          const out = [];
+          const visit = (node) => {
+            for (const c of node.children || []) {
+              if (sel === ".aa-zsmenu-lvl-pill" && c.classList.contains("aa-zsmenu-lvl-pill")) out.push(c);
+              if (sel === "button.aa-zsmenu-item" && c.tagName === "BUTTON" && c.classList.contains("aa-zsmenu-item")) out.push(c);
+              if (sel === "svg" && c.tagName === "SVG") out.push(c);
+              visit(c);
+            }
+          };
+          visit(el);
+          return out;
+        },
+        querySelector(sel) { return el.querySelectorAll(sel)[0] || null; },
+      };
+      return el;
+    }
+
+    const idMap = new Map();
+    const docEl = makeEl("window", idMap);
+    const head = makeEl("head", idMap);
+    const body = makeEl("body", idMap);
+    const tabsToolbar = makeEl("hbox", idMap);
+    tabsToolbar.setAttribute("id", "zotero-tabs-toolbar");
+    const appContent = makeEl("vbox", idMap);
+    appContent.setAttribute("id", "appcontent");
+    const paneStack = makeEl("stack", idMap);
+    paneStack.setAttribute("id", "zotero-pane-stack");
+    appContent.appendChild(paneStack);
+    docEl.append(head, tabsToolbar, appContent, body);
+
+    const prefStore = new Map([
+      ["httpServer.localAPI.enabled", true],
+      ["httpServer.port", 23119],
+    ]);
+    const mockZotero = {
+      version: "11.0",
+      Prefs: {
+        get: (k) => prefStore.get(k),
+        set: (k, v) => prefStore.set(k, v),
+      },
+      Server: { Endpoints: { "/aporia-atelier/sync-write": function () {} } },
+      LibrarySentinel: { version: "1.3.0" },
+      TaxonomyNotetaker: { version: "1.9.10" },
+      TaxonomyConstellation: { version: "1.5.0" },
+      CitationProvenance: { version: "1.3.0" },
+      AtelierOrganon: { version: "1.2.1" },
+    };
+
+    const mockDoc = {
+      head,
+      body,
+      documentElement: docEl,
+      defaultView: null,
+      createElementNS: (_ns, tag) => makeEl(tag, idMap),
+      getElementById: (id) => idMap.get(id) || null,
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const mockWin = {
+      document: mockDoc,
+      Zotero: mockZotero,
+      innerWidth: 1440,
+      innerHeight: 900,
+      matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+      addEventListener() {},
+      removeEventListener() {},
+      setTimeout: (fn) => { fn(); return 1; },
+      clearTimeout() {},
+    };
+    mockDoc.defaultView = mockWin;
+
+    // Simulate a legacy _rev 1 runtime already cached on Zotero before hot-upgrade
+    const legacyStore = pgCore.createEmptyChronicleStore();
+    mockZotero.AporiaStudyChronicle = {
+      _schema: "aa-zotero-chronicle-rt-v1",
+      getStore: () => legacyStore,
+    };
+
+    const rt = pgZotero.getZoteroChronicleRuntime(mockZotero, pgCore);
+    assert.equal(rt._rev, 2, "upgrades legacy in-memory Chronicle runtime to _rev 2");
+    assert.equal(typeof rt.subscribe, "function");
+    await rt.createNewStudy("Phenomenological Synthesis Study");
+
+    const ctrl = pgZotero.ensureZoteroSuiteStatusBar(mockWin, mockDoc, { sourcePluginId: "zotero-taxonomy-triage@asstrole" });
+    assert.ok(ctrl, "status bar controller must mount");
+
+    const barEl = mockDoc.getElementById("aa-zotero-status-bar");
+    const topOrb = mockDoc.getElementById("aa-zotero-top-orb-btn");
+    assert.ok(barEl, "#aa-zotero-status-bar must mount inside #appcontent");
+    assert.ok(topOrb && topOrb.hasAttribute("hidden"), "#aa-zotero-top-orb-btn starts hidden in bottom mode");
+    assert.match(barEl.textContent, /Zotero :23119 · 2-Way/);
+    assert.match(barEl.textContent, /Study: Phenomenological Synt…/);
+    assert.equal(barEl.querySelectorAll("svg").length, 1, "status pill renders 14px Violet Aporia Orb SVG");
+
+    // Reactive Chronicle update when switching/creating a new global study
+    await rt.createNewStudy("Atelier Parity Audit");
+    assert.match(barEl.textContent, /Study: Atelier Parity Audit/);
+
+    // Open smart-sorted L0 -> L5 menu
+    const studyBtn = barEl.children.find((c) => c.classList.contains("aa-zstatus-study-pill"));
+    studyBtn.click();
+    const menuEl = mockDoc.getElementById("aa-zotero-status-menu");
+    assert.ok(menuEl, "#aa-zotero-status-menu must open on study pill click");
+    const pills = menuEl.querySelectorAll(".aa-zsmenu-lvl-pill").map((p) => p.textContent);
+    assert.deepEqual(pills, ["L0–L5", "MAP", "L0", "L1", "L1", "L2", "L2", "L2", "L3", "L4", "L5", "F4", "BAR"]);
+
+    // Click [BAR] Minimize Bar to Top-Right Orb -> hides bottom bar, unhides top-right Orb
+    const menuItems = menuEl.querySelectorAll("button.aa-zsmenu-item");
+    const barToggleRow = menuItems[menuItems.length - 1];
+    assert.match(barToggleRow.textContent, /Minimize Bar to Top-Right Orb/);
+    barToggleRow.click();
+    assert.equal(barEl.hasAttribute("hidden"), true);
+    assert.equal(topOrb.hasAttribute("hidden"), false);
+
+    // Clean teardown leaves zero DOM residue
+    pgZotero.teardownZoteroSuiteStatusBar(mockWin, mockDoc);
+    assert.equal(mockDoc.getElementById("aa-zotero-status-bar"), null);
+    assert.equal(mockDoc.getElementById("aa-zotero-top-orb-btn"), null);
+    assert.equal(mockDoc.getElementById("aa-zotero-status-menu"), null);
+    assert.equal(mockDoc.getElementById("aa-zotero-status-style"), null);
+  });
 });
