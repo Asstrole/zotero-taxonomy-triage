@@ -1853,15 +1853,17 @@ button.aa-zdoc-orb-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  min-width: 24px;
-  min-height: 24px;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
   padding: 0;
   margin: 0;
   border-radius: 999px;
-  border: 1px solid rgba(139, 92, 246, 0.48);
-  background: rgba(124, 58, 237, 0.14);
+  border: 1px solid rgba(124, 58, 237, 0.44);
+  background: rgba(124, 58, 237, 0.13);
+  box-shadow: none;
+  line-height: 0;
   cursor: pointer;
   flex-shrink: 0;
   transition: background 120ms ease, border-color 120ms ease, transform 120ms ease;
@@ -2188,32 +2190,47 @@ button.aa-zws-nav-btn:disabled {
 }
 
 button.aa-sguide-orb-btn,
-.aa-sguide-orb-btn {
+.aa-sguide-orb-btn,
+button.aa-zpipe-orb-btn,
+.aa-zpipe-orb-btn,
+:root button.tpt-dlg-aa-seal,
+:root button.tnt-tt-aa-seal,
+:root :is(button, span)[class*="-aa-corner-seal"] {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
-  min-width: 26px;
-  min-height: 26px;
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  min-height: 28px;
   padding: 0;
   margin: 0;
   border-radius: 999px;
-  border: 1px solid rgba(139, 92, 246, 0.48);
-  background: rgba(124, 58, 237, 0.14);
+  border: 1px solid rgba(124, 58, 237, 0.44);
+  background: rgba(124, 58, 237, 0.13);
   cursor: pointer;
   flex-shrink: 0;
+  line-height: 0;
   box-shadow: none;
   transition: transform 120ms ease, background 120ms ease, border-color 120ms ease;
 }
 
-.aa-zpipe-backdrop[data-aa-theme="light"] button.aa-sguide-orb-btn,
-[data-theme="light"] button.aa-sguide-orb-btn {
-  border-color: rgba(109, 40, 217, 0.36);
-  background: rgba(124, 58, 237, 0.08);
+:is(button.aa-zdoc-orb-btn, button.aa-sguide-orb-btn, .aa-sguide-orb-btn, button.aa-zpipe-orb-btn, .aa-zpipe-orb-btn, :root button.tpt-dlg-aa-seal, :root button.tnt-tt-aa-seal, :root :is(button, span)[class*="-aa-corner-seal"]) :is(svg, img) {
+  width: 24px;
+  height: 24px;
+  display: block;
+  flex-shrink: 0;
 }
 
-button.aa-sguide-orb-btn:hover {
+.aa-zpipe-backdrop[data-aa-theme="light"] :is(button.aa-sguide-orb-btn, button.aa-zpipe-orb-btn),
+[data-theme="light"] :is(button.aa-sguide-orb-btn, button.aa-zpipe-orb-btn, button.tpt-dlg-aa-seal, button.tnt-tt-aa-seal, [class*="-aa-corner-seal"]),
+[data-aa-theme="light"] :is(button.aa-sguide-orb-btn, button.aa-zpipe-orb-btn, button.tpt-dlg-aa-seal, button.tnt-tt-aa-seal, [class*="-aa-corner-seal"]),
+body.theme-light :is(button.aa-sguide-orb-btn, button.aa-zpipe-orb-btn, button.tpt-dlg-aa-seal, button.tnt-tt-aa-seal, [class*="-aa-corner-seal"]) {
+  border-color: rgba(109, 40, 217, 0.36);
+  background: rgba(124, 58, 237, 0.09);
+}
+
+:is(button.aa-sguide-orb-btn, button.aa-zpipe-orb-btn, :root button.tpt-dlg-aa-seal, :root button.tnt-tt-aa-seal, :root :is(button, span)[class*="-aa-corner-seal"]):hover {
   transform: translateY(-0.5px);
   background: rgba(124, 58, 237, 0.24);
   border-color: rgba(167, 139, 250, 0.85);
@@ -2962,6 +2979,26 @@ body.theme-light [data-aa-tone="aporia"],
   min-width: 0;
   background: none;
   -webkit-text-fill-color: currentColor;
+}
+
+:root :is(#aa-uhead-spec, .aa-uhead, .aa-uhead-host, .aa-zws-title-stack) .aa-uhead-title .aa-uhead-brand-prefix {
+  color: #a78bfa;
+  -webkit-text-fill-color: currentColor;
+}
+
+:root.theme-light :is(#aa-uhead-spec, .aa-uhead, .aa-uhead-host, .aa-zws-title-stack) .aa-uhead-title .aa-uhead-brand-prefix,
+body.theme-light :is(#aa-uhead-spec, .aa-uhead, .aa-uhead-host, .aa-zws-title-stack) .aa-uhead-title .aa-uhead-brand-prefix,
+[data-theme="light"] :is(#aa-uhead-spec, .aa-uhead, .aa-uhead-host, .aa-zws-title-stack) .aa-uhead-title .aa-uhead-brand-prefix,
+[data-aa-theme="light"] :is(#aa-uhead-spec, .aa-uhead, .aa-uhead-host, .aa-zws-title-stack) .aa-uhead-title .aa-uhead-brand-prefix {
+  color: #6d28d9;
+  -webkit-text-fill-color: currentColor;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-aa-theme="dark"]):not(.theme-dark) :is(#aa-uhead-spec, .aa-uhead, .aa-uhead-host, .aa-zws-title-stack) .aa-uhead-title .aa-uhead-brand-prefix {
+    color: #6d28d9;
+    -webkit-text-fill-color: currentColor;
+  }
 }
 
 :root .aa-zdoc-backdrop .aa-zdoc-title,

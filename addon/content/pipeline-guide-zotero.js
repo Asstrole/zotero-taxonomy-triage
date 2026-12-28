@@ -32,7 +32,7 @@
     typeof window === "undefined"
   );
   const api = factory();
-  api._rev = 9;
+  api._rev = 11;
   if (isBootstrapLoad) {
     api._isBootstrapInstance = true;
   }
@@ -546,7 +546,7 @@
     setCssVar(el, "--aa-stage-bd", isLight ? tok.borderLight : tok.borderDark);
   }
 
-  const ZOTERO_PIPELINE_CSS_REV = "9";
+  const ZOTERO_PIPELINE_CSS_REV = "11";
 
   function ensureZoteroPipelineStylesheet(doc, opts) {
     if (!doc) return;
@@ -1912,7 +1912,7 @@
       orbSeal.setAttribute("type", "button");
       orbSeal.setAttribute("title", ZOTERO_UNIFIED_ORB_TIP);
       orbSeal.setAttribute("aria-label", ZOTERO_UNIFIED_ORB_TIP);
-      appendSafeSvg(doc, orbSeal, renderAporiaEmblemSvg(theme, 18));
+      appendSafeSvg(doc, orbSeal, renderAporiaEmblemSvg(theme, 24));
       orbSeal.addEventListener("click", (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
@@ -4193,7 +4193,7 @@
       orbSeal.setAttribute("type", "button");
       orbSeal.setAttribute("title", "Aporia Atelier — Open Interactive Research Pipeline Guide");
       orbSeal.setAttribute("aria-label", "Aporia Atelier — Open Interactive Research Pipeline Guide");
-      appendSafeSvg(doc, orbSeal, renderAporiaEmblemSvg(theme, 18));
+      appendSafeSvg(doc, orbSeal, renderAporiaEmblemSvg(theme, 24));
       orbSeal.addEventListener("click", () => {
         openPipelineGuideDialog(doc, "l5-ai", "overview");
       });
@@ -4897,7 +4897,7 @@
       orbBtn.setAttribute("type", "button");
       orbBtn.setAttribute("title", ZOTERO_UNIFIED_ORB_TIP);
       orbBtn.setAttribute("aria-label", ZOTERO_UNIFIED_ORB_TIP);
-      appendSafeSvg(doc, orbBtn, renderAporiaEmblemSvg(theme, 18));
+      appendSafeSvg(doc, orbBtn, renderAporiaEmblemSvg(theme, 24));
       orbBtn.addEventListener("click", (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
@@ -5894,6 +5894,15 @@
         ? core.resolveHeaderTone(o.selfTarget || stageId || titleEl.textContent)
         : "triage");
     titleEl.classList.add("aa-zws-title", "aa-uhead-title");
+    if (!(typeof titleEl.querySelector === "function" && titleEl.querySelector(".aa-uhead-brand-prefix"))) {
+      const rawZTitle = String(titleEl.textContent || "");
+      const zBrandMatch = /^(\s*Aporia Atelier)(\s+.+)$/i.exec(rawZTitle);
+      if (zBrandMatch && typeof doc.createTextNode === "function" && typeof titleEl.appendChild === "function") {
+        titleEl.textContent = "";
+        titleEl.appendChild(h(doc, "span", "aa-uhead-brand-prefix", zBrandMatch[1].trimStart()));
+        titleEl.appendChild(doc.createTextNode(zBrandMatch[2]));
+      }
+    }
     const p1 = titleEl.parentNode;
     const p2 = p1 && p1.parentNode;
     let stack =
@@ -6741,7 +6750,7 @@
       orbSeal.setAttribute("type", "button");
       orbSeal.setAttribute("title", "Aporia Atelier — Open Interactive Research Pipeline Guide");
       orbSeal.setAttribute("aria-label", "Aporia Atelier — Open Interactive Research Pipeline Guide");
-      appendSafeSvg(doc, orbSeal, renderAporiaEmblemSvg(theme, 18));
+      appendSafeSvg(doc, orbSeal, renderAporiaEmblemSvg(theme, 24));
       orbSeal.addEventListener("click", () => {
         openPipelineGuideDialog(doc, "l2", "chronicle");
       });
@@ -7577,7 +7586,7 @@
       orbBtn.setAttribute("type", "button");
       orbBtn.setAttribute("title", "Aporia Atelier — Open Interactive Research Pipeline Guide");
       orbBtn.setAttribute("aria-label", "Aporia Atelier — Open Interactive Research Pipeline Guide");
-      appendSafeSvg(doc, orbBtn, renderAporiaEmblemSvg(theme, 18));
+      appendSafeSvg(doc, orbBtn, renderAporiaEmblemSvg(theme, 24));
       orbBtn.addEventListener("click", () => {
         openPipelineGuideDialog(doc, spec.stageId || "l2", spec.stageId || "overview");
       });
@@ -10678,10 +10687,10 @@
     ".zao-pane-aa-mark",
     "[class*='-aa-corner-seal']",
     "[class*='-aa-mark']",
-    "[class*='-aa-btn']",
+    "[class*='-aa-btn']:not(.tnt-tool)",
     "[id$='-aa-seal']",
     "[id$='-aa-mark']",
-    "[id$='-aa-btn']",
+    "[id$='-aa-btn']:not(.tnt-tool)",
   ].join(", ");
 
   function resolveZoteroOrbStageId(anchorEl, doc) {
@@ -10754,7 +10763,7 @@
     if (boot && typeof boot.bindUnifiedZoteroOrbsInDoc === "function") {
       return boot.bindUnifiedZoteroOrbsInDoc(targetDoc, targetWin);
     }
-    if (targetDoc.__aaUnifiedZoteroOrbsRev === 9 && typeof targetDoc.__aaUnifiedZoteroOrbsCleanup === "function") {
+    if (targetDoc.__aaUnifiedZoteroOrbsRev === 10 && typeof targetDoc.__aaUnifiedZoteroOrbsCleanup === "function") {
       return;
     }
     if (typeof targetDoc.__aaUnifiedZoteroOrbsCleanup === "function") {
@@ -10824,7 +10833,7 @@
     targetDoc.addEventListener("click", onClick, true);
     targetDoc.addEventListener("keydown", onKeyDown, true);
     targetDoc.__aaUnifiedZoteroOrbsCleanup = cleanup;
-    targetDoc.__aaUnifiedZoteroOrbsRev = 9;
+    targetDoc.__aaUnifiedZoteroOrbsRev = 10;
     if (targetWin) bindSafeWindowTeardown(targetWin, cleanup);
   }
 
@@ -11251,7 +11260,7 @@
     if (!appContent || !paneStack) return null;
 
     if (targetWin.__aaZoteroStatusBarCtrl && !isDeadObj(targetWin.__aaZoteroStatusBarCtrl)) {
-      if ((Number(targetWin.__aaZoteroStatusBarCtrl._rev) || 0) >= 9 && !targetWin.__aaZoteroStatusBarCtrl._disposed) {
+      if ((Number(targetWin.__aaZoteroStatusBarCtrl._rev) || 0) >= 11 && !targetWin.__aaZoteroStatusBarCtrl._disposed) {
         targetWin.__aaZoteroStatusBarCtrl.scheduleRefresh(15);
         return targetWin.__aaZoteroStatusBarCtrl;
       }
@@ -11420,7 +11429,7 @@
     };
 
     const ctrl = {
-      _rev: 9,
+      _rev: 11,
       _disposed: false,
       refresh,
       scheduleRefresh: (ms) => {
