@@ -16259,6 +16259,13 @@
       }
     }
 
+    const hasOrganonNote =
+      Boolean(opts.hasOrganonNote) ||
+      hasTag("atelier-organon", "organon-synthesis");
+    const hasObsidianNote =
+      Boolean(opts.hasObsidianNote) ||
+      hasTag("obsidian-literature-note", "obsidian-lit-note");
+
     const parts = [];
     if (triageLabel) parts.push(triageLabel);
     if (hasVisualBook) parts.push("VB");
@@ -16271,13 +16278,20 @@
             : (provenanceScore !== null ? ("✓ " + provenanceScore) : "✓")
       );
     }
+    if (hasOrganonNote) parts.push("AO");
 
     const tipParts = [];
     if (triageTier) tipParts.push("Taxonomy Triage: " + triageTier);
     if (hasVisualBook) tipParts.push("Visual Book (" + (visualBookKind || "pdf").toUpperCase() + ")");
     if (provenanceStatus) tipParts.push("Provenance: " + provenanceStatus + (provenanceScore !== null ? " (" + provenanceScore + "/100)" : ""));
+    if (hasOrganonNote) tipParts.push("Atelier Organon: Synthesis Note");
+    if (hasObsidianNote) tipParts.push("Obsidian: Linked Literature Note");
 
-    const rank = triageRank + (hasVisualBook ? 10 : 0) + (provenanceStatus ? 5 : 0);
+    const rank =
+      triageRank +
+      (hasVisualBook ? 10 : 0) +
+      (provenanceStatus ? 5 : 0) +
+      (hasOrganonNote ? 4 : 0);
     return {
       triageTier,
       triageLabel,
@@ -16287,6 +16301,8 @@
       provenanceStatus,
       provenanceTone,
       provenanceScore,
+      hasOrganonNote,
+      hasObsidianNote,
       hasPdf: Boolean(opts.hasPdf),
       hasAny: parts.length > 0,
       rank,

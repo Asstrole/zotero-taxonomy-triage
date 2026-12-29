@@ -9960,11 +9960,22 @@
       list.setAttribute("style", "overflow:auto;padding:8px;display:flex;flex-direction:column;gap:4px;");
       card.appendChild(list);
 
+      const getPipelineGuideBridge = () =>
+        (targetWin && targetWin.AporiaPipelineGuideZotero) ||
+        (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+        (Zotero && Zotero.AporiaPipelineGuideZotero) ||
+        null;
+
       const collectActions = () => {
+        const pgz = getPipelineGuideBridge();
         const items = [
           { group: "Command Center", label: "Open Aporia Atelier Command Center (Cockpit)", run: () => openCommandCenterWindow({ parentWin: targetWin, tab: "cockpit" }) },
+          { group: "Command Center", label: "Open Active Study Chronicle (L0 → L5 Ledger)", run: () => openCommandCenterWindow({ parentWin: targetWin, tab: "chronicle" }) },
           { group: "Command Center", label: "Open NotebookLM Studio & FSRS Anki .apkg", run: () => openCommandCenterWindow({ parentWin: targetWin, tab: "notebooklm" }) },
+          { group: "Command Center", label: "Open Colleague Share Kit (.zip Staging)", run: () => openCommandCenterWindow({ parentWin: targetWin, tab: "share" }) },
           { group: "Command Center", label: "Toggle Consolidated Aporia Menu Mode (" + (getPref("consolidateMenus", false) === true ? "ON" : "OFF") + ")", run: () => { setPref("consolidateMenus", getPref("consolidateMenus", false) !== true); } },
+          { group: "Suite Guide", label: "Open Research Pipeline Architecture Guide (L0 → L5)", run: () => pgz?.openPipelineGuideDialog?.(d, "l2", "overview") },
+          { group: "Suite Doctor", label: "Open Organon Suite Doctor & Privacy Cart (F4)", run: () => pgz?.openSuiteDoctorDialog?.(d, { stageId: "l2", sourcePluginId: "zotero-taxonomy-triage@asstrole", sourcePluginName: "Taxonomy Triage (Zotero)" }) },
         ];
         const reg = Zotero.ResearcherSuiteRegistry;
         const listFn = reg && (reg.listPlugins || reg.list);
@@ -9981,6 +9992,30 @@
           } else if (typeof ent.openWindow === "function") {
             items.push({ group: pName, label: "Open Workspace…", run: () => ent.openWindow() });
           }
+        }
+        const obsSpecs = [
+          { group: "Obsidian · L0", label: "Open Zotero Desk (Library & Loupe) in Obsidian ↗", target: "zotero-desk", guideId: "zotero-desk", stageId: "l0" },
+          { group: "Obsidian · L1.5", label: "Open Qualitative Studio (CAQDAS & Codes) in Obsidian ↗", target: "qualitative-studio", guideId: "qualitative-studio", stageId: "l15" },
+          { group: "Obsidian · L1.5", label: "Open Empirical × Literature Triangulation in Qualitative Studio ↗", target: "qualitative-studio", tab: "triangulation", guideId: "qualitative-studio", stageId: "l15" },
+          { group: "Obsidian · L3", label: "Open Synthesis Matrix (.base Table) in Obsidian ↗", target: "synthesis-matrix", guideId: "taxonomy-constellation", stageId: "l3" },
+          { group: "Obsidian · L3.5", label: "Open Evidence Loom (Manuscript & R&R) in Obsidian ↗", target: "evidence-loom", guideId: "evidence-loom", stageId: "l35" },
+          { group: "Obsidian · L5", label: "Open Vault Fleet Sync (Multi-Vault Matrix) in Obsidian ↗", target: "vault-fleet-sync", guideId: "vault-fleet-sync", stageId: "l5-fleet" },
+          { group: "Obsidian · YAML", label: "Configure YAML Property Map (Frontmatter Schema) in Obsidian ↗", target: "yaml-schema", stageId: "l3" },
+        ];
+        for (const os of obsSpecs) {
+          items.push({
+            group: os.group,
+            label: os.label,
+            run: () => {
+              if (pgz && typeof pgz.launchObsidianSuiteTargetFromZotero === "function") {
+                pgz.launchObsidianSuiteTargetFromZotero(Zotero, targetWin, d, os.target, {
+                  guideId: os.guideId,
+                  stageId: os.stageId,
+                  params: os.tab ? { tab: os.tab } : undefined,
+                });
+              }
+            },
+          });
         }
         return items;
       };
@@ -10072,6 +10107,22 @@
         };
         addAction("⌘ Quick Command Palette (Ctrl+Shift+K)…", (w) => openQuickCommandPalette(w));
         addAction("🎛️ Aporia Atelier Command Center…", (w) => openCommandCenterWindow({ parentWin: w, tab: "cockpit" }));
+        addAction("📜 Active Study Chronicle (L0 → L5 Ledger)…", (w) => openCommandCenterWindow({ parentWin: w, tab: "chronicle" }));
+        const pgzMenu =
+          (win && win.AporiaPipelineGuideZotero) ||
+          (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+          (Zotero && Zotero.AporiaPipelineGuideZotero) ||
+          null;
+        if (pgzMenu) {
+          addAction("🗺️ Pipeline Architecture Guide (L0 → L5)…", (w) => pgzMenu.openPipelineGuideDialog?.(w?.document || doc, "l2", "overview"));
+          addAction("🩺 Organon Suite Doctor (F4)…", (w) =>
+            pgzMenu.openSuiteDoctorDialog?.(w?.document || doc, {
+              stageId: "l2",
+              sourcePluginId: "zotero-taxonomy-triage@asstrole",
+              sourcePluginName: "Taxonomy Triage (Zotero)",
+            })
+          );
+        }
         const reg = Zotero.ResearcherSuiteRegistry;
         const listFn = reg && (reg.listPlugins || reg.list);
         const entries = typeof listFn === "function" ? listFn.call(reg) : [];
@@ -10094,6 +10145,39 @@
           for (const va of validActs) {
             addAction(va.label, va.run);
           }
+        }
+        if (pgzMenu && typeof pgzMenu.launchObsidianSuiteTargetFromZotero === "function") {
+          const sepObs = doc.createXULElement("menuseparator");
+          subPopup.appendChild(sepObs);
+          const obsMenu = doc.createXULElement("menu");
+          obsMenu.setAttribute("label", "🟣 Obsidian Suite Companions (L0 → L5)");
+          const obsPop = doc.createXULElement("menupopup");
+          const addObs = (lbl, target, guideId, stageId, extraParams) => {
+            const mi = doc.createXULElement("menuitem");
+            mi.setAttribute("label", lbl);
+            mi.addEventListener("command", () => {
+              try {
+                pgzMenu.launchObsidianSuiteTargetFromZotero(Zotero, win, doc, target, {
+                  guideId,
+                  stageId,
+                  params: extraParams,
+                });
+              } catch (e) {
+                logError(e);
+              }
+            });
+            obsPop.appendChild(mi);
+          };
+          addObs("📚 Zotero Desk (L0 · Library & Loupe) ↗", "zotero-desk", "zotero-desk", "l0");
+          addObs("🏷️ Qualitative Studio (L1.5 · CAQDAS & Codes) ↗", "qualitative-studio", "qualitative-studio", "l15");
+          addObs("⚖️ Qualitative Studio — Triangulation Matrix (L1.5) ↗", "qualitative-studio", "qualitative-studio", "l15", { tab: "triangulation" });
+          addObs("📊 Synthesis Matrix (L3 · .base Table) ↗", "synthesis-matrix", "taxonomy-constellation", "l3");
+          addObs("✍️ Evidence Loom (L3.5 · Manuscript & R&R) ↗", "evidence-loom", "evidence-loom", "l35");
+          addObs("🔄 Vault Fleet Sync (L5 · Multi-Vault Matrix) ↗", "vault-fleet-sync", "vault-fleet-sync", "l5-fleet");
+          obsPop.appendChild(doc.createXULElement("menuseparator"));
+          addObs("🗂️ YAML Property Map (Frontmatter Schema) ↗", "yaml-schema", null, "l3");
+          obsMenu.appendChild(obsPop);
+          subPopup.appendChild(obsMenu);
         }
       });
       hostPopup.appendChild(menu);
@@ -12650,15 +12734,23 @@
   // ── Native Zotero 7–11 Item-Tree "Suite" Column (1:1 Zotero Desk Parity) ──
   const SUITE_COLUMN_DATA_KEY = "tpt-aporia-suite";
   const SUITE_COLUMN_STYLE_ID = "tpt-suite-col-style";
+  const SUITE_COLUMN_STYLE_REV = "2";
   const SUITE_COLUMN_POPUP_ID = "tpt-suite-col-popup";
   let suiteColumnID = null;
   let suiteLedgerCacheRaw = null;
   let suiteLedgerCacheObj = null;
 
   function ensureSuiteColumnStyle(doc) {
-    if (!doc || doc.getElementById(SUITE_COLUMN_STYLE_ID)) return;
-    const style = doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
+    if (!doc || typeof doc.getElementById !== "function") return;
+    const existing = doc.getElementById(SUITE_COLUMN_STYLE_ID);
+    if (existing && typeof existing.getAttribute === "function" && existing.getAttribute("data-tpt-rev") === SUITE_COLUMN_STYLE_REV) {
+      return;
+    }
+    const style = existing || doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
     style.id = SUITE_COLUMN_STYLE_ID;
+    if (typeof style.setAttribute === "function") {
+      style.setAttribute("data-tpt-rev", SUITE_COLUMN_STYLE_REV);
+    }
     style.textContent = [
       ".tpt-suite-col-wrap { display:inline-flex; align-items:center; gap:3.5px; vertical-align:middle; overflow:hidden; max-width:100%; height:100%; }",
       ".virtualized-table-header .cell span.label[class*='tpt-aporia-suite'] { display:inline-flex; align-items:center; gap:4.5px; }",
@@ -12670,6 +12762,7 @@
       ".tpt-suite-pill.is-park { opacity:0.82; }",
       ".tpt-suite-pill.is-triaged { color:#6d28d9; }",
       ".tpt-suite-pill.is-vb { color:#0f766e; }",
+      ".tpt-suite-pill.is-ao { color:#7e22ce; }",
       ".tpt-suite-pill.is-prov-ok { color:#047857; }",
       ".tpt-suite-pill.is-prov-warn { color:#b45309; }",
       ".tpt-suite-pill.is-prov-bad { color:#b91c1c; }",
@@ -12684,6 +12777,7 @@
       "  .tpt-suite-pill.is-skim { color:#38bdf8; }",
       "  .tpt-suite-pill.is-triaged { color:#c4b5fd; }",
       "  .tpt-suite-pill.is-vb { color:#2dd4bf; }",
+      "  .tpt-suite-pill.is-ao { color:#c084fc; }",
       "  .tpt-suite-pill.is-prov-ok { color:#34d399; }",
       "  .tpt-suite-pill.is-prov-warn { color:#fbbf24; }",
       "  .tpt-suite-pill.is-prov-bad { color:#f87171; }",
@@ -12691,7 +12785,7 @@
       "  .tpt-suite-act-btn:hover { color:#ede9fe; border-color:rgba(196,181,253,0.55); background:rgba(68,74,86,0.9); }",
       "}",
     ].join("\n");
-    (doc.head || doc.documentElement).appendChild(style);
+    if (!existing) (doc.head || doc.documentElement).appendChild(style);
   }
 
   function removeSuiteColumnStyles(win) {
@@ -12740,6 +12834,7 @@
     const attachmentTags = [];
     let vbAttID = null;
     let vbLinkUrl = "";
+    let obsNoteLinkUrl = "";
     let pdfAttID = null;
     let hasPdf = false;
     try {
@@ -12752,11 +12847,13 @@
         const aTags = (att.getTags?.() || []).map((t) => String(t.tag || "")).filter(Boolean);
         if (aTags.length) attachmentTags.push(...aTags);
         const ctype = String(att.attachmentContentType || "").toLowerCase();
+        const attUrl = String(att.getField?.("url") || "").trim();
         const isVb = /visual[\s_-]*(?:book|board)/i.test(aTitle) || aTags.some((t) => /ai-visual-board|visual[\s_-]*(?:book|board)/i.test(t));
         if (isVb && !vbAttID) {
           vbAttID = att.id;
-          const u = String(att.getField?.("url") || "");
-          if (/^obsidian:\/\//i.test(u)) vbLinkUrl = u;
+          if (/^obsidian:\/\//i.test(attUrl)) vbLinkUrl = attUrl;
+        } else if (!obsNoteLinkUrl && /^obsidian:\/\/open\?/i.test(attUrl) && !/\.excalidraw/i.test(decodeURIComponent(attUrl || ""))) {
+          obsNoteLinkUrl = attUrl;
         }
         if (ctype === "application/pdf" && !isVb) {
           hasPdf = true;
@@ -12767,14 +12864,28 @@
 
     const noteTags = [];
     let hasSummaryNote = false;
+    let hasOrganonNote = false;
+    let noteCount = 0;
     try {
       const noteIDs = typeof item.getNotes === "function" ? item.getNotes() || [] : [];
       for (const nid of noteIDs) {
         const n = Zotero.Items?.get ? Zotero.Items.get(nid) : null;
         if (!n || n.deleted) continue;
+        noteCount++;
         const nTags = (n.getTags?.() || []).map((t) => String(t.tag || "")).filter(Boolean);
         if (nTags.length) noteTags.push(...nTags);
         if (nTags.some((t) => /^#?(ai-summary|ai-first-pass)$/i.test(t))) hasSummaryNote = true;
+        if (nTags.some((t) => /^#?(atelier-organon|organon-synthesis)$/i.test(t))) hasOrganonNote = true;
+      }
+    } catch (_) {}
+
+    let citekey = "";
+    try {
+      citekey = String(item.getField?.("citationKey") || "").trim();
+      if (!citekey) {
+        const extra = String(item.getField?.("extra") || "");
+        const ckMatch = extra.match(/^\s*Citation\s*Key\s*:\s*([^\r\n]+)/im);
+        if (ckMatch && ckMatch[1]) citekey = ckMatch[1].trim();
       }
     } catch (_) {}
 
@@ -12808,6 +12919,8 @@
       attachmentTags,
       hasRunLedger,
       hasSummaryNote,
+      hasOrganonNote,
+      hasObsidianNote: Boolean(obsNoteLinkUrl),
       provenanceStatus,
       provenanceScore,
       hasPdf,
@@ -12817,6 +12930,9 @@
       itemKey: item.key,
       vbAttID,
       vbLinkUrl,
+      obsNoteLinkUrl,
+      noteCount,
+      citekey,
       pdfAttID,
       hasPdf,
       signals,
@@ -12833,10 +12949,32 @@
         zp.selectItem(item.id);
       }
       const doc = win && win.document;
-      if (doc && radarSectionID) {
-        const secEl = doc.querySelector(`[data-section-id="${radarSectionID}"], #${radarSectionID}`);
-        if (secEl && typeof secEl.scrollIntoView === "function") {
-          secEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      if (doc) {
+        const itemPane = typeof doc.getElementById === "function" ? doc.getElementById("zotero-item-pane") : null;
+        if (itemPane && typeof itemPane.hasAttribute === "function" && itemPane.hasAttribute("collapsed")) {
+          itemPane.removeAttribute("collapsed");
+        }
+        const splitter = typeof doc.getElementById === "function" ? doc.getElementById("zotero-items-splitter") : null;
+        if (splitter && typeof splitter.getAttribute === "function" && splitter.getAttribute("state") === "collapsed") {
+          splitter.setAttribute("state", "open");
+        }
+        const selector = radarSectionID
+          ? `[data-section-id="${radarSectionID}"], #${radarSectionID}, .tpt-zradar-root, [data-pane*="research-radar"]`
+          : `.tpt-zradar-root, [data-pane*="research-radar"]`;
+        const secEl = typeof doc.querySelector === "function" ? doc.querySelector(selector) : null;
+        if (secEl) {
+          const collapsible =
+            String(secEl.localName || secEl.tagName || "").toLowerCase() === "collapsible-section"
+              ? secEl
+              : typeof secEl.closest === "function"
+              ? secEl.closest("collapsible-section")
+              : null;
+          if (collapsible && typeof collapsible.hasAttribute === "function" && collapsible.hasAttribute("collapsed")) {
+            collapsible.removeAttribute("collapsed");
+          }
+          if (typeof secEl.scrollIntoView === "function") {
+            secEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
         }
       }
     } catch (_) {}
@@ -12963,10 +13101,112 @@
     return { ok: true, itemID: target.id, tierTag: cleanTargetTag };
   }
 
+  function resolveSuiteBatchItemsForRow(item, win) {
+    if (!item) return [];
+    try {
+      const zp = (win && win.ZoteroPane) || Zotero.getActiveZoteroPane?.();
+      const rawSel = zp && typeof zp.getSelectedItems === "function" ? zp.getSelectedItems() || [] : [];
+      const regSel = rawSel.filter((it) => it && !it.deleted && (typeof it.isRegularItem !== "function" || it.isRegularItem()));
+      if (regSel.length > 1 && regSel.some((it) => it.id === item.id)) {
+        return regSel;
+      }
+    } catch (_) {}
+    return [item];
+  }
+
+  function populateSuiteReadingTierMenuItems(hostPopup, targetItems, doc, win, onBeforeApply) {
+    const first = targetItems[0] || null;
+    const itemTags = (first && typeof first.getTags === "function" ? first.getTags() || [] : []).map((t) =>
+      String((t && t.tag) || "").toLowerCase()
+    );
+    const curTier =
+      targetItems.length === 1
+        ? itemTags.some((t) => /triage-tier-1|tier1-full-read|triage-(?:tier-)?full-read/i.test(t))
+          ? "#triage-tier-1"
+          : itemTags.some((t) => /triage-tier-2|tier2-targeted-skim|tier2-selective|triage-(?:tier-)?skim/i.test(t))
+          ? "#triage-tier-2"
+          : itemTags.some((t) => /triage-tier-3|tier3-parked|tier3-reference|triage-(?:tier-)?parked/i.test(t))
+          ? "#triage-tier-3"
+          : ""
+        : "";
+    const caps = inspectZoteroLibraryCapabilities((first && first.libraryID) || getSelectedLibraryID());
+    const tierChoices = [
+      { tag: "#triage-tier-1", label: "🔴 Full Read (#triage-tier-1)" },
+      { tag: "#triage-tier-2", label: "🟡 Targeted Skim (#triage-tier-2)" },
+      { tag: "#triage-tier-3", label: "🟢 Parked (#triage-tier-3)" },
+      { tag: "", label: "✕ Clear Tier" },
+    ];
+    for (const ch of tierChoices) {
+      const tmi = doc.createXULElement("menuitem");
+      const isCurrent = Boolean(ch.tag && curTier === ch.tag);
+      tmi.setAttribute("label", isCurrent ? `✓ ${ch.label}` : ch.label);
+      tmi.setAttribute("data-tier-tag", ch.tag);
+      if (!caps.canWriteNotes) {
+        tmi.setAttribute("disabled", "true");
+        if (caps.readOnlyTooltip) tmi.setAttribute("tooltiptext", caps.readOnlyTooltip);
+      } else if (!ch.tag && targetItems.length === 1 && !curTier) {
+        tmi.setAttribute("disabled", "true");
+      }
+      tmi.addEventListener("command", () => {
+        if (typeof onBeforeApply === "function") onBeforeApply();
+        (async () => {
+          for (const it of targetItems) {
+            await setItemReadingTier(it, ch.tag, win);
+          }
+        })().catch(logError);
+      });
+      hostPopup.appendChild(tmi);
+    }
+  }
+
+  function openSuiteTierQuickPopup(anchorEl, item, doc, pointerEv = null) {
+    if (!doc || !anchorEl || !item) return;
+    const win = doc.defaultView || Zotero.getMainWindow();
+    const targetItems = resolveSuiteBatchItemsForRow(item, win);
+    let screenX = null;
+    let screenY = null;
+    try {
+      const r = typeof anchorEl.getBoundingClientRect === "function" ? anchorEl.getBoundingClientRect() : null;
+      if (r && Number.isFinite(win?.mozInnerScreenX) && Number.isFinite(win?.mozInnerScreenY)) {
+        screenX = Math.round(win.mozInnerScreenX + r.left);
+        screenY = Math.round(win.mozInnerScreenY + r.bottom + 2);
+      } else if (pointerEv && Number.isFinite(pointerEv.screenX) && Number.isFinite(pointerEv.screenY)) {
+        screenX = Math.round(pointerEv.screenX);
+        screenY = Math.round(pointerEv.screenY + 6);
+      }
+    } catch (_) {}
+    let popup = doc.getElementById(SUITE_COLUMN_POPUP_ID);
+    if (popup) popup.remove();
+    const popupset = doc.getElementById("mainPopupSet") || doc.documentElement;
+    if (!popupset || typeof doc.createXULElement !== "function") return;
+    popup = doc.createXULElement("menupopup");
+    popup.id = SUITE_COLUMN_POPUP_ID;
+    popup.className = MENU_CLASS;
+    populateSuiteReadingTierMenuItems(popup, targetItems, doc, win, () => {
+      if (targetItems.length === 1) {
+        try {
+          const zp = (win && win.ZoteroPane) || Zotero.getActiveZoteroPane?.();
+          if (zp && typeof zp.selectItem === "function") zp.selectItem(item.id);
+        } catch (_) {}
+      }
+    });
+    popupset.appendChild(popup);
+    try {
+      if (screenX !== null && screenY !== null && typeof popup.openPopupAtScreen === "function") {
+        popup.openPopupAtScreen(screenX, screenY, false);
+      } else if (typeof popup.openPopup === "function") {
+        popup.openPopup(anchorEl, "after_start", 0, 2, false, false);
+      }
+    } catch (_) {}
+  }
+
   function openSuiteColumnActionPopup(anchorEl, item, meta, doc, pointerEv = null) {
     if (!doc || !anchorEl || !item) return;
     const win = doc.defaultView || Zotero.getMainWindow();
     const sig = meta && meta.signals ? meta.signals : {};
+    const batchItems = resolveSuiteBatchItemsForRow(item, win);
+    const isBatch = batchItems.length > 1;
+    const batchSuffix = isBatch ? ` (${batchItems.length} items)` : "";
 
     // Capture exact screen position BEFORE any Zotero selection / virtualized-table re-render
     // can detach anchorEl from the DOM.
@@ -12987,6 +13227,7 @@
     } catch (_) {}
 
     const selectRowItem = () => {
+      if (isBatch) return;
       try {
         const zp = (win && win.ZoteroPane) || Zotero.getActiveZoteroPane?.();
         if (zp && typeof zp.selectItem === "function") zp.selectItem(item.id);
@@ -13001,66 +13242,96 @@
     popup.id = SUITE_COLUMN_POPUP_ID;
     popup.className = MENU_CLASS;
 
-    const addAction = (label, onRun) => {
+    const addActionTo = (hostPop, label, onRun, opts = {}) => {
       const mi = doc.createXULElement("menuitem");
       mi.setAttribute("label", label);
+      if (opts.disabled) {
+        mi.setAttribute("disabled", "true");
+      }
+      if (opts.tooltip) {
+        mi.setAttribute("tooltiptext", opts.tooltip);
+      }
       mi.addEventListener("command", () => {
         try {
-          selectRowItem();
+          if (opts.selectSingle) {
+            try {
+              const zp = (win && win.ZoteroPane) || Zotero.getActiveZoteroPane?.();
+              if (zp && typeof zp.selectItem === "function") zp.selectItem(item.id);
+            } catch (_) {}
+          } else {
+            selectRowItem();
+          }
           onRun();
         } catch (e) {
           logError(e);
         }
       });
-      popup.appendChild(mi);
+      hostPop.appendChild(mi);
+      return mi;
     };
+    const addAction = (label, onRun, opts = {}) => addActionTo(popup, label, onRun, opts);
 
-    addAction("✨ Run AI Taxonomy Triage", () => {
-      launchTriageForSuiteItem(item, win);
+    // ── Section 1: L2 Taxonomy Triage, Radar, Reading Tier & Outputs ──
+    addAction(`✨ Run AI Taxonomy Triage${batchSuffix}`, () => {
+      if (isBatch) {
+        (async () => {
+          const targets = await resolveTargetPDFs(batchItems);
+          if (targets.length) {
+            openBatchDialog({
+              title: `🧠 Batch Analyze ${targets.length} Selected PDFs`,
+              targets,
+              modeHint: "highlights+summary",
+            });
+          } else {
+            launchTriageForSuiteItem(item, win);
+          }
+        })().catch(logError);
+      } else {
+        launchTriageForSuiteItem(item, win);
+      }
     });
-    addAction("📡 Inspect in Research Radar", () => {
-      focusItemInRadarPane(item, win);
-    });
+
+    if (meta && meta.noteCount > 0) {
+      const capsNotes = inspectZoteroLibraryCapabilities(item.libraryID || getSelectedLibraryID());
+      addAction(
+        `✨ AI Semantic-Highlight Child Note${meta.noteCount > 1 ? `s (${meta.noteCount})` : ""}…`,
+        () => {
+          (async () => {
+            const noteTargets = await resolveTargetNotes(batchItems);
+            if (!noteTargets.length) return;
+            openBatchDialog({
+              title:
+                noteTargets.length > 1
+                  ? `✨ AI Semantic-Highlight ${noteTargets.length} Notes`
+                  : `✨ AI Semantic-Highlight Note: ${noteTargets[0].title}`,
+              subtitle: "Verbatim semantic highlighting directly inside Zotero notes (protected citations, links, code, and manual highlights stay untouched).",
+              targets: noteTargets,
+              modeHint: "highlights+summary",
+              skipTriagedDefault: false,
+            });
+          })().catch(logError);
+        },
+        {
+          disabled: !capsNotes.canWriteNotes,
+          tooltip: !capsNotes.canWriteNotes ? capsNotes.readOnlyTooltip : "",
+        }
+      );
+    }
+
+    addAction(
+      "📡 Inspect in Research Radar",
+      () => {
+        focusItemInRadarPane(item, win);
+      },
+      { selectSingle: true }
+    );
 
     // Direct 1-click Reading Tier designation submenu (Full Read / Targeted Skim / Parked / Clear Tier)
     try {
-      const itemTags = (typeof item.getTags === "function" ? item.getTags() || [] : []).map((t) =>
-        String((t && t.tag) || "").toLowerCase()
-      );
-      const curTier = itemTags.some((t) => /triage-tier-1|tier1-full-read|triage-(?:tier-)?full-read/i.test(t))
-        ? "#triage-tier-1"
-        : itemTags.some((t) => /triage-tier-2|tier2-targeted-skim|tier2-selective|triage-(?:tier-)?skim/i.test(t))
-        ? "#triage-tier-2"
-        : itemTags.some((t) => /triage-tier-3|tier3-parked|tier3-reference|triage-(?:tier-)?parked/i.test(t))
-        ? "#triage-tier-3"
-        : "";
-      const caps = inspectZoteroLibraryCapabilities(item.libraryID || getSelectedLibraryID());
       const tierMenu = doc.createXULElement("menu");
-      tierMenu.setAttribute("label", "🏷️ Reading Tier");
+      tierMenu.setAttribute("label", `🏷️ Reading Tier${batchSuffix}`);
       const tierPopup = doc.createXULElement("menupopup");
-      const tierChoices = [
-        { tag: "#triage-tier-1", label: "🔴 Full Read (#triage-tier-1)" },
-        { tag: "#triage-tier-2", label: "🟡 Targeted Skim (#triage-tier-2)" },
-        { tag: "#triage-tier-3", label: "🟢 Parked (#triage-tier-3)" },
-        { tag: "", label: "✕ Clear Tier" },
-      ];
-      for (const ch of tierChoices) {
-        const tmi = doc.createXULElement("menuitem");
-        const isCurrent = ch.tag && curTier === ch.tag;
-        tmi.setAttribute("label", isCurrent ? `✓ ${ch.label}` : ch.label);
-        tmi.setAttribute("data-tier-tag", ch.tag);
-        if (!caps.canWriteNotes) {
-          tmi.setAttribute("disabled", "true");
-          if (caps.readOnlyTooltip) tmi.setAttribute("tooltiptext", caps.readOnlyTooltip);
-        } else if (!ch.tag && !curTier) {
-          tmi.setAttribute("disabled", "true");
-        }
-        tmi.addEventListener("command", () => {
-          selectRowItem();
-          setItemReadingTier(item, ch.tag, win).catch(logError);
-        });
-        tierPopup.appendChild(tmi);
-      }
+      populateSuiteReadingTierMenuItems(tierPopup, batchItems, doc, win, selectRowItem);
       tierMenu.appendChild(tierPopup);
       popup.appendChild(tierMenu);
     } catch (e) {
@@ -13068,12 +13339,28 @@
     }
 
     if (sig.hasVisualBook) {
-      addAction("🖼️ Open Visual Book", () => {
-        openVisualBookForSuiteItem(item, meta);
-      });
+      addAction(
+        "🖼️ Open Visual Book",
+        () => {
+          openVisualBookForSuiteItem(item, meta);
+        },
+        { selectSingle: true }
+      );
     } else if (meta && meta.pdfAttID) {
       addAction("🎨 Build Offline Visual Board", () => {
         (async () => {
+          if (isBatch) {
+            const targets = await resolveTargetPDFs(batchItems);
+            if (targets.length > 1) {
+              openBatchDialog({
+                title: `🎨 Batch Offline Visual Boards (${targets.length} PDFs)`,
+                targets,
+                modeHint: "offline-visuals",
+                skipTriagedDefault: false,
+              });
+              return;
+            }
+          }
           const pdfAtt =
             Zotero.Items && typeof Zotero.Items.getAsync === "function"
               ? await Zotero.Items.getAsync(meta.pdfAttID)
@@ -13084,33 +13371,250 @@
         })().catch(logError);
       });
     }
-    if (Zotero.CitationProvenance?.api?.openAuditWindow) {
-      addAction("🛡️ Audit Citation Provenance", () => {
-        Zotero.CitationProvenance.api.openAuditWindow({ tab: "findings", parentWin: win });
+
+    // Complete L2 Visual Books, NotebookLM, FSRS Flashcards, Share Kit & Undo/Clear submenu
+    try {
+      const pgz =
+        (win && win.AporiaPipelineGuideZotero) ||
+        (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+        (Zotero && Zotero.AporiaPipelineGuideZotero) ||
+        null;
+      const caps = inspectZoteroLibraryCapabilities(item.libraryID || getSelectedLibraryID());
+      const existingObsVb = !isBatch ? findObsidianVisualBookLinkSync(item) : null;
+      const hasVault = Boolean(getObsidianVaultName() || (pgz && pgz.isZoteroObsidianBridgeAvailable?.(Zotero)));
+      const outMenu = doc.createXULElement("menu");
+      outMenu.setAttribute("label", `🎨 Visual Books, NotebookLM & Outputs${batchSuffix}`);
+      const outPop = doc.createXULElement("menupopup");
+
+      if (sig.hasVisualBook) {
+        addActionTo(outPop, "🖼️ Open Existing Visual Book", () => openVisualBookForSuiteItem(item, meta), { selectSingle: true });
+      }
+      if ((meta && meta.pdfAttID) || isBatch) {
+        addActionTo(outPop, `🎨 Build Offline Visual Board ($0.00 — From Annotations)${batchSuffix}…`, () => {
+          (async () => {
+            const targets = await resolveTargetPDFs(batchItems);
+            if (targets.length > 1) {
+              openBatchDialog({
+                title: `🎨 Batch Offline Visual Boards (${targets.length} PDFs)`,
+                targets,
+                modeHint: "offline-visuals",
+                skipTriagedDefault: false,
+              });
+            } else if (targets.length === 1) {
+              await runInteractiveOfflineVisualBoard(targets[0].att);
+            }
+          })().catch(logError);
+        });
+      }
+      if (existingObsVb && existingObsVb.url) {
+        addActionTo(outPop, "🟣 Open Excalidraw Visual Book in Obsidian ↗", () => launchExternalUri(existingObsVb.url), { selectSingle: true });
+      }
+      if (!isBatch && meta && meta.pdfAttID && hasVault) {
+        addActionTo(outPop, "🟣 Generate Excalidraw Visual Book in Obsidian ↗", () => {
+          const uri = buildObsidianVisualBookUri(item, { mode: "ai" });
+          if (uri) launchExternalUri(uri);
+          else if (pgz && typeof pgz.launchObsidianSuiteTargetFromZotero === "function") {
+            pgz.launchObsidianSuiteTargetFromZotero(Zotero, win, doc, "taxonomy-triage", { stageId: "l2" });
+          }
+        }, { selectSingle: true });
+      }
+
+      if (outPop.children && outPop.children.length > 0) {
+        outPop.appendChild(doc.createXULElement("menuseparator"));
+      }
+      addActionTo(outPop, "📓 NotebookLM Studio & FSRS Anki Flashcards (.apkg)…", () => {
+        openCommandCenterWindow({ parentWin: win, tab: "notebooklm" });
       });
-    }
-    if (Zotero.TaxonomyConstellation?.api?.openConstellationWindow) {
-      addAction("🧬 Open Taxonomy Constellation", () => {
-        Zotero.TaxonomyConstellation.api.openConstellationWindow({ scope: { kind: "selected" }, parentWin: win });
+      addActionTo(outPop, `🎁 Stage Item${isBatch ? "s" : ""} in Colleague Share Kit…`, () => {
+        stageAssetsInShareKit(
+          batchItems.map((it) => it.id),
+          { parentWin: win, openShareTab: true }
+        ).catch(logError);
       });
+
+      if ((meta && meta.pdfAttID) || isBatch) {
+        outPop.appendChild(doc.createXULElement("menuseparator"));
+        addActionTo(
+          outPop,
+          `🧹 Clear [AI] First-Pass Highlights Only${batchSuffix}…`,
+          () => {
+            (async () => {
+              const targets = await resolveTargetPDFs(batchItems);
+              if (targets.length > 1) await runInteractiveBatchClear(targets);
+              else if (targets.length === 1) await runInteractiveClear(targets[0].att);
+            })().catch(logError);
+          },
+          { disabled: !caps.canWriteNotes, tooltip: !caps.canWriteNotes ? caps.readOnlyTooltip : "" }
+        );
+        addActionTo(
+          outPop,
+          `🗑️ Undo / Clear All Triage Assets${batchSuffix}…`,
+          () => {
+            (async () => {
+              const targets = await resolveTargetPDFs(batchItems);
+              if (targets.length) await runInteractiveClearAllTriage(targets, { parentWin: win });
+            })().catch(logError);
+          },
+          { disabled: !caps.canWriteNotes, tooltip: !caps.canWriteNotes ? caps.readOnlyTooltip : "" }
+        );
+      }
+      outMenu.appendChild(outPop);
+      popup.appendChild(outMenu);
+    } catch (e) {
+      logError(e);
     }
+
+    // ── Section 2: Zotero Companion Stages (L0, L1, L3, L4, L5) ──
+    const hasZoteroPeers = Boolean(
+      Zotero.LibrarySentinel ||
+      Zotero.TaxonomyNotetaker ||
+      Zotero.TaxonomyConstellation ||
+      Zotero.CitationProvenance ||
+      Zotero.AtelierOrganon
+    );
+    if (hasZoteroPeers) {
+      popup.appendChild(doc.createXULElement("menuseparator"));
+    }
+
     const senOpen = Zotero.LibrarySentinel && (Zotero.LibrarySentinel.openWindow || Zotero.LibrarySentinel.api?.openWorkspace || Zotero.LibrarySentinel.api?.openSentinelWindow);
     if (senOpen) {
       addAction("🛡️ Inspect in Library Sentinel", () => {
         senOpen.call(Zotero.LibrarySentinel.openWindow ? Zotero.LibrarySentinel : Zotero.LibrarySentinel.api, { parentWin: win });
       });
     }
-    const orgOpen = Zotero.AtelierOrganon && (Zotero.AtelierOrganon.openWindow || Zotero.AtelierOrganon.api?.openWorkbenchWindow || Zotero.AtelierOrganon.api?.openWorkspace);
-    if (orgOpen) {
-      addAction("🧭 Ask in Atelier Organon", () => {
-        orgOpen.call(Zotero.AtelierOrganon.openWindow ? Zotero.AtelierOrganon : Zotero.AtelierOrganon.api, { parentWin: win });
+
+    const ntMod = Zotero.TaxonomyNotetaker;
+    const ntApi = ntMod && (ntMod.api || ntMod);
+    if (ntApi) {
+      if (typeof ntApi.openDigestFromItems === "function") {
+        addAction(`🗂️ Build 9-Slot Taxonomy Digest${batchSuffix}…`, () => {
+          Promise.resolve(ntApi.openDigestFromItems(batchItems, { win })).catch(logError);
+        });
+      } else if (typeof ntApi.openDigestForCollectionOrLibrary === "function") {
+        addAction("🗂️ Build 9-Slot Taxonomy Digest…", () => {
+          Promise.resolve(ntApi.openDigestForCollectionOrLibrary(null, { win })).catch(logError);
+        });
+      }
+      const tagTreeFn = ntApi.openTagTreeWindow || (ntMod && ntMod.openTagTreeWindow);
+      if (typeof tagTreeFn === "function") {
+        addAction("🌳 Open Nested Tag Tree Explorer…", () => {
+          tagTreeFn.call(ntApi, win);
+        });
+      }
+    }
+
+    if (Zotero.TaxonomyConstellation?.api?.openConstellationWindow) {
+      addAction("🧬 Open Taxonomy Constellation", () => {
+        Zotero.TaxonomyConstellation.api.openConstellationWindow({ scope: { kind: "selected" }, parentWin: win });
       });
     }
-    const sep = doc.createXULElement("menuseparator");
-    popup.appendChild(sep);
+
+    if (Zotero.CitationProvenance?.api?.openAuditWindow) {
+      addAction("🛡️ Audit Citation Provenance", () => {
+        Zotero.CitationProvenance.api.openAuditWindow({ tab: "findings", parentWin: win });
+      });
+    }
+
+    const orgMod = Zotero.AtelierOrganon;
+    const orgOpen = orgMod && (orgMod.openWindow || orgMod.api?.openWorkbenchWindow || orgMod.api?.openWorkspace);
+    if (orgOpen) {
+      const targetIDs = batchItems.map((it) => it.id);
+      const callOrganon = (opts) => {
+        orgOpen.call(orgMod.openWindow ? orgMod : orgMod.api, Object.assign({ parentWin: win, itemIDs: targetIDs }, opts || {}));
+      };
+      addAction(`🧭 Ask in Atelier Organon${batchSuffix}`, () => {
+        callOrganon({ tab: "workbench" });
+      });
+      if (typeof orgMod.openWindow === "function") {
+        const orgMenu = doc.createXULElement("menu");
+        orgMenu.setAttribute("label", "⚡ Organon Blueprints & Studio");
+        const orgPop = doc.createXULElement("menupopup");
+        addActionTo(orgPop, "📖 Explain Paper (/explain-paper)", () => callOrganon({ tab: "workbench", blueprintCmd: "/explain-paper", autoRun: true }));
+        if (batchItems.length >= 2) {
+          addActionTo(orgPop, `⚖️ Compare Selected Papers (/compare-selected · ${batchItems.length})`, () =>
+            callOrganon({ tab: "workbench", blueprintCmd: "/compare-selected", autoRun: true })
+          );
+        }
+        addActionTo(orgPop, "🔬 Extract Methods & Design (/extract-methods)", () => callOrganon({ tab: "workbench", blueprintCmd: "/extract-methods", autoRun: true }));
+        addActionTo(orgPop, "🎯 Q&A With Page Citations (/qa-with-pages)", () => callOrganon({ tab: "workbench", blueprintCmd: "/qa-with-pages" }));
+        orgPop.appendChild(doc.createXULElement("menuseparator"));
+        addActionTo(orgPop, "📐 Open Visual Blueprint Studio (L5)…", () => callOrganon({ tab: "studio" }));
+        orgMenu.appendChild(orgPop);
+        popup.appendChild(orgMenu);
+      }
+    }
+
+    // ── Section 3: Cross-Platform Obsidian Suite Bridge (L0 -> L5) ──
+    try {
+      const pgz =
+        (win && win.AporiaPipelineGuideZotero) ||
+        (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+        (Zotero && Zotero.AporiaPipelineGuideZotero) ||
+        null;
+      if (pgz && typeof pgz.launchObsidianSuiteTargetFromZotero === "function") {
+        popup.appendChild(doc.createXULElement("menuseparator"));
+        const obsMenu = doc.createXULElement("menu");
+        obsMenu.setAttribute("label", "🟣 Open in Obsidian Suite (L0 → L5)");
+        const obsPop = doc.createXULElement("menupopup");
+        let groupLibId = "";
+        try {
+          const lib = Zotero.Libraries && typeof Zotero.Libraries.get === "function" ? Zotero.Libraries.get(item.libraryID) : null;
+          if (lib && lib.libraryType === "group" && lib.groupID) groupLibId = String(lib.groupID);
+        } catch (_) {}
+        const baseParams = {
+          key: String(item.key || ""),
+          libraryID: groupLibId,
+          citekey: String((meta && meta.citekey) || ""),
+        };
+        const launchObsItem = (target, guideId, stageId, extra) => {
+          pgz.launchObsidianSuiteTargetFromZotero(Zotero, win, doc, target, {
+            guideId,
+            stageId,
+            params: Object.assign({}, baseParams, extra || {}),
+          });
+        };
+        if (meta && meta.obsNoteLinkUrl) {
+          addActionTo(obsPop, "📝 Open Linked Literature Note in Obsidian ↗", () => launchExternalUri(meta.obsNoteLinkUrl), { selectSingle: true });
+        } else {
+          addActionTo(obsPop, "📝 Locate / Open Literature Note in Obsidian ↗", () => launchObsItem("open-lit-note", "zotero-desk", "l0"), { selectSingle: true });
+        }
+        addActionTo(obsPop, "📚 Open Item in Zotero Desk (L0 · Library & Loupe) ↗", () => launchObsItem("zotero-desk", "zotero-desk", "l0"), { selectSingle: true });
+        addActionTo(obsPop, "🏷️ Open in Qualitative Studio (L1.5 · CAQDAS & Codes) ↗", () => launchObsItem("qualitative-studio", "qualitative-studio", "l15"), { selectSingle: true });
+        addActionTo(obsPop, "⚖️ Triangulate in Qualitative Studio (L1.5 · Empirical × Lit) ↗", () => launchObsItem("qualitative-studio", "qualitative-studio", "l15", { tab: "triangulation" }), { selectSingle: true });
+        addActionTo(obsPop, "📊 Open Synthesis Matrix (L3 · .base Table) ↗", () => launchObsItem("synthesis-matrix", "taxonomy-constellation", "l3"));
+        addActionTo(obsPop, "✍️ Open in Evidence Loom (L3.5 · Manuscript & R&R) ↗", () => launchObsItem("evidence-loom", "evidence-loom", "l35"), { selectSingle: true });
+        addActionTo(obsPop, "🔄 Open Vault Fleet Sync (L5 · Multi-Vault Matrix) ↗", () => launchObsItem("vault-fleet-sync", "vault-fleet-sync", "l5-fleet"));
+        obsPop.appendChild(doc.createXULElement("menuseparator"));
+        addActionTo(obsPop, "🗂️ Configure YAML Property Map (Frontmatter Schema) ↗", () => launchObsItem("yaml-schema", null, "l3"));
+        obsMenu.appendChild(obsPop);
+        popup.appendChild(obsMenu);
+      }
+    } catch (e) {
+      logError(e);
+    }
+
+    // ── Section 4: Suite Orchestration & Diagnostics ──
+    popup.appendChild(doc.createXULElement("menuseparator"));
     addAction("🎛️ Open Aporia Atelier Command Center", () => {
       openCommandCenterWindow({ parentWin: win, tab: "cockpit" });
     });
+    addAction("📜 Active Study Chronicle (L0 → L5 Ledger)", () => {
+      openCommandCenterWindow({ parentWin: win, tab: "chronicle" });
+    });
+    const pgzBottom =
+      (win && win.AporiaPipelineGuideZotero) ||
+      (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+      (Zotero && Zotero.AporiaPipelineGuideZotero) ||
+      null;
+    if (pgzBottom && typeof pgzBottom.openSuiteDoctorDialog === "function") {
+      addAction("🩺 Organon Suite Doctor (F4)", () => {
+        pgzBottom.openSuiteDoctorDialog(doc, {
+          stageId: "l2",
+          sourcePluginId: "zotero-taxonomy-triage@asstrole",
+          sourcePluginName: "Taxonomy Triage (Zotero)",
+        });
+      });
+    }
 
     popupset.appendChild(popup);
     try {
@@ -13225,9 +13729,14 @@
             tPill.textContent = sig.triageLabel;
             tPill.setAttribute("role", "button");
             tPill.setAttribute("draggable", "false");
-            tPill.setAttribute("title", `Taxonomy Triage: ${sig.triageTier} — click to inspect in Research Radar`);
+            tPill.setAttribute("title", `Taxonomy Triage: ${sig.triageTier} — Left-click for Research Radar · Right-click to change Reading Tier`);
             bindInstantPress(tPill, () => {
               if (rowItem) focusItemInRadarPane(rowItem, targetDoc.defaultView || Zotero.getMainWindow());
+            });
+            tPill.addEventListener("contextmenu", (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
+              if (rowItem) openSuiteTierQuickPopup(tPill, rowItem, targetDoc, ev);
             });
             wrap.appendChild(tPill);
           }
@@ -13264,14 +13773,39 @@
             wrap.appendChild(pPill);
           }
 
+          if (sig && sig.hasOrganonNote) {
+            const aoPill = targetDoc.createElementNS(XHTML_NS, "span");
+            aoPill.className = "tpt-suite-pill is-ao";
+            aoPill.textContent = "AO";
+            aoPill.setAttribute("role", "button");
+            aoPill.setAttribute("draggable", "false");
+            aoPill.setAttribute("title", "Atelier Organon synthesis note — click to open in Atelier Organon");
+            bindInstantPress(aoPill, () => {
+              const targetWin = targetDoc.defaultView || Zotero.getMainWindow();
+              const orgMod = Zotero.AtelierOrganon;
+              const orgOpen = orgMod && (orgMod.openWindow || orgMod.api?.openWorkbenchWindow || orgMod.api?.openWorkspace);
+              if (orgOpen && rowItem) {
+                orgOpen.call(orgMod.openWindow ? orgMod : orgMod.api, { parentWin: targetWin, tab: "workbench", itemIDs: [rowItem.id] });
+              } else if (rowItem) {
+                focusItemInRadarPane(rowItem, targetWin);
+              }
+            });
+            wrap.appendChild(aoPill);
+          }
+
           if (rowItem) {
             const actBtn = targetDoc.createElementNS(XHTML_NS, "span");
             actBtn.className = "tpt-suite-act-btn";
             actBtn.textContent = hasAny ? "⋯" : "+";
             actBtn.setAttribute("role", "button");
             actBtn.setAttribute("draggable", "false");
-            actBtn.setAttribute("title", hasAny ? "Aporia Atelier suite actions" : "Run Triage or open Aporia Atelier tool for this item");
+            actBtn.setAttribute("title", hasAny ? "All L0 → L5 Aporia Atelier actions for this item" : "Run Triage or open any L0 → L5 Aporia Atelier tool for this item");
             bindInstantPress(actBtn, (ev) => {
+              openSuiteColumnActionPopup(actBtn, rowItem, meta, targetDoc, ev);
+            });
+            actBtn.addEventListener("contextmenu", (ev) => {
+              ev.preventDefault();
+              ev.stopPropagation();
               openSuiteColumnActionPopup(actBtn, rowItem, meta, targetDoc, ev);
             });
             wrap.appendChild(actBtn);

@@ -32,7 +32,7 @@
     typeof window === "undefined"
   );
   const api = factory();
-  api._rev = 11;
+  api._rev = 12;
   if (isBootstrapLoad) {
     api._isBootstrapInstance = true;
   }
@@ -2484,19 +2484,40 @@
       c.setAttribute("r", String(r));
       svg.appendChild(c);
     };
-    if (kind === "sentinel") {
+    if (kind === "desk" || kind === "zotero") {
+      addPath("m16 6 4 14M12 6v14M8 8v12M4 4v16");
+    } else if (kind === "sentinel") {
       addPath("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z");
       addPath("m9 12 2 2 4-4");
     } else if (kind === "notetaker") {
       addPath("m9 11-6 6v3h9l3-3");
       addPath("m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4");
+    } else if (kind === "qual") {
+      addPath("M9 5H2v7l6.29 6.29c.94.94 2.48.94 3.42 0l3.58-3.58c.94-.94.94-2.48 0-3.42L9 5Z");
+      addPath("M6 9.01V9");
+      addPath("m15 5 6.3 6.3a2.4 2.4 0 0 1 0 3.4L17 19");
     } else if (kind === "cc") {
       addPath("M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z");
+    } else if (kind === "radar") {
+      addPath("M19.07 4.93A10 10 0 0 0 6.99 3.34M4 6h.01M2.29 9.62A10 10 0 1 0 21.31 8.35");
+      addPath("M16.24 7.76A6 6 0 1 0 8.23 16.67M12 18h.01M17.99 11.66A6 6 0 0 1 15.77 16.67");
+      addCircle(12, 12, 2);
+      addPath("m13.41 10.59 5.66-5.66");
     } else if (kind === "constellation") {
       addPath("m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z");
+    } else if (kind === "loom") {
+      addPath("m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z");
+      addPath("m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65");
+      addPath("m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65");
     } else if (kind === "shield") {
       addPath("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z");
       addPath("m9 12 2 2 4-4");
+    } else if (kind === "fleet") {
+      addPath("M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v.5");
+      addPath("M12 10v4h4");
+      addPath("m12 14 1.53-1.53a5 5 0 0 1 8 1.53");
+      addPath("M22 22v-4h-4");
+      addPath("m22 18-1.53 1.53a5 5 0 0 1-8-1.53");
     } else {
       addCircle(12, 12, 10);
       addPath("m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z");
@@ -2512,17 +2533,43 @@
     const z = getZoteroRef(win);
     if (!z) return null;
     const selfTarget = String(o.selfTarget || "").trim().toLowerCase();
+    const obsAvail = isZoteroObsidianBridgeAvailable(z);
     const defs = [
+      { target: "zotero-desk", host: "obsidian", obsidianTarget: "zotero-desk", guideId: "zotero-desk", stageId: "l0", tone: "desk", label: "L0 · Zotero Desk — Open Library & Loupe in Obsidian ↗" },
       { target: "library-sentinel", stageId: "l0", tone: "sentinel", label: "L0 · Library Sentinel — Open Hygiene & Citation Chaser" },
       { target: "taxonomy-notetaker", stageId: "l1", tone: "notetaker", label: "L1 · Taxonomy Note-Taker — Open Nested Tag Tree & Digest" },
-      { target: "command-center", stageId: "l2", tone: "cc", label: "Aporia Atelier Command Center" },
+      { target: "qualitative-studio", host: "obsidian", obsidianTarget: "qualitative-studio", guideId: "qualitative-studio", stageId: "l15", tone: "qual", label: "L1.5 · Qualitative Studio — Open CAQDAS Workspace in Obsidian ↗" },
+      { target: "command-center", stageId: "l2", tone: "cc", label: "L2 · Aporia Atelier Command Center" },
+      { target: "research-radar", special: "radar", stageId: "l2", tone: "radar", label: "L2 · Research Radar — Focus Live Item-Pane Dossier" },
       { target: "taxonomy-constellation", stageId: "l3", tone: "constellation", label: "L3 · Taxonomy Constellation — Open Epistemic Graph" },
+      { target: "evidence-loom", host: "obsidian", obsidianTarget: "evidence-loom", guideId: "evidence-loom", stageId: "l35", tone: "loom", label: "L3.5 · Evidence Loom — Open Manuscript & R&R in Obsidian ↗" },
       { target: "citation-provenance", stageId: "l4", tone: "shield", label: "L4 · Citation Provenance — Open Quote & Retraction Auditor" },
       { target: "atelier-organon", stageId: "l5-ai", tone: "organon", label: "L5 · Atelier Organon — Open Multi-Model AI Workbench" },
+      { target: "vault-fleet-sync", host: "obsidian", obsidianTarget: "vault-fleet-sync", guideId: "vault-fleet-sync", stageId: "l5-fleet", tone: "fleet", label: "L5 · Vault Fleet Sync — Open Multi-Vault Matrix in Obsidian ↗" },
     ];
     const items = [];
     for (const d of defs) {
       if (d.target === selfTarget) continue;
+      if (d.host === "obsidian") {
+        if (obsAvail) {
+          items.push(Object.assign({}, d, {
+            open: (_w, ev) => launchObsidianSuiteTargetFromZotero(z, win, doc, d.obsidianTarget, {
+              guideId: d.guideId,
+              stageId: d.stageId,
+              forceGuide: Boolean(ev && ev.altKey),
+            }),
+          }));
+        }
+        continue;
+      }
+      if (d.special === "radar") {
+        if (z.TaxonomyTriage && !isDeadObj(z.TaxonomyTriage)) {
+          items.push(Object.assign({}, d, {
+            open: () => launchZoteroPipelineSpec(z, win, doc, { id: "research-radar", stageId: "l2" }),
+          }));
+        }
+        continue;
+      }
       const b = getZoteroStageBinding(z, d.stageId);
       if (b && b.installed && typeof b.open === "function") {
         items.push(Object.assign({}, d, { open: b.open }));
@@ -2544,7 +2591,7 @@
         ev.preventDefault();
         ev.stopPropagation();
         try {
-          it.open(win);
+          it.open(win, ev);
         } catch (_) {}
       });
       dock.appendChild(btn);
@@ -8138,7 +8185,7 @@
 
   function buildStandaloneBridgeEndpoints(zotero, bridgeState) {
     const Zotero = zotero;
-    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.1");
+    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.2");
     const safeGetField = (item, field) => {
       if (!item || typeof item.getField !== "function") return "";
       try {
@@ -10288,7 +10335,7 @@
       z.AporiaLocalBridge = {
         protocolVersion: 2,
         owners: new Map(),
-        latestVersion: "1.32.1",
+        latestVersion: "1.32.2",
         standaloneEndpoints: null,
       };
     }
@@ -10378,7 +10425,7 @@
 
   // ── Optional 22px Zotero Desktop Bottom Status Bar & Smart-Sorted L0->L5 Suite Menu ──
   const ZOTERO_STATUS_STYLE_ID = "aa-zotero-status-style";
-  const ZOTERO_STATUS_STYLE_REV = "1";
+  const ZOTERO_STATUS_STYLE_REV = "2";
   const ZOTERO_STATUS_BAR_ID = "aa-zotero-status-bar";
   const ZOTERO_STATUS_TOP_ORB_ID = "aa-zotero-top-orb-btn";
   const ZOTERO_STATUS_MENU_ID = "aa-zotero-status-menu";
@@ -10439,22 +10486,22 @@
       ".aa-zstatus-top-orb:hover, .aa-zstatus-top-orb.is-open { border-color:#8b5cf6; background:rgba(139,92,246,0.22); }",
       ".aa-zstatus-top-orb[hidden] { display:none; }",
       ".aa-zstatus-top-orb svg { width:15px; height:15px; display:block; pointer-events:none; }",
-      ".aa-zsmenu-pop { --aa-zorb-ring:#6366f1; --aa-zorb-spark:#a78bfa; --aa-zorb-apex:#8b5cf6; --aa-zorb-bar:#7c3aed; --aa-zorb-node:#c4b5fd; position:fixed; z-index:2147483640; box-sizing:border-box; min-width:352px; max-width:426px; max-height:calc(100vh - 36px); overflow-y:auto; padding:6px; border-radius:10px; border:1px solid rgba(139,92,246,0.3); background:#0f131d; color:#e2e8f0; box-shadow:0 18px 42px rgba(2,6,23,0.66), inset 0 1px 0 rgba(255,255,255,0.05); font-family:Inter,system-ui,-apple-system,sans-serif; user-select:none; }",
-      ".aa-zsmenu-pop[data-aa-theme='light'] { --aa-zorb-ring:#4f46e5; --aa-zorb-spark:#7c3aed; --aa-zorb-apex:#6d28d9; --aa-zorb-bar:#5b21b6; --aa-zorb-node:#ddd6fe; border-color:rgba(109,40,217,0.25); background:#ffffff; color:#0f172a; box-shadow:0 16px 36px rgba(15,23,42,0.18), 0 2px 8px rgba(15,23,42,0.06); }",
+      ".aa-zsmenu-pop { --aa-zorb-ring:#6366f1; --aa-zorb-spark:#a78bfa; --aa-zorb-apex:#8b5cf6; --aa-zorb-bar:#7c3aed; --aa-zorb-node:#c4b5fd; position:fixed; z-index:2147483640; box-sizing:border-box; min-width:356px; max-width:432px; max-height:calc(100vh - 34px); overflow-y:auto; scrollbar-width:thin; scrollbar-color:rgba(139,92,246,0.52) rgba(15,23,42,0.46); padding:6px; border-radius:10px; border:1px solid rgba(139,92,246,0.3); background:#0f131d; color:#e2e8f0; box-shadow:0 18px 42px rgba(2,6,23,0.66), inset 0 1px 0 rgba(255,255,255,0.05); font-family:Inter,system-ui,-apple-system,sans-serif; user-select:none; }",
+      ".aa-zsmenu-pop[data-aa-theme='light'] { --aa-zorb-ring:#4f46e5; --aa-zorb-spark:#7c3aed; --aa-zorb-apex:#6d28d9; --aa-zorb-bar:#5b21b6; --aa-zorb-node:#ddd6fe; scrollbar-color:rgba(109,40,217,0.42) rgba(226,232,240,0.74); border-color:rgba(109,40,217,0.25); background:#ffffff; color:#0f172a; box-shadow:0 16px 36px rgba(15,23,42,0.18), 0 2px 8px rgba(15,23,42,0.06); }",
       ".aa-zsmenu-pop.is-pack-sub { min-width:296px; max-width:360px; z-index:2147483641; }",
-      ".aa-zsmenu-sep { height:1px; margin:4px 4px; background:rgba(148,163,184,0.16); }",
+      ".aa-zsmenu-sep { height:1px; margin:3.5px 4px; background:rgba(148,163,184,0.16); }",
       ".aa-zsmenu-pop[data-aa-theme='light'] .aa-zsmenu-sep { background:rgba(15,23,42,0.1); }",
-      ".aa-zsmenu-kicker { display:flex; align-items:center; gap:5.5px; padding:4px 8px 2px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.8px; font-weight:760; letter-spacing:0.075em; text-transform:uppercase; color:#8b9bb4; }",
+      ".aa-zsmenu-kicker { display:flex; align-items:center; gap:5.5px; padding:3.5px 8px 2px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.8px; font-weight:760; letter-spacing:0.075em; text-transform:uppercase; color:#8b9bb4; }",
       ".aa-zsmenu-pop[data-aa-theme='light'] .aa-zsmenu-kicker { color:#64748b; }",
       ".aa-zsmenu-kicker svg { width:13.5px; height:13.5px; flex:0 0 13.5px; pointer-events:none; }",
-      ".aa-zsmenu-item { appearance:none; box-sizing:border-box; margin:0; width:100%; display:flex; align-items:center; gap:7px; min-height:25px; padding:3px 8px; border-radius:6px; border:none; background:transparent; color:inherit; font-family:inherit; text-align:left; cursor:pointer; transition:background 85ms ease; }",
+      ".aa-zsmenu-item { appearance:none; box-sizing:border-box; margin:0; width:100%; display:flex; align-items:center; gap:7px; min-height:23px; padding:2.5px 8px; border-radius:6px; border:none; background:transparent; color:inherit; font-family:inherit; text-align:left; cursor:pointer; transition:background 85ms ease; }",
       ".aa-zsmenu-item:hover, .aa-zsmenu-item:focus-visible, .aa-zsmenu-item.is-selected { outline:none; background:rgba(139,92,246,0.15); }",
       ".aa-zsmenu-pop[data-aa-theme='light'] .aa-zsmenu-item:hover, .aa-zsmenu-pop[data-aa-theme='light'] .aa-zsmenu-item:focus-visible, .aa-zsmenu-pop[data-aa-theme='light'] .aa-zsmenu-item.is-selected { background:rgba(109,40,217,0.08); }",
       ".aa-zsmenu-item.is-inactive { opacity:0.62; }",
       ".aa-zsmenu-ico { display:inline-flex; align-items:center; justify-content:center; width:15px; height:15px; flex:0 0 15px; color:var(--aa-zlvl-c, #94a3b8); opacity:0.9; }",
       ".aa-zsmenu-ico svg { width:13.5px; height:13.5px; display:block; pointer-events:none; }",
-      ".aa-zsmenu-lvl-pill { display:inline-flex; align-items:center; justify-content:center; flex:0 0 38px; min-width:38px; height:15px; padding:0 4px; border-radius:4px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.5px; font-weight:760; line-height:1; letter-spacing:0.03em; font-variant-numeric:tabular-nums; white-space:nowrap; color:var(--aa-zlvl-c, #cbd5e1); background:var(--aa-zlvl-bg, rgba(148,163,184,0.14)); border:1px solid var(--aa-zlvl-bd, rgba(148,163,184,0.38)); box-sizing:border-box; }",
-      ".aa-zsmenu-lvl-pill.is-wide { font-size:8.1px; letter-spacing:0.015em; }",
+      ".aa-zsmenu-lvl-pill { display:inline-flex; align-items:center; justify-content:center; flex:0 0 40px; min-width:40px; height:15px; padding:0 4px; border-radius:4px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.5px; font-weight:760; line-height:1; letter-spacing:0.03em; font-variant-numeric:tabular-nums; white-space:nowrap; color:var(--aa-zlvl-c, #cbd5e1); background:var(--aa-zlvl-bg, rgba(148,163,184,0.14)); border:1px solid var(--aa-zlvl-bd, rgba(148,163,184,0.38)); box-sizing:border-box; }",
+      ".aa-zsmenu-lvl-pill.is-wide { font-size:8.05px; letter-spacing:0.012em; }",
       ".aa-zsmenu-name { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:600; color:#e2e8f0; }",
       ".aa-zsmenu-pop[data-aa-theme='light'] .aa-zsmenu-name { color:#0f172a; }",
       ".aa-zsmenu-meta { display:inline-flex; align-items:center; gap:5px; flex:0 0 auto; margin-left:auto; }",
@@ -10471,9 +10518,11 @@
       ".aa-zsmenu-pop [data-lvl-tone='l0'] { --aa-zlvl-c:#f87171; --aa-zlvl-bg:rgba(248,113,113,0.14); --aa-zlvl-bd:rgba(248,113,113,0.45); }",
       ".aa-zsmenu-pop [data-lvl-tone='sentinel'], .aa-zsmenu-pop [data-lvl-tone='doctor'] { --aa-zlvl-c:#34d399; --aa-zlvl-bg:rgba(52,211,153,0.14); --aa-zlvl-bd:rgba(52,211,153,0.45); }",
       ".aa-zsmenu-pop [data-lvl-tone='l1'] { --aa-zlvl-c:#fbbf24; --aa-zlvl-bg:rgba(245,158,11,0.15); --aa-zlvl-bd:rgba(245,158,11,0.46); }",
-      ".aa-zsmenu-pop [data-lvl-tone='l2'], .aa-zsmenu-pop [data-lvl-tone='pack'] { --aa-zlvl-c:#38bdf8; --aa-zlvl-bg:rgba(56,189,248,0.14); --aa-zlvl-bd:rgba(56,189,248,0.45); }",
+      ".aa-zsmenu-pop [data-lvl-tone='l15'] { --aa-zlvl-c:#e879f9; --aa-zlvl-bg:rgba(232,121,249,0.15); --aa-zlvl-bd:rgba(232,121,249,0.48); }",
+      ".aa-zsmenu-pop [data-lvl-tone='l2'], .aa-zsmenu-pop [data-lvl-tone='pack'], .aa-zsmenu-pop [data-lvl-tone='yaml'] { --aa-zlvl-c:#38bdf8; --aa-zlvl-bg:rgba(56,189,248,0.14); --aa-zlvl-bd:rgba(56,189,248,0.45); }",
       ".aa-zsmenu-pop [data-lvl-tone='radar'] { --aa-zlvl-c:#2dd4bf; --aa-zlvl-bg:rgba(45,212,191,0.14); --aa-zlvl-bd:rgba(45,212,191,0.45); }",
-      ".aa-zsmenu-pop [data-lvl-tone='l3'], .aa-zsmenu-pop [data-lvl-tone='chronicle'] { --aa-zlvl-c:#a78bfa; --aa-zlvl-bg:rgba(167,139,250,0.15); --aa-zlvl-bd:rgba(167,139,250,0.46); }",
+      ".aa-zsmenu-pop [data-lvl-tone='l3'], .aa-zsmenu-pop [data-lvl-tone='chronicle'], .aa-zsmenu-pop [data-lvl-tone='fleet'] { --aa-zlvl-c:#a78bfa; --aa-zlvl-bg:rgba(167,139,250,0.15); --aa-zlvl-bd:rgba(167,139,250,0.46); }",
+      ".aa-zsmenu-pop [data-lvl-tone='l35'] { --aa-zlvl-c:#fb923c; --aa-zlvl-bg:rgba(251,146,60,0.15); --aa-zlvl-bd:rgba(251,146,60,0.48); }",
       ".aa-zsmenu-pop [data-lvl-tone='l4'] { --aa-zlvl-c:#fcd34d; --aa-zlvl-bg:rgba(251,191,36,0.15); --aa-zlvl-bd:rgba(251,191,36,0.48); }",
       ".aa-zsmenu-pop [data-lvl-tone='l5'] { --aa-zlvl-c:#c084fc; --aa-zlvl-bg:rgba(192,132,252,0.15); --aa-zlvl-bd:rgba(192,132,252,0.46); }",
       ".aa-zsmenu-pop [data-lvl-tone='guide'], .aa-zsmenu-pop [data-lvl-tone='bar'] { --aa-zlvl-c:#818cf8; --aa-zlvl-bg:rgba(129,140,248,0.15); --aa-zlvl-bd:rgba(129,140,248,0.46); }",
@@ -10481,9 +10530,11 @@
       ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l0'] { --aa-zlvl-c:#b91c1c; --aa-zlvl-bg:#fee2e2; --aa-zlvl-bd:#fca5a5; }",
       ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='sentinel'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='doctor'] { --aa-zlvl-c:#047857; --aa-zlvl-bg:#d1fae5; --aa-zlvl-bd:#6ee7b7; }",
       ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l1'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l4'] { --aa-zlvl-c:#b45309; --aa-zlvl-bg:#fef3c7; --aa-zlvl-bd:#fcd34d; }",
-      ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l2'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='pack'] { --aa-zlvl-c:#0369a1; --aa-zlvl-bg:#e0f2fe; --aa-zlvl-bd:#7dd3fc; }",
+      ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l15'] { --aa-zlvl-c:#a21caf; --aa-zlvl-bg:#fae8ff; --aa-zlvl-bd:#f0abfc; }",
+      ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l2'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='pack'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='yaml'] { --aa-zlvl-c:#0369a1; --aa-zlvl-bg:#e0f2fe; --aa-zlvl-bd:#7dd3fc; }",
       ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='radar'] { --aa-zlvl-c:#0f766e; --aa-zlvl-bg:#ccfbf1; --aa-zlvl-bd:#5eead4; }",
-      ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l3'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='chronicle'] { --aa-zlvl-c:#6d28d9; --aa-zlvl-bg:#ede9fe; --aa-zlvl-bd:#c4b5fd; }",
+      ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l3'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='chronicle'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='fleet'] { --aa-zlvl-c:#6d28d9; --aa-zlvl-bg:#ede9fe; --aa-zlvl-bd:#c4b5fd; }",
+      ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l35'] { --aa-zlvl-c:#c2410c; --aa-zlvl-bg:#ffedd5; --aa-zlvl-bd:#fdba74; }",
       ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l5'] { --aa-zlvl-c:#7e22ce; --aa-zlvl-bg:#f3e8ff; --aa-zlvl-bd:#d8b4fe; }",
       ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='guide'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='bar'] { --aa-zlvl-c:#4338ca; --aa-zlvl-bg:#e0e7ff; --aa-zlvl-bd:#a5b4fc; }",
     ].join("\n");
@@ -10571,6 +10622,8 @@
       addCircle(18, 18, 3);
       addCircle(6, 6, 3);
       addPath("M6 21V9a9 9 0 0 0 9 9");
+    } else if (kind === "library" || kind === "desk") {
+      addPath("m16 6 4 14M12 6v14M8 8v12M4 4v16");
     } else if (kind === "sentinel") {
       addPath("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z");
     } else if (kind === "notetaker") {
@@ -10578,6 +10631,10 @@
       addPath("m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4");
     } else if (kind === "digest") {
       addPath("M3 5h18M3 12h18M3 19h18");
+    } else if (kind === "qual") {
+      addPath("M9 5H2v7l6.29 6.29c.94.94 2.48.94 3.42 0l3.58-3.58c.94-.94.94-2.48 0-3.42L9 5Z");
+      addPath("M6 9.01V9");
+      addPath("m15 5 6.3 6.3a2.4 2.4 0 0 1 0 3.4L17 19");
     } else if (kind === "cc") {
       addPath("M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z");
     } else if (kind === "triage") {
@@ -10590,9 +10647,25 @@
       addPath("m13.41 10.59 5.66-5.66");
     } else if (kind === "constellation") {
       addPath("m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z");
+    } else if (kind === "matrix") {
+      addPath("M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5z");
+      addPath("M3 10h18M9 3v18");
+    } else if (kind === "loom") {
+      addPath("m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z");
+      addPath("m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65");
+      addPath("m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65");
     } else if (kind === "shield") {
       addPath("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z");
       addPath("m9 12 2 2 4-4");
+    } else if (kind === "fleet") {
+      addPath("M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v.5");
+      addPath("M12 10v4h4");
+      addPath("m12 14 1.53-1.53a5 5 0 0 1 8 1.53");
+      addPath("M22 22v-4h-4");
+      addPath("m22 18-1.53 1.53a5 5 0 0 1-8-1.53");
+    } else if (kind === "yaml") {
+      addPath("M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3");
+      addPath("M14 2v4M8 10v4M16 18v4");
     } else if (kind === "doctor") {
       addPath("M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3");
       addPath("M8 15v1a6 6 0 0 0 6 6v0a6 6 0 0 0 6-6v-4");
@@ -10651,22 +10724,159 @@
     }
   }
 
+  function getZoteroConfiguredObsidianVault(z) {
+    try {
+      if (z && z.Prefs && typeof z.Prefs.get === "function") {
+        const own = String(z.Prefs.get("extensions.taxonomy-triage.obsidian.vault", true) || "").trim();
+        if (own) return own;
+        const tnt = String(z.Prefs.get("extensions.taxonomy-notetaker.obsidian.vault", true) || "").trim();
+        if (tnt) return tnt;
+      }
+    } catch (_) {}
+    return "";
+  }
+
+  function isZoteroObsidianBridgeAvailable(z) {
+    try {
+      if (z && z._aaForceObsidianBridgeAvailable !== undefined) {
+        return Boolean(z._aaForceObsidianBridgeAvailable);
+      }
+      if (getZoteroConfiguredObsidianVault(z)) return true;
+      const now = Date.now();
+      if (z && z.__aaObsidianBridgeProbe && now - z.__aaObsidianBridgeProbe.ts < 30000) {
+        return Boolean(z.__aaObsidianBridgeProbe.ok);
+      }
+      let ok = false;
+      try {
+        if (typeof Components !== "undefined" && Components.classes && Components.interfaces) {
+          const eps = Components.classes["@mozilla.org/uriloader/external-protocol-service;1"]
+            ?.getService?.(Components.interfaces.nsIExternalProtocolService);
+          if (eps && typeof eps.externalProtocolHandlerExists === "function" && eps.externalProtocolHandlerExists("obsidian")) {
+            ok = true;
+          }
+        }
+      } catch (_) {}
+      if (!ok) {
+        try {
+          const svc = typeof Services !== "undefined" && Services ? Services : null;
+          if (svc && svc.dirsvc && typeof Components !== "undefined" && Components.interfaces?.nsIFile) {
+            const checkRel = (rootKey, relSegs) => {
+              try {
+                const f = svc.dirsvc.get(rootKey, Components.interfaces.nsIFile).clone();
+                for (let i = 0; i < relSegs.length; i++) f.append(relSegs[i]);
+                return Boolean(f.exists());
+              } catch (_) {
+                return false;
+              }
+            };
+            ok =
+              checkRel("Home", [".config", "obsidian", "obsidian.json"]) ||
+              checkRel("Home", [".var", "app", "md.obsidian.Obsidian", "config", "obsidian", "obsidian.json"]) ||
+              checkRel("Home", ["snap", "obsidian", "current", ".config", "obsidian", "obsidian.json"]) ||
+              checkRel("Home", ["Library", "Application Support", "obsidian", "obsidian.json"]) ||
+              checkRel("AppData", ["obsidian", "obsidian.json"]);
+          }
+        } catch (_) {}
+      }
+      if (z && typeof z === "object") {
+        try { z.__aaObsidianBridgeProbe = { ts: now, ok }; } catch (_) {}
+      }
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function buildObsidianSuiteUri(z, target, params) {
+    const cleanTarget = String(target || "").trim();
+    if (!cleanTarget) return "";
+    const p = params && typeof params === "object" ? params : {};
+    const vault = String(p.vault || getZoteroConfiguredObsidianVault(z) || "").trim();
+    const parts = [`target=${encodeURIComponent(cleanTarget)}`];
+    if (vault) parts.push(`vault=${encodeURIComponent(vault)}`);
+    const extraKeys = ["key", "libraryID", "citekey", "tab", "stageId", "page", "mode"];
+    for (let i = 0; i < extraKeys.length; i++) {
+      const k = extraKeys[i];
+      const v = p[k] !== undefined && p[k] !== null ? String(p[k]).trim() : "";
+      if (v) parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+    }
+    return `obsidian://aporia-atelier?${parts.join("&")}`;
+  }
+
+  function launchObsidianUriFromZotero(z, uri) {
+    const s = String(uri || "").trim();
+    if (!s) return false;
+    try {
+      const alwaysOpen = Boolean(
+        z &&
+        z.Prefs &&
+        typeof z.Prefs.get === "function" &&
+        (z.Prefs.get("extensions.taxonomy-notetaker.obsidian.alwaysOpen", true) ||
+          z.Prefs.get("extensions.taxonomy-triage.obsidian.alwaysOpen", true))
+      );
+      if (alwaysOpen && typeof Services !== "undefined" && Services?.io && typeof Components !== "undefined") {
+        const uriObj = Services.io.newURI(s);
+        const eps = Components.classes["@mozilla.org/uriloader/external-protocol-service;1"]
+          ?.getService?.(Components.interfaces.nsIExternalProtocolService);
+        const handler = eps && typeof eps.getProtocolHandlerInfo === "function" ? eps.getProtocolHandlerInfo("obsidian") : null;
+        if (handler && typeof handler.launchWithURI === "function") {
+          handler.launchWithURI(uriObj, null);
+          return true;
+        }
+      }
+    } catch (_) {}
+    if (z && typeof z.launchURL === "function") {
+      z.launchURL(s);
+      return true;
+    }
+    return false;
+  }
+
+  function launchObsidianSuiteTargetFromZotero(z, _win, doc, target, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const forceGuide = Boolean(o.forceGuide);
+    if (!forceGuide && isZoteroObsidianBridgeAvailable(z)) {
+      const uri = buildObsidianSuiteUri(z, target, o.params);
+      if (uri && launchObsidianUriFromZotero(z, uri)) {
+        return "obsidian-uri";
+      }
+    }
+    if (doc) {
+      if (o.guideId && typeof openStudioGuideDialog === "function") {
+        const core = getCore();
+        if (core && typeof core.getStudioGuideSpec === "function" && core.getStudioGuideSpec(o.guideId)) {
+          openStudioGuideDialog(doc, o.guideId);
+          return "studio-guide";
+        }
+      }
+      openPipelineGuideDialog(doc, o.stageId || "l0", o.stageId || "overview");
+      return "pipeline-guide";
+    }
+    return "noop";
+  }
+
   function getZoteroStatusBarPipelineSpecs() {
     return [
-      { id: "library-sentinel", levelCode: "L0", sortOrder: 0, chronCode: "L0", stageId: "l0", tone: "sentinel", icon: "sentinel", label: "Library Sentinel", role: "Hygiene & Chaser" },
-      { id: "taxonomy-notetaker", levelCode: "L1", sortOrder: 1, chronCode: "L1", stageId: "l1", tone: "l1", icon: "notetaker", label: "Taxonomy Note-Taker", role: "Nested Tag Tree" },
-      { id: "taxonomy-digest", levelCode: "L1", sortOrder: 2, chronCode: "L1", stageId: "l1", tone: "l1", icon: "digest", label: "Taxonomy Digest", role: "9-Slot Card Builder" },
-      { id: "command-center", levelCode: "L2", sortOrder: 3, chronCode: "L2", stageId: "l2", tone: "l2", icon: "cc", label: "Command Center", role: "9-Tab Hub" },
-      { id: "taxonomy-triage", levelCode: "L2", sortOrder: 4, chronCode: "L2", stageId: "l2", tone: "l2", icon: "triage", label: "Taxonomy Triage", role: "Analyze PDFs…" },
-      { id: "research-radar", levelCode: "L2", sortOrder: 5, chronCode: "L2", stageId: "l2", tone: "radar", icon: "radar", label: "Research Radar", role: "Item-Pane Dossier" },
-      { id: "taxonomy-constellation", levelCode: "L3", sortOrder: 6, chronCode: "L3", stageId: "l3", tone: "l3", icon: "constellation", label: "Taxonomy Constellation", role: "Epistemic Graph" },
-      { id: "citation-provenance", levelCode: "L4", sortOrder: 7, chronCode: "L4", stageId: "l4", tone: "l4", icon: "shield", label: "Citation Provenance", role: "Quote & Retraction Audit" },
-      { id: "atelier-organon", levelCode: "L5", sortOrder: 8, chronCode: "L5", stageId: "l5-ai", tone: "l5", icon: "organon", label: "Atelier Organon", role: "AI Workbench" },
+      { id: "zotero-desk", levelCode: "L0", sortOrder: 0, chronCode: "L0", stageId: "l0", tone: "l0", icon: "library", label: "Zotero Desk", role: "Library & Loupe ↗", host: "obsidian", obsidianTarget: "zotero-desk", guideId: "zotero-desk" },
+      { id: "library-sentinel", levelCode: "L0", sortOrder: 1, chronCode: "L0", stageId: "l0", tone: "sentinel", icon: "sentinel", label: "Library Sentinel", role: "Hygiene & Chaser" },
+      { id: "taxonomy-notetaker", levelCode: "L1", sortOrder: 2, chronCode: "L1", stageId: "l1", tone: "l1", icon: "notetaker", label: "Taxonomy Note-Taker", role: "Nested Tag Tree" },
+      { id: "taxonomy-digest", levelCode: "L1", sortOrder: 3, chronCode: "L1", stageId: "l1", tone: "l1", icon: "digest", label: "Taxonomy Digest", role: "9-Slot Card Builder" },
+      { id: "qualitative-studio", levelCode: "L1.5", widePill: true, sortOrder: 4, chronCode: "L1.5", stageId: "l15", tone: "l15", icon: "qual", label: "Qualitative Studio", role: "CAQDAS & Codes ↗", host: "obsidian", obsidianTarget: "qualitative-studio", guideId: "qualitative-studio" },
+      { id: "command-center", levelCode: "L2", sortOrder: 5, chronCode: "L2", stageId: "l2", tone: "l2", icon: "cc", label: "Command Center", role: "9-Tab Hub" },
+      { id: "taxonomy-triage", levelCode: "L2", sortOrder: 6, chronCode: "L2", stageId: "l2", tone: "l2", icon: "triage", label: "Taxonomy Triage", role: "Analyze PDFs…" },
+      { id: "research-radar", levelCode: "L2", sortOrder: 7, chronCode: "L2", stageId: "l2", tone: "radar", icon: "radar", label: "Research Radar", role: "Item-Pane Dossier" },
+      { id: "taxonomy-constellation", levelCode: "L3", sortOrder: 8, chronCode: "L3", stageId: "l3", tone: "l3", icon: "constellation", label: "Taxonomy Constellation", role: "Epistemic Graph" },
+      { id: "synthesis-matrix", levelCode: "L3", sortOrder: 9, chronCode: "L3", stageId: "l3", tone: "l3", icon: "matrix", label: "Synthesis Matrix", role: ".base Table ↗", host: "obsidian", obsidianTarget: "synthesis-matrix", guideId: "taxonomy-constellation" },
+      { id: "evidence-loom", levelCode: "L3.5", widePill: true, sortOrder: 10, chronCode: "L3.5", stageId: "l35", tone: "l35", icon: "loom", label: "Evidence Loom", role: "Manuscript & R&R ↗", host: "obsidian", obsidianTarget: "evidence-loom", guideId: "evidence-loom" },
+      { id: "citation-provenance", levelCode: "L4", sortOrder: 11, chronCode: "L4", stageId: "l4", tone: "l4", icon: "shield", label: "Citation Provenance", role: "Quote & Retraction Audit" },
+      { id: "atelier-organon", levelCode: "L5", sortOrder: 12, chronCode: "L5", stageId: "l5-ai", tone: "l5", icon: "organon", label: "Atelier Organon", role: "AI Workbench" },
+      { id: "vault-fleet-sync", levelCode: "L5", sortOrder: 13, chronCode: "L5", stageId: "l5-fleet", tone: "fleet", icon: "fleet", label: "Vault Fleet Sync", role: "Multi-Vault ↗", host: "obsidian", obsidianTarget: "vault-fleet-sync", guideId: "vault-fleet-sync" },
     ];
   }
 
   function isZoteroPipelineSpecAvailable(z, spec) {
     if (!z || !spec) return false;
+    if (spec.host === "obsidian") return isZoteroObsidianBridgeAvailable(z);
     if (spec.id === "library-sentinel") return Boolean(z.LibrarySentinel && !isDeadObj(z.LibrarySentinel));
     if (spec.id === "taxonomy-notetaker" || spec.id === "taxonomy-digest") return Boolean(z.TaxonomyNotetaker && !isDeadObj(z.TaxonomyNotetaker));
     if (spec.id === "command-center" || spec.id === "taxonomy-triage" || spec.id === "research-radar") {
@@ -10767,7 +10977,7 @@
     if (boot && typeof boot.bindUnifiedZoteroOrbsInDoc === "function") {
       return boot.bindUnifiedZoteroOrbsInDoc(targetDoc, targetWin);
     }
-    if (targetDoc.__aaUnifiedZoteroOrbsRev === 10 && typeof targetDoc.__aaUnifiedZoteroOrbsCleanup === "function") {
+    if (targetDoc.__aaUnifiedZoteroOrbsRev === 12 && typeof targetDoc.__aaUnifiedZoteroOrbsCleanup === "function") {
       return;
     }
     if (typeof targetDoc.__aaUnifiedZoteroOrbsCleanup === "function") {
@@ -10837,13 +11047,28 @@
     targetDoc.addEventListener("click", onClick, true);
     targetDoc.addEventListener("keydown", onKeyDown, true);
     targetDoc.__aaUnifiedZoteroOrbsCleanup = cleanup;
-    targetDoc.__aaUnifiedZoteroOrbsRev = 10;
+    targetDoc.__aaUnifiedZoteroOrbsRev = 12;
     if (targetWin) bindSafeWindowTeardown(targetWin, cleanup);
   }
 
-  function launchZoteroPipelineSpec(z, win, doc, spec) {
+  function launchZoteroPipelineSpec(z, win, doc, spec, ev) {
     if (!spec || !doc) return;
+    if (spec.host === "obsidian") {
+      launchObsidianSuiteTargetFromZotero(z, win, doc, spec.obsidianTarget || spec.id, {
+        guideId: spec.guideId,
+        stageId: spec.stageId || "l0",
+        forceGuide: Boolean(ev && ev.altKey),
+      });
+      return;
+    }
     if (!isZoteroPipelineSpecAvailable(z, spec)) {
+      if (spec.guideId && typeof openStudioGuideDialog === "function") {
+        const core = getCore();
+        if (core && typeof core.getStudioGuideSpec === "function" && core.getStudioGuideSpec(spec.guideId)) {
+          openStudioGuideDialog(doc, spec.guideId);
+          return;
+        }
+      }
       openPipelineGuideDialog(doc, spec.stageId || "l0", spec.stageId || "overview");
       return;
     }
@@ -10916,6 +11141,14 @@
 
   function openZoteroSuiteStatusMenu(win, doc, anchorEl, ctrl, menuOpts) {
     if (!win || !doc || !anchorEl) return;
+    const boot = getBootstrapSingleton(win, _selfApiRef);
+    if (
+      boot &&
+      typeof boot.openZoteroSuiteStatusMenu === "function" &&
+      (Number(boot._rev) || 0) > (Number(_selfApiRef && _selfApiRef._rev) || 0)
+    ) {
+      return boot.openZoteroSuiteStatusMenu(win, doc, anchorEl, ctrl, menuOpts);
+    }
     const mOpts = menuOpts && typeof menuOpts === "object" ? menuOpts : {};
     const existing = doc.getElementById(ZOTERO_STATUS_MENU_ID);
     if (existing) {
@@ -11006,6 +11239,9 @@
         btn.appendChild(meta);
       }
 
+      if (rowOpts.tip) {
+        btn.setAttribute("title", rowOpts.tip);
+      }
       btn.addEventListener("mouseenter", () => {
         if (!rowOpts.keepPackSub) closePackSub();
       });
@@ -11144,21 +11380,48 @@
       const avail = isZoteroPipelineSpecAvailable(z, sp);
       const stEntry = traffic && traffic.byLevel ? traffic.byLevel[sp.chronCode] : null;
       const led = avail && stEntry && (stEntry.light === "green" || stEntry.light === "orange") ? stEntry.light : "";
+      const tip =
+        sp.host === "obsidian"
+          ? avail
+            ? `Open ${sp.label} in Obsidian Desktop · Alt+Click for Visual Studio Guide in Zotero`
+            : `Open ${sp.label} Visual Studio Guide`
+          : "";
       addMenuRow({
         pill: sp.levelCode,
+        widePill: Boolean(sp.widePill || String(sp.levelCode || "").length >= 4),
         tone: sp.tone,
         icon: sp.icon,
         label: sp.label,
         role: avail ? sp.role : "Guide ↗",
         ledLight: led,
         inactive: !avail,
-        onClick: () => launchZoteroPipelineSpec(z, win, doc, sp),
+        tip,
+        onClick: (clickEv) => launchZoteroPipelineSpec(z, win, doc, sp, clickEv),
       });
     }
 
+    const obsBridgeAvail = isZoteroObsidianBridgeAvailable(z);
     const hasMainAppBar = !mOpts.hideBarToggle && Boolean(doc.getElementById("appcontent") && doc.getElementById("zotero-pane-stack"));
     pop.appendChild(h(doc, "div", "aa-zsmenu-sep"));
-    addKicker(hasMainAppBar ? "SUITE DIAGNOSTICS & BAR LAYOUT" : "SUITE DIAGNOSTICS", false);
+    addKicker(hasMainAppBar ? "SCHEMA, DIAGNOSTICS & BAR LAYOUT" : "SCHEMA & SUITE DIAGNOSTICS", false);
+
+    addMenuRow({
+      pill: "YAML",
+      widePill: true,
+      tone: "yaml",
+      icon: "yaml",
+      label: "YAML Property Map",
+      role: obsBridgeAvail ? "Frontmatter Keys ↗" : "Guide ↗",
+      inactive: !obsBridgeAvail,
+      tip: obsBridgeAvail
+        ? "Open YAML Property Map modal in Obsidian Desktop · Alt+Click for Pipeline Guide"
+        : "Open L3 Frontmatter Schema & Pipeline Architecture Guide",
+      onClick: (clickEv) =>
+        launchObsidianSuiteTargetFromZotero(z, win, doc, "yaml-schema", {
+          stageId: "l3",
+          forceGuide: Boolean(clickEv && clickEv.altKey),
+        }),
+    });
 
     addMenuRow({
       pill: "F4",
@@ -11264,7 +11527,7 @@
     if (!appContent || !paneStack) return null;
 
     if (targetWin.__aaZoteroStatusBarCtrl && !isDeadObj(targetWin.__aaZoteroStatusBarCtrl)) {
-      if ((Number(targetWin.__aaZoteroStatusBarCtrl._rev) || 0) >= 11 && !targetWin.__aaZoteroStatusBarCtrl._disposed) {
+      if ((Number(targetWin.__aaZoteroStatusBarCtrl._rev) || 0) >= 12 && !targetWin.__aaZoteroStatusBarCtrl._disposed) {
         targetWin.__aaZoteroStatusBarCtrl.scheduleRefresh(15);
         return targetWin.__aaZoteroStatusBarCtrl;
       }
@@ -11433,7 +11696,7 @@
     };
 
     const ctrl = {
-      _rev: 11,
+      _rev: 12,
       _disposed: false,
       refresh,
       scheduleRefresh: (ms) => {
@@ -11493,6 +11756,13 @@
     openZoteroSuiteStatusMenu,
     dismissZoteroSuiteStatusMenu,
     teardownZoteroSuiteStatusBar,
+    getZoteroStatusBarPipelineSpecs,
+    isZoteroPipelineSpecAvailable,
+    isZoteroObsidianBridgeAvailable,
+    getZoteroConfiguredObsidianVault,
+    buildObsidianSuiteUri,
+    launchObsidianUriFromZotero,
+    launchObsidianSuiteTargetFromZotero,
     handleZoteroAporiaOrbActivation,
     openZoteroCommandCenterFromOrb,
     bindUnifiedZoteroOrbsInDoc,

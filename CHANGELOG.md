@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.32.2] - 2026-12-29
+
+- Upgraded `[Orb] Atelier` column (`AO` Organon pill, right-click Reading Tier switcher, auto-uncollapsing Research Radar, batch actions, and full `L0 → L5` Zotero + Obsidian submenus) plus complete 14-stage `L0 → L5` Zotero main menu (`Qualitative Studio`, `Evidence Loom`, `Zotero Desk`, `Synthesis Matrix`, `Vault Fleet Sync`, `YAML Property Map`).
+
 ## [1.32.1] - 2026-12-28
 
 - Native `[Orb] Atelier` Zotero Item-Tree column header, optional `22px` bottom status bar & smart-sorted L0-L5 Violet Orb menu, two-tone Violet/Cyan `APORIA ATELIER COMMAND CENTER` header, `🔧 Run Handyman Sweep` yellow-orange launcher, and multi-hop Dark/Light Item-Pane refresh.

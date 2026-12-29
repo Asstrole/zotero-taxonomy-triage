@@ -275,7 +275,33 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
     const menuEl = mockDoc.getElementById("aa-zotero-status-menu");
     assert.ok(menuEl, "#aa-zotero-status-menu must open on study pill click");
     const pills = menuEl.querySelectorAll(".aa-zsmenu-lvl-pill").map((p) => p.textContent);
-    assert.deepEqual(pills, ["L0–L5", "MAP", "L0", "L1", "L1", "L2", "L2", "L2", "L3", "L4", "L5", "F4", "BAR"]);
+    assert.deepEqual(pills, [
+      "L0–L5",
+      "MAP",
+      "L0",
+      "L0",
+      "L1",
+      "L1",
+      "L1.5",
+      "L2",
+      "L2",
+      "L2",
+      "L3",
+      "L3",
+      "L3.5",
+      "L4",
+      "L5",
+      "L5",
+      "YAML",
+      "F4",
+      "BAR",
+    ]);
+    assert.match(menuEl.textContent, /Qualitative Studio/);
+    assert.match(menuEl.textContent, /Evidence Loom/);
+    assert.match(menuEl.textContent, /Zotero Desk/);
+    assert.match(menuEl.textContent, /Synthesis Matrix/);
+    assert.match(menuEl.textContent, /Vault Fleet Sync/);
+    assert.match(menuEl.textContent, /YAML Property Map/);
 
     // Click [BAR] Minimize Bar to Top-Right Orb -> hides bottom bar, unhides top-right Orb
     const menuItems = menuEl.querySelectorAll("button.aa-zsmenu-item");

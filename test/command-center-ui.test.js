@@ -627,4 +627,55 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     assert.equal(api.getSuiteColumnId(), null);
     assert.equal(constellationOpened, false);
   });
+
+  it("Zotero main L0->L5 menu includes Qualitative Studio, Evidence Loom & Obsidian bridge, and Atelier column exposes full L0->L5 options", async () => {
+    const pgz = require("../addon/content/pipeline-guide-zotero.js");
+    assert.ok(pgz && typeof pgz.getZoteroStatusBarPipelineSpecs === "function");
+    const specs = pgz.getZoteroStatusBarPipelineSpecs();
+    assert.equal(specs.length, 14, "Zotero main pipeline menu must list all 14 L0->L5 suite workspaces");
+    const specIds = specs.map((s) => s.id);
+    for (const expectedId of [
+      "zotero-desk",
+      "library-sentinel",
+      "taxonomy-notetaker",
+      "taxonomy-digest",
+      "qualitative-studio",
+      "command-center",
+      "taxonomy-triage",
+      "research-radar",
+      "taxonomy-constellation",
+      "synthesis-matrix",
+      "evidence-loom",
+      "citation-provenance",
+      "atelier-organon",
+      "vault-fleet-sync",
+    ]) {
+      assert.ok(specIds.includes(expectedId), `Zotero main menu must include ${expectedId}`);
+    }
+    const qsSpec = specs.find((s) => s.id === "qualitative-studio");
+    const elSpec = specs.find((s) => s.id === "evidence-loom");
+    assert.equal(qsSpec.levelCode, "L1.5");
+    assert.equal(elSpec.levelCode, "L3.5");
+
+    const uri = pgz.buildObsidianSuiteUri(
+      { Prefs: { get: (k) => (k === "extensions.taxonomy-triage.obsidian.vault" ? "PhD" : "") } },
+      "qualitative-studio",
+      { key: "CAELLI03", citekey: "caelli2003", tab: "triangulation" }
+    );
+    assert.equal(
+      uri,
+      "obsidian://aporia-atelier?target=qualitative-studio&vault=PhD&key=CAELLI03&citekey=caelli2003&tab=triangulation"
+    );
+
+    const aoSig = cc.computeSuiteColumnSignals({
+      tags: ["triage-tier-2"],
+      noteTags: ["#atelier-organon", "obsidian-literature-note"],
+      hasPdf: true,
+    });
+    assert.equal(aoSig.hasOrganonNote, true);
+    assert.equal(aoSig.hasObsidianNote, true);
+    assert.equal(aoSig.sortText, "Skim · AO");
+    assert.ok(aoSig.summaryTip.includes("Atelier Organon: Synthesis Note"));
+    assert.ok(aoSig.summaryTip.includes("Obsidian: Linked Literature Note"));
+  });
 });
