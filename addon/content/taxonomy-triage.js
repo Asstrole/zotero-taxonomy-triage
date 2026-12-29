@@ -10738,16 +10738,15 @@
   function ensureRadarPaneStyle(doc) {
     if (!doc) return;
     const existing = doc.getElementById(RADAR_STYLE_ID);
-    if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "4" : existing._aaRev === "4")) return;
+    if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "5" : existing._aaRev === "5")) return;
     const style = existing || doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
     style.id = RADAR_STYLE_ID;
-    style._aaRev = "4";
-    if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "4");
+    style._aaRev = "5";
+    if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "5");
     style.textContent = [
       ".zotero-view-item-main { min-width:0; }",
-      ".zotero-view-item { min-width:0; overflow-x:hidden; }",
       'item-pane-custom-section[data-pane="taxonomy-research-radar"], collapsible-section[data-pane="taxonomy-research-radar"], collapsible-section[data-pane="taxonomy-research-radar"] > .body { min-width:0; max-width:100%; width:100%; box-sizing:border-box; }',
-      ".tpt-zradar-root { display:flex; flex-direction:column; gap:6px; padding:3px 2px 6px; font-size:11.5px; color:inherit; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:hidden; contain:inline-size; }",
+      ".tpt-zradar-root { display:flex; flex-direction:column; gap:6px; padding:3px 2px 6px; font-size:11.5px; color:inherit; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:clip; overflow-y:visible; contain:inline-size; }",
       ".tpt-zradar-head { position:relative; display:flex; align-items:flex-start; justify-content:space-between; gap:6px; padding:6px 7px; border-radius:8px; border:1px solid rgba(15,118,110,0.3); border-left:2.5px solid #0f766e; background:linear-gradient(180deg, #ffffff 0%, #f8fafc 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 2px rgba(15,23,42,0.04); width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow:visible; }",
       "@media (prefers-color-scheme: dark) { .tpt-zradar-head { border-color:rgba(45,212,191,0.3); border-left-color:#2dd4bf; background:linear-gradient(180deg, rgba(15,23,42,0.76) 0%, rgba(9,14,26,0.90) 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.045); } }",
       ".tpt-zradar-brand { display:flex; align-items:flex-start; gap:7px; min-width:0; flex:1 1 0; width:0; overflow:hidden; }",
@@ -10972,6 +10971,220 @@
     return m && m[1] ? m[1].replace(/\s+/g, " ").trim().slice(0, 260) : "";
   }
 
+  function buildItemRadarSnapshotSync(rawItem) {
+    const parent = resolveRadarParentItemSync(rawItem);
+    if (!parent || parent.deleted) return CommandCenterCore.computePaperRadarSnapshot(null);
+
+    const activeTax = resolveTaxonomy();
+    const normSlots = CommandCenterCore.normalizePaletteSlots(activeTax.slots);
+    const title =
+      safeGetField(parent, "title") ||
+      (typeof parent.getNoteTitle === "function" ? String(parent.getNoteTitle() || "").trim() : "") ||
+      String(parent.key || "Untitled Item");
+    const abstractNote = safeGetField(parent, "abstractNote");
+    const publication = (
+      safeGetField(parent, "publicationTitle") || safeGetField(parent, "bookTitle") || safeGetField(parent, "conferenceName") || ""
+    ).trim();
+    const doi = safeGetField(parent, "DOI");
+    const year = extractParentYear(parent) || "";
+    let authors = [];
+    try {
+      authors = (parent.getCreators?.() || [])
+        .map((c) => String(c.lastName || c.name || "").trim())
+        .filter(Boolean);
+    } catch (_) {}
+    const citekey = extractParentCitekey(parent);
+    let parentTags = [];
+    try {
+      parentTags = (parent.getTags?.() || []).map((t) => String(t.tag || ""));
+    } catch (_) {}
+    const slotCounts = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0 };
+    const highlights = [];
+    let runHistory = [];
+    let summaryNote = null;
+    let summaryPlain = "";
+    const noteTags = [];
+    let hasVisualBookAtt = false;
+    let visualBookPath = "";
+    let needsAsyncHydration = false;
+
+    try {
+      const attIDs = typeof parent.getAttachments === "function" ? parent.getAttachments() || [] : [];
+      let syncPdfAtt = rawItem && rawItem.isAttachment?.() && rawItem.isPDFAttachment?.() ? rawItem : null;
+      for (const aid of attIDs) {
+        const att = Zotero.Items?.get ? Zotero.Items.get(aid) : null;
+        if (!att) {
+          needsAsyncHydration = true;
+          continue;
+        }
+        if (att.deleted) continue;
+        if (!syncPdfAtt && att.isPDFAttachment?.()) syncPdfAtt = att;
+        const attTitle = String(att.getField?.("title") || "");
+        const attTags = (att.getTags?.() || []).map((t) => String(t.tag || ""));
+        if (/Visual Book|Visual Board/i.test(attTitle) || attTags.some((t) => /ai-visual-board/i.test(t))) {
+          hasVisualBookAtt = true;
+          visualBookPath = att.key || attTitle || "visual-book";
+        }
+      }
+      const noteIDs = typeof parent.getNotes === "function" ? parent.getNotes() || [] : [];
+      const candidateSummaries = [];
+      for (const nid of noteIDs) {
+        const n = Zotero.Items?.get ? Zotero.Items.get(nid) : null;
+        if (!n) {
+          needsAsyncHydration = true;
+          continue;
+        }
+        if (n.deleted) continue;
+        const nTags = (n.getTags?.() || []).map((t) => String(t.tag || ""));
+        const html = n.getNote?.() || "";
+        const isSummary = nTags.some((t) => /^#?ai-summary$/i.test(t)) || html.includes("TPT_RUN_LEDGER_V1");
+        if (!isSummary) continue;
+        candidateSummaries.push({
+          note: n,
+          nTags,
+          html,
+          mtime: Date.parse(String(n.dateModified || n.dateAdded || "").replace(" ", "T")) || 0,
+        });
+      }
+      candidateSummaries.sort((a, b) => b.mtime - a.mtime);
+      if (candidateSummaries.length) {
+        const chosen = candidateSummaries[0];
+        summaryNote = chosen.note;
+        noteTags.push(...chosen.nTags);
+        summaryPlain = stripHtmlToPlain(chosen.html).slice(0, 6000);
+        const ledger = CommandCenterCore.parseRunLedgerBlock(chosen.html);
+        if (Array.isArray(ledger)) runHistory = ledger;
+        else if (ledger && Array.isArray(ledger.runs)) runHistory = ledger.runs;
+        const bqRe = /<blockquote[^>]*border-left[^"']*?(#[0-9a-f]{6})[^>]*>([\s\S]*?)<\/blockquote>/gi;
+        let bm;
+        while ((bm = bqRe.exec(chosen.html)) !== null) {
+          const matched = matchZoteroColorToSlot(bm[1], normSlots);
+          if (matched) {
+            const sn = String(matched.num);
+            slotCounts[sn] += 1;
+            if (highlights.length < 80) {
+              const inner = stripHtmlToPlain(bm[2] || "").replace(/\s+/g, " ").trim();
+              const qm = /[“"]([^”"]{10,380})[”"]/.exec(inner);
+              const pgM = /\bpp?\.?\s*([0-9ivxlcdm\-–]+)\b/i.exec(inner);
+              highlights.push({
+                slot: sn,
+                pageLabel: pgM ? pgM[1] : "",
+                text: qm ? qm[1].trim() : inner.slice(0, 260),
+                origin: "ai",
+              });
+            }
+          }
+        }
+      }
+      const slotSumBeforeAnn = Object.values(slotCounts).reduce((a, b) => a + b, 0);
+      if (slotSumBeforeAnn === 0 && syncPdfAtt && typeof syncPdfAtt.getAnnotations === "function") {
+        const anns = syncPdfAtt.getAnnotations() || [];
+        for (const ann of anns.slice(0, 160)) {
+          if (!ann || ann.deleted) continue;
+          const matched = matchZoteroColorToSlot(ann.annotationColor, normSlots);
+          if (!matched) continue;
+          const sn = String(matched.num);
+          slotCounts[sn] += 1;
+          if (highlights.length < 80 && ann.annotationText) {
+            highlights.push({
+              slot: sn,
+              pageLabel: String(ann.annotationPageLabel || ""),
+              text: String(ann.annotationText || "").trim(),
+              origin: "manual",
+            });
+          }
+        }
+      }
+    } catch (_) {}
+
+    const thesis = extractBriefFieldFromSummaryPlain(summaryPlain, /(?:Core Thesis|Central Thesis|Thesis)\s*[:—-]\s*([^\n]{12,260})/i);
+    const methods = extractBriefFieldFromSummaryPlain(summaryPlain, /(?:Methodology|Methods|Research Design)\s*[:—-]\s*([^\n]{10,260})/i);
+    const openGaps = extractBriefFieldFromSummaryPlain(summaryPlain, /(?:Open Gaps|Limitations\s*&\s*Gaps|Gaps)\s*[:—-]\s*([^\n]{10,260})/i);
+    const audM = /self-audit[:\s]+(healthy|passed|clean|warn|warning|needs review)/i.exec(summaryPlain);
+    const auditHealth = audM ? audM[1] : "";
+    const allTags = [...new Set([...parentTags, ...noteTags])];
+    const readingTier = allTags.some((t) => /triage-tier-1/i.test(t))
+      ? "tier1"
+      : allTags.some((t) => /triage-tier-2/i.test(t))
+      ? "tier2"
+      : allTags.some((t) => /triage-tier-3/i.test(t))
+      ? "tier3"
+      : "";
+
+    let constellationEdges = [];
+    try {
+      const reg = Zotero.ResearcherSuiteRegistry;
+      if (reg && typeof reg.getEgoNeighbors === "function") {
+        const res = reg.getEgoNeighbors({ itemKey: parent.key, zoteroItemKey: parent.key, citekey, title });
+        if (Array.isArray(res)) constellationEdges = res;
+      }
+    } catch (_) {}
+
+    const parentLibID = parent.libraryID || Zotero.Libraries.userLibraryID;
+    const isGroupLib = parentLibID !== Zotero.Libraries.userLibraryID;
+    const groupObj = isGroupLib && Zotero.Groups?.getByLibraryID ? Zotero.Groups.getByLibraryID(parentLibID) : null;
+    const zoteroGroupID = groupObj ? groupObj.id : null;
+    const hasAi = Boolean(summaryNote || runHistory.length > 0 || readingTier);
+    const slotSumTotal = Object.values(slotCounts).reduce((a, b) => a + b, 0);
+    const triageOrigin = hasAi ? "ai" : slotSumTotal > 0 ? "highlights" : "none";
+
+    const activeDoc = {
+      id: String(parent.id),
+      key: parent.key,
+      itemKey: parent.key,
+      zoteroItemKey: parent.key,
+      zoteroGroupID,
+      title,
+      authors,
+      year,
+      publication,
+      doi,
+      abstract: abstractNote,
+      thesis,
+      methods,
+      openGaps,
+      auditHealth,
+      citekey,
+      fileKind: "zotero",
+      readingTier,
+      slotCounts,
+      highlights,
+      tags: allTags,
+      text: summaryPlain || abstractNote,
+      runHistory,
+      hasAiMarkers: hasAi,
+      triageOrigin,
+      visualBookPath: hasVisualBookAtt ? visualBookPath : "",
+      isTriaged: Boolean(summaryNote || readingTier || runHistory.length > 0 || slotSumTotal > 0),
+    };
+
+    const libCorpusItems = Array.isArray(lastCorpusSaturationItems)
+      ? lastCorpusSaturationItems.filter((it) => it && (it.libraryID === undefined || it.libraryID === parentLibID))
+      : [];
+    const snap = CommandCenterCore.computePaperRadarSnapshot(activeDoc, {
+      corpusItems: libCorpusItems,
+      constellationEdges,
+      activeObjectives: getResearchProfiles(),
+      taxonomy: activeTax,
+      runHistory,
+      maxNeighbors: 5,
+      notebookLMLedger: typeof getActiveNotebookLMLedger === "function" ? getActiveNotebookLMLedger() : null,
+    });
+    try {
+      const rawCreators = parent.getCreators?.() || [];
+      const c0 = rawCreators[0];
+      if (c0 && (c0.fieldMode === 1 || !String(c0.firstName || "").trim())) {
+        const corp = String(c0.name || c0.lastName || "").trim();
+        if (corp) snap.authorByline = `${corp}${rawCreators.length > 1 ? " et al." : ""}${year ? " · " + year : ""}`;
+      }
+    } catch (_) {}
+    snap._summaryNoteID = summaryNote ? summaryNote.id : null;
+    snap._parentItemID = parent.id;
+    snap._libraryID = parent.libraryID;
+    snap._needsAsyncHydration = needsAsyncHydration;
+    return snap;
+  }
+
   async function buildItemRadarSnapshot(rawItem) {
     const parent = resolveRadarParentItemSync(rawItem);
     if (!parent || parent.deleted) return CommandCenterCore.computePaperRadarSnapshot(null);
@@ -11175,26 +11388,33 @@
     const libCorpusItems = Array.isArray(lastCorpusSaturationItems)
       ? lastCorpusSaturationItems.filter((it) => it && (it.libraryID === undefined || it.libraryID === parentLibID))
       : [];
-    // Lazily warm corpus cache once per library when standalone fallback has no cached peers yet
+    // Lazily warm corpus cache once per library during idle time without interrupting active Item-Pane scrolling
     if (
       activeDoc.isTriaged &&
       constellationEdges.length === 0 &&
       (lastCorpusSaturationLibraryID !== parentLibID || !Array.isArray(lastCorpusSaturationItems) || lastCorpusSaturationItems.length === 0) &&
       !radarWarmScanInFlight
     ) {
-      radarWarmScanInFlight = scanLibraryCorpusForSaturation(parentLibID)
-        .then(() => {
-          radarWarmScanInFlight = null;
-          if (!alive) return;
-          for (const refreshFn of [...radarRefreshHandles]) {
-            try {
-              refreshFn();
-            } catch (_) {}
+      const timerWin = Zotero.getMainWindow?.() || (typeof globalThis !== "undefined" ? globalThis : null);
+      const deferScan = (timerWin && typeof timerWin.setTimeout === "function") ? timerWin.setTimeout.bind(timerWin) : setTimeout;
+      radarWarmScanInFlight = new Promise((resolve) => {
+        deferScan(() => {
+          if (!alive) {
+            radarWarmScanInFlight = null;
+            resolve();
+            return;
           }
-        })
-        .catch(() => {
-          radarWarmScanInFlight = null;
-        });
+          scanLibraryCorpusForSaturation(parentLibID)
+            .then(() => {
+              radarWarmScanInFlight = null;
+              resolve();
+            })
+            .catch(() => {
+              radarWarmScanInFlight = null;
+              resolve();
+            });
+        }, 900);
+      });
     }
 
     const snap = CommandCenterCore.computePaperRadarSnapshot(activeDoc, {
@@ -12633,7 +12853,7 @@
             setSectionSummary(isPinned ? (tier ? `📌 ${tier}` : "📌 Pinned") : tier);
           }
         },
-        onRender: ({ doc, body, item }) => {
+        onRender: ({ doc, body, item, setSectionSummary }) => {
           ensureRadarPaneStyle(doc);
           if (body) body._tptRadarRawSelectedItem = item || null;
           const { effectiveItem, isPinned } = resolveEffectiveRadarItem(item);
@@ -12650,16 +12870,98 @@
           }
           bumpSeq(body);
           if (!effectiveItem || effectiveItem.deleted) return;
-          // Immediate lightweight placeholder before async hydration completes
-          while (body.firstChild) body.removeChild(body.firstChild);
-          const p = doc.createElementNS("http://www.w3.org/1999/xhtml", "div");
-          p.className = "tpt-zradar-muted";
-          p.textContent = "Inspecting Research Radar…";
-          body.appendChild(p);
+          try {
+            const syncSnap = buildItemRadarSnapshotSync(effectiveItem);
+            if (typeof setSectionSummary === "function") {
+              const baseSum = syncSnap.isTriaged
+                ? `${syncSnap.latestRunVersion || (syncSnap.triageOrigin === "highlights" ? "HL" : "v1")} · ${syncSnap.verifiedCount}q`
+                : "";
+              setSectionSummary(isPinned ? (baseSum ? `📌 ${baseSum}` : "📌 Pinned") : baseSum);
+            }
+            body._tptRadarLiveCtx = { doc, body, item: effectiveItem, snap: syncSnap, selectedIdx: 0 };
+            if (!body._tptRadarThemeWatchBound && doc && doc.documentElement) {
+              body._tptRadarThemeWatchBound = true;
+              const winForWatch = doc.defaultView || Zotero.getMainWindow?.();
+              const rerenderRadarTheme = () => {
+                const ctx = body._tptRadarLiveCtx;
+                if (!alive || !ctx || !ctx.item || ctx.item.deleted || !body.isConnected) return;
+                renderZoteroRadarDom(ctx);
+              };
+              const pgZotWatch = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || Zotero.AporiaPipelineGuideZotero || null;
+              if (pgZotWatch && typeof pgZotWatch.bindZoteroThemeWatcher === "function") {
+                pgZotWatch.bindZoteroThemeWatcher(doc, rerenderRadarTheme, body, { persistent: true });
+              } else if (winForWatch && typeof winForWatch.MutationObserver === "function") {
+                try {
+                  const mo = new winForWatch.MutationObserver(rerenderRadarTheme);
+                  mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-color-scheme"] });
+                  winForWatch.addEventListener("unload", () => { try { mo.disconnect(); } catch (_) {} }, { once: true });
+                } catch (_) {}
+              }
+            }
+            renderZoteroRadarDom({ doc, body, item: effectiveItem, snap: syncSnap, selectedIdx: 0 });
+            const cs = body && typeof body.closest === "function" ? body.closest("collapsible-section") : null;
+            if (cs && cs.open && cs.style && typeof cs.style.setProperty === "function") {
+              cs.style.setProperty("--open-height", "auto");
+            }
+          } catch (e) {
+            logError(e);
+          }
+        },
+        onToggle: ({ doc, body, item, setSectionSummary }) => {
+          if (!alive || !body) return;
+          const cs = typeof body.closest === "function" ? body.closest("collapsible-section") : null;
+          if (cs && cs.open && cs.style && typeof cs.style.setProperty === "function") {
+            cs.style.setProperty("--open-height", "auto");
+          }
+          const { effectiveItem, isPinned } = resolveEffectiveRadarItem(item || body._tptRadarRawSelectedItem);
+          if (!effectiveItem || effectiveItem.deleted) return;
+          const curCtx = body._tptRadarLiveCtx;
+          const needsPaint =
+            !body.firstChild ||
+            (body.firstElementChild && body.firstElementChild.classList && body.firstElementChild.classList.contains("tpt-zradar-muted")) ||
+            !curCtx ||
+            !curCtx.item ||
+            (resolveRadarParentItemSync(curCtx.item)?.id !== resolveRadarParentItemSync(effectiveItem)?.id);
+          if (needsPaint) {
+            try {
+              const syncSnap = buildItemRadarSnapshotSync(effectiveItem);
+              if (typeof setSectionSummary === "function") {
+                const baseSum = syncSnap.isTriaged
+                  ? `${syncSnap.latestRunVersion || (syncSnap.triageOrigin === "highlights" ? "HL" : "v1")} · ${syncSnap.verifiedCount}q`
+                  : "";
+                setSectionSummary(isPinned ? (baseSum ? `📌 ${baseSum}` : "📌 Pinned") : baseSum);
+              }
+              body._tptRadarLiveCtx = { doc, body, item: effectiveItem, snap: syncSnap, selectedIdx: 0 };
+              renderZoteroRadarDom({ doc, body, item: effectiveItem, snap: syncSnap, selectedIdx: 0 });
+              if (cs && cs.open && cs.style && typeof cs.style.setProperty === "function") {
+                cs.style.setProperty("--open-height", "auto");
+              }
+            } catch (e) {
+              logError(e);
+            }
+          }
         },
         onAsyncRender: async ({ doc, body, item, setSectionSummary }) => {
           if (body) body._tptRadarRawSelectedItem = item || null;
           const { effectiveItem, isPinned } = resolveEffectiveRadarItem(item);
+          const curCtx = body && body._tptRadarLiveCtx;
+          if (
+            curCtx &&
+            curCtx.item &&
+            effectiveItem &&
+            (resolveRadarParentItemSync(curCtx.item)?.id === resolveRadarParentItemSync(effectiveItem)?.id) &&
+            curCtx.snap &&
+            !curCtx.snap._needsAsyncHydration &&
+            body &&
+            body.firstChild &&
+            !(body.firstElementChild && body.firstElementChild.classList && body.firstElementChild.classList.contains("tpt-zradar-muted"))
+          ) {
+            const csReady = typeof body.closest === "function" ? body.closest("collapsible-section") : null;
+            if (csReady && csReady.open && csReady.style && typeof csReady.style.setProperty === "function") {
+              csReady.style.setProperty("--open-height", "auto");
+            }
+            return;
+          }
           const seq = bumpSeq(body);
           if (!alive || !effectiveItem || effectiveItem.deleted) return;
           ensureRadarPaneStyle(doc);
@@ -12673,35 +12975,11 @@
               setSectionSummary(isPinned ? (baseSum ? `📌 ${baseSum}` : "📌 Pinned") : baseSum);
             }
             body._tptRadarLiveCtx = { doc, body, item: effectiveItem, snap, selectedIdx: 0 };
-            if (!body._tptRadarThemeWatchBound && doc && doc.documentElement) {
-              body._tptRadarThemeWatchBound = true;
-              const winForWatch = doc.defaultView || Zotero.getMainWindow?.();
-              const rerenderRadarTheme = () => {
-                const ctx = body._tptRadarLiveCtx;
-                if (!alive || !ctx || !ctx.item || ctx.item.deleted || !body.isConnected) return;
-                renderZoteroRadarDom(ctx);
-              };
-              const pgZotWatch = (typeof AporiaPipelineGuideZotero !== "undefined" && AporiaPipelineGuideZotero) || Zotero.AporiaPipelineGuideZotero || null;
-              if (pgZotWatch && typeof pgZotWatch.bindZoteroThemeWatcher === "function") {
-                pgZotWatch.bindZoteroThemeWatcher(doc, rerenderRadarTheme, body, { persistent: true });
-              } else {
-                try {
-                  if (winForWatch && typeof winForWatch.MutationObserver === "function") {
-                    const mo = new winForWatch.MutationObserver(rerenderRadarTheme);
-                    mo.observe(doc.documentElement, { attributes: true, attributeFilter: ["data-color-scheme"] });
-                    winForWatch.addEventListener("unload", () => { try { mo.disconnect(); } catch (_) {} }, { once: true });
-                  }
-                  if (winForWatch && typeof winForWatch.matchMedia === "function") {
-                    const mq = winForWatch.matchMedia("(prefers-color-scheme: dark)");
-                    if (typeof mq.addEventListener === "function") {
-                      mq.addEventListener("change", rerenderRadarTheme);
-                      winForWatch.addEventListener("unload", () => { try { mq.removeEventListener("change", rerenderRadarTheme); } catch (_) {} }, { once: true });
-                    }
-                  }
-                } catch (_) {}
-              }
-            }
             renderZoteroRadarDom({ doc, body, item: effectiveItem, snap, selectedIdx: 0 });
+            const cs = body && typeof body.closest === "function" ? body.closest("collapsible-section") : null;
+            if (cs && cs.open && cs.style && typeof cs.style.setProperty === "function") {
+              cs.style.setProperty("--open-height", "auto");
+            }
           } catch (e) {
             logError(e);
           }
@@ -12969,8 +13247,14 @@
               : typeof secEl.closest === "function"
               ? secEl.closest("collapsible-section")
               : null;
-          if (collapsible && typeof collapsible.hasAttribute === "function" && collapsible.hasAttribute("collapsed")) {
-            collapsible.removeAttribute("collapsed");
+          if (collapsible) {
+            try { collapsible.open = true; } catch (_) {}
+            if (typeof collapsible.hasAttribute === "function" && collapsible.hasAttribute("collapsed")) {
+              collapsible.removeAttribute("collapsed");
+            }
+            if (collapsible.style && typeof collapsible.style.setProperty === "function") {
+              collapsible.style.setProperty("--open-height", "auto");
+            }
           }
           if (typeof secEl.scrollIntoView === "function") {
             secEl.scrollIntoView({ behavior: "smooth", block: "nearest" });

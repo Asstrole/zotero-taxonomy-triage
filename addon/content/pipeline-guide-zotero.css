@@ -3796,8 +3796,8 @@ groupbox .aa-uhead.is-modal {
 /* Calibrated Aporia Atelier Violet Scrollbars Across All Zotero 7-11 Studios, Item-Panes & Overlays */
 :is(#tpt-batch-root, #tpt-cc-root, #tct-root, #zls-root, #zcp-root, #zao-root, #zqs-root, #zel-root, #tnt-tt-root, #tnt-dig-root),
 :is(#tpt-batch-root, #tpt-cc-root, #tct-root, #zls-root, #zcp-root, #zao-root, #zqs-root, #zel-root, #tnt-tt-root, #tnt-dig-root) *,
-:is(.zls-pane-root, .tpt-zradar-root, .zcp-pane-root, .zao-pane-root),
-:is(.zls-pane-root, .tpt-zradar-root, .zcp-pane-root, .zao-pane-root) *,
+#zotero-view-item,
+:is(.tpt-zradar-drawer, .zao-pane-drawer-body, .zcp-pane-findings, .zls-pane-drawer),
 :is(.aa-zpipe-modal, .aa-zdoc-modal, .aa-zcart-drawer, .aa-zsmenu-pop),
 :is(.aa-zpipe-modal, .aa-zdoc-modal, .aa-zcart-drawer, .aa-zsmenu-pop) * {
   scrollbar-width: thin;
@@ -3806,8 +3806,8 @@ groupbox .aa-uhead.is-modal {
 
 :is([data-theme="light"], [data-aa-theme="light"], .theme-light) :is(#tpt-batch-root, #tpt-cc-root, #tct-root, #zls-root, #zcp-root, #zao-root, #zqs-root, #zel-root, #tnt-tt-root, #tnt-dig-root),
 :is([data-theme="light"], [data-aa-theme="light"], .theme-light) :is(#tpt-batch-root, #tpt-cc-root, #tct-root, #zls-root, #zcp-root, #zao-root, #zqs-root, #zel-root, #tnt-tt-root, #tnt-dig-root) *,
-:is([data-theme="light"], [data-aa-theme="light"], .theme-light) :is(.zls-pane-root, .tpt-zradar-root, .zcp-pane-root, .zao-pane-root),
-:is([data-theme="light"], [data-aa-theme="light"], .theme-light) :is(.zls-pane-root, .tpt-zradar-root, .zcp-pane-root, .zao-pane-root) *,
+:is([data-theme="light"], [data-aa-theme="light"], [data-color-scheme="light"], .theme-light) #zotero-view-item,
+:is([data-theme="light"], [data-aa-theme="light"], [data-color-scheme="light"], .theme-light) :is(.tpt-zradar-drawer, .zao-pane-drawer-body, .zcp-pane-findings, .zls-pane-drawer),
 :is([data-theme="light"], [data-aa-theme="light"], .theme-light) :is(.aa-zpipe-modal, .aa-zdoc-modal, .aa-zcart-drawer),
 :is([data-theme="light"], [data-aa-theme="light"], .theme-light) :is(.aa-zpipe-modal, .aa-zdoc-modal, .aa-zcart-drawer) *,
 .aa-zpipe-backdrop[data-aa-theme="light"] .aa-zpipe-modal,
@@ -3822,10 +3822,10 @@ groupbox .aa-uhead.is-modal {
 }
 
 @media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]):not([data-aa-theme="dark"]):not(.theme-dark) :is(#tpt-batch-root, #tpt-cc-root, #tct-root, #zls-root, #zcp-root, #zao-root, #zqs-root, #zel-root, #tnt-tt-root, #tnt-dig-root),
-  :root:not([data-theme="dark"]):not([data-aa-theme="dark"]):not(.theme-dark) :is(#tpt-batch-root, #tpt-cc-root, #tct-root, #zls-root, #zcp-root, #zao-root, #zqs-root, #zel-root, #tnt-tt-root, #tnt-dig-root) *,
-  :root:not([data-theme="dark"]):not([data-aa-theme="dark"]):not(.theme-dark) :is(.zls-pane-root, .tpt-zradar-root, .zcp-pane-root, .zao-pane-root),
-  :root:not([data-theme="dark"]):not([data-aa-theme="dark"]):not(.theme-dark) :is(.zls-pane-root, .tpt-zradar-root, .zcp-pane-root, .zao-pane-root) * {
+  :root:not([data-theme="dark"]):not([data-aa-theme="dark"]):not([data-color-scheme="dark"]):not(.theme-dark) :is(#tpt-batch-root, #tpt-cc-root, #tct-root, #zls-root, #zcp-root, #zao-root, #zqs-root, #zel-root, #tnt-tt-root, #tnt-dig-root),
+  :root:not([data-theme="dark"]):not([data-aa-theme="dark"]):not([data-color-scheme="dark"]):not(.theme-dark) :is(#tpt-batch-root, #tpt-cc-root, #tct-root, #zls-root, #zcp-root, #zao-root, #zqs-root, #zel-root, #tnt-tt-root, #tnt-dig-root) *,
+  :root:not([data-theme="dark"]):not([data-aa-theme="dark"]):not([data-color-scheme="dark"]):not(.theme-dark) #zotero-view-item,
+  :root:not([data-theme="dark"]):not([data-aa-theme="dark"]):not([data-color-scheme="dark"]):not(.theme-dark) :is(.tpt-zradar-drawer, .zao-pane-drawer-body, .zcp-pane-findings, .zls-pane-drawer) {
     scrollbar-color: rgba(109, 40, 217, 0.44) #f1f5f9;
   }
 }

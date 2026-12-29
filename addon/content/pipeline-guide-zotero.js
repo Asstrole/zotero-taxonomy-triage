@@ -32,7 +32,7 @@
     typeof window === "undefined"
   );
   const api = factory();
-  api._rev = 15;
+  api._rev = 16;
   if (isBootstrapLoad) {
     api._isBootstrapInstance = true;
   }
@@ -6991,7 +6991,7 @@
     if (regPlug && typeof regPlug.getChronicleLevelReport === "function") {
       try {
         const rep = regPlug.getChronicleLevelReport();
-        if (rep && typeof rep === "object") {
+        if (rep && typeof rep === "object" && typeof rep.then !== "function") {
           return c.normalizeChronicleLevelReport(Object.assign({ levelCode: spec.code, hasRun: true, platform: "zotero" }, rep), spec.code);
         }
       } catch (_) {}
@@ -11312,8 +11312,15 @@
         }
         const radarEl = mainDoc.querySelector(".tpt-zradar-root, [data-pane*='research-radar'], [id*='research-radar']");
         if (radarEl && typeof radarEl.scrollIntoView === "function") {
-          const sec = typeof radarEl.closest === "function" ? radarEl.closest("collapsible-section") : null;
-          if (sec && sec.hasAttribute("collapsed")) sec.removeAttribute("collapsed");
+          const sec =
+            String(radarEl.localName || radarEl.tagName || "").toLowerCase() === "collapsible-section"
+              ? radarEl
+              : (typeof radarEl.closest === "function" ? radarEl.closest("collapsible-section") : null);
+          if (sec) {
+            try { sec.open = true; } catch (_) {}
+            if (typeof sec.hasAttribute === "function" && sec.hasAttribute("collapsed")) sec.removeAttribute("collapsed");
+            if (sec.style && typeof sec.style.setProperty === "function") sec.style.setProperty("--open-height", "auto");
+          }
           radarEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
         }
         return;
