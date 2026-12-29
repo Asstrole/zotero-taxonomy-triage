@@ -2226,6 +2226,37 @@
       } catch (_) {}
     }
 
+    try {
+      const uCart = Zotero && Zotero.AporiaShareKitCart;
+      if (uCart && Array.isArray(uCart.items)) {
+        const todayISO = new Date().toISOString().slice(0, 10);
+        for (const uIt of uCart.items) {
+          if (!uIt || isDead(uIt) || !uIt.id || /^zitem_\d+$/.test(String(uIt.id))) continue;
+          if (!externalStagedShareAssets.has(uIt.id)) {
+            const safeExt = String(uIt.ext || ".md").startsWith(".") ? String(uIt.ext || ".md") : `.${uIt.ext}`;
+            const safeText = String(uIt.content || "");
+            const classified = CommandCenterCore.classifyResearchAsset({
+              id: String(uIt.id),
+              itemKind: "virtual",
+              hasLocalFile: false,
+              filePath: "",
+              collection: String(uIt.sourceLabel || "Suite Staged"),
+              title: String(uIt.title || uIt.fileName || uIt.id),
+              fileName: String(uIt.fileName || `${uIt.id}${safeExt}`),
+              ext: safeExt,
+              sizeBytes: Number(uIt.sizeBytes) || safeText.length,
+              mtime: Number(uIt.stagedAt) || Date.now(),
+              dateISO: todayISO,
+              tags: Array.isArray(uIt.tags) ? [...uIt.tags] : ["#aporia-staged"],
+            });
+            classified.isSuiteAsset = true;
+            classified.virtualTextContent = safeText;
+            externalStagedShareAssets.set(String(uIt.id), classified);
+          }
+        }
+      }
+    } catch (_) {}
+
     for (const extAsset of externalStagedShareAssets.values()) {
       if (extAsset && extAsset.id) rawAssets.push(extAsset);
     }
@@ -3730,10 +3761,30 @@
   }
 
   const externalStagedShareAssets = new Map();
+  const stagedShareAssetIds = new Set();
 
-  async function stageAssetsInShareKit(assetsOrIds, { parentWin = null, openShareTab = false } = {}) {
+  function getOpenCommandCenterWindowIfAny() {
+    try {
+      const existing =
+        (commandCenterWin && !isDead(commandCenterWin) ? commandCenterWin : null) ||
+        Services.wm.getMostRecentWindow("tpt-command-center-window");
+      if (existing && !isDead(existing)) {
+        const docUri = String(existing.document?.documentURI || "");
+        if (!docUri.startsWith("about:neterror") && !docUri.startsWith("about:certerror")) {
+          return existing;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  async function stageAssetsInShareKit(
+    assetsOrIds,
+    { parentWin = null, openShareTab = false, silentOpenWindow = false, _fromUniversalCart = false } = {}
+  ) {
     const rawList = Array.isArray(assetsOrIds) ? assetsOrIds : [assetsOrIds];
     const cleanIds = [];
+    const universalForward = [];
     const hasVirtual = rawList.some(
       (e) => e && typeof e === "object" && (typeof e.content === "string" || typeof e.virtualTextContent === "string")
     );
@@ -3741,7 +3792,7 @@
     const todayISO = new Date().toISOString().slice(0, 10);
     for (const entry of rawList) {
       if (!entry) continue;
-      const candPath = typeof entry === "object" ? entry.filePath || entry.path || entry.fileName || entry.title || "" : "";
+      const candPath = typeof entry === "object" ? entry.filePath || entry.path || entry.fileName || entry.filename || entry.title || "" : "";
       if (
         candPath &&
         typeof CommandCenterCore.isIrbLocalOnlyPath === "function" &&
@@ -3756,7 +3807,7 @@
         const rawText = typeof entry.content === "string" ? entry.content : entry.virtualTextContent;
         const safeText = shield.active ? shield.scrubText(rawText) : rawText;
         const ext = String(entry.ext || ".md").startsWith(".") ? String(entry.ext || ".md") : `.${entry.ext}`;
-        const rawFn = String(entry.fileName || `${entry.title || "staged_asset"}${ext}`).trim();
+        const rawFn = String(entry.fileName || entry.filename || `${entry.title || "staged_asset"}${ext}`).trim();
         const safeFn = shield.active ? shield.scrubText(rawFn) : rawFn;
         const safeTitle = shield.active ? shield.scrubText(String(entry.title || safeFn)) : String(entry.title || safeFn);
         const vId = String(entry.id || `ext_${safeFn.replace(/[^a-zA-Z0-9_-]+/g, "_")}`).trim();
@@ -3765,7 +3816,7 @@
           itemKind: "virtual",
           hasLocalFile: false,
           filePath: "",
-          collection: String(entry.collection || "Suite Staged"),
+          collection: String(entry.collection || entry.sourceLabel || entry.sourcePlugin || "Suite Staged"),
           title: safeTitle,
           fileName: safeFn,
           ext,
@@ -3778,29 +3829,111 @@
         classified.virtualTextContent = safeText;
         externalStagedShareAssets.set(vId, classified);
         cleanIds.push(vId);
+        stagedShareAssetIds.add(vId);
+        universalForward.push({
+          id: vId,
+          title: safeTitle,
+          fileName: safeFn,
+          ext,
+          content: safeText,
+          sourceLabel: classified.collection,
+          tags: classified.tags,
+        });
         continue;
       }
       const rawId =
         typeof entry === "object"
           ? entry.id || (entry.itemID ? `zitem_${entry.itemID}` : "")
           : String(entry || "").trim();
-      if (rawId) cleanIds.push(/^\d+$/.test(String(rawId)) ? `zitem_${rawId}` : String(rawId));
+      if (rawId) {
+        const normId = /^\d+$/.test(String(rawId)) ? `zitem_${rawId}` : String(rawId);
+        cleanIds.push(normId);
+        stagedShareAssetIds.add(normId);
+        universalForward.push(normId);
+      }
     }
-    const dlg = openCommandCenterWindow({
-      parentWin,
-      tab: openShareTab ? "share" : "assets",
-    });
+
+    if (!_fromUniversalCart && universalForward.length > 0) {
+      try {
+        const pgz =
+          (parentWin && parentWin.AporiaPipelineGuideZotero) ||
+          (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+          Zotero?.AporiaPipelineGuideZotero;
+        if (pgz && typeof pgz.stageZoteroShareKitAssets === "function") {
+          await pgz.stageZoteroShareKitAssets(parentWin || Zotero.getMainWindow?.(), universalForward, {
+            _fromTriageSync: true,
+          });
+        }
+      } catch (_) {}
+    }
+
+    const shouldForceOpenWindow = Boolean(openShareTab) && !silentOpenWindow;
+    const dlg = shouldForceOpenWindow
+      ? openCommandCenterWindow({
+          parentWin,
+          tab: "share",
+        })
+      : getOpenCommandCenterWindowIfAny();
     const applyStage = () => {
       if (dlg && !isDead(dlg) && dlg.TaxonomyTriageCommandCenter?.stageAssetsInShareKit) {
-        dlg.TaxonomyTriageCommandCenter.stageAssetsInShareKit(cleanIds, { openShareTab });
+        dlg.TaxonomyTriageCommandCenter.stageAssetsInShareKit(cleanIds, {
+          openShareTab: Boolean(openShareTab),
+          skipUniversalSync: true,
+        });
         return true;
       }
       return false;
     };
-    if (!applyStage() && dlg && typeof dlg.addEventListener === "function") {
+    if (!applyStage() && shouldForceOpenWindow && dlg && typeof dlg.addEventListener === "function") {
       dlg.addEventListener("load", () => applyStage(), { once: true });
     }
     return { stagedCount: cleanIds.length, ids: cleanIds };
+  }
+
+  function unstageAssetsFromShareKit(idsOrList, { _fromUniversalCart = false } = {}) {
+    const list = (Array.isArray(idsOrList) ? idsOrList : [idsOrList])
+      .map((x) => String(x || "").trim())
+      .filter(Boolean);
+    if (!list.length) return;
+    for (const id of list) {
+      stagedShareAssetIds.delete(id);
+    }
+    const dlg = getOpenCommandCenterWindowIfAny();
+    if (dlg && !isDead(dlg) && typeof dlg.TaxonomyTriageCommandCenter?.unstageAssets === "function") {
+      dlg.TaxonomyTriageCommandCenter.unstageAssets(list, { skipUniversalSync: true });
+    }
+    if (!_fromUniversalCart) {
+      try {
+        const pgz =
+          (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+          Zotero?.AporiaPipelineGuideZotero;
+        if (pgz && typeof pgz.unstageZoteroShareKitAssets === "function") {
+          pgz.unstageZoteroShareKitAssets(Zotero.getMainWindow?.(), list, { _fromTriageSync: true });
+        }
+      } catch (_) {}
+    }
+  }
+
+  function clearShareKitCart({ _fromUniversalCart = false } = {}) {
+    stagedShareAssetIds.clear();
+    const dlg = getOpenCommandCenterWindowIfAny();
+    if (dlg && !isDead(dlg) && typeof dlg.TaxonomyTriageCommandCenter?.clearStagedAssets === "function") {
+      dlg.TaxonomyTriageCommandCenter.clearStagedAssets({ skipUniversalSync: true });
+    }
+    if (!_fromUniversalCart) {
+      try {
+        const pgz =
+          (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+          Zotero?.AporiaPipelineGuideZotero;
+        if (pgz && typeof pgz.clearZoteroShareKitCart === "function") {
+          pgz.clearZoteroShareKitCart(Zotero.getMainWindow?.(), { _fromTriageSync: true });
+        }
+      } catch (_) {}
+    }
+  }
+
+  function getStagedShareAssetIds() {
+    return [...stagedShareAssetIds];
   }
 
   function openCommandCenterWindow({
@@ -14664,6 +14797,9 @@
       exportColleagueShareKitViaPicker,
       pickQualitativeQdcForShareKit,
       stageAssetsInShareKit,
+      unstageAssetsFromShareKit,
+      clearShareKitCart,
+      getStagedShareAssetIds,
       revealLocalFilePath,
       loadColleagueDiffFileViaPicker,
       loadChronicleFileViaPicker,

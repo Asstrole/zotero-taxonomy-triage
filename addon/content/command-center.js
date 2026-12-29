@@ -640,7 +640,7 @@ window.TaxonomyTriageCommandCenter = (function () {
     shareCart = Object.assign({}, cart, { stagedAssetIds: [...selectedAssetIds] });
   }
 
-  function stageAssets(ids, { skipRender = false } = {}) {
+  function stageAssets(ids, { skipRender = false, skipUniversalSync = false } = {}) {
     if (!CommandCenterCore) {
       const raw = Array.isArray(ids) ? ids : [ids];
       for (const x of raw) {
@@ -665,19 +665,53 @@ window.TaxonomyTriageCommandCenter = (function () {
       });
     for (const id of list) selectedAssetIds.add(id);
     shareCart = CommandCenterCore.stageAssetsInCart(ensureShareCart(), list);
+    if (!skipUniversalSync && list.length > 0 && typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.stageZoteroShareKitAssets === "function") {
+      const entriesForCart = list.map((id) => {
+        const a = assetById.get(id);
+        if (a && a.itemKind === "virtual" && typeof a.virtualTextContent === "string") {
+          return {
+            id: a.id,
+            title: a.title || a.fileName || a.id,
+            fileName: a.fileName || `${a.id}.md`,
+            ext: a.ext || ".md",
+            content: a.virtualTextContent,
+            sourceLabel: a.collection || "Command Center",
+            tags: Array.isArray(a.tags) ? a.tags : [],
+          };
+        }
+        return id;
+      });
+      void AporiaPipelineGuideZotero.stageZoteroShareKitAssets(window, entriesForCart, { _fromTriageSync: true });
+    }
     if (!skipRender) render();
   }
 
-  function unstageAssets(ids, { skipRender = false } = {}) {
+  function unstageAssets(ids, { skipRender = false, skipUniversalSync = false } = {}) {
     const list = (Array.isArray(ids) ? ids : [ids]).map((x) => String(x || "").trim()).filter(Boolean);
     for (const id of list) selectedAssetIds.delete(id);
     shareCart = CommandCenterCore.unstageAssetsFromCart(ensureShareCart(), list);
+    if (!skipUniversalSync && list.length > 0) {
+      if (api && typeof api.unstageAssetsFromShareKit === "function") {
+        api.unstageAssetsFromShareKit(list, { _fromUniversalCart: true });
+      }
+      if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.unstageZoteroShareKitAssets === "function") {
+        AporiaPipelineGuideZotero.unstageZoteroShareKitAssets(window, list, { _fromTriageSync: true });
+      }
+    }
     if (!skipRender) render();
   }
 
-  function clearStagedAssets({ skipRender = false } = {}) {
+  function clearStagedAssets({ skipRender = false, skipUniversalSync = false } = {}) {
     selectedAssetIds.clear();
     shareCart = Object.assign({}, ensureShareCart(), { stagedAssetIds: [] });
+    if (!skipUniversalSync) {
+      if (api && typeof api.clearShareKitCart === "function") {
+        api.clearShareKitCart({ _fromUniversalCart: true });
+      }
+      if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.clearZoteroShareKitCart === "function") {
+        AporiaPipelineGuideZotero.clearZoteroShareKitCart(window, { _fromTriageSync: true });
+      }
+    }
     if (!skipRender) render();
   }
 
@@ -8877,6 +8911,27 @@ window.TaxonomyTriageCommandCenter = (function () {
         const queued = pendingStagedIds.splice(0, pendingStagedIds.length);
         stageAssets(queued, { skipRender: true });
       }
+      if (CommandCenterCore) {
+        const initialSeedIds = [];
+        if (api && typeof api.getStagedShareAssetIds === "function") {
+          for (const sid of api.getStagedShareAssetIds() || []) {
+            if (sid) initialSeedIds.push(sid);
+          }
+        }
+        if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.getZoteroShareKitCartStore === "function") {
+          try {
+            const uStore = AporiaPipelineGuideZotero.getZoteroShareKitCartStore(window);
+            if (uStore && Array.isArray(uStore.items)) {
+              for (const uIt of uStore.items) {
+                if (uIt && uIt.id) initialSeedIds.push(String(uIt.id));
+              }
+            }
+          } catch (_) {}
+        }
+        if (initialSeedIds.length > 0) {
+          stageAssets(initialSeedIds, { skipRender: true, skipUniversalSync: true });
+        }
+      }
       if (api) {
         activeAnalyticsChartId = api.getActiveAnalyticsChartId ? api.getActiveAnalyticsChartId() : "coding_balance";
         analyticsVelocityBucket = api.getAnalyticsVelocityBucket ? api.getAnalyticsVelocityBucket() : "auto";
@@ -9028,7 +9083,7 @@ window.TaxonomyTriageCommandCenter = (function () {
         });
       }
     },
-    stageAssetsInShareKit(assetsOrIds, { openShareTab = false } = {}) {
+    stageAssetsInShareKit(assetsOrIds, { openShareTab = false, skipUniversalSync = false } = {}) {
       if (openShareTab) {
         activeTab = "share";
         shareSubTab = "builder";
@@ -9037,13 +9092,15 @@ window.TaxonomyTriageCommandCenter = (function () {
         Promise.resolve(api.scanZoteroResearchAssets())
           .then((fresh) => {
             if (Array.isArray(fresh)) researchAssets = fresh;
-            stageAssets(assetsOrIds);
+            stageAssets(assetsOrIds, { skipUniversalSync });
           })
-          .catch(() => stageAssets(assetsOrIds));
+          .catch(() => stageAssets(assetsOrIds, { skipUniversalSync }));
         return;
       }
-      stageAssets(assetsOrIds);
+      stageAssets(assetsOrIds, { skipUniversalSync });
     },
+    unstageAssets,
+    clearStagedAssets,
     cleanup() {
       if (onWindowKeyDown) {
         if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
