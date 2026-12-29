@@ -32,7 +32,7 @@
     typeof window === "undefined"
   );
   const api = factory();
-  api._rev = 14;
+  api._rev = 15;
   if (isBootstrapLoad) {
     api._isBootstrapInstance = true;
   }
@@ -8058,6 +8058,7 @@
     chip.setAttribute("aria-expanded", "false");
     chip.setAttribute("aria-pressed", "false");
     chip.setAttribute("title", "Hover or click to toggle companion Aporia Atelier Zotero workspaces");
+    const showPaneAppsChip = Boolean(o.showPaneAppsChip === true);
     const subEl =
       o.subEl ||
       (typeof headEl.querySelector === "function"
@@ -8075,9 +8076,14 @@
         subEl.parentNode.insertBefore(subRow, subEl);
         subRow.appendChild(subEl);
       }
-      subRow.appendChild(chip);
-    } else {
+      if (showPaneAppsChip) {
+        subRow.appendChild(chip);
+      }
+    } else if (showPaneAppsChip) {
       rightClusterEl.insertBefore(chip, rightClusterEl.firstChild);
+    }
+    if (!showPaneAppsChip && dockEl.parentNode) {
+      dockEl.parentNode.removeChild(dockEl);
     }
 
     const paneMetaMap = {
@@ -8131,6 +8137,10 @@
       },
       headEl
     );
+
+    if (!showPaneAppsChip) {
+      return { chip: null, dockEl, setOpen: () => {}, isPinned: () => false };
+    }
 
     const syncPinUi = (openState) => {
       chip.textContent = pinned ? "Apps ▴" : "Apps ▾";
