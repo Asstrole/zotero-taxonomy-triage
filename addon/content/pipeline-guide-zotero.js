@@ -32,7 +32,7 @@
     typeof window === "undefined"
   );
   const api = factory();
-  api._rev = 12;
+  api._rev = 13;
   if (isBootstrapLoad) {
     api._isBootstrapInstance = true;
   }
@@ -8185,7 +8185,7 @@
 
   function buildStandaloneBridgeEndpoints(zotero, bridgeState) {
     const Zotero = zotero;
-    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.2");
+    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.3");
     const safeGetField = (item, field) => {
       if (!item || typeof item.getField !== "function") return "";
       try {
@@ -10335,7 +10335,7 @@
       z.AporiaLocalBridge = {
         protocolVersion: 2,
         owners: new Map(),
-        latestVersion: "1.32.2",
+        latestVersion: "1.32.3",
         standaloneEndpoints: null,
       };
     }
@@ -10724,13 +10724,53 @@
     }
   }
 
-  function getZoteroConfiguredObsidianVault(z) {
+  function hasAnyOpenObsidianVaultOnDisk() {
+    try {
+      const svc = typeof Services !== "undefined" && Services ? Services : null;
+      if (!svc || !svc.dirsvc || typeof Components === "undefined" || !Components.interfaces?.nsIFile) {
+        return false;
+      }
+      const cands = [
+        ["Home", [".config", "obsidian", "obsidian.json"]],
+        ["Home", [".var", "app", "md.obsidian.Obsidian", "config", "obsidian", "obsidian.json"]],
+        ["Home", ["snap", "obsidian", "current", ".config", "obsidian", "obsidian.json"]],
+        ["Home", ["Library", "Application Support", "obsidian", "obsidian.json"]],
+        ["AppData", ["obsidian", "obsidian.json"]],
+      ];
+      for (let c = 0; c < cands.length; c++) {
+        try {
+          const f = svc.dirsvc.get(cands[c][0], Components.interfaces.nsIFile).clone();
+          const segs = cands[c][1];
+          for (let i = 0; i < segs.length; i++) f.append(segs[i]);
+          if (!f.exists()) continue;
+          const fis = Components.classes["@mozilla.org/network/file-input-stream;1"]
+            .createInstance(Components.interfaces.nsIFileInputStream);
+          fis.init(f, 0x01, 0, 0);
+          const sis = Components.classes["@mozilla.org/scriptableinputstream;1"]
+            .createInstance(Components.interfaces.nsIScriptableInputStream);
+          sis.init(fis);
+          const raw = sis.read(sis.available());
+          sis.close();
+          fis.close();
+          if (/"open"\s*:\s*true/.test(String(raw || ""))) return true;
+        } catch (_) {}
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function getZoteroConfiguredObsidianVault(z, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
     try {
       if (z && z.Prefs && typeof z.Prefs.get === "function") {
+        const suiteVault = String(z.Prefs.get("extensions.aporia-atelier.obsidian.vault", true) || "").trim();
+        if (suiteVault) return suiteVault;
         const own = String(z.Prefs.get("extensions.taxonomy-triage.obsidian.vault", true) || "").trim();
         if (own) return own;
-        const tnt = String(z.Prefs.get("extensions.taxonomy-notetaker.obsidian.vault", true) || "").trim();
-        if (tnt) return tnt;
+        if (o.includeNotetakerFallback !== false) {
+          const tnt = String(z.Prefs.get("extensions.taxonomy-notetaker.obsidian.vault", true) || "").trim();
+          if (tnt) return tnt;
+        }
       }
     } catch (_) {}
     return "";
@@ -10791,7 +10831,7 @@
     const cleanTarget = String(target || "").trim();
     if (!cleanTarget) return "";
     const p = params && typeof params === "object" ? params : {};
-    const vault = String(p.vault || getZoteroConfiguredObsidianVault(z) || "").trim();
+    const vault = String(p.vault || getZoteroConfiguredObsidianVault(z, { includeNotetakerFallback: false }) || "").trim();
     const parts = [`target=${encodeURIComponent(cleanTarget)}`];
     if (vault) parts.push(`vault=${encodeURIComponent(vault)}`);
     const extraKeys = ["key", "libraryID", "citekey", "tab", "stageId", "page", "mode"];
@@ -10803,41 +10843,112 @@
     return `obsidian://aporia-atelier?${parts.join("&")}`;
   }
 
-  function launchObsidianUriFromZotero(z, uri) {
+  function isZoteroLaunchUrlStubbed(z) {
+    try {
+      const fn = z && z.launchURL;
+      return typeof fn === "function" && !/getProtocolHandlerInfoFromOS|launchWithURI/.test(Function.prototype.toString.call(fn));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function showZoteroObsidianLaunchToast(z, win, label) {
+    try {
+      if (!z || typeof z.ProgressWindow !== "function") return;
+      const pw = new z.ProgressWindow({ window: win || (typeof z.getMainWindow === "function" ? z.getMainWindow() : undefined), closeOnClick: true });
+      pw.changeHeadline("Aporia Atelier → Obsidian");
+      pw.addDescription(`Opening ${label || "workspace"} in Obsidian Desktop…`);
+      pw.show();
+      pw.startCloseTimer(2200);
+    } catch (_) {}
+  }
+
+  function launchObsidianUriFromZotero(z, uri, win, label) {
     const s = String(uri || "").trim();
     if (!s) return false;
+    if (isZoteroLaunchUrlStubbed(z)) {
+      z.launchURL(s);
+      return true;
+    }
+    let alwaysOpen = false;
     try {
-      const alwaysOpen = Boolean(
+      alwaysOpen = Boolean(
         z &&
         z.Prefs &&
         typeof z.Prefs.get === "function" &&
-        (z.Prefs.get("extensions.taxonomy-notetaker.obsidian.alwaysOpen", true) ||
+        (z.Prefs.get("extensions.aporia-atelier.obsidian.alwaysOpen", true) ||
+          z.Prefs.get("extensions.taxonomy-notetaker.obsidian.alwaysOpen", true) ||
           z.Prefs.get("extensions.taxonomy-triage.obsidian.alwaysOpen", true))
       );
-      if (alwaysOpen && typeof Services !== "undefined" && Services?.io && typeof Components !== "undefined") {
+      if (!alwaysOpen && typeof Services !== "undefined" && Services?.prompt?.confirmCheck) {
+        const check = { value: true };
+        const hostWin = win || (z && typeof z.getMainWindow === "function" ? z.getMainWindow() : null) || null;
+        const ok = Services.prompt.confirmCheck(
+          hostWin,
+          "Open in Obsidian",
+          `Open ${label || "this Aporia Atelier workspace"} in Obsidian Desktop?`,
+          "Always open obsidian:// links without asking",
+          check
+        );
+        if (!ok) return false;
+        if (check.value && z && z.Prefs && typeof z.Prefs.set === "function") {
+          try { z.Prefs.set("extensions.aporia-atelier.obsidian.alwaysOpen", true, true); } catch (_) {}
+          alwaysOpen = true;
+        }
+      }
+    } catch (_) {}
+
+    try {
+      if (z && !z.isWin && z.Utilities?.Internal?.Environment?.clearMozillaVariables) {
+        z.Utilities.Internal.Environment.clearMozillaVariables();
+      }
+      if (typeof Services !== "undefined" && Services?.io && typeof Components !== "undefined") {
         const uriObj = Services.io.newURI(s);
         const eps = Components.classes["@mozilla.org/uriloader/external-protocol-service;1"]
           ?.getService?.(Components.interfaces.nsIExternalProtocolService);
-        const handler = eps && typeof eps.getProtocolHandlerInfo === "function" ? eps.getProtocolHandlerInfo("obsidian") : null;
+        const handler = eps && typeof eps.getProtocolHandlerInfo === "function"
+          ? eps.getProtocolHandlerInfo(uriObj.scheme || "obsidian")
+          : null;
         if (handler && typeof handler.launchWithURI === "function") {
-          handler.launchWithURI(uriObj, null);
+          if (Components.interfaces?.nsIHandlerInfo) {
+            handler.preferredAction = Components.interfaces.nsIHandlerInfo.useSystemDefault;
+          }
+          handler.alwaysAskBeforeHandling = false;
+          if (alwaysOpen) {
+            try {
+              Components.classes["@mozilla.org/uriloader/handler-service;1"]
+                ?.getService?.(Components.interfaces.nsIHandlerService)
+                ?.store?.(handler);
+            } catch (_) {}
+          }
+          let winCtx = null;
+          try {
+            const hostWin = win || (z && typeof z.getMainWindow === "function" ? z.getMainWindow() : null);
+            if (hostWin && hostWin.docShell && typeof hostWin.docShell.QueryInterface === "function" && Components.interfaces?.nsIInterfaceRequestor) {
+              winCtx = hostWin.docShell.QueryInterface(Components.interfaces.nsIInterfaceRequestor);
+            }
+          } catch (_) {}
+          handler.launchWithURI(uriObj, winCtx);
+          showZoteroObsidianLaunchToast(z, win, label);
           return true;
         }
       }
     } catch (_) {}
+
     if (z && typeof z.launchURL === "function") {
       z.launchURL(s);
+      showZoteroObsidianLaunchToast(z, win, label);
       return true;
     }
     return false;
   }
 
-  function launchObsidianSuiteTargetFromZotero(z, _win, doc, target, opts) {
+  function launchObsidianSuiteTargetFromZotero(z, win, doc, target, opts) {
     const o = opts && typeof opts === "object" ? opts : {};
     const forceGuide = Boolean(o.forceGuide);
     if (!forceGuide && isZoteroObsidianBridgeAvailable(z)) {
       const uri = buildObsidianSuiteUri(z, target, o.params);
-      if (uri && launchObsidianUriFromZotero(z, uri)) {
+      if (uri && launchObsidianUriFromZotero(z, uri, win, o.label || target)) {
         return "obsidian-uri";
       }
     }
@@ -10977,7 +11088,7 @@
     if (boot && typeof boot.bindUnifiedZoteroOrbsInDoc === "function") {
       return boot.bindUnifiedZoteroOrbsInDoc(targetDoc, targetWin);
     }
-    if (targetDoc.__aaUnifiedZoteroOrbsRev === 12 && typeof targetDoc.__aaUnifiedZoteroOrbsCleanup === "function") {
+    if (targetDoc.__aaUnifiedZoteroOrbsRev === 13 && typeof targetDoc.__aaUnifiedZoteroOrbsCleanup === "function") {
       return;
     }
     if (typeof targetDoc.__aaUnifiedZoteroOrbsCleanup === "function") {
@@ -11047,7 +11158,7 @@
     targetDoc.addEventListener("click", onClick, true);
     targetDoc.addEventListener("keydown", onKeyDown, true);
     targetDoc.__aaUnifiedZoteroOrbsCleanup = cleanup;
-    targetDoc.__aaUnifiedZoteroOrbsRev = 12;
+    targetDoc.__aaUnifiedZoteroOrbsRev = 13;
     if (targetWin) bindSafeWindowTeardown(targetWin, cleanup);
   }
 
@@ -11055,6 +11166,7 @@
     if (!spec || !doc) return;
     if (spec.host === "obsidian") {
       launchObsidianSuiteTargetFromZotero(z, win, doc, spec.obsidianTarget || spec.id, {
+        label: spec.label,
         guideId: spec.guideId,
         stageId: spec.stageId || "l0",
         forceGuide: Boolean(ev && ev.altKey),
@@ -11418,6 +11530,7 @@
         : "Open L3 Frontmatter Schema & Pipeline Architecture Guide",
       onClick: (clickEv) =>
         launchObsidianSuiteTargetFromZotero(z, win, doc, "yaml-schema", {
+          label: "YAML Property Map",
           stageId: "l3",
           forceGuide: Boolean(clickEv && clickEv.altKey),
         }),
@@ -11527,7 +11640,7 @@
     if (!appContent || !paneStack) return null;
 
     if (targetWin.__aaZoteroStatusBarCtrl && !isDeadObj(targetWin.__aaZoteroStatusBarCtrl)) {
-      if ((Number(targetWin.__aaZoteroStatusBarCtrl._rev) || 0) >= 12 && !targetWin.__aaZoteroStatusBarCtrl._disposed) {
+      if ((Number(targetWin.__aaZoteroStatusBarCtrl._rev) || 0) >= 13 && !targetWin.__aaZoteroStatusBarCtrl._disposed) {
         targetWin.__aaZoteroStatusBarCtrl.scheduleRefresh(15);
         return targetWin.__aaZoteroStatusBarCtrl;
       }
@@ -11696,7 +11809,7 @@
     };
 
     const ctrl = {
-      _rev: 12,
+      _rev: 13,
       _disposed: false,
       refresh,
       scheduleRefresh: (ms) => {

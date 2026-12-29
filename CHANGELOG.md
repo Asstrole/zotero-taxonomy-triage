@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.32.3] - 2026-12-29
+
+- Hardened Zotero 11 & Flatpak/Wayland `obsidian://aporia-atelier` protocol launcher (`nsIHandlerInfo.launchWithURI` with `docShell` Wayland activation context, `clearMozillaVariables()`, active-vault routing without stale Note-Taker vault hijacking, and launch confirmation toast).
+
 ## [1.32.2] - 2026-12-29
 
 - Upgraded `[Orb] Atelier` column (`AO` Organon pill, right-click Reading Tier switcher, auto-uncollapsing Research Radar, batch actions, and full `L0 → L5` Zotero + Obsidian submenus) plus complete 14-stage `L0 → L5` Zotero main menu (`Qualitative Studio`, `Evidence Loom`, `Zotero Desk`, `Synthesis Matrix`, `Vault Fleet Sync`, `YAML Property Map`).
