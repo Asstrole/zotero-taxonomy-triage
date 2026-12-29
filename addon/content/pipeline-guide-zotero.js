@@ -32,7 +32,7 @@
     typeof window === "undefined"
   );
   const api = factory();
-  api._rev = 13;
+  api._rev = 14;
   if (isBootstrapLoad) {
     api._isBootstrapInstance = true;
   }
@@ -415,6 +415,11 @@
       const openFn = mod && (mod.openTagTreeWindow || mod.api?.openTagTreeWindow || mod.api?.openDigestForCollectionOrLibrary || mod.openDigestWindow);
       return { kind: "zotero", installed: Boolean(mod), open: openFn ? (w) => openFn.call(mod.api || mod, w) : null };
     }
+    if (stageId === "l15") {
+      const mod = z.QualitativeStudio;
+      const openFn = mod && (mod.openWindow || mod.openQualitativeWindow || mod.openWorkspace || mod.api?.openWindow);
+      return { kind: "zotero", installed: Boolean(mod), open: openFn ? (w) => openFn.call(mod.openWindow ? mod : (mod.api || mod), { parentWin: w }) : null };
+    }
     if (stageId === "l2") {
       const mod = z.TaxonomyTriage;
       const openFn = mod && (mod.api?.openCommandCenterWindow || mod.openCommandCenterWindow || mod.openCommandCenter || mod.api?.openCommandCenter);
@@ -424,6 +429,11 @@
       const mod = z.TaxonomyConstellation;
       const openFn = mod && (mod.api?.openConstellationWindow || mod.openConstellationWindow || mod.openWindow);
       return { kind: "zotero", installed: Boolean(mod), open: openFn ? (w) => openFn.call(mod.api || mod, { parentWin: w }) : null };
+    }
+    if (stageId === "l35") {
+      const mod = z.EvidenceLoom;
+      const openFn = mod && (mod.openWindow || mod.openLoomWindow || mod.openWorkspace || mod.api?.openWindow);
+      return { kind: "zotero", installed: Boolean(mod), open: openFn ? (w) => openFn.call(mod.openWindow ? mod : (mod.api || mod), { parentWin: w }) : null };
     }
     if (stageId === "l4") {
       const mod = z.CitationProvenance;
@@ -536,6 +546,22 @@
       borderDark: "rgba(56, 189, 248, 0.46)",
       borderLight: "#7dd3fc",
     },
+    qual: {
+      colorDark: "#e879f9",
+      colorLight: "#a21caf",
+      bgDark: "rgba(232, 121, 249, 0.14)",
+      bgLight: "#fae8ff",
+      borderDark: "rgba(232, 121, 249, 0.48)",
+      borderLight: "#f0abfc",
+    },
+    loom: {
+      colorDark: "#fb923c",
+      colorLight: "#c2410c",
+      bgDark: "rgba(251, 146, 60, 0.14)",
+      bgLight: "#ffedd5",
+      borderDark: "rgba(251, 146, 60, 0.48)",
+      borderLight: "#fdba74",
+    },
   };
 
   function applyStagePillColors(el, stage, isLight, tone) {
@@ -546,7 +572,7 @@
     setCssVar(el, "--aa-stage-bd", isLight ? tok.borderLight : tok.borderDark);
   }
 
-  const ZOTERO_PIPELINE_CSS_REV = "11";
+  const ZOTERO_PIPELINE_CSS_REV = "12";
 
   function ensureZoteroPipelineStylesheet(doc, opts) {
     if (!doc) return;
@@ -569,7 +595,9 @@
         if (z && z.TaxonomyTriage) href = "chrome://taxonomy-triage/content/pipeline-guide-zotero.css";
         else if (z && z.LibrarySentinel) href = "chrome://library-sentinel/content/pipeline-guide-zotero.css";
         else if (z && z.TaxonomyNotetaker) href = "chrome://taxonomy-notetaker/content/pipeline-guide-zotero.css";
+        else if (z && z.QualitativeStudio) href = "chrome://qualitative-studio/content/pipeline-guide-zotero.css";
         else if (z && z.TaxonomyConstellation) href = "chrome://taxonomy-constellation/content/pipeline-guide-zotero.css";
+        else if (z && z.EvidenceLoom) href = "chrome://evidence-loom/content/pipeline-guide-zotero.css";
         else if (z && z.CitationProvenance) href = "chrome://citation-provenance/content/pipeline-guide-zotero.css";
         else if (z && z.AtelierOrganon) href = "chrome://atelier-organon/content/pipeline-guide-zotero.css";
         else href = "chrome://taxonomy-triage/content/pipeline-guide-zotero.css";
@@ -2535,17 +2563,15 @@
     const selfTarget = String(o.selfTarget || "").trim().toLowerCase();
     const obsAvail = isZoteroObsidianBridgeAvailable(z);
     const defs = [
-      { target: "zotero-desk", host: "obsidian", obsidianTarget: "zotero-desk", guideId: "zotero-desk", stageId: "l0", tone: "desk", label: "L0 · Zotero Desk — Open Library & Loupe in Obsidian ↗" },
       { target: "library-sentinel", stageId: "l0", tone: "sentinel", label: "L0 · Library Sentinel — Open Hygiene & Citation Chaser" },
       { target: "taxonomy-notetaker", stageId: "l1", tone: "notetaker", label: "L1 · Taxonomy Note-Taker — Open Nested Tag Tree & Digest" },
-      { target: "qualitative-studio", host: "obsidian", obsidianTarget: "qualitative-studio", guideId: "qualitative-studio", stageId: "l15", tone: "qual", label: "L1.5 · Qualitative Studio — Open CAQDAS Workspace in Obsidian ↗" },
+      { target: "qualitative-studio", stageId: "l15", tone: "qual", label: "L1.5 · Qualitative Studio — Open CAQDAS, Transcripts & REFI-QDA" },
       { target: "command-center", stageId: "l2", tone: "cc", label: "L2 · Aporia Atelier Command Center" },
       { target: "research-radar", special: "radar", stageId: "l2", tone: "radar", label: "L2 · Research Radar — Focus Live Item-Pane Dossier" },
       { target: "taxonomy-constellation", stageId: "l3", tone: "constellation", label: "L3 · Taxonomy Constellation — Open Epistemic Graph" },
-      { target: "evidence-loom", host: "obsidian", obsidianTarget: "evidence-loom", guideId: "evidence-loom", stageId: "l35", tone: "loom", label: "L3.5 · Evidence Loom — Open Manuscript & R&R in Obsidian ↗" },
+      { target: "evidence-loom", stageId: "l35", tone: "loom", label: "L3.5 · Evidence Loom — Open Manuscript Outliner & R&R Studio" },
       { target: "citation-provenance", stageId: "l4", tone: "shield", label: "L4 · Citation Provenance — Open Quote & Retraction Auditor" },
       { target: "atelier-organon", stageId: "l5-ai", tone: "organon", label: "L5 · Atelier Organon — Open Multi-Model AI Workbench" },
-      { target: "vault-fleet-sync", host: "obsidian", obsidianTarget: "vault-fleet-sync", guideId: "vault-fleet-sync", stageId: "l5-fleet", tone: "fleet", label: "L5 · Vault Fleet Sync — Open Multi-Vault Matrix in Obsidian ↗" },
     ];
     const items = [];
     for (const d of defs) {
@@ -2605,8 +2631,10 @@
   const ZOTERO_STAGE_TO_PLUGIN = {
     "l0": { id: "zotero-library-sentinel@asstrole", repo: "zotero-library-sentinel", name: "Library Sentinel (Zotero)", platform: "zotero", layer: "L0" },
     "l1": { id: "zotero-taxonomy-notetaker@asstrole", repo: "zotero-taxonomy-notetaker", name: "Taxonomy Note-Taker (Zotero)", platform: "zotero", layer: "L1" },
+    "l15": { id: "zotero-qualitative-studio@asstrole", repo: "zotero-qualitative-studio", name: "Qualitative Studio (Zotero)", platform: "zotero", layer: "L1.5" },
     "l2": { id: "zotero-taxonomy-triage@asstrole", repo: "zotero-taxonomy-triage", name: "Taxonomy Triage (Zotero)", platform: "zotero", layer: "L2" },
     "l3": { id: "zotero-taxonomy-constellation@asstrole", repo: "zotero-taxonomy-constellation", name: "Taxonomy Constellation (Zotero)", platform: "zotero", layer: "L3" },
+    "l35": { id: "zotero-evidence-loom@asstrole", repo: "zotero-evidence-loom", name: "Evidence Loom (Zotero)", platform: "zotero", layer: "L3.5" },
     "l4": { id: "zotero-citation-provenance@asstrole", repo: "zotero-citation-provenance", name: "Citation Provenance (Zotero)", platform: "zotero", layer: "L4" },
     "l5-ai": { id: "zotero-atelier-organon@asstrole", repo: "zotero-atelier-organon", name: "Atelier Organon (Zotero)", platform: "zotero", layer: "L5" },
   };
@@ -2614,8 +2642,10 @@
   const ZOTERO_FALLBACK_SUITE_REPOS = [
     ZOTERO_STAGE_TO_PLUGIN["l0"],
     ZOTERO_STAGE_TO_PLUGIN["l1"],
+    ZOTERO_STAGE_TO_PLUGIN["l15"],
     ZOTERO_STAGE_TO_PLUGIN["l2"],
     ZOTERO_STAGE_TO_PLUGIN["l3"],
+    ZOTERO_STAGE_TO_PLUGIN["l35"],
     ZOTERO_STAGE_TO_PLUGIN["l4"],
     ZOTERO_STAGE_TO_PLUGIN["l5-ai"],
     { id: "taxonomy-zotero-sync", repo: "obsidian-taxonomy-zotero-sync", name: "Zotero Desk", platform: "obsidian", layer: "L0" },
@@ -7030,6 +7060,24 @@
         },
       }, "L2");
     }
+    if (spec.code === "L1.5" && z && z.QualitativeStudio) {
+      const idx = z.QualitativeStudio._lastIndex || {};
+      const codeCount = Array.isArray(idx.codes) ? idx.codes.length : 0;
+      const segCount = Array.isArray(idx.segments) ? idx.segments.length : 0;
+      const hasActivity = Boolean(z.QualitativeStudio._lastRunAt || codeCount > 0 || segCount > 0);
+      return c.normalizeChronicleLevelReport({
+        levelCode: "L1.5",
+        hasRun: hasActivity,
+        runAt: hasActivity ? nowIso : "",
+        pluginId: "zotero-qualitative-studio@asstrole",
+        pluginName: "Qualitative Studio (Zotero)",
+        platform: "zotero",
+        headline: hasActivity
+          ? `${codeCount} hierarchical code(s) · ${segCount} segment(s) in Zotero Qualitative Studio`
+          : "Zotero Qualitative Studio installed — open studio to index #codes & transcripts",
+        metrics: hasActivity ? { codebookCodes: codeCount, codedSegments: segCount } : {},
+      }, "L1.5");
+    }
     if (spec.code === "L3" && z && z.TaxonomyConstellation) {
       const g = z.TaxonomyConstellation._lastGraph || {};
       const nCount = Array.isArray(g.nodes) ? g.nodes.length : 0;
@@ -7044,6 +7092,24 @@
         headline: hasActivity ? `${nCount} Zotero Constellation nodes mapped` : "No Zotero Constellation synthesis run recorded yet",
         metrics: hasActivity ? { graphNodes: nCount } : {},
       }, "L3");
+    }
+    if (spec.code === "L3.5" && z && z.EvidenceLoom) {
+      const st = z.EvidenceLoom._lastOutlineStats || {};
+      const secCount = Number(st.sectionCount) || 0;
+      const cardCount = Number(st.cardCount) || 0;
+      const hasActivity = Boolean(z.EvidenceLoom._lastRunAt || secCount > 0 || cardCount > 0);
+      return c.normalizeChronicleLevelReport({
+        levelCode: "L3.5",
+        hasRun: hasActivity,
+        runAt: hasActivity ? nowIso : "",
+        pluginId: "zotero-evidence-loom@asstrole",
+        pluginName: "Evidence Loom (Zotero)",
+        platform: "zotero",
+        headline: hasActivity
+          ? `${secCount} manuscript section(s) · ${cardCount} evidence card(s) woven in Zotero`
+          : "Zotero Evidence Loom installed — harvest or weave cards to record L3.5",
+        metrics: hasActivity ? { outlineSections: secCount, evidenceCards: cardCount } : {},
+      }, "L3.5");
     }
     if (spec.code === "L4" && z && z.CitationProvenance) {
       const aud = z.CitationProvenance._lastAuditSummary || null;
@@ -10425,11 +10491,12 @@
 
   // ── Optional 22px Zotero Desktop Bottom Status Bar & Smart-Sorted L0->L5 Suite Menu ──
   const ZOTERO_STATUS_STYLE_ID = "aa-zotero-status-style";
-  const ZOTERO_STATUS_STYLE_REV = "2";
+  const ZOTERO_STATUS_STYLE_REV = "3";
   const ZOTERO_STATUS_BAR_ID = "aa-zotero-status-bar";
   const ZOTERO_STATUS_TOP_ORB_ID = "aa-zotero-top-orb-btn";
   const ZOTERO_STATUS_MENU_ID = "aa-zotero-status-menu";
   const ZOTERO_STATUS_PACK_SUB_ID = "aa-zotero-status-pack-sub";
+  const ZOTERO_STATUS_OBS_SUB_ID = "aa-zotero-status-obs-sub";
   const ZOTERO_STATUS_MODE_PREF = "extensions.aporia-atelier.statusBarMode";
 
   function getZoteroStatusBarMode(z) {
@@ -10968,20 +11035,31 @@
 
   function getZoteroStatusBarPipelineSpecs() {
     return [
-      { id: "zotero-desk", levelCode: "L0", sortOrder: 0, chronCode: "L0", stageId: "l0", tone: "l0", icon: "library", label: "Zotero Desk", role: "Library & Loupe ↗", host: "obsidian", obsidianTarget: "zotero-desk", guideId: "zotero-desk" },
-      { id: "library-sentinel", levelCode: "L0", sortOrder: 1, chronCode: "L0", stageId: "l0", tone: "sentinel", icon: "sentinel", label: "Library Sentinel", role: "Hygiene & Chaser" },
-      { id: "taxonomy-notetaker", levelCode: "L1", sortOrder: 2, chronCode: "L1", stageId: "l1", tone: "l1", icon: "notetaker", label: "Taxonomy Note-Taker", role: "Nested Tag Tree" },
-      { id: "taxonomy-digest", levelCode: "L1", sortOrder: 3, chronCode: "L1", stageId: "l1", tone: "l1", icon: "digest", label: "Taxonomy Digest", role: "9-Slot Card Builder" },
-      { id: "qualitative-studio", levelCode: "L1.5", widePill: true, sortOrder: 4, chronCode: "L1.5", stageId: "l15", tone: "l15", icon: "qual", label: "Qualitative Studio", role: "CAQDAS & Codes ↗", host: "obsidian", obsidianTarget: "qualitative-studio", guideId: "qualitative-studio" },
-      { id: "command-center", levelCode: "L2", sortOrder: 5, chronCode: "L2", stageId: "l2", tone: "l2", icon: "cc", label: "Command Center", role: "9-Tab Hub" },
-      { id: "taxonomy-triage", levelCode: "L2", sortOrder: 6, chronCode: "L2", stageId: "l2", tone: "l2", icon: "triage", label: "Taxonomy Triage", role: "Analyze PDFs…" },
-      { id: "research-radar", levelCode: "L2", sortOrder: 7, chronCode: "L2", stageId: "l2", tone: "radar", icon: "radar", label: "Research Radar", role: "Item-Pane Dossier" },
-      { id: "taxonomy-constellation", levelCode: "L3", sortOrder: 8, chronCode: "L3", stageId: "l3", tone: "l3", icon: "constellation", label: "Taxonomy Constellation", role: "Epistemic Graph" },
-      { id: "synthesis-matrix", levelCode: "L3", sortOrder: 9, chronCode: "L3", stageId: "l3", tone: "l3", icon: "matrix", label: "Synthesis Matrix", role: ".base Table ↗", host: "obsidian", obsidianTarget: "synthesis-matrix", guideId: "taxonomy-constellation" },
-      { id: "evidence-loom", levelCode: "L3.5", widePill: true, sortOrder: 10, chronCode: "L3.5", stageId: "l35", tone: "l35", icon: "loom", label: "Evidence Loom", role: "Manuscript & R&R ↗", host: "obsidian", obsidianTarget: "evidence-loom", guideId: "evidence-loom" },
-      { id: "citation-provenance", levelCode: "L4", sortOrder: 11, chronCode: "L4", stageId: "l4", tone: "l4", icon: "shield", label: "Citation Provenance", role: "Quote & Retraction Audit" },
-      { id: "atelier-organon", levelCode: "L5", sortOrder: 12, chronCode: "L5", stageId: "l5-ai", tone: "l5", icon: "organon", label: "Atelier Organon", role: "AI Workbench" },
-      { id: "vault-fleet-sync", levelCode: "L5", sortOrder: 13, chronCode: "L5", stageId: "l5-fleet", tone: "fleet", icon: "fleet", label: "Vault Fleet Sync", role: "Multi-Vault ↗", host: "obsidian", obsidianTarget: "vault-fleet-sync", guideId: "vault-fleet-sync" },
+      { id: "library-sentinel", levelCode: "L0", sortOrder: 0, chronCode: "L0", stageId: "l0", tone: "sentinel", icon: "sentinel", label: "Library Sentinel", role: "Hygiene & Chaser", guideId: "library-sentinel" },
+      { id: "taxonomy-notetaker", levelCode: "L1", sortOrder: 1, chronCode: "L1", stageId: "l1", tone: "l1", icon: "notetaker", label: "Taxonomy Note-Taker", role: "Nested Tag Tree", guideId: "taxonomy-notetaker" },
+      { id: "taxonomy-digest", levelCode: "L1", sortOrder: 2, chronCode: "L1", stageId: "l1", tone: "l1", icon: "digest", label: "Taxonomy Digest", role: "9-Slot Card Builder", guideId: "taxonomy-notetaker" },
+      { id: "qualitative-studio", levelCode: "L1.5", widePill: true, sortOrder: 3, chronCode: "L1.5", stageId: "l15", tone: "l15", icon: "qual", label: "Qualitative Studio", role: "CAQDAS & REFI-QDA", guideId: "qualitative-studio" },
+      { id: "command-center", levelCode: "L2", sortOrder: 4, chronCode: "L2", stageId: "l2", tone: "l2", icon: "cc", label: "Command Center", role: "9-Tab Hub", guideId: "command-center" },
+      { id: "taxonomy-triage", levelCode: "L2", sortOrder: 5, chronCode: "L2", stageId: "l2", tone: "l2", icon: "triage", label: "Taxonomy Triage", role: "Analyze PDFs…", guideId: "taxonomy-triage-studio" },
+      { id: "research-radar", levelCode: "L2", sortOrder: 6, chronCode: "L2", stageId: "l2", tone: "radar", icon: "radar", label: "Research Radar", role: "Item-Pane Dossier", guideId: "research-radar" },
+      { id: "taxonomy-constellation", levelCode: "L3", sortOrder: 7, chronCode: "L3", stageId: "l3", tone: "l3", icon: "constellation", label: "Taxonomy Constellation", role: "Epistemic Graph", guideId: "taxonomy-constellation" },
+      { id: "evidence-loom", levelCode: "L3.5", widePill: true, sortOrder: 8, chronCode: "L3.5", stageId: "l35", tone: "l35", icon: "loom", label: "Evidence Loom", role: "Manuscript & R&R", guideId: "evidence-loom" },
+      { id: "citation-provenance", levelCode: "L4", sortOrder: 9, chronCode: "L4", stageId: "l4", tone: "l4", icon: "shield", label: "Citation Provenance", role: "Quote & Retraction Audit", guideId: "citation-provenance" },
+      { id: "atelier-organon", levelCode: "L5", sortOrder: 10, chronCode: "L5", stageId: "l5-ai", tone: "l5", icon: "organon", label: "Atelier Organon", role: "AI Workbench", guideId: "atelier-organon" },
+    ];
+  }
+
+  function getZoteroObsidianSubmenuSpecs() {
+    return [
+      { id: "zotero-desk", levelCode: "L0", tone: "l0", icon: "library", label: "Zotero Desk", role: "Library & Loupe ↗", obsidianTarget: "zotero-desk", guideId: "zotero-desk", stageId: "l0" },
+      { id: "qualitative-studio-obs", levelCode: "L1.5", widePill: true, tone: "l15", icon: "qual", label: "Qualitative Studio (Obsidian)", role: "Vault CAQDAS ↗", obsidianTarget: "qualitative-studio", guideId: "qualitative-studio", stageId: "l15" },
+      { id: "command-center-obs", levelCode: "L2", tone: "l2", icon: "cc", label: "Command Center (Obsidian)", role: "Vault Hub ↗", obsidianTarget: "command-center", guideId: "command-center", stageId: "l2" },
+      { id: "synthesis-matrix", levelCode: "L3", tone: "l3", icon: "matrix", label: "Synthesis Matrix (.base)", role: "Obsidian Bases ↗", obsidianTarget: "synthesis-matrix", guideId: "taxonomy-constellation", stageId: "l3" },
+      { id: "evidence-loom-obs", levelCode: "L3.5", widePill: true, tone: "l35", icon: "loom", label: "Evidence Loom (Obsidian)", role: "Vault Outliner ↗", obsidianTarget: "evidence-loom", guideId: "evidence-loom", stageId: "l35" },
+      { id: "citation-provenance-obs", levelCode: "L4", tone: "l4", icon: "shield", label: "Citation Provenance (Obsidian)", role: "Vault Gutter ↗", obsidianTarget: "citation-provenance", guideId: "citation-provenance", stageId: "l4" },
+      { id: "atelier-organon-obs", levelCode: "L5", tone: "l5", icon: "organon", label: "Atelier Organon (Obsidian)", role: "Vault AI Chat ↗", obsidianTarget: "atelier-organon", guideId: "atelier-organon", stageId: "l5-ai" },
+      { id: "vault-fleet-sync", levelCode: "L5", tone: "fleet", icon: "fleet", label: "Vault Fleet Sync", role: "Multi-Vault ↗", obsidianTarget: "vault-fleet-sync", guideId: "vault-fleet-sync", stageId: "l5-fleet" },
+      { id: "yaml-schema", levelCode: "YAML", widePill: true, tone: "yaml", icon: "yaml", label: "YAML Property Map", role: "Frontmatter Keys ↗", obsidianTarget: "yaml-schema", stageId: "l3" },
     ];
   }
 
@@ -10990,10 +11068,12 @@
     if (spec.host === "obsidian") return isZoteroObsidianBridgeAvailable(z);
     if (spec.id === "library-sentinel") return Boolean(z.LibrarySentinel && !isDeadObj(z.LibrarySentinel));
     if (spec.id === "taxonomy-notetaker" || spec.id === "taxonomy-digest") return Boolean(z.TaxonomyNotetaker && !isDeadObj(z.TaxonomyNotetaker));
+    if (spec.id === "qualitative-studio") return Boolean(z.QualitativeStudio && !isDeadObj(z.QualitativeStudio));
     if (spec.id === "command-center" || spec.id === "taxonomy-triage" || spec.id === "research-radar") {
       return Boolean(z.TaxonomyTriage && !isDeadObj(z.TaxonomyTriage));
     }
     if (spec.id === "taxonomy-constellation") return Boolean(z.TaxonomyConstellation && !isDeadObj(z.TaxonomyConstellation));
+    if (spec.id === "evidence-loom") return Boolean(z.EvidenceLoom && !isDeadObj(z.EvidenceLoom));
     if (spec.id === "citation-provenance") return Boolean(z.CitationProvenance && !isDeadObj(z.CitationProvenance));
     if (spec.id === "atelier-organon") return Boolean(z.AtelierOrganon && !isDeadObj(z.AtelierOrganon));
     return false;
@@ -11158,7 +11238,7 @@
     targetDoc.addEventListener("click", onClick, true);
     targetDoc.addEventListener("keydown", onKeyDown, true);
     targetDoc.__aaUnifiedZoteroOrbsCleanup = cleanup;
-    targetDoc.__aaUnifiedZoteroOrbsRev = 13;
+    targetDoc.__aaUnifiedZoteroOrbsRev = 14;
     if (targetWin) bindSafeWindowTeardown(targetWin, cleanup);
   }
 
@@ -11241,6 +11321,8 @@
     if (!doc || typeof doc.getElementById !== "function") return;
     const sub = doc.getElementById(ZOTERO_STATUS_PACK_SUB_ID);
     if (sub && sub.parentNode) sub.parentNode.removeChild(sub);
+    const obsSub = doc.getElementById(ZOTERO_STATUS_OBS_SUB_ID);
+    if (obsSub && obsSub.parentNode) obsSub.parentNode.removeChild(obsSub);
     const pop = doc.getElementById(ZOTERO_STATUS_MENU_ID);
     if (pop) {
       if (typeof pop.__aaClose === "function") {
@@ -11302,12 +11384,18 @@
       if (packSubEl && packSubEl.parentNode) packSubEl.parentNode.removeChild(packSubEl);
       packSubEl = null;
     };
+    let obsSubEl = null;
+    const closeObsSub = () => {
+      if (obsSubEl && obsSubEl.parentNode) obsSubEl.parentNode.removeChild(obsSubEl);
+      obsSubEl = null;
+    };
 
     let closed = false;
     const closeAll = () => {
       if (closed) return;
       closed = true;
       closePackSub();
+      closeObsSub();
       anchorEl.classList.remove("is-open");
       try { doc.removeEventListener("mousedown", onDocDown, true); } catch (_) {}
       try { win.removeEventListener("keydown", onKeyDown, true); } catch (_) {}
@@ -11356,6 +11444,7 @@
       }
       btn.addEventListener("mouseenter", () => {
         if (!rowOpts.keepPackSub) closePackSub();
+        if (!rowOpts.keepObsSub) closeObsSub();
       });
       if (typeof rowOpts.onClick === "function") {
         btn.addEventListener("click", (ev) => {
@@ -11515,26 +11604,88 @@
     const obsBridgeAvail = isZoteroObsidianBridgeAvailable(z);
     const hasMainAppBar = !mOpts.hideBarToggle && Boolean(doc.getElementById("appcontent") && doc.getElementById("zotero-pane-stack"));
     pop.appendChild(h(doc, "div", "aa-zsmenu-sep"));
-    addKicker(hasMainAppBar ? "SCHEMA, DIAGNOSTICS & BAR LAYOUT" : "SCHEMA & SUITE DIAGNOSTICS", false);
+    addKicker(hasMainAppBar ? "CROSS-APP, DIAGNOSTICS & BAR LAYOUT" : "CROSS-APP & SUITE DIAGNOSTICS", false);
 
-    addMenuRow({
-      pill: "YAML",
-      widePill: true,
-      tone: "yaml",
-      icon: "yaml",
-      label: "YAML Property Map",
-      role: obsBridgeAvail ? "Frontmatter Keys ↗" : "Guide ↗",
-      inactive: !obsBridgeAvail,
-      tip: obsBridgeAvail
-        ? "Open YAML Property Map modal in Obsidian Desktop · Alt+Click for Pipeline Guide"
-        : "Open L3 Frontmatter Schema & Pipeline Architecture Guide",
-      onClick: (clickEv) =>
-        launchObsidianSuiteTargetFromZotero(z, win, doc, "yaml-schema", {
-          label: "YAML Property Map",
-          stageId: "l3",
-          forceGuide: Boolean(clickEv && clickEv.altKey),
-        }),
-    });
+    if (obsBridgeAvail) {
+      const openObsSubmenu = (obsRowBtn) => {
+        if (obsSubEl && obsSubEl.isConnected) return;
+        closePackSub();
+        closeObsSub();
+        const sub = h(doc, "div", "aa-zsmenu-pop is-pack-sub");
+        sub.setAttribute("id", ZOTERO_STATUS_OBS_SUB_ID);
+        sub.setAttribute("role", "menu");
+        sub.setAttribute("data-aa-theme", theme);
+
+        const obsKicker = h(doc, "div", "aa-zsmenu-kicker");
+        obsKicker.appendChild(h(doc, "span", "", "OPEN IN OBSIDIAN DESKTOP (L0 → L5)"));
+        sub.appendChild(obsKicker);
+
+        const obsSpecs = getZoteroObsidianSubmenuSpecs();
+        for (let i = 0; i < obsSpecs.length; i++) {
+          const osp = obsSpecs[i];
+          if (osp.id === "yaml-schema") {
+            sub.appendChild(h(doc, "div", "aa-zsmenu-sep"));
+          }
+          const obBtn = h(doc, "button", "aa-zsmenu-item");
+          obBtn.setAttribute("type", "button");
+          obBtn.setAttribute("role", "menuitem");
+          if (osp.tone) obBtn.setAttribute("data-lvl-tone", osp.tone);
+          const obIco = h(doc, "span", "aa-zsmenu-ico");
+          obIco.appendChild(createZoteroStatusMenuRowIconSvg(doc, osp.icon));
+          const obPill = h(doc, "span", `aa-zsmenu-lvl-pill${osp.widePill ? " is-wide" : ""}`, osp.levelCode);
+          if (osp.tone) obPill.setAttribute("data-lvl-tone", osp.tone);
+          const obName = h(doc, "span", "aa-zsmenu-name", osp.label);
+          const obMeta = h(doc, "span", "aa-zsmenu-meta");
+          obMeta.appendChild(h(doc, "span", "aa-zsmenu-role", osp.role));
+          obBtn.append(obIco, obPill, obName, obMeta);
+          obBtn.setAttribute("title", `Open ${osp.label} in Obsidian Desktop · Alt+Click for Visual Studio Guide`);
+          obBtn.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            closeAll();
+            launchObsidianSuiteTargetFromZotero(z, win, doc, osp.obsidianTarget, {
+              label: osp.label,
+              guideId: osp.guideId,
+              stageId: osp.stageId || "l0",
+              forceGuide: Boolean(ev && ev.altKey),
+            });
+          });
+          sub.appendChild(obBtn);
+        }
+
+        (doc.body || doc.documentElement).appendChild(sub);
+        obsSubEl = sub;
+        const pRect = pop.getBoundingClientRect();
+        const rRect = obsRowBtn.getBoundingClientRect();
+        const sRect = sub.getBoundingClientRect();
+        const vw = win.innerWidth || 1280;
+        const vh = win.innerHeight || 900;
+        let subLeft = Math.round(pRect.left - sRect.width - 4);
+        if (subLeft < 6) {
+          subLeft = Math.min(Math.max(6, vw - sRect.width - 6), Math.round(pRect.right + 4));
+        }
+        const subTop = Math.max(8, Math.min(Math.round(vh - sRect.height - 8), Math.round(rRect.bottom - sRect.height + 6)));
+        sub.style.left = `${subLeft}px`;
+        sub.style.top = `${subTop}px`;
+      };
+
+      const obsBtn = addMenuRow({
+        pill: "OBS",
+        widePill: true,
+        tone: "fleet",
+        icon: "fleet",
+        label: "Open in Obsidian",
+        role: "Desktop Bridge ▸",
+        keepObsSub: true,
+        closeOnClick: false,
+        tip: "Cascading submenu for Obsidian-side companions (Zotero Desk, Synthesis Matrix .base, Vault Fleet Sync, YAML Property Map)",
+        onClick: (_ev, btn) => {
+          if (obsSubEl && obsSubEl.isConnected) closeObsSub();
+          else openObsSubmenu(btn);
+        },
+      });
+      obsBtn.addEventListener("mouseenter", () => openObsSubmenu(obsBtn));
+    }
 
     addMenuRow({
       pill: "F4",
@@ -11577,7 +11728,7 @@
 
     const onDocDown = (ev) => {
       const t = ev && ev.target;
-      if (t && (pop.contains(t) || (packSubEl && packSubEl.contains(t)))) return;
+      if (t && (pop.contains(t) || (packSubEl && packSubEl.contains(t)) || (obsSubEl && obsSubEl.contains(t)))) return;
       if (t && anchorEl.contains(t)) return;
       closeAll();
     };
@@ -11640,7 +11791,7 @@
     if (!appContent || !paneStack) return null;
 
     if (targetWin.__aaZoteroStatusBarCtrl && !isDeadObj(targetWin.__aaZoteroStatusBarCtrl)) {
-      if ((Number(targetWin.__aaZoteroStatusBarCtrl._rev) || 0) >= 13 && !targetWin.__aaZoteroStatusBarCtrl._disposed) {
+      if ((Number(targetWin.__aaZoteroStatusBarCtrl._rev) || 0) >= 14 && !targetWin.__aaZoteroStatusBarCtrl._disposed) {
         targetWin.__aaZoteroStatusBarCtrl.scheduleRefresh(15);
         return targetWin.__aaZoteroStatusBarCtrl;
       }
@@ -11799,7 +11950,16 @@
         studyBtn.setAttribute("title", fullTip);
         if (topOrbBtn) topOrbBtn.setAttribute("title", fullTip);
       } else {
-        const activeCount = [z?.LibrarySentinel, z?.TaxonomyNotetaker, z?.TaxonomyTriage, z?.TaxonomyConstellation, z?.CitationProvenance, z?.AtelierOrganon].filter(Boolean).length;
+        const activeCount = [
+          z?.LibrarySentinel,
+          z?.TaxonomyNotetaker,
+          z?.QualitativeStudio,
+          z?.TaxonomyTriage,
+          z?.TaxonomyConstellation,
+          z?.EvidenceLoom,
+          z?.CitationProvenance,
+          z?.AtelierOrganon,
+        ].filter(Boolean).length;
         studyLabelWrap.appendChild(h(targetDoc, "span", "", ` · ${recordedStages}/8 · ${activeCount} Suite Add-on${activeCount === 1 ? "" : "s"}`));
         studyBtn.classList.remove("is-drifted");
         const fullTip = `Active Global Study Chronicle: ${studyName} (${recordedStages}/8 stages) · ${activeCount} Aporia Atelier add-on(s) active\nClick for L0–L5 Aporia Atelier Suite menu · Shift+Click for Command Center`;
@@ -11809,7 +11969,7 @@
     };
 
     const ctrl = {
-      _rev: 13,
+      _rev: 14,
       _disposed: false,
       refresh,
       scheduleRefresh: (ms) => {
@@ -11870,6 +12030,7 @@
     dismissZoteroSuiteStatusMenu,
     teardownZoteroSuiteStatusBar,
     getZoteroStatusBarPipelineSpecs,
+    getZoteroObsidianSubmenuSpecs,
     isZoteroPipelineSpecAvailable,
     isZoteroObsidianBridgeAvailable,
     getZoteroConfiguredObsidianVault,

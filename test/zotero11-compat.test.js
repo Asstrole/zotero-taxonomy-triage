@@ -207,16 +207,19 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
     ]);
     const mockZotero = {
       version: "11.0",
+      _aaForceObsidianBridgeAvailable: true,
       Prefs: {
         get: (k) => prefStore.get(k),
         set: (k, v) => prefStore.set(k, v),
       },
       Server: { Endpoints: { "/aporia-atelier/sync-write": function () {} } },
-      LibrarySentinel: { version: "1.3.0" },
-      TaxonomyNotetaker: { version: "1.9.10" },
-      TaxonomyConstellation: { version: "1.5.0" },
-      CitationProvenance: { version: "1.3.0" },
-      AtelierOrganon: { version: "1.2.1" },
+      LibrarySentinel: { version: "1.3.3" },
+      TaxonomyNotetaker: { version: "1.16.3" },
+      QualitativeStudio: { version: "1.0.0" },
+      TaxonomyConstellation: { version: "1.6.3" },
+      EvidenceLoom: { version: "1.0.0" },
+      CitationProvenance: { version: "1.1.3" },
+      AtelierOrganon: { version: "1.1.3" },
     };
 
     const mockDoc = {
@@ -269,7 +272,7 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
     await rt.createNewStudy("Atelier Parity Audit");
     assert.match(barEl.textContent, /Study: Atelier Parity Audit/);
 
-    // Open smart-sorted L0 -> L5 menu
+    // Open smart-sorted L0 -> L5 menu (100% native Zotero main rows + bottom [OBS] Open in Obsidian cascading submenu)
     const studyBtn = barEl.children.find((c) => c.classList.contains("aa-zstatus-study-pill"));
     studyBtn.click();
     const menuEl = mockDoc.getElementById("aa-zotero-status-menu");
@@ -279,7 +282,6 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
       "L0–L5",
       "MAP",
       "L0",
-      "L0",
       "L1",
       "L1",
       "L1.5",
@@ -287,24 +289,29 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
       "L2",
       "L2",
       "L3",
-      "L3",
       "L3.5",
       "L4",
       "L5",
-      "L5",
-      "YAML",
+      "OBS",
       "F4",
       "BAR",
     ]);
     assert.match(menuEl.textContent, /Qualitative Studio/);
     assert.match(menuEl.textContent, /Evidence Loom/);
-    assert.match(menuEl.textContent, /Zotero Desk/);
-    assert.match(menuEl.textContent, /Synthesis Matrix/);
-    assert.match(menuEl.textContent, /Vault Fleet Sync/);
-    assert.match(menuEl.textContent, /YAML Property Map/);
+    assert.match(menuEl.textContent, /Open in Obsidian/);
+
+    const menuItems = menuEl.querySelectorAll("button.aa-zsmenu-item");
+    const obsRow = menuItems.find((b) => b.textContent.includes("Open in Obsidian"));
+    assert.ok(obsRow, "[OBS] Open in Obsidian row must render");
+    obsRow.click();
+    const obsSubEl = mockDoc.getElementById("aa-zotero-status-obs-sub");
+    assert.ok(obsSubEl, "#aa-zotero-status-obs-sub cascading submenu must open");
+    assert.match(obsSubEl.textContent, /Zotero Desk/);
+    assert.match(obsSubEl.textContent, /Synthesis Matrix/);
+    assert.match(obsSubEl.textContent, /Vault Fleet Sync/);
+    assert.match(obsSubEl.textContent, /YAML Property Map/);
 
     // Click [BAR] Minimize Bar to Top-Right Orb -> hides bottom bar, unhides top-right Orb
-    const menuItems = menuEl.querySelectorAll("button.aa-zsmenu-item");
     const barToggleRow = menuItems[menuItems.length - 1];
     assert.match(barToggleRow.textContent, /Minimize Bar to Top-Right Orb/);
     barToggleRow.click();

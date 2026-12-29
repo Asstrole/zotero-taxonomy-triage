@@ -628,14 +628,14 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     assert.equal(constellationOpened, false);
   });
 
-  it("Zotero main L0->L5 menu includes Qualitative Studio, Evidence Loom & Obsidian bridge, and Atelier column exposes full L0->L5 options", async () => {
+  it("Zotero main L0->L5 menu is 100% native Zotero (including Qualitative Studio & Evidence Loom) with cascading Open in Obsidian submenu", async () => {
     const pgz = require("../addon/content/pipeline-guide-zotero.js");
     assert.ok(pgz && typeof pgz.getZoteroStatusBarPipelineSpecs === "function");
+    assert.ok(pgz && typeof pgz.getZoteroObsidianSubmenuSpecs === "function");
     const specs = pgz.getZoteroStatusBarPipelineSpecs();
-    assert.equal(specs.length, 14, "Zotero main pipeline menu must list all 14 L0->L5 suite workspaces");
+    assert.equal(specs.length, 11, "Zotero main pipeline menu must list all 11 native Zotero L0->L5 workspaces");
     const specIds = specs.map((s) => s.id);
     for (const expectedId of [
-      "zotero-desk",
       "library-sentinel",
       "taxonomy-notetaker",
       "taxonomy-digest",
@@ -644,18 +644,41 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
       "taxonomy-triage",
       "research-radar",
       "taxonomy-constellation",
-      "synthesis-matrix",
       "evidence-loom",
       "citation-provenance",
       "atelier-organon",
-      "vault-fleet-sync",
     ]) {
-      assert.ok(specIds.includes(expectedId), `Zotero main menu must include ${expectedId}`);
+      assert.ok(specIds.includes(expectedId), `Zotero native main menu must include ${expectedId}`);
+    }
+    for (const sp of specs) {
+      assert.notEqual(sp.host, "obsidian", `Main Zotero menu row ${sp.id} must not trigger external obsidian:// handler`);
     }
     const qsSpec = specs.find((s) => s.id === "qualitative-studio");
     const elSpec = specs.find((s) => s.id === "evidence-loom");
     assert.equal(qsSpec.levelCode, "L1.5");
     assert.equal(elSpec.levelCode, "L3.5");
+    assert.equal(
+      pgz.isZoteroPipelineSpecAvailable({ QualitativeStudio: { openWindow: () => {} } }, qsSpec),
+      true
+    );
+    assert.equal(
+      pgz.isZoteroPipelineSpecAvailable({ EvidenceLoom: { openWindow: () => {} } }, elSpec),
+      true
+    );
+
+    const obsSpecs = pgz.getZoteroObsidianSubmenuSpecs();
+    const obsTargets = obsSpecs.map((s) => s.obsidianTarget);
+    for (const expectedTarget of [
+      "zotero-desk",
+      "qualitative-studio",
+      "command-center",
+      "synthesis-matrix",
+      "evidence-loom",
+      "vault-fleet-sync",
+      "yaml-schema",
+    ]) {
+      assert.ok(obsTargets.includes(expectedTarget), `Cascading Open in Obsidian submenu must include ${expectedTarget}`);
+    }
 
     const uri = pgz.buildObsidianSuiteUri(
       { Prefs: { get: (k) => (k === "extensions.taxonomy-triage.obsidian.vault" ? "PhD" : "") } },

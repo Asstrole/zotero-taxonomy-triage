@@ -9995,10 +9995,10 @@
         }
         const obsSpecs = [
           { group: "Obsidian · L0", label: "Open Zotero Desk (Library & Loupe) in Obsidian ↗", target: "zotero-desk", guideId: "zotero-desk", stageId: "l0" },
-          { group: "Obsidian · L1.5", label: "Open Qualitative Studio (CAQDAS & Codes) in Obsidian ↗", target: "qualitative-studio", guideId: "qualitative-studio", stageId: "l15" },
-          { group: "Obsidian · L1.5", label: "Open Empirical × Literature Triangulation in Qualitative Studio ↗", target: "qualitative-studio", tab: "triangulation", guideId: "qualitative-studio", stageId: "l15" },
+          { group: "Obsidian · L1.5", label: "Open Qualitative Studio (Obsidian Vault CAQDAS) ↗", target: "qualitative-studio", guideId: "qualitative-studio", stageId: "l15" },
+          { group: "Obsidian · L1.5", label: "Open Empirical × Literature Triangulation in Obsidian ↗", target: "qualitative-studio", tab: "triangulation", guideId: "qualitative-studio", stageId: "l15" },
           { group: "Obsidian · L3", label: "Open Synthesis Matrix (.base Table) in Obsidian ↗", target: "synthesis-matrix", guideId: "taxonomy-constellation", stageId: "l3" },
-          { group: "Obsidian · L3.5", label: "Open Evidence Loom (Manuscript & R&R) in Obsidian ↗", target: "evidence-loom", guideId: "evidence-loom", stageId: "l35" },
+          { group: "Obsidian · L3.5", label: "Open Evidence Loom (Obsidian Vault Outliner) ↗", target: "evidence-loom", guideId: "evidence-loom", stageId: "l35" },
           { group: "Obsidian · L5", label: "Open Vault Fleet Sync (Multi-Vault Matrix) in Obsidian ↗", target: "vault-fleet-sync", guideId: "vault-fleet-sync", stageId: "l5-fleet" },
           { group: "Obsidian · YAML", label: "Configure YAML Property Map (Frontmatter Schema) in Obsidian ↗", target: "yaml-schema", stageId: "l3" },
         ];
@@ -10150,7 +10150,7 @@
           const sepObs = doc.createXULElement("menuseparator");
           subPopup.appendChild(sepObs);
           const obsMenu = doc.createXULElement("menu");
-          obsMenu.setAttribute("label", "🟣 Obsidian Suite Companions (L0 → L5)");
+          obsMenu.setAttribute("label", "🟣 Open in Obsidian (L0 → L5)");
           const obsPop = doc.createXULElement("menupopup");
           const addObs = (lbl, target, guideId, stageId, extraParams) => {
             const mi = doc.createXULElement("menuitem");
@@ -10169,10 +10169,10 @@
             obsPop.appendChild(mi);
           };
           addObs("📚 Zotero Desk (L0 · Library & Loupe) ↗", "zotero-desk", "zotero-desk", "l0");
-          addObs("🏷️ Qualitative Studio (L1.5 · CAQDAS & Codes) ↗", "qualitative-studio", "qualitative-studio", "l15");
-          addObs("⚖️ Qualitative Studio — Triangulation Matrix (L1.5) ↗", "qualitative-studio", "qualitative-studio", "l15", { tab: "triangulation" });
+          addObs("🏷️ Qualitative Studio (L1.5 · Obsidian Vault) ↗", "qualitative-studio", "qualitative-studio", "l15");
+          addObs("⚖️ Qualitative Studio — Triangulation Matrix (Obsidian) ↗", "qualitative-studio", "qualitative-studio", "l15", { tab: "triangulation" });
           addObs("📊 Synthesis Matrix (L3 · .base Table) ↗", "synthesis-matrix", "taxonomy-constellation", "l3");
-          addObs("✍️ Evidence Loom (L3.5 · Manuscript & R&R) ↗", "evidence-loom", "evidence-loom", "l35");
+          addObs("✍️ Evidence Loom (L3.5 · Obsidian Vault) ↗", "evidence-loom", "evidence-loom", "l35");
           addObs("🔄 Vault Fleet Sync (L5 · Multi-Vault Matrix) ↗", "vault-fleet-sync", "vault-fleet-sync", "l5-fleet");
           obsPop.appendChild(doc.createXULElement("menuseparator"));
           addObs("🗂️ YAML Property Map (Frontmatter Schema) ↗", "yaml-schema", null, "l3");
@@ -13468,7 +13468,9 @@
     const hasZoteroPeers = Boolean(
       Zotero.LibrarySentinel ||
       Zotero.TaxonomyNotetaker ||
+      Zotero.QualitativeStudio ||
       Zotero.TaxonomyConstellation ||
+      Zotero.EvidenceLoom ||
       Zotero.CitationProvenance ||
       Zotero.AtelierOrganon
     );
@@ -13503,9 +13505,30 @@
       }
     }
 
+    const qsMod = Zotero.QualitativeStudio;
+    const qsOpen = qsMod && (qsMod.openWindow || qsMod.api?.openWindow);
+    if (qsOpen) {
+      const qsIds = batchItems.map((it) => it.id);
+      addAction(`🏷️ Open Qualitative Studio${batchSuffix} (L1.5)`, () => {
+        qsOpen.call(qsMod.openWindow ? qsMod : qsMod.api, { parentWin: win, itemIDs: qsIds, tab: "codebook" });
+      });
+      addAction("⚖️ Triangulate in Qualitative Studio (L1.5)", () => {
+        qsOpen.call(qsMod.openWindow ? qsMod : qsMod.api, { parentWin: win, itemIDs: qsIds, tab: "triangulation" });
+      });
+    }
+
     if (Zotero.TaxonomyConstellation?.api?.openConstellationWindow) {
       addAction("🧬 Open Taxonomy Constellation", () => {
         Zotero.TaxonomyConstellation.api.openConstellationWindow({ scope: { kind: "selected" }, parentWin: win });
+      });
+    }
+
+    const elMod = Zotero.EvidenceLoom;
+    const elOpen = elMod && (elMod.openWindow || elMod.api?.openWindow);
+    if (elOpen) {
+      const elIds = batchItems.map((it) => it.id);
+      addAction(`✍️ Weave in Evidence Loom${batchSuffix} (L3.5)`, () => {
+        elOpen.call(elMod.openWindow ? elMod : elMod.api, { parentWin: win, itemIDs: elIds, tab: "loom" });
       });
     }
 
@@ -13579,10 +13602,10 @@
           addActionTo(obsPop, "📝 Locate / Open Literature Note in Obsidian ↗", () => launchObsItem("open-lit-note", "zotero-desk", "l0"), { selectSingle: true });
         }
         addActionTo(obsPop, "📚 Open Item in Zotero Desk (L0 · Library & Loupe) ↗", () => launchObsItem("zotero-desk", "zotero-desk", "l0"), { selectSingle: true });
-        addActionTo(obsPop, "🏷️ Open in Qualitative Studio (L1.5 · CAQDAS & Codes) ↗", () => launchObsItem("qualitative-studio", "qualitative-studio", "l15"), { selectSingle: true });
-        addActionTo(obsPop, "⚖️ Triangulate in Qualitative Studio (L1.5 · Empirical × Lit) ↗", () => launchObsItem("qualitative-studio", "qualitative-studio", "l15", { tab: "triangulation" }), { selectSingle: true });
+        addActionTo(obsPop, "🏷️ Open in Qualitative Studio (L1.5 · Obsidian Vault) ↗", () => launchObsItem("qualitative-studio", "qualitative-studio", "l15"), { selectSingle: true });
+        addActionTo(obsPop, "⚖️ Triangulate in Qualitative Studio (Obsidian Vault) ↗", () => launchObsItem("qualitative-studio", "qualitative-studio", "l15", { tab: "triangulation" }), { selectSingle: true });
         addActionTo(obsPop, "📊 Open Synthesis Matrix (L3 · .base Table) ↗", () => launchObsItem("synthesis-matrix", "taxonomy-constellation", "l3"));
-        addActionTo(obsPop, "✍️ Open in Evidence Loom (L3.5 · Manuscript & R&R) ↗", () => launchObsItem("evidence-loom", "evidence-loom", "l35"), { selectSingle: true });
+        addActionTo(obsPop, "✍️ Open in Evidence Loom (L3.5 · Obsidian Vault) ↗", () => launchObsItem("evidence-loom", "evidence-loom", "l35"), { selectSingle: true });
         addActionTo(obsPop, "🔄 Open Vault Fleet Sync (L5 · Multi-Vault Matrix) ↗", () => launchObsItem("vault-fleet-sync", "vault-fleet-sync", "l5-fleet"));
         obsPop.appendChild(doc.createXULElement("menuseparator"));
         addActionTo(obsPop, "🗂️ Configure YAML Property Map (Frontmatter Schema) ↗", () => launchObsItem("yaml-schema", null, "l3"));
