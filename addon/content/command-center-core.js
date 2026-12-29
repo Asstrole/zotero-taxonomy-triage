@@ -1509,10 +1509,10 @@
       title: "Suite Cockpit · Team & IRR",
       kicker: "FLEET TELEMETRY & RELIABILITY",
       accent: "#2ea8e5",
-      summary: "Monitor Zotero Desktop :23119 Local API & direct ZOTERO PDF triage bridge, all 9 Obsidian plugins, all 6 Zotero companions, 33-tool Aporia Atelier MCP Server, multi-coder Cohen's/Fleiss' κ reliability, and Handyman diagnostics.",
-      guideHeadline: "Birds-Eye 16-Repo Suite Health & Team Coding",
+      summary: "Monitor Zotero Desktop :23119 Local API & direct ZOTERO PDF triage bridge, all 9 Obsidian plugins, all 8 Zotero companions, 33-tool Aporia Atelier MCP Server, multi-coder Cohen's/Fleiss' κ reliability, and Handyman diagnostics.",
+      guideHeadline: "Birds-Eye 18-Repo Suite Health & Team Coding",
       guideCards: [
-        { title: "Full 16-Repo Fleet & :23119 Bridge", svgSummary: "9 Obsidian + 6 Zotero + :23119 ZOTERO PDF", desc: "Verifies Zotero 7–11 :23119 Local API & Write Bridge (powering direct zero-import Zotero Desk ZOTERO PDF triage), detects all 16 suite components, and repairs palette drift in 1 click." },
+        { title: "Full 18-Repo Fleet & :23119 Bridge", svgSummary: "9 Obsidian + 8 Zotero + :23119 ZOTERO PDF", desc: "Verifies Zotero 7–11 :23119 Local API & Write Bridge (powering direct zero-import Zotero Desk ZOTERO PDF triage), detects all 18 suite components, and repairs palette drift in 1 click." },
         { title: "Inter-Rater Reliability (IRR)", svgSummary: "Cohen's & Fleiss' κ + 9×9 confusion matrix", desc: "Compute Cohen's κ and Fleiss' κ across #coder-ID notes, tpt-irr-bundle-v1 JSON, or REFI-QDA (.qdpx) exports, inspect confusion matrices, and adjudicate disagreements." },
         { title: "Handyman's Workbench", svgSummary: "Dry-run URI, YAML & sync diagnostics", desc: "Run 1-click diagnostics, fix malformed zotero:// URIs, and backfill frontmatter metadata across your vault." },
       ],
@@ -1795,7 +1795,7 @@
   const COMMAND_CENTER_STUDIO_EXTRA_CARDS = {
     cockpit: {
       title: "Live Local API & Suite Registry Sync",
-      desc: "Probes `localhost:23119` (`/aporia-atelier/suite` + Write Bridge) and keeps all 9 Obsidian plugins, 6 Zotero companions, and 33-tool MCP aligned.",
+      desc: "Probes `localhost:23119` (`/aporia-atelier/suite` + Write Bridge) and keeps all 9 Obsidian plugins, 8 Zotero companions, and 33-tool MCP aligned.",
     },
     palettes: {
       title: "WCAG AA & CIE76 E-Ink Safety",

@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.32.4] - 2026-12-29
+
+- Wired native Zotero `Qualitative Studio` (`L1.5`) and `Evidence Loom` (`L3.5`) into Command Center Cockpit, Study Chronicle `↗ Open` stage launchers, Research Radar companion dock, `[Orb] Atelier` column, and 18-repo Zotero menus; fixed Zotero 11 `Research Radar` synchronous initial render, Item-Pane upward wheel scrolling (`overflow-x: clip`), and Zotero 11 `getSelectedLibraryIDs()` compatibility.
+
 ## [1.32.3] - 2026-12-29
 
 - Hardened Zotero 11 & Flatpak/Wayland `obsidian://aporia-atelier` protocol launcher (`nsIHandlerInfo.launchWithURI` with `docShell` Wayland activation context, `clearMozillaVariables()`, active-vault routing without stale Note-Taker vault hijacking, and launch confirmation toast).

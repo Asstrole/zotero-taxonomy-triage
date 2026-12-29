@@ -675,16 +675,20 @@ describe("Wave 2 Hardening Regression Suite (zotero-taxonomy-triage)", () => {
     };
 
     let sentinelOpened = false;
+    let loomOpened = false;
     let savedMdPayload = null;
     const mockZotero = {
       ResearcherSuiteRegistry: {
         getPlugin: (id) =>
           id === "zotero-library-sentinel"
             ? { id, name: "Library Sentinel", openWindow: () => { sentinelOpened = true; } }
+            : id === "zotero-evidence-loom"
+            ? { id, name: "Evidence Loom", openWindow: () => { loomOpened = true; } }
             : null,
         subscribe: () => () => {},
       },
       LibrarySentinel: { openWindow: () => { sentinelOpened = true; } },
+      EvidenceLoom: { openWindow: () => { loomOpened = true; } },
     };
 
     // Pre-seed Study Chronicle runtime with a stale (orange) L2 stage and runHistory across 2 studies
@@ -767,14 +771,19 @@ describe("Wave 2 Hardening Regression Suite (zotero-taxonomy-triage)", () => {
     assert.equal(funnelNode.getAttribute("tabindex"), "0");
     assert.equal(funnelNode.getAttribute("role"), "button");
 
-    // Verify ↗ Open buttons on all 8 stage cards + Obsidian-only disabled tooltip on L1.5/L3.5
+    // Verify ↗ Open buttons on all 8 stage cards (uninstalled L1.5 disabled with install tooltip; installed L3.5 & L0 launch natively)
     const allBtns = root.querySelectorAll("button");
     const openBtns = allBtns.filter((b) => b.textContent === "↗ Open");
     assert.equal(openBtns.length, 8, "W2-ZP-07: all 8 Study Chronicle stage cards must render ↗ Open");
     const l15Card = root.querySelector('[data-chronicle-card="L1.5"]');
     const l15Open = l15Card.querySelectorAll("button").find((b) => b.textContent === "↗ Open");
     assert.equal(l15Open.disabled, true);
-    assert.ok(/Obsidian-only/i.test(l15Open.getAttribute("title") || ""));
+    assert.ok(/Qualitative Studio is not installed in Zotero/i.test(l15Open.getAttribute("title") || ""));
+    const l35Card = root.querySelector('[data-chronicle-card="L3.5"]');
+    const l35Open = l35Card.querySelectorAll("button").find((b) => b.textContent === "↗ Open");
+    assert.equal(l35Open.disabled, false);
+    l35Open.click();
+    assert.equal(loomOpened, true);
 
     // Clicking L0 ↗ Open launches Library Sentinel via ResearcherSuiteRegistry
     const l0Card = root.querySelector('[data-chronicle-card="L0"]');

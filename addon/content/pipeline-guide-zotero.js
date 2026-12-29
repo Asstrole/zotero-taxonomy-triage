@@ -2775,8 +2775,10 @@
     const checks = [
       { id: "zotero-library-sentinel@asstrole", name: "Library Sentinel", mod: z && z.LibrarySentinel },
       { id: "zotero-taxonomy-notetaker@asstrole", name: "Taxonomy Note-Taker", mod: z && z.TaxonomyNotetaker },
+      { id: "zotero-qualitative-studio@asstrole", name: "Qualitative Studio", mod: z && z.QualitativeStudio },
       { id: "zotero-taxonomy-triage@asstrole", name: "Taxonomy Triage", mod: z && z.TaxonomyTriage },
       { id: "zotero-taxonomy-constellation@asstrole", name: "Taxonomy Constellation", mod: z && z.TaxonomyConstellation },
+      { id: "zotero-evidence-loom@asstrole", name: "Evidence Loom", mod: z && z.EvidenceLoom },
       { id: "zotero-citation-provenance@asstrole", name: "Citation Provenance", mod: z && z.CitationProvenance },
       { id: "zotero-atelier-organon@asstrole", name: "Atelier Organon", mod: z && z.AtelierOrganon },
     ];
@@ -5875,7 +5877,7 @@
         try {
           const z = getZoteroRef(win);
           const remaining = z
-            ? [z.LibrarySentinel, z.TaxonomyNotetaker, z.TaxonomyTriage, z.TaxonomyConstellation, z.CitationProvenance, z.AtelierOrganon].filter(Boolean).length
+            ? [z.LibrarySentinel, z.TaxonomyNotetaker, z.QualitativeStudio, z.TaxonomyTriage, z.TaxonomyConstellation, z.EvidenceLoom, z.CitationProvenance, z.AtelierOrganon].filter(Boolean).length
             : 0;
           if (o.forceRemoveStyles || remaining <= 1) {
             const link = doc.getElementById("aa-zpipe-dyn-css");
@@ -6655,7 +6657,9 @@
       const prefGuideMap = {
         "zotero-library-sentinel@asstrole": "library-sentinel",
         "zotero-taxonomy-notetaker@asstrole": "taxonomy-notetaker",
+        "zotero-qualitative-studio@asstrole": "qualitative-studio",
         "zotero-taxonomy-constellation@asstrole": "taxonomy-constellation",
+        "zotero-evidence-loom@asstrole": "evidence-loom",
         "zotero-citation-provenance@asstrole": "citation-provenance",
         "zotero-atelier-organon@asstrole": "atelier-organon",
       };
@@ -8261,7 +8265,7 @@
 
   function buildStandaloneBridgeEndpoints(zotero, bridgeState) {
     const Zotero = zotero;
-    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.3");
+    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.4");
     const safeGetField = (item, field) => {
       if (!item || typeof item.getField !== "function") return "";
       try {
@@ -10411,7 +10415,7 @@
       z.AporiaLocalBridge = {
         protocolVersion: 2,
         owners: new Map(),
-        latestVersion: "1.32.3",
+        latestVersion: "1.32.4",
         standaloneEndpoints: null,
       };
     }

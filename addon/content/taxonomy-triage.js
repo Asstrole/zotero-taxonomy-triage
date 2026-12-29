@@ -1576,6 +1576,10 @@
       }
     }
 
+    const qsEntry = regMap.get("zotero-qualitative-studio") || null;
+    const qsActive = Boolean(Zotero.QualitativeStudio || qsEntry);
+    const elEntry = regMap.get("zotero-evidence-loom") || null;
+    const elActive = Boolean(Zotero.EvidenceLoom || elEntry);
     const cpEntry = regMap.get("zotero-citation-provenance") || null;
     const cpActive = Boolean(Zotero.CitationProvenance || cpEntry);
     const senEntry = regMap.get("zotero-library-sentinel") || null;
@@ -1644,6 +1648,26 @@
           : [{ label: "↗ GitHub", tooltip: "View Zotero Taxonomy Note-Taker on GitHub", run: () => openExternal("https://github.com/Asstrole/zotero-taxonomy-notetaker") }],
       },
       {
+        id: "zotero-qualitative-studio",
+        name: "Zotero Qualitative Studio",
+        layer: 1.5,
+        layerLabel: "Layer 1.5 · CAQDAS",
+        installed: qsActive,
+        version: qsActive ? Zotero.QualitativeStudio?.version || qsEntry?.version || "" : "",
+        registered: qsActive && regMap.has("zotero-qualitative-studio"),
+        description: "6-tab CAQDAS studio: hierarchical codebooks, waveform media transcripts, saturation matrices, triangulation, IRB Shield & REFI-QDA (.qdpx/.qdc)",
+        actions: qsActive
+          ? ensureSettingsAction(
+              getRegActions(qsEntry, [
+                { label: "🏷️ Open CAQDAS Studio", run: (w) => (Zotero.QualitativeStudio?.openWindow || Zotero.QualitativeStudio?.api?.openWindow)?.({ parentWin: w }) },
+                { label: "⚖️ Triangulation", run: (w) => (Zotero.QualitativeStudio?.openWindow || Zotero.QualitativeStudio?.api?.openWindow)?.({ parentWin: w, tab: "triangulation" }) },
+              ]),
+              "zotero-qualitative-studio@asstrole",
+              () => Zotero.QualitativeStudio?.openPreferencesPane?.()
+            )
+          : [{ label: "↗ GitHub", tooltip: "View Zotero Qualitative Studio on GitHub", run: () => openExternal("https://github.com/Asstrole/zotero-qualitative-studio") }],
+      },
+      {
         id: "zotero-taxonomy-triage",
         name: "Zotero Taxonomy Triage",
         layer: 2,
@@ -1675,6 +1699,26 @@
         actions: conActive
           ? ensureSettingsAction(conActions, "zotero-taxonomy-constellation@asstrole", () => Zotero.TaxonomyConstellation?.api?.openPreferencesPane?.())
           : [{ label: "↗ GitHub", tooltip: "View Zotero Taxonomy Constellation on GitHub", run: () => openExternal("https://github.com/Asstrole/zotero-taxonomy-constellation") }],
+      },
+      {
+        id: "zotero-evidence-loom",
+        name: "Zotero Evidence Loom",
+        layer: 3.5,
+        layerLabel: "Layer 3.5 · Drafting",
+        installed: elActive,
+        version: elActive ? Zotero.EvidenceLoom?.version || elEntry?.version || "" : "",
+        registered: elActive && regMap.has("zotero-evidence-loom"),
+        description: "Zero-CLI manuscript outliner, live N_eff readiness gauge, R&R Point-by-Point Rebuttal Studio & pure-JS .docx/.tex/.qmd/.typ/.bib/.md compiler",
+        actions: elActive
+          ? ensureSettingsAction(
+              getRegActions(elEntry, [
+                { label: "✍️ Open Evidence Loom", run: (w) => (Zotero.EvidenceLoom?.openWindow || Zotero.EvidenceLoom?.api?.openWindow)?.({ parentWin: w }) },
+                { label: "📬 R&R Rebuttal", run: (w) => (Zotero.EvidenceLoom?.openWindow || Zotero.EvidenceLoom?.api?.openWindow)?.({ parentWin: w, initialTab: "rebuttal" }) },
+              ]),
+              "zotero-evidence-loom@asstrole",
+              () => Zotero.EvidenceLoom?.openPreferencesPane?.()
+            )
+          : [{ label: "↗ GitHub", tooltip: "View Zotero Evidence Loom on GitHub", run: () => openExternal("https://github.com/Asstrole/zotero-evidence-loom") }],
       },
       {
         id: "zotero-citation-provenance",
@@ -11772,6 +11816,16 @@
         },
       },
       {
+        ok: Boolean(Zotero.QualitativeStudio),
+        color: isDarkTheme ? "#e879f9" : "#a21caf",
+        tip: "L1.5 · Qualitative Studio — Open CAQDAS, Transcripts & REFI-QDA",
+        path: "M9 5H2v7l6.29 6.29c.94.94 2.48.94 3.42 0l3.58-3.58c.94-.94.94-2.48 0-3.42L9 5Z M6 9.01V9 M15 5l6.3 6.3a2.4 2.4 0 0 1 0 3.4L17 19",
+        run: () => {
+          const api = Zotero.QualitativeStudio && (Zotero.QualitativeStudio.openWindow ? Zotero.QualitativeStudio : Zotero.QualitativeStudio.api);
+          if (api && typeof api.openWindow === "function") api.openWindow({ parentWin: win });
+        },
+      },
+      {
         ok: true,
         color: isDarkTheme ? "#38bdf8" : "#0284c7",
         tip: "Aporia Atelier Command Center",
@@ -11787,6 +11841,16 @@
           const api = Zotero.TaxonomyConstellation.api || Zotero.TaxonomyConstellation;
           if (api && typeof api.openWindow === "function") api.openWindow({ parentWin: win });
           else if (api && typeof api.openConstellationWindow === "function") api.openConstellationWindow(win);
+        },
+      },
+      {
+        ok: Boolean(Zotero.EvidenceLoom),
+        color: isDarkTheme ? "#fb923c" : "#c2410c",
+        tip: "L3.5 · Evidence Loom — Open Manuscript Outliner & R&R Studio",
+        path: "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z M22 17.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65 M22 12.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65",
+        run: () => {
+          const api = Zotero.EvidenceLoom && (Zotero.EvidenceLoom.openWindow ? Zotero.EvidenceLoom : Zotero.EvidenceLoom.api);
+          if (api && typeof api.openWindow === "function") api.openWindow({ parentWin: win });
         },
       },
       {

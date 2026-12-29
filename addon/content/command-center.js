@@ -8386,16 +8386,9 @@ window.TaxonomyTriageCommandCenter = (function () {
     cfgCard.appendChild(impDetails);
     container.appendChild(cfgCard);
 
-    // Contextual ↗ Open companion launcher resolver (Zotero companions via ResearcherSuiteRegistry; Obsidian-only L1.5/L3.5 disabled with tooltip)
+    // Contextual ↗ Open companion launcher resolver (all L0 → L5 Zotero companions via ResearcherSuiteRegistry)
     const resolveChronicleStageLauncher = (spec) => {
       const code = String((spec && spec.code) || "");
-      if (code === "L1.5" || code === "L3.5") {
-        return {
-          disabled: true,
-          title: `Obsidian-only stage (${spec.pluginsLabel || code}) — open in Obsidian to work on ${code}.`,
-          open: null,
-        };
-      }
       const reg = zHost && zHost.ResearcherSuiteRegistry;
       const getRegPlugin = (pid) => (reg && typeof reg.getPlugin === "function" ? reg.getPlugin(pid) : null);
       if (code === "L2") {
@@ -8412,7 +8405,9 @@ window.TaxonomyTriageCommandCenter = (function () {
       const mapByCode = {
         L0: { id: "zotero-library-sentinel", globalKey: "LibrarySentinel", name: "Library Sentinel" },
         L1: { id: "zotero-taxonomy-notetaker", globalKey: "TaxonomyNotetaker", name: "Taxonomy Note-Taker" },
+        "L1.5": { id: "zotero-qualitative-studio", globalKey: "QualitativeStudio", name: "Qualitative Studio" },
         L3: { id: "zotero-taxonomy-constellation", globalKey: "TaxonomyConstellation", name: "Taxonomy Constellation" },
+        "L3.5": { id: "zotero-evidence-loom", globalKey: "EvidenceLoom", name: "Evidence Loom" },
         L4: { id: "zotero-citation-provenance", globalKey: "CitationProvenance", name: "Citation Provenance Auditor" },
         L5: { id: "zotero-atelier-organon", globalKey: "AtelierOrganon", name: "Atelier Organon" },
       };

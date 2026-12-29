@@ -21,7 +21,7 @@ python3 build.py
 - Keep `triage-core.js`, `command-center-core.js`, `visual-book-core.js`, and `irb-shield-core.js` byte-identical (`cmp -s`) with `obsidian-taxonomy-triage` and sibling repositories.
 - Preserve add-on ID `zotero-taxonomy-triage@asstrole` while displaying **Taxonomy Triage** in UI and documentation.
 - Enforce strict loopback `Host`/Origin validation, `Zotero-Allowed-Request: 1` CSRF checks, read-only Group Library `403` gating, and HTML allowlist sanitization on `/aporia-atelier/sync-write`.
-- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 16-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
+- **Shared Module Byte-Parity (`cmp -s`):** Shared pure-JS cores and cross-app `pipeline-guide-*` modules across the 18-repository Aporia Atelier suite must remain byte-identical across every consuming repository and pass all unit tests + Zero-PII checks before opening a pull request.
 
 ## Pull Requests
 
