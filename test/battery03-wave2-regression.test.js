@@ -30,4 +30,35 @@ describe("Battery 03 Wave 2 — Zotero Taxonomy Triage Hardening (FA-01, FA-03, 
     const objCss = fs.readFileSync(path.join(__dirname, "../addon/content/objectives.css"), "utf8");
     assert.match(objCss, /:not\(\.aa-zsuite-btn\)/);
   });
+
+  it("B6-S2-F01..F04: multi-store fail-closed IRB loader inspects ProfD/aporia-irb-shield-local-only.json & realToPseudo, auto-harvests live .qdc, and scrubs Executive_Poster.pdf", () => {
+    const src = fs.readFileSync(path.join(__dirname, "../addon/content/taxonomy-triage.js"), "utf8");
+    assert.match(src, /aporia-irb-shield-local-only\.json/, "loadZoteroIrbScrubberFailClosed must inspect ProfD local IRB store");
+    assert.match(src, /realToPseudo/, "parseIrbKeyPairsStrict must accept realToPseudo plain-object maps");
+    assert.match(src, /Zotero\.QualitativeStudio/, "loadZoteroIrbScrubberFailClosed must inspect QualitativeStudio IRB store");
+    assert.match(src, /af\.posterSpec/, "exportColleagueShareKitViaPicker must regenerate posterSpec with IRB scrubbing");
+
+    const ccSrc = fs.readFileSync(path.join(__dirname, "../addon/content/command-center.js"), "utf8");
+    assert.match(ccSrc, /live\.qdcXml \|\| live\.xml/, "resolveZoteroQualitativeCodebookForShare must accept qdcXml or xml");
+
+    const CommandCenterCore = require("../addon/content/command-center-core.js");
+    const store = IrbShieldCore.normalizePseudonymStore({
+      enabled: true,
+      realToPseudo: { Dillion: "P-DILL-03", Newman: "P-ALPHA-01" },
+    });
+    const scrubFn = (s) => IrbShieldCore.scrubTextWithShield(String(s || ""), store, { force: true }).text;
+    const pdfRes = CommandCenterCore.renderAnalyticsChartPDF(
+      "executive_one_pager",
+      {
+        paperCount: 3,
+        passageCount: 10,
+        topAuthors: [{ author: "Newman2019", count: 6 }],
+        slotCounts: { 1: 4 },
+      },
+      { scopeName: "Paper01_Dillion2026 & @dillionPsychology2026", dateISO: "2026-12-30", irbScrubber: scrubFn }
+    );
+    const pdfLatin1 = Buffer.from(pdfRes.bytes).toString("latin1");
+    assert.equal(/dillion|newman/i.test(pdfLatin1), false, "scrubbed PDF stream must contain zero real participant tokens");
+    assert.equal(pdfLatin1.includes("P-ALPHA-01") || pdfLatin1.includes("P-DILL-03"), true);
+  });
 });

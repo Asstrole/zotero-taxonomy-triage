@@ -867,7 +867,7 @@ window.TaxonomyTriageCommandCenter = (function () {
     const liveIrr = team.irr || null;
     if (ing.includeExecutivePoster) {
       try {
-        const pdfRes = CommandCenterCore.renderAnalyticsChartPDF("executive_one_pager", stats, {
+        const posterOpts = {
           taxonomy: tax,
           theme: analyticsTheme,
           scopeName: scopeLabel,
@@ -875,8 +875,15 @@ window.TaxonomyTriageCommandCenter = (function () {
           bucket: analyticsVelocityBucket,
           irrResult: liveIrr,
           constellation: liveConstellation,
-        });
-        if (pdfRes && pdfRes.bytes) out.push({ fileName: `Executive_Poster_${dateISO}.pdf`, bytes: pdfRes.bytes });
+        };
+        const pdfRes = CommandCenterCore.renderAnalyticsChartPDF("executive_one_pager", stats, posterOpts);
+        if (pdfRes && pdfRes.bytes) {
+          out.push({
+            fileName: `Executive_Poster_${dateISO}.pdf`,
+            bytes: pdfRes.bytes,
+            posterSpec: { chartId: "executive_one_pager", stats, opts: posterOpts },
+          });
+        }
       } catch (_) {}
     }
     if (ing.includeOledBrief) {
@@ -984,18 +991,24 @@ window.TaxonomyTriageCommandCenter = (function () {
     if (attachedQualitativeCodebook && attachedQualitativeCodebook.qdcXml) {
       return attachedQualitativeCodebook;
     }
+    const normalizeLive = (live) => {
+      if (!live) return null;
+      const qdcXml = String(live.qdcXml || live.xml || "").trim();
+      if (!qdcXml || (!(Number(live.codeCount) > 0) && !/<Code\b/i.test(qdcXml))) return null;
+      return Object.assign({}, live, { qdcXml, xml: qdcXml });
+    };
     try {
       const zHost = (io && io.Zotero) || (typeof Zotero !== "undefined" ? Zotero : null);
       const qs = zHost && zHost.QualitativeStudio;
       if (qs && typeof qs.getQualitativeCodebookPayload === "function") {
-        const live = qs.getQualitativeCodebookPayload();
-        if (live && live.codeCount > 0 && live.qdcXml) return live;
+        const norm = normalizeLive(qs.getQualitativeCodebookPayload());
+        if (norm) return norm;
       }
       const reg = zHost && zHost.ResearcherSuiteRegistry;
       const regQs = reg && typeof reg.getPlugin === "function" ? reg.getPlugin("zotero-qualitative-studio@asstrole") || reg.getPlugin("zotero-qualitative-studio") : null;
       if (regQs && typeof regQs.getQualitativeCodebookPayload === "function") {
-        const live = regQs.getQualitativeCodebookPayload();
-        if (live && live.codeCount > 0 && live.qdcXml) return live;
+        const norm = normalizeLive(regQs.getQualitativeCodebookPayload());
+        if (norm) return norm;
       }
     } catch (_) {}
     return null;
@@ -1025,6 +1038,27 @@ window.TaxonomyTriageCommandCenter = (function () {
       : "";
     const analyticsFiles = buildAnalyticsFilesForShare(stats, scopeLabel, dateISO);
     const chronicleFiles = buildChronicleFilesForShare(dateISO);
+    const previewTree = CommandCenterCore.buildShareKitZipPreviewTree(sharePack, {
+      dateISO,
+      includeObjectives: ing.includeObjectives,
+      includeQdc: ing.includeQdc,
+      includeHtml: ing.includeHtml,
+      includeJson: ing.includeJson,
+      includeMethodsBoilerplate: ing.includeMethodsBoilerplate,
+      extraPacks,
+      notebookLMPrompts,
+      includeNlmPrompts: ing.includeNlmPrompts,
+      selectedAssets,
+      analyticsFiles,
+      includeExecutivePoster: ing.includeExecutivePoster,
+      includeOledBrief: ing.includeOledBrief,
+      includePrismaFunnel: ing.includePrismaFunnel,
+      includeStudyChronicle: ing.includeStudyChronicle,
+      includeChronicleSlices: ing.includeChronicleSlices,
+      chronicleSliceLevels: ensureShareCart().chronicleSliceLevels || [],
+      chronicleFiles,
+      qualitativeCodebook: qualCb,
+    });
     return {
       format: shareFormat,
       includeQdc: ing.includeQdc,
@@ -1040,6 +1074,7 @@ window.TaxonomyTriageCommandCenter = (function () {
       chronicleFiles,
       qualitativeCodebook: qualCb,
       structuredLayout: true,
+      expectedFileCount: previewTree.totalFiles,
     };
   }
 
@@ -1465,7 +1500,7 @@ window.TaxonomyTriageCommandCenter = (function () {
     const aaCornerSeal = h("button", {
       type: "button",
       cls: "tpt-aa-corner-seal",
-      title: "Aporia Atelier · Click to open Cockpit & Suite Health",
+      title: "Aporia Atelier — Click for L0 → L5 Suite & Active Study menu · Shift+Click for Command Center",
     });
     aaCornerSeal.appendChild(
       h("img", {
@@ -1588,21 +1623,38 @@ window.TaxonomyTriageCommandCenter = (function () {
       assets: allAssets,
       recordedChronicleLevels: getRecordedChronicleLevelSet(),
     });
+    const zStoreCta =
+      typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.getZoteroShareKitCartStore === "function"
+        ? AporiaPipelineGuideZotero.getZoteroShareKitCartStore(window)
+        : null;
+    const zGlobalCartCnt = zStoreCta && Array.isArray(zStoreCta.items) ? zStoreCta.items.length : 0;
+    const stagedDeliverables = Math.max(Number(cartCounts.stagedAssetsCount || 0), zGlobalCartCnt);
     const isShareConsoleActive = activeTab === "share";
-    const returnDomainLabel = lastDomainTab && lastDomainTab !== "share" ? lastDomainTab : "cockpit";
+    const returnTabKey = lastDomainTab && lastDomainTab !== "share" ? lastDomainTab : "cockpit";
+    const DOMAIN_TAB_TITLES = {
+      cockpit: "🛰️ Cockpit",
+      palettes: "🎨 Palettes",
+      objectives: "🎯 Objectives",
+      packs: "📦 Study Packs",
+      assets: "🗂️ Assets",
+      notebooklm: "📓 NotebookLM",
+      analytics: "📊 Analytics & Posters",
+      chronicle: "📜 Study Chronicle",
+    };
+    const returnDomainLabel = DOMAIN_TAB_TITLES[returnTabKey] || "🛰️ Cockpit";
     const shareBtn = h(
       "button",
       {
         type: "button",
-        cls: `tpt-cc-btn tpt-cc-btn-cta tpt-cc-share-cta${cartCounts.totalStagedCount > 0 ? " has-staged" : ""}${isShareConsoleActive ? " is-active" : ""}`,
+        cls: `tpt-cc-btn tpt-cc-btn-cta tpt-cc-share-cta${stagedDeliverables > 0 ? " has-staged" : ""}${isShareConsoleActive ? " is-active" : ""}`,
         "aria-pressed": isShareConsoleActive ? "true" : "false",
         title: isShareConsoleActive
           ? `Active Global Console: 6-Bay Package Builder, Global Cart & Co-Author Diff — click again to return to ${returnDomainLabel} · Shift+Click for quick Global [🛒] Cart drawer`
-          : cartCounts.totalStagedCount > 0
-            ? `${cartCounts.totalStagedCount} staged item(s) (${cartCounts.stagedAssetsCount} asset(s), ${cartCounts.stagedIngredientsCount} ingredient(s)) — open global 6-Bay Package & Share Console · Shift+Click for quick Global [🛒] Cart drawer`
-            : "Open global 6-Bay Package & Share Console (.zip / .md / .qdc / OLED .html, Global Cart sync, Co-Author Diff & Methods Studio) · Shift+Click for quick Global [🛒] Cart drawer",
+          : stagedDeliverables > 0
+            ? `${stagedDeliverables} staged deliverable(s) (+ ${cartCounts.stagedIngredientsCount} active bay loadout option(s)) — open global 6-Bay Package & Share Console · Shift+Click for quick Global [🛒] Cart drawer`
+            : `Open global 6-Bay Package & Share Console (${cartCounts.stagedIngredientsCount} active bay loadout option(s), .zip / .md / .qdc / OLED .html, Global Cart sync, Co-Author Diff & Methods Studio) · Shift+Click for quick Global [🛒] Cart drawer`,
       },
-      cartCounts.totalStagedCount > 0 ? `📦 Package & Share (${cartCounts.totalStagedCount})` : "📦 Package & Share"
+      stagedDeliverables > 0 ? `📦 Package & Share (${stagedDeliverables})` : "📦 Package & Share"
     );
     shareBtn.addEventListener("click", (ev) => {
       if (ev && ev.shiftKey && typeof window !== "undefined" && window.AporiaPipelineGuideZotero && typeof window.AporiaPipelineGuideZotero.openZoteroCaptureCartDrawer === "function") {
@@ -4133,9 +4185,42 @@ window.TaxonomyTriageCommandCenter = (function () {
       const uiTheme = getUiTheme();
       const stagedAssets = allShareAssets.filter((a) => selectedAssetIds.has(a.id));
       const availableAssets = allShareAssets.filter((a) => !selectedAssetIds.has(a.id));
+      const peekZoteroShareAsset = (asset) => {
+        if (!asset) return;
+        if (
+          typeof AporiaPipelineGuideZotero !== "undefined" &&
+          typeof AporiaPipelineGuideZotero.openZoteroShareKitLightbox === "function" &&
+          (asset.itemKind === "virtual" || typeof asset.virtualTextContent === "string")
+        ) {
+          AporiaPipelineGuideZotero.openZoteroShareKitLightbox(document, {
+            id: asset.id,
+            title: asset.scopeName || asset.title || asset.fileName,
+            fileName: asset.fileName,
+            ext: asset.ext || ".md",
+            content: asset.virtualTextContent || "",
+            sizeBytes: asset.sizeBytes,
+          });
+          return;
+        }
+        if (asset.itemID && api && typeof api.openZoteroAsset === "function") {
+          api.openZoteroAsset(asset.itemID);
+        }
+      };
       const zQualCb = resolveZoteroQualitativeCodebookForShare();
       const treeDate = new Date().toISOString().slice(0, 10);
       const previewChronicleFiles = buildChronicleFilesForShare(treeDate);
+      const previewAnalyticsFiles = buildAnalyticsFilesForShare(
+        triageAnalytics ||
+          CommandCenterCore.computeCorpusTriageStats({
+            corpusItems: Array.isArray(api._lastCorpusItems) ? api._lastCorpusItems : [],
+            assets: allShareAssets,
+            objectives: api.getResearchProfiles(),
+            saturation: corpusSaturation || [],
+            taxonomy: api.resolveTaxonomy(),
+          }),
+        (team.info && team.info.collectionName) || "Zotero Library",
+        treeDate
+      );
       const previewTree = CommandCenterCore.buildShareKitZipPreviewTree(sharePack, {
         dateISO: treeDate,
         includeObjectives: ing.includeObjectives,
@@ -4146,6 +4231,7 @@ window.TaxonomyTriageCommandCenter = (function () {
         extraPacks: getResolvedShareExtraPacks(),
         includeNlmPrompts: ing.includeNlmPrompts,
         selectedAssets: ing.includeAssets ? stagedAssets : [],
+        analyticsFiles: previewAnalyticsFiles,
         includeExecutivePoster: ing.includeExecutivePoster,
         includeOledBrief: ing.includeOledBrief,
         includePrismaFunnel: ing.includePrismaFunnel,
@@ -4156,17 +4242,77 @@ window.TaxonomyTriageCommandCenter = (function () {
         qualitativeCodebook: ing.includeQdc ? zQualCb : null,
       });
 
+      const zHostForIrb = (io && io.Zotero) || (typeof Zotero !== "undefined" ? Zotero : null);
+      const zIrbCheck =
+        typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.loadZoteroIrbShieldSync === "function"
+          ? AporiaPipelineGuideZotero.loadZoteroIrbShieldSync(zHostForIrb)
+          : { active: false, tokenCount: 0, corruptError: "" };
+      const irbLive = zIrbCheck && zIrbCheck.corruptError
+        ? { status: "corrupt", tokenCount: 0, error: String(zIrbCheck.corruptError) }
+        : zIrbCheck && zIrbCheck.active && zIrbCheck.tokenCount > 0
+        ? { status: "active", tokenCount: Number(zIrbCheck.tokenCount) || 0, error: "" }
+        : { status: "clear", tokenCount: 0, error: "" };
+
+      const singleArtifactPreview =
+        shareFormat === "qdc"
+          ? (() => {
+              const xml = CommandCenterCore.buildRefiQdaCodebookQDC(privacy.scrubbed, {
+                triageCore: TriageCore,
+                qualitativeCodebook: zQualCb,
+              });
+              const codeCnt = 9 + Number((zQualCb && zQualCb.codeCount) || 0);
+              return {
+                ext: ".qdc",
+                fileName: `Codebook_CAQDAS_${treeDate}.qdc`,
+                lcd: `1 FILE · .QDC · ${codeCnt} CODES (~${CommandCenterCore.formatBytesHuman(xml.length)})`,
+                kicker: `SINGLE-ARTIFACT OUTPUT · REFI-QDA 1.0 XML CODEBOOK (${codeCnt} CODES)`,
+                content: xml,
+              };
+            })()
+          : shareFormat === "html"
+          ? (() => {
+              const htmlStr = CommandCenterCore.buildColleagueHandoutHTML(privacy.scrubbed, { triageCore: TriageCore });
+              return {
+                ext: ".html",
+                fileName: `Methodology_Handout_${treeDate}.html`,
+                lcd: `1 FILE · OLED .HTML (~${CommandCenterCore.formatBytesHuman(htmlStr.length)})`,
+                kicker: "SINGLE-ARTIFACT OUTPUT · ZERO-INSTALL STANDALONE OLED METHODOLOGY HANDOUT",
+                content: htmlStr,
+              };
+            })()
+          : shareFormat === "md"
+          ? (() => {
+              const mdStr = CommandCenterCore.formatStudyPackMD(privacy.scrubbed, { triageCore: TriageCore });
+              return {
+                ext: ".md",
+                fileName: `Methodology_Pack_${treeDate}.md`,
+                lcd: `1 FILE · PACK .MD (~${CommandCenterCore.formatBytesHuman(mdStr.length)})`,
+                kicker: "SINGLE-ARTIFACT OUTPUT · RELOADABLE MARKDOWN METHODOLOGY PACK",
+                content: mdStr,
+              };
+            })()
+          : null;
+
       // ── 1. Avionics Payload & 6-Bay Readiness Annunciator Deck ──────────
       const cockpit = h("div", { cls: "tpt-cc-pb-cockpit" });
       const cockpitTop = h("div", { cls: "tpt-cc-pb-cockpit-top" });
       const gaugeHost = h("div", { cls: "tpt-cc-pb-gauge" });
       if (typeof CommandCenterCore.renderPackageBuilderTelemetrySVG === "function") {
+        const svgTreeArg = singleArtifactPreview
+          ? {
+              totalFiles: 1,
+              estimatedSizeLabel: CommandCenterCore.formatBytesHuman(singleArtifactPreview.content.length),
+              folders: [{ id: "codebook", files: [{ name: singleArtifactPreview.fileName, sizeBytes: singleArtifactPreview.content.length }] }],
+            }
+          : previewTree;
         appendSvgNodeSafely(
           gaugeHost,
-          CommandCenterCore.renderPackageBuilderTelemetrySVG(previewTree, {
+          CommandCenterCore.renderPackageBuilderTelemetrySVG(svgTreeArg, {
             theme: uiTheme,
             strippedCount: privacy.strippedCount,
             blockedIrbCount: 0,
+            irbStatus: irbLive.status,
+            irbTokenCount: irbLive.tokenCount,
           })
         );
       }
@@ -4174,8 +4320,16 @@ window.TaxonomyTriageCommandCenter = (function () {
       const baysCol = h("div", { cls: "tpt-cc-pb-bays-col" });
       const baysHead = h("div", { cls: "tpt-cc-pb-bays-head" });
       baysHead.append(
-        h("span", { cls: "tpt-cc-chart-tabs-kicker" }, "6-BAY ARCHIVE TELEMETRY · CLICK ANY BAY TO INSPECT MANIFEST"),
-        h("span", { cls: "tpt-cc-pb-mass-lcd" }, `${previewTree.totalFiles} FILES · ~${previewTree.estimatedSizeLabel}`)
+        h(
+          "span",
+          { cls: "tpt-cc-chart-tabs-kicker" },
+          singleArtifactPreview ? singleArtifactPreview.kicker : "6-BAY ARCHIVE TELEMETRY · CLICK ANY BAY TO INSPECT MANIFEST"
+        ),
+        h(
+          "span",
+          { cls: "tpt-cc-pb-mass-lcd" },
+          singleArtifactPreview ? singleArtifactPreview.lcd : `${previewTree.totalFiles} FILES · ~${previewTree.estimatedSizeLabel}`
+        )
       );
       baysCol.appendChild(baysHead);
 
@@ -4195,15 +4349,25 @@ window.TaxonomyTriageCommandCenter = (function () {
       ]) {
         const folder = previewTree.folders.find((f) => f.id === bm.id) || { files: [], path: `/${bm.num}_${bm.short}/` };
         const fCnt = folder.files.length;
+        const isBay4Excluded = bm.id === "studies" && stagedAssets.length > 0 && !ing.includeAssets;
         const bayBytes = folder.files.reduce((acc, fi) => acc + Number(fi.sizeBytes || 0), 0);
         const bayBtn = h("button", {
           type: "button",
-          cls: `tpt-cc-pb-bay-lamp${fCnt > 0 ? " is-armed" : " is-standby"}`,
-          title: `${folder.path} — ${fCnt} file(s)${bayBytes > 0 ? ` (~${CommandCenterCore.formatBytesHuman(bayBytes)})` : ""}. Click to inspect in .zip Flight Manifest.`,
+          cls: `tpt-cc-pb-bay-lamp${isBay4Excluded ? " is-excluded" : fCnt > 0 ? " is-armed" : " is-standby"}`,
+          title: isBay4Excluded
+            ? `${folder.path} — ⚠ Bay 04 is OFF (${stagedAssets.length} staged cart item(s) excluded from .zip). Click to inspect manifest or toggle BAY 04 ON below.`
+            : `${folder.path} — ${fCnt} file(s)${bayBytes > 0 ? ` (~${CommandCenterCore.formatBytesHuman(bayBytes)})` : ""}. Click to inspect in .zip Flight Manifest.`,
         });
         const bTop = h("div", { cls: "tpt-cc-pb-bay-top" });
-        bTop.append(h("span", { cls: "tpt-cc-pb-led" }), h("span", { cls: "tpt-cc-pb-bay-num" }, `BAY ${bm.num}`));
-        const bCntLabel = fCnt > 0 ? `${fCnt} file${fCnt === 1 ? "" : "s"}` : "STANDBY";
+        bTop.append(
+          h("span", { cls: `tpt-cc-pb-led${isBay4Excluded ? " is-amber" : ""}` }),
+          h("span", { cls: "tpt-cc-pb-bay-num" }, `BAY ${bm.num}`)
+        );
+        const bCntLabel = isBay4Excluded
+          ? `⚠ ${stagedAssets.length} excl.`
+          : fCnt > 0
+          ? `${fCnt} file${fCnt === 1 ? "" : "s"}`
+          : "STANDBY";
         bayBtn.append(
           bTop,
           h("div", { cls: "tpt-cc-pb-bay-name" }, bm.short),
@@ -4211,12 +4375,23 @@ window.TaxonomyTriageCommandCenter = (function () {
         );
         syncMockBtnText(bayBtn, `BAY ${bm.num} ${bm.short} ${bCntLabel}`);
         bayBtn.addEventListener("click", () => {
+          const bodyScroll = document.querySelector && document.querySelector(".tpt-cc-body-scroll");
+          const prevBodyTop = bodyScroll ? bodyScroll.scrollTop : 0;
           shareFormat = "zip";
           shareZipTreeOpen = true;
           render();
-          const treeEl = document.querySelector && document.querySelector(".tpt-cc-zip-tree");
-          if (treeEl && typeof treeEl.scrollIntoView === "function") {
-            treeEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          const nextBodyScroll = document.querySelector && document.querySelector(".tpt-cc-body-scroll");
+          if (nextBodyScroll) nextBodyScroll.scrollTop = prevBodyTop;
+          const treeBody = document.querySelector && document.querySelector(".tpt-cc-zip-tree-body");
+          const targetFolder = treeBody && treeBody.querySelector ? treeBody.querySelector(`.tpt-cc-zip-folder[data-bay-id="${bm.id}"]`) : null;
+          if (treeBody && targetFolder) {
+            treeBody.scrollTop = Math.max(0, targetFolder.offsetTop - treeBody.offsetTop - 6);
+            if (targetFolder.classList) {
+              targetFolder.classList.add("is-flash");
+              setTimeout(() => {
+                try { targetFolder.classList.remove("is-flash"); } catch (_) {}
+              }, 950);
+            }
           }
         });
         baysGrid.appendChild(bayBtn);
@@ -4225,15 +4400,35 @@ window.TaxonomyTriageCommandCenter = (function () {
       cockpitTop.append(gaugeHost, baysCol);
       cockpit.appendChild(cockpitTop);
 
-      const preflightBar = h("div", { cls: "tpt-cc-pb-preflight-bar" });
+      const preflightCls =
+        irbLive.status === "corrupt"
+          ? "tpt-cc-pb-preflight-bar is-corrupt"
+          : irbLive.status === "active"
+          ? "tpt-cc-pb-preflight-bar is-active-map"
+          : "tpt-cc-pb-preflight-bar";
+      const preflightBar = h("div", { cls: preflightCls });
       const pfLeft = h("div", { cls: "tpt-cc-pb-preflight-status" });
       pfLeft.append(
-        h("span", { cls: "tpt-cc-pb-led is-emerald" }),
+        h(
+          "span",
+          {
+            cls:
+              irbLive.status === "corrupt"
+                ? "tpt-cc-pb-led is-crimson"
+                : irbLive.status === "active"
+                ? "tpt-cc-pb-led is-amber"
+                : "tpt-cc-pb-led is-emerald",
+          }
+        ),
         h("strong", {}, "IRB & PRIVACY PRE-FLIGHT:"),
         h(
           "span",
           {},
-          privacy.strippedCount > 0
+          irbLive.status === "corrupt"
+            ? `⛔ IRB KEY CORRUPT · EXPORT LOCKED — Fix malformed pseudonym key file before exporting (${irbLive.error || "invalid JSON schema"})`
+            : irbLive.status === "active"
+            ? `PSEUDONYM MAP ACTIVE · Scrubbing ${irbLive.tokenCount} participant token(s)${privacy.strippedCount > 0 ? ` + ${privacy.strippedCount} local path/URI/secret ref(s)` : ""}`
+            : privacy.strippedCount > 0
             ? `CLEAR · Auto-scrubbing ${privacy.strippedCount} local path/URI/secret ref(s)`
             : "CLEAR · 0 local paths, API secrets, or restricted IRB keys detected"
         )
@@ -4565,28 +4760,6 @@ window.TaxonomyTriageCommandCenter = (function () {
           studio.style.setProperty("--tpt-cc-transfer-top", `${Math.max(170, Math.min(760, shareBuilderStackTopPx || 340))}px`);
         }
 
-        const peekZoteroShareAsset = (asset) => {
-          if (!asset) return;
-          if (
-            typeof AporiaPipelineGuideZotero !== "undefined" &&
-            typeof AporiaPipelineGuideZotero.openZoteroShareKitLightbox === "function" &&
-            (asset.itemKind === "virtual" || typeof asset.virtualTextContent === "string")
-          ) {
-            AporiaPipelineGuideZotero.openZoteroShareKitLightbox(document, {
-              id: asset.id,
-              title: asset.scopeName || asset.title || asset.fileName,
-              fileName: asset.fileName,
-              ext: asset.ext || ".md",
-              content: asset.virtualTextContent || "",
-              sizeBytes: asset.sizeBytes,
-            });
-            return;
-          }
-          if (asset.itemID && api && typeof api.openZoteroAsset === "function") {
-            api.openZoteroAsset(asset.itemID);
-          }
-        };
-
         // Pane 1: Available Deliverables
         const availPane = h("div", { cls: "tpt-cc-transfer-pane" });
         const availHead = h("div", { cls: "tpt-cc-transfer-head" });
@@ -4819,6 +4992,16 @@ window.TaxonomyTriageCommandCenter = (function () {
         };
 
         const mBay1 = makeBayModule("BAY 01", "CODEBOOKS & PROTOCOLS");
+        const lockedPackRow = h("div", {
+          cls: "tpt-cc-rocker-locked",
+          title: "Core reloadable Methodology_Pack.md is always included in /01_Codebook/",
+        });
+        lockedPackRow.append(
+          h("span", { cls: "tpt-cc-pb-led is-emerald" }),
+          h("span", { cls: "tpt-cc-rocker-lbl" }, "Methodology_Pack.md"),
+          h("span", { cls: "tpt-cc-rocker-state" }, "ALWAYS")
+        );
+        mBay1.body.appendChild(lockedPackRow);
         addRocker(
           mBay1.body,
           "includeQdc",
@@ -4898,6 +5081,14 @@ window.TaxonomyTriageCommandCenter = (function () {
         addRocker(mBay35.body, "includeOledBrief", "OLED Progress Brief (.html)");
         addRocker(mBay35.body, "includePrismaFunnel", "PRISMA Funnel (.svg)");
 
+        const mBay4 = makeBayModule("BAY 04", "STAGED STUDIES & CART");
+        addRocker(
+          mBay4.body,
+          "includeAssets",
+          `Staged Studies & Cart (${stagedAssets.length})`,
+          "Bundles staged Bay 04 deliverables & Global [🛒] Cart items into /04_Triaged_Studies/"
+        );
+
         const mBay6 = makeBayModule("BAY 06", "STUDY CHRONICLE (L0→L5)");
         addRocker(mBay6.body, "includeStudyChronicle", "Chronicle + Funnel .svg", "Bundles displayed Study Chronicle, Funnel SVG & Methods Appendix under /06_Study_Chronicle/");
         addRocker(mBay6.body, "includeChronicleSlices", "All L0–L5 Stage Slices", "Bundles standalone L0–L5 single-level Chronicle slices under /06_Study_Chronicle/Stage_Slices/");
@@ -4918,13 +5109,28 @@ window.TaxonomyTriageCommandCenter = (function () {
         stagedPane.appendChild(ingSec);
 
         // 2. Staged Bay 04 Deliverables (Synced with Global [🛒] Cart!)
-        stagedPane.appendChild(
-          h(
-            "div",
-            { cls: "tpt-cc-pb-staged-kicker" },
-            h("span", { cls: "tpt-cc-chart-tabs-kicker" }, `BAY 04 · STAGED DELIVERABLES & GLOBAL [🛒] CART ITEMS (${stagedAssets.length})`)
-          )
+        const stSecHead = h(
+          "div",
+          { cls: "tpt-cc-pb-staged-kicker" },
+          h("span", { cls: "tpt-cc-chart-tabs-kicker" }, `BAY 04 · STAGED DELIVERABLES & GLOBAL [🛒] CART ITEMS (${stagedAssets.length})`)
         );
+        if (stagedAssets.length > 0 && !ing.includeAssets) {
+          const exclBtn = h(
+            "button",
+            { type: "button", cls: "tpt-cc-pb-excl-pill" },
+            `⚠ ${stagedAssets.length} cart item${stagedAssets.length === 1 ? "" : "s"} excluded · Click to Arm Bay 04`
+          );
+          exclBtn.addEventListener("click", () => {
+            const cur = ensureShareCart();
+            shareCart = Object.assign({}, cur, {
+              activeRecipe: "custom_bundle",
+              ingredients: Object.assign({}, cur.ingredients, { includeAssets: true }),
+            });
+            render();
+          });
+          stSecHead.appendChild(exclBtn);
+        }
+        stagedPane.appendChild(stSecHead);
         const stList = h("div", { cls: "tpt-cc-transfer-list is-compact" });
         if (!stagedAssets.length) {
           stList.appendChild(
@@ -5003,7 +5209,10 @@ window.TaxonomyTriageCommandCenter = (function () {
           rootGuideRow.appendChild(peekGuideBtn);
           treeBody.appendChild(rootGuideRow);
           for (const folder of previewTree.folders) {
-            const fDiv = h("div", { cls: `tpt-cc-zip-folder${folder.files.length === 0 ? " is-empty" : ""}` });
+            const fDiv = h("div", {
+              cls: `tpt-cc-zip-folder${folder.files.length === 0 ? " is-empty" : ""}`,
+              "data-bay-id": folder.id,
+            });
             fDiv.appendChild(h("div", { cls: "tpt-cc-zip-folder-label" }, `📁 ${folder.path} (${folder.files.length})`));
             for (const fi of folder.files.slice(0, 12)) {
               fDiv.appendChild(h("div", { cls: "tpt-cc-zip-file" }, `└─ ${fi.name}${fi.sizeLabel ? ` (${fi.sizeLabel})` : ""}`));
@@ -5018,12 +5227,48 @@ window.TaxonomyTriageCommandCenter = (function () {
         stagedPane.appendChild(treeBox);
         studio.appendChild(stagedPane);
         c1.appendChild(studio);
+      } else if (singleArtifactPreview) {
+        const prevBox = h("div", { cls: "tpt-cc-pb-single-preview" });
+        const prevHead = h(
+          "div",
+          { cls: "tpt-cc-pb-single-head" },
+          h("span", { cls: "tpt-cc-chart-tabs-kicker" }, `LIVE SINGLE-FILE ARTIFACT PREVIEW · ${singleArtifactPreview.fileName}`)
+        );
+        const fullPrevBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "👁️ Pop-Out Full Preview");
+        fullPrevBtn.addEventListener("click", () => {
+          peekZoteroShareAsset({
+            id: `virtual:${singleArtifactPreview.fileName}`,
+            itemKind: "virtual",
+            stageId: "kit",
+            title: singleArtifactPreview.fileName,
+            fileName: singleArtifactPreview.fileName,
+            ext: singleArtifactPreview.ext,
+            virtualTextContent: singleArtifactPreview.content,
+            sizeBytes: singleArtifactPreview.content.length,
+          });
+        });
+        prevHead.appendChild(fullPrevBtn);
+        prevBox.appendChild(prevHead);
+        prevBox.appendChild(
+          h(
+            "pre",
+            { cls: "tpt-cc-pb-single-pre" },
+            singleArtifactPreview.content.length > 6000
+              ? `${singleArtifactPreview.content.slice(0, 6000)}\n\n… [Preview truncated at 6,000 chars — click 👁️ Pop-Out Full Preview or Export to view full ${CommandCenterCore.formatBytesHuman(singleArtifactPreview.content.length)} file]`
+              : singleArtifactPreview.content
+          )
+        );
+        c1.appendChild(prevBox);
       }
 
       const bRow = h("div", { cls: "tpt-cc-pb-dispatch-bar tpt-cc-btn-row" });
+      const exclSuffix =
+        shareFormat === "zip" && stagedAssets.length > 0 && !ing.includeAssets
+          ? ` · ⚠ ${stagedAssets.length} cart excluded`
+          : "";
       const expLabel =
         shareFormat === "zip"
-          ? `📦 Export 6-Bay Share Kit (.zip · ${previewTree.totalFiles} files)…`
+          ? `📦 Export 6-Bay Share Kit (.zip · ${previewTree.totalFiles} files${exclSuffix})…`
           : shareFormat === "qdc"
           ? "🏷️ Export REFI-QDA Codebook (.qdc)…"
           : shareFormat === "html"
@@ -5044,8 +5289,8 @@ window.TaxonomyTriageCommandCenter = (function () {
 
       const mailBtn = h(
         "button",
-        { type: "button", cls: "tpt-cc-btn", title: "Exports the Share Kit .zip, reveals it in your file manager for 1-drag email attachment, and opens a pre-filled email draft" },
-        "✉️ Export Kit & Draft Email"
+        { type: "button", cls: "tpt-cc-btn", title: "Exports the 6-Bay Share Kit .zip, reveals it in your file manager for 1-drag email attachment, and opens a pre-filled email draft" },
+        "✉️ Export .zip & Draft Email"
       );
       mailBtn.addEventListener("click", async () => {
         try {
@@ -5062,7 +5307,8 @@ window.TaxonomyTriageCommandCenter = (function () {
       });
       bRow.append(expBtn, mailBtn);
       if (lastExportedShareKitPath) {
-        const revBtn = h("button", { type: "button", cls: "tpt-cc-btn", title: lastExportedShareKitPath }, "📂 Reveal Exported .zip");
+        const revExt = (/\.[a-z0-9]+$/i.exec(lastExportedShareKitPath) || [".zip"])[0];
+        const revBtn = h("button", { type: "button", cls: "tpt-cc-btn", title: lastExportedShareKitPath }, `📂 Reveal Exported ${revExt}`);
         revBtn.addEventListener("click", () => {
           if (typeof api.revealLocalFilePath === "function") api.revealLocalFilePath(lastExportedShareKitPath);
         });
@@ -5075,11 +5321,64 @@ window.TaxonomyTriageCommandCenter = (function () {
     }
 
     if (shareSubTab === "diff") {
-      // Sub-Tab 2: Co-Author Diff & Cherry-Pick Merge
-      const c2 = h("div", { cls: "tpt-cc-card" });
-      c2.appendChild(h("h3", { cls: "tpt-cc-card-title" }, "Co-Author Diff & Cherry-Pick Merge"));
-      const loadBtns = h("div", { cls: "tpt-cc-btn-row tpt-cc-mb-8" });
-      const loadDiskBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "💻 Load .zip / .qdpx / .qdc / .md / .json…");
+      // Sub-Tab 2: Co-Author Diff & Cherry-Pick Merge (Avionics Bezel + Dropzone)
+      const c2 = h("div", { cls: "tpt-cc-card tpt-cc-pb-card" });
+      const diffDeck = h("div", { cls: "tpt-cc-pb-cockpit" });
+      const diffHead = h(
+        "div",
+        { cls: "tpt-cc-pb-bays-head" },
+        h("span", { cls: "tpt-cc-chart-tabs-kicker" }, "CO-AUTHOR DIFF & CHERRY-PICK MERGE · ZERO-OVERWRITE INGESTION BAY"),
+        h("span", { cls: "tpt-cc-pb-mass-lcd" }, diffResult ? `LOADED · ${diffSelectedKeys.size} SELECTED` : "READY · .ZIP / .QDPX / .QDC / .MD / .JSON")
+      );
+      diffDeck.appendChild(diffHead);
+      diffDeck.appendChild(
+        h(
+          "div",
+          { cls: "tpt-cc-muted" },
+          "Inspect any colleague 6-Bay .zip Share Kit, REFI-QDA (.qdpx / .qdc), Methodology Pack (.md), or palette (.json) side-by-side and merge only checked changes."
+        )
+      );
+      const dropZone = h("div", { cls: "tpt-cc-diff-dropzone" });
+      dropZone.append(
+        h("div", { cls: "tpt-cc-diff-drop-title" }, "📥 Drop Colleague Share Kit (.zip), REFI-QDA (.qdpx / .qdc), Pack (.md), or Palette (.json) Here"),
+        h("div", { cls: "tpt-cc-diff-drop-sub" }, "Snapshots your current workspace automatically before applying any checked slot, objective, or inductive code.")
+      );
+      dropZone.addEventListener("dragover", (ev) => {
+        ev.preventDefault();
+        if (dropZone.classList) dropZone.classList.add("is-dragover");
+      });
+      dropZone.addEventListener("dragleave", () => {
+        if (dropZone.classList) dropZone.classList.remove("is-dragover");
+      });
+      dropZone.addEventListener("drop", async (ev) => {
+        ev.preventDefault();
+        if (dropZone.classList) dropZone.classList.remove("is-dragover");
+        const f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+        if (!f || !CommandCenterCore) return;
+        try {
+          diffErrorMsg = "";
+          diffWrongChronicleMd = "";
+          const isBin = /\.(zip|qdpx|docx)$/i.test(f.name);
+          const payload = isBin ? new Uint8Array(await f.arrayBuffer()) : await f.text();
+          let parsed;
+          try {
+            parsed = CommandCenterCore.parseColleagueImportPayload(payload, { triageCore: TriageCore });
+          } catch (parseErr) {
+            if (parseErr && parseErr.code === "WRONG_FILE_STUDY_CHRONICLE" && typeof payload === "string") {
+              diffWrongChronicleMd = payload;
+            }
+            throw parseErr;
+          }
+          loadDiffFromParsed(parsed);
+          render();
+        } catch (e) {
+          diffErrorMsg = String((e && e.message) || e || "Could not parse dropped file.");
+          showStatus(`⚠️ Could not load colleague file: ${diffErrorMsg}`, true);
+          render();
+        }
+      });
+      const loadBtns = h("div", { cls: "tpt-cc-btn-row tpt-cc-mt-6" });
+      const loadDiskBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-cta" }, "💻 Load .zip / .qdpx / .qdc / .md / .json…");
       loadDiskBtn.addEventListener("click", async () => {
         try {
           const res = await api.loadColleagueDiffFileViaPicker(window);
@@ -5093,7 +5392,9 @@ window.TaxonomyTriageCommandCenter = (function () {
         }
       });
       loadBtns.appendChild(loadDiskBtn);
-      c2.appendChild(loadBtns);
+      dropZone.appendChild(loadBtns);
+      diffDeck.appendChild(dropZone);
+      c2.appendChild(diffDeck);
 
       if (diffErrorMsg) {
         const errBox = h("div", {
@@ -9646,6 +9947,12 @@ window.TaxonomyTriageCommandCenter = (function () {
       const bootRecipeId = String(io.initialRecipeId || io.recipeId || "").trim();
       if (bootRecipeId && CommandCenterCore) {
         shareCart = CommandCenterCore.applyShareKitRecipe(ensureShareCart(), bootRecipeId);
+        if (shareCart && shareCart.unknownRecipeId) {
+          showStatus(
+            `Unknown Share Kit recipe "${shareCart.unknownRecipeId}" — valid profiles: advisor_update, co_coder_irr, peer_review_supplement, custom_bundle.`,
+            true
+          );
+        }
         shareFormat = "zip";
         shareSubTab = "builder";
       }
@@ -9819,6 +10126,12 @@ window.TaxonomyTriageCommandCenter = (function () {
         }
         if (typeof opts.recipeId === "string" && opts.recipeId.trim() && CommandCenterCore) {
           shareCart = CommandCenterCore.applyShareKitRecipe(ensureShareCart(), opts.recipeId.trim());
+          if (shareCart && shareCart.unknownRecipeId) {
+            showStatus(
+              `Unknown Share Kit recipe "${shareCart.unknownRecipeId}" — valid profiles: advisor_update, co_coder_irr, peer_review_supplement, custom_bundle.`,
+              true
+            );
+          }
           shareFormat = "zip";
           shareSubTab = "builder";
         }

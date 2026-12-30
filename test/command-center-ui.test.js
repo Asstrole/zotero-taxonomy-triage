@@ -794,7 +794,7 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     assert.equal(root.querySelectorAll(".tpt-cc-pb-cockpit").length, 1, "Avionics 6-bay cockpit renders");
     assert.equal(root.querySelectorAll(".tpt-cc-pb-bay-lamp").length, 6, "6 bay annunciator lamps render");
     assert.equal(root.querySelectorAll(".tpt-cc-mission-card").length, 4, "4 Mission Profile cards render");
-    assert.equal(root.querySelectorAll(".tpt-cc-rocker-btn").length, 12, "12 LED bay rockers render");
+    assert.equal(root.querySelectorAll(".tpt-cc-rocker-btn").length, 13, "13 LED bay rockers render (including BAY 04)");
     assert.equal(root.querySelectorAll(".tpt-cc-pb-harvest-btn").length, 6, "6 live L0->L5 harvesters render");
 
     // Verify recipeId "co_coder_irr" was activated on boot AND live Zotero.QualitativeStudio .qdc appears in Flight Manifest!

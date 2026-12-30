@@ -482,36 +482,97 @@
   }
 
   function parseIrbKeyPairsStrict(parsedKey, keyPathLabel) {
-    const entries = Array.isArray(parsedKey)
-      ? parsedKey
-      : parsedKey && Array.isArray(parsedKey.participants)
-      ? parsedKey.participants
-      : parsedKey && Array.isArray(parsedKey.entries)
-      ? parsedKey.entries
-      : parsedKey && Array.isArray(parsedKey.pseudonyms)
-      ? parsedKey.pseudonyms
-      : null;
-    if (!entries) {
-      throw new Error(`IRB Shield fail-closed: ${keyPathLabel} is missing a participants/entries/pseudonyms array.`);
+    if (!parsedKey || typeof parsedKey !== "object") {
+      throw new Error(`IRB Shield fail-closed: ${keyPathLabel} must contain a JSON object or array.`);
     }
-    const pairs = [];
-    let enabledCount = 0;
-    for (const ent of entries) {
-      if (!ent || ent.enabled === false) continue;
-      enabledCount += 1;
-      const pseudo = String(ent.pseudonym || ent.token || ent.code || "[Participant]").trim() || "[Participant]";
-      const rawNames = [ent.real, ent.original, ent.realName, ...(Array.isArray(ent.aliases) ? ent.aliases : [])]
-        .map((x) => String(x || "").trim())
-        .filter((x) => x.length >= 2);
-      for (const nm of rawNames) {
-        pairs.push({ nm, pseudo });
+    let hasRecognizedContainer = Array.isArray(parsedKey);
+    let rawSourceCount = Array.isArray(parsedKey) ? parsedKey.length : 0;
+    if (!Array.isArray(parsedKey)) {
+      if (parsedKey.enabled !== undefined && typeof parsedKey.enabled !== "boolean") {
+        throw new Error(`IRB Shield fail-closed: ${keyPathLabel} has non-boolean 'enabled' field.`);
+      }
+      for (const arrKey of ["participants", "entries", "pseudonyms"]) {
+        if (parsedKey[arrKey] !== undefined) {
+          if (!Array.isArray(parsedKey[arrKey])) {
+            throw new Error(`IRB Shield fail-closed: ${keyPathLabel} '${arrKey}' must be an array.`);
+          }
+          hasRecognizedContainer = true;
+          rawSourceCount += parsedKey[arrKey].length;
+        }
+      }
+      for (const mapKey of ["realToPseudo", "pseudoToReal"]) {
+        if (parsedKey[mapKey] !== undefined) {
+          if (!parsedKey[mapKey] || typeof parsedKey[mapKey] !== "object" || Array.isArray(parsedKey[mapKey])) {
+            throw new Error(`IRB Shield fail-closed: ${keyPathLabel} '${mapKey}' must be a plain object.`);
+          }
+          hasRecognizedContainer = true;
+          rawSourceCount += Object.keys(parsedKey[mapKey]).length;
+        }
+      }
+      for (const flexKey of ["rules", "mappings"]) {
+        if (parsedKey[flexKey] !== undefined) {
+          if (!parsedKey[flexKey] || typeof parsedKey[flexKey] !== "object") {
+            throw new Error(`IRB Shield fail-closed: ${keyPathLabel} '${flexKey}' must be an object or array.`);
+          }
+          hasRecognizedContainer = true;
+          rawSourceCount += Array.isArray(parsedKey[flexKey])
+            ? parsedKey[flexKey].length
+            : Object.keys(parsedKey[flexKey]).length;
+        }
       }
     }
-    if (enabledCount > 0 && pairs.length === 0) {
-      throw new Error(`IRB Shield fail-closed: ${keyPathLabel} contains ${enabledCount} enabled entry/entries but zero valid real/original/realName identifiers.`);
+    if (!hasRecognizedContainer) {
+      throw new Error(
+        `IRB Shield fail-closed: ${keyPathLabel} is missing a participants/entries/pseudonyms/realToPseudo/mappings container.`
+      );
+    }
+    const explicitlyDisabled = !Array.isArray(parsedKey) && parsedKey.enabled === false;
+    const irbMod = getIrbShieldCoreMod();
+    const pairs = [];
+    const normEntries = [];
+    if (explicitlyDisabled) {
+      return { entries: [], pairs: [], enabled: false };
+    }
+    if (irbMod && typeof irbMod.normalizePseudonymStore === "function") {
+      const norm = irbMod.normalizePseudonymStore(parsedKey);
+      for (const ent of norm.entries || []) {
+        if (!ent || !ent.real || !ent.pseudonym) continue;
+        pairs.push({ nm: ent.real, pseudo: ent.pseudonym });
+        normEntries.push(ent);
+      }
+    } else {
+      const arr = Array.isArray(parsedKey)
+        ? parsedKey
+        : parsedKey.participants || parsedKey.entries || parsedKey.pseudonyms || [];
+      for (const ent of Array.isArray(arr) ? arr : []) {
+        if (!ent || ent.enabled === false) continue;
+        const pseudo = String(ent.pseudonym || ent.token || ent.code || "[Participant]").trim() || "[Participant]";
+        const rawNames = [ent.real, ent.original, ent.realName, ...(Array.isArray(ent.aliases) ? ent.aliases : [])]
+          .map((x) => String(x || "").trim())
+          .filter((x) => x.length >= 2);
+        for (const nm of rawNames) {
+          pairs.push({ nm, pseudo });
+          normEntries.push({ real: nm, pseudonym: pseudo, category: "person" });
+        }
+      }
+      if (!Array.isArray(parsedKey) && parsedKey.realToPseudo && typeof parsedKey.realToPseudo === "object") {
+        for (const [k, v] of Object.entries(parsedKey.realToPseudo)) {
+          const nm = String(k || "").trim();
+          const pseudo = String(v == null ? "" : v).trim();
+          if (nm.length >= 2 && pseudo) {
+            pairs.push({ nm, pseudo });
+            normEntries.push({ real: nm, pseudonym: pseudo, category: "person" });
+          }
+        }
+      }
+    }
+    if (rawSourceCount > 0 && pairs.length === 0) {
+      throw new Error(
+        `IRB Shield fail-closed: ${keyPathLabel} contains ${rawSourceCount} entry/mapping(s) but zero valid real/pseudonym identifiers.`
+      );
     }
     pairs.sort((a, b) => b.nm.length - a.nm.length);
-    return { entries, pairs };
+    return { entries: normEntries, pairs, enabled: pairs.length > 0 };
   }
 
   function escapeXmlIrb(s) {
@@ -530,32 +591,124 @@
     return null;
   }
 
-  async function loadZoteroIrbScrubberFailClosed(explicitKeyPath = null, { xmlMode = false } = {}) {
-    const configuredKeyPath = String(
-      explicitKeyPath != null ? explicitKeyPath : (getPref("irb.keyPath", "") || "")
-    ).trim();
-    if (!configuredKeyPath) {
-      return { active: false, keyPath: "", store: null, pairs: [], scrubText: (s) => String(s == null ? "" : s), scrubValue: (v) => v };
-    }
-    let parsedKey = null;
+  function resolveProfileLocalIrbPath() {
     try {
-      const exists = await IOUtils.exists(configuredKeyPath);
-      if (!exists) {
-        throw new Error(`Configured IRB key file not found: ${configuredKeyPath}`);
+      if (typeof Zotero !== "undefined" && Zotero && Zotero.Profile && Zotero.Profile.dir) {
+        if (typeof PathUtils !== "undefined" && PathUtils && typeof PathUtils.join === "function") {
+          return PathUtils.join(Zotero.Profile.dir, "aporia-irb-shield-local-only.json");
+        }
+        const dir = String(Zotero.Profile.dir);
+        const sep = dir.includes("\\") ? "\\" : "/";
+        return dir.replace(/[\\/]+$/, "") + sep + "aporia-irb-shield-local-only.json";
       }
-      const rawKey = await IOUtils.readUTF8(configuredKeyPath);
-      parsedKey = JSON.parse(rawKey);
-    } catch (err) {
-      throw new Error(`IRB Shield fail-closed: cannot load IRB key (${(err && err.message) || err}). Aborting export/egress.`);
+    } catch (_) {}
+    return "";
+  }
+
+  async function loadZoteroIrbScrubberFailClosed(explicitKeyPath = null, { xmlMode = false } = {}) {
+    const hasExplicitArg = explicitKeyPath != null;
+    const configuredKeyPath = String(
+      hasExplicitArg ? explicitKeyPath : (getPref("irb.keyPath", "") || "")
+    ).trim();
+    const profileKeyPath = hasExplicitArg ? "" : resolveProfileLocalIrbPath();
+    const mergedPairs = [];
+    const mergedEntries = [];
+    const seenRealLow = new Set();
+    const activePaths = [];
+
+    const mergeStoreResult = (parsedObj, label) => {
+      const { entries, pairs, enabled } = parseIrbKeyPairsStrict(parsedObj, label);
+      if (enabled === false) return;
+      for (let i = 0; i < pairs.length; i++) {
+        const p = pairs[i];
+        const low = String(p.nm || "").normalize("NFC").trim().toLowerCase();
+        if (!low || seenRealLow.has(low)) continue;
+        seenRealLow.add(low);
+        mergedPairs.push(p);
+        mergedEntries.push(
+          entries[i] && entries[i].real
+            ? entries[i]
+            : { real: p.nm, pseudonym: p.pseudo, category: "person" }
+        );
+      }
+    };
+
+    const loadDiskJsonFailClosed = async (filePath, mustExist) => {
+      let exists = false;
+      try {
+        exists = await IOUtils.exists(filePath);
+      } catch (err) {
+        throw new Error(`IRB Shield fail-closed: cannot inspect IRB key (${(err && err.message) || err}). Aborting export/egress.`);
+      }
+      if (!exists) {
+        if (mustExist) {
+          throw new Error(`IRB Shield fail-closed: cannot load IRB key (Configured IRB key file not found: ${filePath}). Aborting export/egress.`);
+        }
+        return false;
+      }
+      let parsedKey = null;
+      try {
+        const rawKey = await IOUtils.readUTF8(filePath);
+        parsedKey = JSON.parse(rawKey);
+      } catch (err) {
+        throw new Error(`IRB Shield fail-closed: cannot load IRB key (${(err && err.message) || err}). Aborting export/egress.`);
+      }
+      mergeStoreResult(parsedKey, filePath);
+      activePaths.push(filePath);
+      return true;
+    };
+
+    if (configuredKeyPath) {
+      await loadDiskJsonFailClosed(configuredKeyPath, true);
     }
-    const { pairs } = parseIrbKeyPairsStrict(parsedKey, configuredKeyPath);
+    if (profileKeyPath && profileKeyPath !== configuredKeyPath) {
+      await loadDiskJsonFailClosed(profileKeyPath, false);
+    }
+    if (!hasExplicitArg && typeof Zotero !== "undefined" && Zotero && Zotero.QualitativeStudio) {
+      const qs = Zotero.QualitativeStudio;
+      if (typeof qs.loadIrbStore === "function") {
+        let qsStore = null;
+        try {
+          qsStore = await qs.loadIrbStore();
+        } catch (qsErr) {
+          const msg = String((qsErr && qsErr.message) || qsErr);
+          throw new Error(/IRB Shield fail-closed/i.test(msg) ? msg : `IRB Shield fail-closed: ${msg}`);
+        }
+        if (qsStore && typeof qsStore === "object" && qsStore.enabled !== false && Array.isArray(qsStore.entries) && qsStore.entries.length > 0) {
+          mergeStoreResult(qsStore, "Zotero.QualitativeStudio");
+          if (!activePaths.length) activePaths.push("Zotero.QualitativeStudio");
+        }
+      } else if (typeof qs.getIrbStoreState === "function") {
+        const st = qs.getIrbStoreState();
+        if (st && st.corruptError) {
+          throw new Error(`IRB Shield fail-closed: ${st.corruptError}`);
+        }
+        if (st && st.store && st.store.enabled !== false && Array.isArray(st.store.entries) && st.store.entries.length > 0) {
+          mergeStoreResult(st.store, "Zotero.QualitativeStudio");
+          if (!activePaths.length) activePaths.push("Zotero.QualitativeStudio");
+        }
+      }
+    }
+
+    if (mergedPairs.length === 0) {
+      return {
+        active: false,
+        keyPath: configuredKeyPath || profileKeyPath || "",
+        store: null,
+        pairs: [],
+        scrubText: (s) => String(s == null ? "" : s),
+        scrubValue: (v) => v,
+      };
+    }
+
+    mergedPairs.sort((a, b) => b.nm.length - a.nm.length);
+    const pairs = mergedPairs;
     const irbMod = getIrbShieldCoreMod();
-    let normStore = null;
-    if (irbMod && typeof irbMod.normalizePseudonymStore === "function") {
-      normStore = irbMod.normalizePseudonymStore(parsedKey);
-    } else if (irbMod && typeof irbMod.normalizeIrbKeyStore === "function") {
-      normStore = irbMod.normalizeIrbKeyStore(parsedKey);
-    }
+    const normStore = {
+      schema: "aporia-irb-shield-v1",
+      enabled: true,
+      entries: mergedEntries,
+    };
     const escRx = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const makeFlexibleRx = (nm) => {
       const nfc = String(nm || "").normalize("NFC").trim();
@@ -580,32 +733,51 @@
       if (typeof txt !== "string" || !txt) return txt == null ? "" : String(txt);
       let out = txt.normalize("NFC");
       if (xmlMode) {
+        if (irbMod && typeof irbMod.scrubTextWithShield === "function") {
+          const xmlStore = {
+            schema: "aporia-irb-shield-v1",
+            enabled: true,
+            entries: mergedEntries.map((e) => Object.assign({}, e, { pseudonym: escapeXmlIrb(e.pseudonym) })),
+          };
+          const res = irbMod.scrubTextWithShield(out, xmlStore, { force: true, isExternal: true });
+          out = typeof res === "string" ? res : String((res && res.text) != null ? res.text : out);
+        }
         for (const { nm, pseudo } of pairs) {
           const safePseudo = escapeXmlIrb(pseudo);
           const xmlEscNm = escapeXmlIrb(nm);
           if (xmlEscNm !== nm) {
             out = out.replace(makeFlexibleRx(xmlEscNm), () => safePseudo);
           }
-          out = out.replace(makeFlexibleRx(nm), () => safePseudo);
+          if (nm.includes(" ") || nm.includes("_")) {
+            out = out.replace(makeFlexibleRx(nm), () => safePseudo);
+          }
         }
       } else if (irbMod && typeof irbMod.scrubTextWithShield === "function" && normStore) {
-        const res = irbMod.scrubTextWithShield(out, normStore, { isExternal: true });
+        const res = irbMod.scrubTextWithShield(out, normStore, { force: true, isExternal: true });
         out = typeof res === "string" ? res : String((res && res.text) != null ? res.text : out);
       } else if (irbMod && typeof irbMod.scrubIrbText === "function" && normStore) {
         const res = irbMod.scrubIrbText(out, normStore);
         out = typeof res === "string" ? res : String((res && res.text) != null ? res.text : out);
       }
-      // Guarantee post-pass for space/underscore normalization and dollar-safe replacement
+      // Guarantee post-pass for multi-word space/underscore normalization and dollar-safe replacement
       for (const { nm, pseudo } of pairs) {
-        const safePseudo = xmlMode ? escapeXmlIrb(pseudo) : String(pseudo);
-        out = out.replace(makeFlexibleRx(nm), () => safePseudo);
+        if (nm.includes(" ") || nm.includes("_") || !irbMod) {
+          const safePseudo = xmlMode ? escapeXmlIrb(pseudo) : String(pseudo);
+          out = out.replace(makeFlexibleRx(nm), () => safePseudo);
+        }
       }
-      const lowerOut = out.toLowerCase();
-      for (const { nm } of pairs) {
-        const nfcLow = nm.normalize("NFC").toLowerCase();
-        const xmlEscLow = xmlMode ? escapeXmlIrb(nm).normalize("NFC").toLowerCase() : nfcLow;
-        if (lowerOut.includes(nfcLow) || (xmlMode && lowerOut.includes(xmlEscLow))) {
+      if (irbMod && typeof irbMod.containsUnscrubbedRealEntities === "function") {
+        if (irbMod.containsUnscrubbedRealEntities(out, normStore)) {
           throw new Error("IRB Shield fail-closed: unredacted participant identifier remained after scrubbing.");
+        }
+      } else {
+        const lowerOut = out.toLowerCase();
+        for (const { nm } of pairs) {
+          const nfcLow = nm.normalize("NFC").toLowerCase();
+          const xmlEscLow = xmlMode ? escapeXmlIrb(nm).normalize("NFC").toLowerCase() : nfcLow;
+          if (lowerOut.includes(nfcLow) || (xmlMode && lowerOut.includes(xmlEscLow))) {
+            throw new Error("IRB Shield fail-closed: unredacted participant identifier remained after scrubbing.");
+          }
         }
       }
       return out;
@@ -620,7 +792,7 @@
       }
       return val;
     };
-    return { active: true, keyPath: configuredKeyPath, store: normStore, pairs, scrubText, scrubValue };
+    return { active: true, keyPath: activePaths.join("; "), store: normStore, pairs, scrubText, scrubValue };
   }
 
   async function callTriageLlmWithIrbShield(cfg, prompt, opts = {}) {
@@ -628,12 +800,15 @@
     const isCloud =
       provider !== "offline" &&
       !(provider === "openai" && isLoopbackLlmUrl(cfg && cfg.baseURL));
-    const configuredKeyPath = String(getPref("irb.keyPath", "") || "").trim();
-    if (!isCloud || !configuredKeyPath) {
+    if (!isCloud) {
       return TriageCore.callLLM(cfg, prompt, httpZotero, opts);
     }
-    // Fail-closed IRB Pseudonym Shield before any cloud LLM egress (B2-W2-FA-65 + B3-W2-FA-03)
-    const shield = await loadZoteroIrbScrubberFailClosed(configuredKeyPath);
+    // Fail-closed IRB Pseudonym Shield before any cloud LLM egress (B2-W2-FA-65 + B3-W2-FA-03 + B6-S2-F01)
+    const configuredKeyPath = String(getPref("irb.keyPath", "") || "").trim();
+    const shield = await loadZoteroIrbScrubberFailClosed(configuredKeyPath || null);
+    if (!shield.active) {
+      return TriageCore.callLLM(cfg, prompt, httpZotero, opts);
+    }
     if (prompt && Array.isArray(prompt.images) && prompt.images.length > 0) {
       throw new Error("IRB Shield fail-closed: Vision OCR page images cannot be sent to cloud AI while an IRB pseudonym key is active. Use a local Ollama/LM Studio vision model or local ocrmypdf.");
     }
@@ -1888,7 +2063,7 @@
         stageId: "l2",
         guideId: "taxonomy-triage",
         repo: "https://github.com/Asstrole/obsidian-taxonomy-triage",
-        description: "Verbatim PDF & Markdown triage, Research Radar, 9-tab Command Center, FSRS .apkg decks, Study Chronicle & Excalidraw Visual Books",
+        description: "Verbatim PDF & Markdown triage, Research Radar, 8-tab Command Center + Package & Share console, FSRS .apkg decks, Study Chronicle & Excalidraw Visual Books",
       },
       {
         id: "obsidian-taxonomy-constellation",
@@ -2659,16 +2834,18 @@
     if (chartId) {
       const cid = CommandCenterCore.normalizeAnalyticsChartId(chartId);
       if (format === "pdf") {
-        const pdfRes = CommandCenterCore.renderAnalyticsChartPDF(cid, stats, {
-          taxonomy: tax,
+        const shield = await loadZoteroIrbScrubberFailClosed();
+        const pdfRes = CommandCenterCore.renderAnalyticsChartPDF(cid, shield.active ? shield.scrubValue(stats) : stats, {
+          taxonomy: shield.active ? shield.scrubValue(tax) : tax,
           theme,
-          scopeName,
+          scopeName: shield.active ? shield.scrubText(scopeName || "") : scopeName,
           dateISO,
           bucket,
-          irrResult,
-          constellation,
+          irrResult: shield.active ? shield.scrubValue(irrResult) : irrResult,
+          constellation: shield.active ? shield.scrubValue(constellation) : constellation,
+          irbScrubber: shield.active ? (txt) => shield.scrubText(txt) : null,
         });
-        savedPath = await saveBinaryFileViaPicker(win, pdfRes.fileName, pdfRes.bytes, {
+        savedPath = await saveBinaryFileViaPicker(win, shield.active ? shield.scrubText(pdfRes.fileName) : pdfRes.fileName, pdfRes.bytes, {
           title: `Export ${pdfRes.title} (.pdf)`,
           filterLabel: "Vector PDF Poster (*.pdf)",
           filterMask: "*.pdf",
@@ -3644,6 +3821,7 @@
       chronicleFiles = [],
       qualitativeCodebook = null,
       structuredLayout = false,
+      expectedFileCount = 0,
     } = {}
   ) {
     const dateISO = new Date().toISOString().slice(0, 10);
@@ -3652,13 +3830,28 @@
     const safeMethodsMd = shield.active && methodsMarkdown ? shield.scrubText(methodsMarkdown) : methodsMarkdown;
     const safeExtraPacks = shield.active && Array.isArray(extraPacks) ? shield.scrubValue(extraPacks) : extraPacks;
     const safeNlmPrompts = shield.active && Array.isArray(notebookLMPrompts) ? shield.scrubValue(notebookLMPrompts) : notebookLMPrompts;
-    const safeAnalyticsFiles = shield.active && Array.isArray(analyticsFiles) ? shield.scrubValue(analyticsFiles) : analyticsFiles;
+    const rawSafeAnalytics = shield.active && Array.isArray(analyticsFiles) ? shield.scrubValue(analyticsFiles) : analyticsFiles;
+    const safeAnalyticsFiles = [];
+    for (const af of Array.isArray(rawSafeAnalytics) ? rawSafeAnalytics : []) {
+      if (!af) continue;
+      if (shield.active && af.posterSpec && typeof CommandCenterCore?.renderAnalyticsChartPDF === "function") {
+        const regen = CommandCenterCore.renderAnalyticsChartPDF(
+          af.posterSpec.chartId || "executive_one_pager",
+          af.posterSpec.stats || null,
+          Object.assign({}, af.posterSpec.opts || {}, { irbScrubber: (txt) => shield.scrubText(txt) })
+        );
+        safeAnalyticsFiles.push(Object.assign({}, af, { bytes: regen && regen.bytes ? regen.bytes : af.bytes }));
+      } else {
+        safeAnalyticsFiles.push(af);
+      }
+    }
     const safeChronicleFiles = shield.active && Array.isArray(chronicleFiles) ? shield.scrubValue(chronicleFiles) : chronicleFiles;
     const safeQualCodebook = shield.active && qualitativeCodebook ? shield.scrubValue(qualitativeCodebook) : qualitativeCodebook;
 
     if (format === "zip") {
       const preparedAssets = [];
-      let omittedBinaryCount = 0;
+      const irbOmittedFiles = [];
+      const omittedOtherFiles = [];
       const textAssetExts = [
         ".md",
         ".excalidraw.md",
@@ -3698,7 +3891,7 @@
                 textContent,
               });
             } else if (shield.active) {
-              omittedBinaryCount++;
+              irbOmittedFiles.push(shield.scrubText(a.fileName || a.title || a.filePath));
             } else {
               const bytes = await IOUtils.read(a.filePath);
               preparedAssets.push({
@@ -3719,19 +3912,24 @@
                 textContent: shield.active ? shield.scrubText(sanitizedHtml) : sanitizedHtml,
               });
             }
-          } else if (typeof a.virtualTextContent === "string") {
+          } else if (typeof a.virtualTextContent === "string" || typeof a.content === "string") {
+            const vTxt = typeof a.virtualTextContent === "string" ? a.virtualTextContent : a.content;
             preparedAssets.push({
               path: shield.active ? shield.scrubText(a.path || "") : (a.path || ""),
               fileName: shield.active
                 ? shield.scrubText(a.fileName || `${a.title || "staged_asset"}${a.ext || ".md"}`)
                 : (a.fileName || `${a.title || "staged_asset"}${a.ext || ".md"}`),
-              textContent: shield.active ? shield.scrubText(a.virtualTextContent) : a.virtualTextContent,
+              textContent: shield.active ? shield.scrubText(vTxt) : vTxt,
             });
+          } else if (a.fileName || a.title) {
+            omittedOtherFiles.push(String(a.fileName || a.title));
           }
         } catch (assetErr) {
           if (/IRB Shield fail-closed/i.test(String(assetErr && assetErr.message))) throw assetErr;
+          omittedOtherFiles.push(String(a.fileName || a.title || candidatePath));
         }
       }
+      const omittedBinaryCount = irbOmittedFiles.length;
 
       const bundle = CommandCenterCore.buildColleagueShareBundle(safePack, {
         triageCore: TriageCore,
@@ -3750,8 +3948,18 @@
         qualitativeCodebook: safeQualCodebook,
         structuredLayout,
         irbScrubber: shield.active ? (txt) => shield.scrubText(txt) : null,
+        irbOmittedFiles,
+        omittedFiles: omittedOtherFiles,
       });
-      if (omittedBinaryCount > 0) bundle.irbOmittedBinaries = omittedBinaryCount;
+      if (omittedBinaryCount > 0) {
+        bundle.irbOmittedBinaries = omittedBinaryCount;
+        bundle.irbOmittedFiles = irbOmittedFiles.slice();
+      }
+      const expectedAfterOmissions =
+        expectedFileCount > 0 ? Math.max(0, expectedFileCount - omittedBinaryCount - omittedOtherFiles.length) : 0;
+      if (expectedAfterOmissions > 0 && bundle.files.length !== expectedAfterOmissions) {
+        bundle.countMismatch = { expected: expectedAfterOmissions, actual: bundle.files.length };
+      }
       const zipName = shield.active ? shield.scrubText(bundle.fileName) : bundle.fileName;
       if (shield.active) {
         const irbMod = getIrbShieldCoreMod();
@@ -12890,6 +13098,17 @@
               if (parsed?.documentElement && parsed.documentElement.localName === "svg") {
                 box.appendChild(doc.importNode(parsed.documentElement, true));
                 matHost.appendChild(box);
+                if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.enhanceZoteroChartStage === "function") {
+                  AporiaPipelineGuideZotero.enhanceZoteroChartStage(doc, box, {
+                    title: "9-Slot × Objective Chromatic Alignment",
+                    stageId: "l2",
+                    getSvgForTheme: (th) =>
+                      CommandCenterCore.renderChromaticObjectiveMatrixSVG(mat, {
+                        theme: th === "light" ? "light" : "dark",
+                        title: "9-Slot × Objective Chromatic Alignment",
+                      }),
+                  });
+                }
               }
             } catch (_) {}
           }
@@ -13033,7 +13252,27 @@
               paintEgo();
             }
           });
-          svgWrap.appendChild(imported);
+          const egoInner = mk("div", "tpt-zradar-svg-stage");
+          egoInner.appendChild(imported);
+          svgWrap.appendChild(egoInner);
+          if (typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.enhanceZoteroChartStage === "function") {
+            const egoH = neighbors.length > 5 ? 196 : 174;
+            const egoMaxV = Math.max(5, neighbors.length);
+            const selSnap = curSel;
+            AporiaPipelineGuideZotero.enhanceZoteroChartStage(doc, egoInner, {
+              title: `Ego Constellation — ${snap.title || snap.citekey || "Active Paper"}`,
+              stageId: "l2",
+              getSvgForTheme: (th) =>
+                CommandCenterCore.renderMiniEgoConstellationSVG(snap, {
+                  width: 268,
+                  height: egoH,
+                  selectedIndex: selSnap,
+                  theme: th === "light" ? "light" : "dark",
+                  neighborsOverride: neighbors,
+                  maxVisible: egoMaxV,
+                }).svg,
+            });
+          }
         }
       } catch (_) {}
 
@@ -15400,6 +15639,45 @@
                     }
                   } catch (_) {}
 
+                  const libraries = [];
+                  try {
+                    if (Zotero.Libraries) {
+                      const userLibId = Zotero.Libraries.userLibraryID;
+                      const userLib = typeof Zotero.Libraries.get === "function" ? Zotero.Libraries.get(userLibId) : null;
+                      libraries.push({
+                        libraryID: userLibId,
+                        scopeId: "users/0",
+                        apiPath: "users/0",
+                        name: (userLib && userLib.name) || "My Library",
+                        type: "user",
+                        editable: userLib ? userLib.editable !== false : true,
+                        filesEditable: userLib ? userLib.filesEditable !== false : true,
+                      });
+                    }
+                    if (Zotero.Groups && typeof Zotero.Groups.getAll === "function") {
+                      for (const grp of Zotero.Groups.getAll() || []) {
+                        if (!grp) continue;
+                        const gId = grp.id || grp.groupID;
+                        if (!gId) continue;
+                        const libId =
+                          grp.libraryID ||
+                          (typeof Zotero.Groups.getLibraryIDFromGroupID === "function" ? Zotero.Groups.getLibraryIDFromGroupID(gId) : null);
+                        const libObj =
+                          libId && Zotero.Libraries && typeof Zotero.Libraries.get === "function" ? Zotero.Libraries.get(libId) : grp;
+                        libraries.push({
+                          libraryID: libId || null,
+                          groupID: gId,
+                          scopeId: `groups/${gId}`,
+                          apiPath: `groups/${gId}`,
+                          name: (libObj && libObj.name) || grp.name || `Group ${gId}`,
+                          type: "group",
+                          editable: libObj ? libObj.editable !== false : true,
+                          filesEditable: libObj ? libObj.filesEditable !== false : true,
+                        });
+                      }
+                    }
+                  } catch (_) {}
+
                   const shield = await loadZoteroIrbScrubberFailClosed();
                   const payload = {
                     plugin_active: true,
@@ -15408,6 +15686,7 @@
                     write_endpoint: "/aporia-atelier/sync-write",
                     suite_version: addonVersion,
                     plugins,
+                    libraries,
                     palette: slots,
                     objectives: shield.active ? shield.scrubValue(profiles) : profiles,
                     coded_segments: shield.active ? shield.scrubValue(codedSegments) : codedSegments,

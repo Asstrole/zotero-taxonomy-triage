@@ -1497,9 +1497,9 @@
       summary: "Assemble 6-bay reproducibility packages (/01_Codebook/ through /06_Study_Chronicle/) via Mission Profiles, live L0–L5 Studio Harvesters, and LED Bay Rocker Switches — bidirectionally synced with the universal [🛒] Atelier Cart's 🎁 Colleague Share Kit compartment (strictly isolated from 📸 Diagnostic Snaps).",
       guideHeadline: "6-Bay Avionics Package Builder, Global [🛒] Cart Sync & Co-Author Diff",
       guideCards: [
-        { title: "6-Bay Console & Live L0–L5 Harvesters", svgSummary: "Mission Profiles + LED Bay Rockers + L0–L5", desc: "Arm Advisor Update, Co-Coder IRR, or Peer-Review Mission Profiles, toggle individual Bay 01–06 LED rockers, and harvest live L0–L5 deliverables synced 1:1 with [🛒] 🎁 Colleague Share Kit." },
-        { title: "Co-Author Diff & Inductive Tree Preview", svgSummary: "Diff .zip/.md/.qdpx/.qdc + tree status pills", desc: "Drop any colleague .zip, .md, .qdpx/.qdc, or .json to preview slot, objective, and inductive .qdc tree diffs (added, renamed, recolored, deleted) — or redirect Chronicles in 1 click." },
-        { title: "Fail-Closed IRB Shield & Methods Prose", svgSummary: "Scrubs pseudonyms, paths & blocks IRB keys", desc: "Enforces fail-closed IRB pseudonym scrubbing, blocks _IRB_Key_Local_Only files, redacts local paths, obsidian:// URIs, and API keys across all 6 bays, and generates APA / PRISMA coding methods prose." },
+        { title: "6-Bay Console & Live L0–L5 Harvesters", svgTitle: "6-Bay Console & Harvesters", svgSummary: "Mission Profiles + LED Bay Rockers + L0–L5", desc: "Arm Advisor Update, Co-Coder IRR, or Peer-Review Mission Profiles, toggle individual Bay 01–06 LED rockers, and harvest live L0–L5 deliverables synced 1:1 with [🛒] 🎁 Colleague Share Kit." },
+        { title: "Co-Author Diff & Inductive Tree Preview", svgTitle: "Co-Author Diff & Tree Merge", svgSummary: "Diff .zip/.md/.qdpx/.qdc + tree status pills", desc: "Drop any colleague .zip, .md, .qdpx/.qdc, or .json to preview slot, objective, and inductive .qdc tree diffs (added, renamed, recolored, deleted) — or redirect Chronicles in 1 click." },
+        { title: "Fail-Closed IRB Shield & Methods Prose", svgTitle: "Fail-Closed IRB & Methods", svgSummary: "Scrubs pseudonyms, paths & blocks IRB keys", desc: "Enforces fail-closed IRB pseudonym scrubbing, blocks _IRB_Key_Local_Only files, redacts local paths, obsidian:// URIs, and API keys across all 6 bays, and generates APA / PRISMA coding methods prose." },
       ],
       quickTip: "Launch Package Builder in 1 click from any [Ⓐ] Suite Orb menu or directly from the [🛒] Global Cart Drawer anywhere across Obsidian and Zotero.",
     },
@@ -1818,7 +1818,8 @@
     },
     share: {
       title: "00_Contents.md Itemized Reader's Guide",
-      desc: "Every 6-folder `.zip` kit auto-generates an itemized `00_Contents.md` manifest & plain-English reader's guide explaining every file and how to open or re-import it.",
+      svgTitle: "00_Contents.md Reader's Guide",
+      desc: "Every 6-bay `.zip` kit auto-generates an itemized `00_Contents.md` manifest & plain-English reader's guide explaining every file and how to open or re-import it.",
     },
     analytics: {
       title: "Corpus Diversity & Author N_eff",
@@ -1841,9 +1842,9 @@
     packs: { label: "4 · Study Packs", light: "#6d28d9", pills: ["9 Built-In + Custom", "Time-Machine Undo", "Portable .md Packs", "Cherry-Pick Diffs"] },
     assets: { label: "5 · Assets & Cart", light: "#0d9488", pills: ["11 Output Categories", "6-Lamp Study Coverage", "+ Share Kit Staging", "Quick Peek Provenance"] },
     notebooklm: { label: "6 · NotebookLM", light: "#b45309", pills: ["350k-Word Compiler", "8 Grounded Prompts", "[p. X | @citekey]", "Delta Sync Ledger"] },
-    share: { label: "7 · Share Kits", light: "#b45309", pills: ["3 Recipes + Custom", "6-Folder .zip Tree", "Fail-Closed IRB Scrub", "00_Contents.md"] },
-    analytics: { label: "8 · Analytics", light: "#be185d", pills: ["Vector SVG · PDF", "OLED Dark/Light HTML", "PRISMA Tier Funnel", "Author N_eff Index"] },
-    chronicle: { label: "9 · Chronicle", light: "#4338ca", pills: ["8-Lamp L0–L5 Strip", "Multi-Study Ledger", "Transitive DAG Watch", "50-Run Pin + Undo"] },
+    analytics: { label: "7 · Analytics", light: "#be185d", pills: ["Vector SVG · PDF", "OLED Dark/Light HTML", "PRISMA Tier Funnel", "Author N_eff Index"] },
+    chronicle: { label: "8 · Chronicle", light: "#4338ca", pills: ["8-Lamp L0–L5 Strip", "Multi-Study Ledger", "Transitive DAG Watch", "50-Run Pin + Undo"] },
+    share: { label: "9 · Package & Share", light: "#b45309", pills: ["4 Mission Profiles", "6-Bay .zip Console", "Fail-Closed IRB Scrub", "00_Contents.md"] },
     handyman: { label: "10 · Handyman", light: "#b45309", pills: ["Dry-Run Preview Diff", "zotero:// + YAML Fix", "Reclaim Superseded", "Clean Audit .md"] },
   };
 
@@ -1851,6 +1852,7 @@
     return String(raw || "")
       .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, "")
       .replace(/\(\s*\)/g, "")
+      .replace(/\[\s*\]/g, "")
       .replace(/\s+/g, " ")
       .trim();
   }
@@ -1897,10 +1899,18 @@
       return lines;
     };
 
+    const cleanKicker = stripSvgEmojiText(g.kicker).toUpperCase();
+    const cleanHead = stripSvgEmojiText(g.guideHeadline || g.title).toUpperCase();
+    const fullHeaderKicker =
+      `${cleanKicker} — ${cleanHead}`.length <= 82
+        ? `${cleanKicker} — ${cleanHead}`
+        : cleanKicker.length <= 82
+        ? cleanKicker
+        : `${cleanKicker.slice(0, 79).trim()}…`;
     const parts = [
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 176" width="100%" role="img" aria-label="${escapeHtml(stripSvgEmojiText(g.title))} Architecture Diagram">`,
       `<rect x="1" y="1" width="758" height="174" rx="11" fill="${bg}" stroke="${bd}"/>`,
-      `<text x="18" y="23" font-family="${mono}" font-size="9.5" font-weight="800" letter-spacing="0.08em" fill="${acc}">${escapeHtml(stripSvgEmojiText(g.kicker))} — ${escapeHtml(stripSvgEmojiText(g.guideHeadline || g.title).toUpperCase().slice(0, 62))}</text>`,
+      `<text x="18" y="23" font-family="${mono}" font-size="9.3" font-weight="800" letter-spacing="0.07em" fill="${acc}">${escapeHtml(fullHeaderKicker)}</text>`,
     ];
 
     cards.slice(0, 4).forEach((c, idx) => {
@@ -1912,9 +1922,9 @@
       parts.push(`<rect x="${x}" y="34" width="${w}" height="5" rx="2.5" fill="${acc}" opacity="${isPrimary ? "0.95" : "0.55"}"/>`);
       parts.push(`<circle cx="${x + 18}" cy="55" r="9" fill="${acc}" opacity="0.18" stroke="${acc}" stroke-width="1.2"/>`);
       parts.push(`<text x="${x + 18}" y="58.5" text-anchor="middle" font-family="${mono}" font-size="9.8" font-weight="800" fill="${acc}">${idx + 1}</text>`);
-      const tLines = wrapWords(c.title, 19, 2);
+      const tLines = wrapWords(c.svgTitle || c.title, 21, 2);
       tLines.forEach((ln, li) => {
-        parts.push(`<text x="${x + 33}" y="${53 + li * 12.5}" font-family="${font}" font-size="10.1" font-weight="700" fill="${fg}">${escapeHtml(ln)}</text>`);
+        parts.push(`<text x="${x + 32}" y="${53 + li * 12}" font-family="${font}" font-size="9.6" font-weight="700" fill="${fg}">${escapeHtml(ln)}</text>`);
       });
       parts.push(`<rect x="${x + 10}" y="76" width="${w - 20}" height="1" fill="${bd}" opacity="0.7"/>`);
       const sLines = wrapWords(c.svgSummary || c.desc, 25, 3);
@@ -3945,7 +3955,18 @@
   function inferResearchAssetStageCode(asset) {
     if (!asset || typeof asset !== "object") return { code: "L2", tone: "l2", label: "Taxonomy Triage" };
     const rawStage = String(asset.stageId || asset.stageCode || "").trim().toLowerCase();
-    if (rawStage === "l0" || rawStage === "sentinel" || rawStage === "zotero") return { code: "L0", tone: "l0", label: "Library & Sentinel" };
+    if (
+      rawStage === "l0_5" ||
+      rawStage === "l0-l5" ||
+      rawStage === "l0–l5" ||
+      rawStage === "l0l5" ||
+      rawStage === "chronicle" ||
+      rawStage === "study_chronicle"
+    ) {
+      return { code: "L0–L5", tone: "l3", label: "Study Chronicle" };
+    }
+    if (rawStage === "l0" || rawStage === "sentinel") return { code: "L0", tone: "l0", label: "Library Sentinel" };
+    if (rawStage === "zotero") return { code: "L0", tone: "l0", label: "Zotero Desk" };
     if (rawStage === "l1" || rawStage === "notetaker") return { code: "L1", tone: "l1", label: "Taxonomy Note-Taker" };
     if (rawStage === "l15" || rawStage === "l1.5" || rawStage === "qual" || rawStage === "qualitative") return { code: "L1.5", tone: "l15", label: "Qualitative Studio" };
     if (rawStage === "l2" || rawStage === "triage" || rawStage === "radar") return { code: "L2", tone: "l2", label: "Taxonomy Triage" };
@@ -3955,14 +3976,18 @@
     if (rawStage === "l5" || rawStage === "l5-ai" || rawStage === "l5-fleet" || rawStage === "organon") return { code: "L5", tone: "l5", label: "Atelier Organon" };
 
     const cat = String(asset.category || "").toLowerCase();
+    const fnLow = String(asset.fileName || asset.path || asset.filePath || "").trim().toLowerCase();
     const hay = `${asset.path || ""} ${asset.filePath || ""} ${asset.fileName || ""} ${asset.title || ""} ${asset.collection || ""} ${(Array.isArray(asset.tags) ? asset.tags.join(" ") : "")}`.toLowerCase();
+    if (cat === "study_chronicle" || /study[-_\s]?chronicle|aa_chronicle|\bl0[–-]l5\b/.test(hay)) {
+      return { code: "L0–L5", tone: "l3", label: "Study Chronicle" };
+    }
     if (cat === "refi_qda" || /_qda_exports|qualitative_studio|sankey|cooccurrence|co-occurrence|\.qdpx\b|\.qdc\b/.test(hay)) {
       return { code: "L1.5", tone: "l15", label: "Qualitative Studio" };
     }
-    if (cat === "manuscript" || /_manuscripts|evidence[_ -]?loom|r_and_r|response[_ -]?matrix/.test(hay)) {
+    if (cat === "manuscript" || /_manuscripts|evidence[_ -]?loom|r_and_r|response[_ -]?matrix|rebuttal|manuscript|\bchained[\s_-]*l35\b|\.(?:docx|tex|qmd|typ)\b/.test(hay)) {
       return { code: "L3.5", tone: "l35", label: "Evidence Loom" };
     }
-    if (/_provenance|provenance[_ -]?audit|retraction|quote[_ -]?audit/.test(hay)) {
+    if (/_provenance|provenance[\s_-]+audits|provenance[_ -]?audit|tct_audit|retraction|quote[_ -]?audit/.test(hay)) {
       return { code: "L4", tone: "l4", label: "Citation Provenance" };
     }
     if (/_organon|atelier[_ -]?organon|blueprint|synthesis[_ -]?thread/.test(hay)) {
@@ -3974,18 +3999,18 @@
     if (/sentinel|hygiene|frontier[_ -]?digest|citation[_ -]?chaser/.test(hay)) {
       return { code: "L0", tone: "l0", label: "Library Sentinel" };
     }
+    if (/_literature_notes/.test(hay) || /(?:^|[\\/])@[a-z0-9_.:-]+\.md$/i.test(fnLow)) {
+      return { code: "L0", tone: "l0", label: "Zotero Desk" };
+    }
     if (/digest|notetaker|9-slot[_ -]?card/.test(hay)) {
       return { code: "L1", tone: "l1", label: "Taxonomy Note-Taker" };
-    }
-    if (cat === "study_chronicle") {
-      return { code: "L0–L5", tone: "l3", label: "Study Chronicle" };
     }
     return { code: "L2", tone: "l2", label: "Taxonomy Triage" };
   }
 
   function renderPackageBuilderTelemetrySVG(
     previewTree,
-    { theme = "dark", strippedCount = 0, blockedIrbCount = 0 } = {}
+    { theme = "dark", strippedCount = 0, blockedIrbCount = 0, irbStatus = "", irbTokenCount = 0 } = {}
   ) {
     const isLight = theme === "light";
     const folders = Array.isArray(previewTree && previewTree.folders) ? previewTree.folders : [];
@@ -3994,7 +4019,8 @@
       0,
       Math.min(totalBays, folders.filter((f) => f && Array.isArray(f.files) && f.files.length > 0).length)
     );
-    const totalFiles = Math.max(1, Number((previewTree && previewTree.totalFiles) || 1) || 1);
+    const rawTotal = previewTree && previewTree.totalFiles !== undefined ? Number(previewTree.totalFiles) : 1;
+    const totalFiles = Math.max(0, Number.isFinite(rawTotal) ? rawTotal : 0);
     const ratio = totalBays > 0 ? armedBays / totalBays : 0;
 
     const bg = isLight ? "#f8fafc" : "#070c16";
@@ -4003,8 +4029,18 @@
     const accent = armedBays >= 4 ? (isLight ? "#059669" : "#34d399") : (isLight ? "#0284c7" : "#38bdf8");
     const textMain = isLight ? "#0f172a" : "#f1f5f9";
     const textMuted = isLight ? "#64748b" : "#94a3b8";
-    const shieldCol = isLight ? "#047857" : "#34d399";
-    const shieldBg = isLight ? "#d1fae5" : "#062c24";
+    const isCorruptIrb = irbStatus === "corrupt";
+    const isActiveIrb = irbStatus === "active";
+    const shieldCol = isCorruptIrb
+      ? (isLight ? "#b91c1c" : "#f87171")
+      : isActiveIrb
+      ? (isLight ? "#b45309" : "#fbbf24")
+      : (isLight ? "#047857" : "#34d399");
+    const shieldBg = isCorruptIrb
+      ? (isLight ? "#fee2e2" : "#310d13")
+      : isActiveIrb
+      ? (isLight ? "#fef3c7" : "#2d1f06")
+      : (isLight ? "#d1fae5" : "#062c24");
 
     // Semi-circle arc from 180 deg (left: x=14, y=54) to 0 deg (right: x=62, y=54), center (38, 54), r=24
     const cx = 38;
@@ -4033,10 +4069,18 @@
       armedBays > 0
         ? `<path d="M ${(cx - r).toFixed(2)} ${cy} A ${r} ${r} 0 0 1 ${ex} ${ey}" fill="none" stroke="${accent}" stroke-width="4.2" stroke-linecap="round"/>`
         : "";
-    const scrubNote =
-      Number(strippedCount) > 0 || Number(blockedIrbCount) > 0
-        ? `${Number(strippedCount) || 0} SCRUB`
-        : "0 LEAKS";
+    const scrubNote = isCorruptIrb
+      ? "LOCKED"
+      : isActiveIrb
+      ? `${Math.max(1, Number(irbTokenCount) || 1)} MAP`
+      : Number(strippedCount) > 0 || Number(blockedIrbCount) > 0
+      ? `${Number(strippedCount) || 0} SCRUB`
+      : "0 LEAKS";
+    const fullIrbLabel = `IRB · ${scrubNote}`;
+    const filesLabel = `${totalFiles} FILE${totalFiles === 1 ? "" : "S"}`;
+    const filesFontSize = String(totalFiles).length >= 3 ? "12.4" : "15.0";
+    const filesFitAttr = String(totalFiles).length >= 3 ? ' textLength="72" lengthAdjust="spacingAndGlyphs"' : "";
+    const irbFitAttr = fullIrbLabel.length >= 12 ? ' textLength="58" lengthAdjust="spacingAndGlyphs"' : "";
 
     return [
       `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 156 72" width="156" height="72" role="img" aria-label="Package Builder Payload Telemetry: ${armedBays} of 6 bays armed, ${totalFiles} files">`,
@@ -4047,11 +4091,11 @@
       `<line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="${accent}" stroke-width="1.9" stroke-linecap="round"/>`,
       `<circle cx="${cx}" cy="${cy}" r="3" fill="${accent}"/>`,
       `<text x="${cx}" y="66" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="7.5" font-weight="700" fill="${textMuted}">${armedBays}/6 BAYS</text>`,
-      `<text x="78" y="18" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="7.5" font-weight="800" letter-spacing="0.6" fill="${textMuted}">FLIGHT PAYLOAD</text>`,
-      `<text x="78" y="36" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="15.5" font-weight="800" fill="${textMain}">${totalFiles} FILE${totalFiles === 1 ? "" : "S"}</text>`,
-      `<rect x="78" y="45" width="69" height="17" rx="4" fill="${shieldBg}" stroke="${shieldCol}" stroke-opacity="0.55" stroke-width="0.9"/>`,
-      `<circle cx="85.5" cy="53.5" r="2.4" fill="${shieldCol}"/>`,
-      `<text x="91.5" y="56.5" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="7.6" font-weight="800" fill="${shieldCol}">IRB · ${escapeXml(scrubNote)}</text>`,
+      `<text x="76" y="18" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="7.5" font-weight="800" letter-spacing="0.6" fill="${textMuted}">FLIGHT PAYLOAD</text>`,
+      `<text x="76" y="36" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="${filesFontSize}" font-weight="800" fill="${textMain}"${filesFitAttr}>${filesLabel}</text>`,
+      `<rect x="76" y="45" width="75" height="17" rx="4" fill="${shieldBg}" stroke="${shieldCol}" stroke-opacity="0.55" stroke-width="0.9"/>`,
+      `<circle cx="83" cy="53.5" r="2.2" fill="${shieldCol}"/>`,
+      `<text x="88.5" y="56.2" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="6.8" font-weight="800" fill="${shieldCol}"${irbFitAttr}>${escapeXml(fullIrbLabel)}</text>`,
       `</svg>`,
     ].join("");
   }
@@ -4093,16 +4137,21 @@
       advisor: "advisor_update",
       peer_review_appendix: "peer_review_supplement",
       peer_review: "peer_review_supplement",
+      cocoder: "co_coder_irr",
+      co_coder: "co_coder_irr",
       custom: "custom_bundle",
+      custom_bays: "custom_bundle",
     };
     const resolvedId = aliasMap[rawId] || rawId;
-    const recipe = SHARE_KIT_RECIPES.find((r) => r.id === resolvedId) || SHARE_KIT_RECIPES[SHARE_KIT_RECIPES.length - 1];
+    const matched = resolvedId ? SHARE_KIT_RECIPES.find((r) => r.id === resolvedId) : null;
+    const recipe = matched || SHARE_KIT_RECIPES[SHARE_KIT_RECIPES.length - 1];
     const nextIngredients = recipe.ingredients
       ? Object.assign({}, base.ingredients, recipe.ingredients)
       : Object.assign({}, base.ingredients);
     const nextSlices = recipe.ingredients ? [] : base.chronicleSliceLevels.slice();
     return {
       activeRecipe: recipe.id,
+      unknownRecipeId: rawId && !matched ? rawId : "",
       stagedAssetIds: base.stagedAssetIds.slice(),
       selectedPackIds: base.selectedPackIds.slice(),
       chronicleSliceLevels: nextSlices,
@@ -4300,12 +4349,12 @@
       includeExecutivePoster = false,
       includeOledBrief = false,
       includePrismaFunnel = false,
-      analyticsFiles = [],
+      analyticsFiles = null,
       includeStudyChronicle = false,
       includeChronicleSlices = false,
       chronicleSliceLevels = [],
       chronicleStudyName = "",
-      chronicleFiles = [],
+      chronicleFiles = null,
       qualitativeCodebook = null,
     } = {}
   ) {
@@ -4406,7 +4455,7 @@
     }
 
     // 05_Analytics
-    if (Array.isArray(analyticsFiles) && analyticsFiles.length > 0) {
+    if (Array.isArray(analyticsFiles)) {
       for (const af of analyticsFiles) {
         if (!af) continue;
         const sz = ArrayBuffer.isView(af.bytes)
@@ -4423,7 +4472,7 @@
     }
 
     // 06_Study_Chronicle
-    if (Array.isArray(chronicleFiles) && chronicleFiles.length > 0) {
+    if (Array.isArray(chronicleFiles)) {
       for (const cf of chronicleFiles) {
         if (!cf) continue;
         const fname = cf.fileName || "Study Chronicle.md";
@@ -4762,13 +4811,18 @@
     };
   }
 
-  function buildColleagueContentsMD(pack, { dateISO = "", files = [], qualitativeCodebook = null } = {}) {
+  function buildColleagueContentsMD(
+    pack,
+    { dateISO = "", files = [], qualitativeCodebook = null, irbOmittedFiles = [], omittedFiles = [] } = {}
+  ) {
     const norm = normalizeStudyPack(pack);
     const dateStr = dateISO || nowIsoString().slice(0, 10);
     const activeSlots = norm.palette.filter((s) => s.enabled !== false).length;
     const activeObjs = norm.objectives.filter((o) => !o.archived).length;
     const qualCodeCount = Number((qualitativeCodebook && qualitativeCodebook.codeCount) || 0);
     const cleanFiles = Array.isArray(files) && files.length > 0 ? files.map(String) : ["00_Contents.md"];
+    const cleanIrbOmitted = Array.isArray(irbOmittedFiles) ? irbOmittedFiles.map(String).filter(Boolean) : [];
+    const cleanOtherOmitted = Array.isArray(omittedFiles) ? omittedFiles.map(String).filter(Boolean) : [];
     const ctx = { activeSlots, activeObjs, qualCodeCount };
 
     const findFirst = (re) => cleanFiles.find((f) => re.test(f));
@@ -4849,6 +4903,26 @@
       "## 📖 Itemized File-by-File Guide",
       "",
       ...itemizedLines,
+      ...(cleanIrbOmitted.length > 0
+        ? [
+            "## 🛡️ IRB-Omitted Binaries",
+            "",
+            `> **IRB Shield Active:** Omitted ${cleanIrbOmitted.length} binary attachment(s) that cannot be text-scrubbed locally:`,
+            "",
+            ...cleanIrbOmitted.map((fn) => `- \`${fn.replace(/`/g, "")}\``),
+            "",
+          ]
+        : []),
+      ...(cleanOtherOmitted.length > 0
+        ? [
+            "## ⚠️ Omitted Items",
+            "",
+            `> Omitted ${cleanOtherOmitted.length} unavailable or unreadable item(s) during packaging:`,
+            "",
+            ...cleanOtherOmitted.map((fn) => `- \`${fn.replace(/`/g, "")}\``),
+            "",
+          ]
+        : []),
       "## 🔄 60-Second Co-Author & Software Import Guide",
       "",
       "### 1. Obsidian (`Taxonomy Triage` / `Taxonomy Note-Taker` / `Taxonomy Constellation`)",
@@ -4903,6 +4977,8 @@
       structuredLayout = false,
       vaultName = "",
       irbScrubber = null,
+      irbOmittedFiles = [],
+      omittedFiles = [],
     } = {}
   ) {
     if (!triageCore || typeof triageCore.buildZipBytes !== "function") {
@@ -5112,14 +5188,25 @@
       const fname = String(af.fileName || "chart.svg");
       if (isIrbLocalOnlyPath(af.path || af.filePath || fname) || isIrbLocalOnlyPath(fname)) continue;
       let bytes = null;
-      if (ArrayBuffer.isView(af.bytes) || Object.prototype.toString.call(af.bytes) === "[object ArrayBuffer]") {
+      if (typeof irbScrubber === "function" && af.posterSpec && typeof af.posterSpec === "object") {
+        try {
+          const scrubbedSpec = JSON.parse(invokeIrbScrubber(JSON.stringify(af.posterSpec)));
+          const regen = renderAnalyticsChartPDF(
+            scrubbedSpec.chartId || "executive_one_pager",
+            scrubbedSpec.stats || null,
+            Object.assign({}, scrubbedSpec.opts || {}, { irbScrubber: invokeIrbScrubber })
+          );
+          if (regen && regen.bytes) bytes = regen.bytes;
+        } catch (_) {}
+      }
+      if (!bytes && (ArrayBuffer.isView(af.bytes) || Object.prototype.toString.call(af.bytes) === "[object ArrayBuffer]")) {
         const rawBytes = ArrayBuffer.isView(af.bytes)
           ? new Uint8Array(af.bytes.buffer, af.bytes.byteOffset, af.bytes.byteLength)
           : new Uint8Array(af.bytes);
         const scrubbedRes = scrubPayloadBytesIfText(rawBytes, fname, { vaultName });
         if (scrubbedRes.privacy) mergePrivacy(scrubbedRes.privacy);
         bytes = scrubbedRes.bytes;
-      } else if (typeof af.textContent === "string") {
+      } else if (!bytes && typeof af.textContent === "string") {
         const cleaned = scrubTextOrJsonContent(af.textContent, fname, { vaultName });
         mergePrivacy(cleaned.privacy);
         bytes = encodeUtf8Bytes(cleaned.text);
@@ -5159,6 +5246,8 @@
       dateISO: dateStr,
       files: fileList,
       qualitativeCodebook: includeQdc ? qualitativeCodebook : null,
+      irbOmittedFiles: Array.isArray(irbOmittedFiles) ? irbOmittedFiles.map(applyIrbNameScrub) : [],
+      omittedFiles: Array.isArray(omittedFiles) ? omittedFiles.map(applyIrbNameScrub) : [],
     });
     startHereMd = invokeIrbScrubber(startHereMd);
     entries.unshift({ name: "00_Contents.md", data: encodeUtf8Bytes(startHereMd) });
@@ -5225,7 +5314,7 @@
 
     for (const s of activeSlots) {
       lines.push(
-        `| ${s.num} | ${formatSlotDotHTML(s.hex)} | **${escapeMdCell(s.name)}** | \`${s.hex}\` | ${escapeMdCell(s.label || "—")} |`
+        `| ${s.num} | ● | **${escapeMdCell(s.name)}** | \`${s.hex}\` | ${escapeMdCell(s.label || "—")} |`
       );
     }
 
@@ -5236,11 +5325,12 @@
       for (const o of activeObjs) {
         const sat = satMap.get(o.id);
         const metaParts = [`v${o.version}`];
+        if (o.color) metaParts.push(`\`${o.color}\``);
         if (o.studyTag) metaParts.push(o.studyTag);
         if (sat && sat.paperCount > 0) {
           metaParts.push(`${sat.paperCount} paper${sat.paperCount === 1 ? "" : "s"}, ${sat.passageCount} passage${sat.passageCount === 1 ? "" : "s"}, ${sat.coveredLenses}/${sat.totalLenses} lenses (${sat.saturationPct}%)`);
         }
-        lines.push(`#### ${formatSlotDotHTML(o.color)} ${o.name} *(${metaParts.join(" · ")})*`, "");
+        lines.push(`#### ● ${o.name} *(${metaParts.join(" · ")})*`, "");
         if (o.objective) lines.push(`**Guiding Focus:** ${o.objective}`, "");
         if (o.lensEntries.length) {
           for (const l of o.lensEntries) {
@@ -12055,8 +12145,15 @@
    * Works identically on Obsidian Desktop, Obsidian Mobile (iOS/Android), and Zotero 7+.
    */
   function renderAnalyticsChartPDF(chartId, stats = null, opts = {}) {
+    const applyPdfScrub = (rawStr) => {
+      const s = String(rawStr == null ? "" : rawStr);
+      if (!s || typeof opts.irbScrubber !== "function") return s;
+      const res = opts.irbScrubber(s);
+      return typeof res === "string" ? res : (res && typeof res.text === "string" ? res.text : s);
+    };
     const svgRes = renderAnalyticsChartSVG(chartId, stats, opts);
-    const svgText = String(svgRes.svg || "");
+    const svgText = applyPdfScrub(String(svgRes.svg || ""));
+    const cleanPdfTitle = applyPdfScrub(svgRes.title);
     const scale = 0.75; // 1280x720 -> 960x540 pt exact 16:9 widescreen PDF
     const pageW = Math.round(svgRes.width * scale * 100) / 100;
     const pageH = Math.round(svgRes.height * scale * 100) / 100;
@@ -12176,7 +12273,7 @@
     const gsEntries = [];
     const objetos = [
       "<< /Type /Catalog /Pages 3 0 R >>",
-      `<< /Title ${pdfLiteral(pdfWinAnsiBytes(svgRes.title))} /Creator (Aporia Atelier Command Center) /Producer (ResearcherCommandCenterCore PDF 1.4) >>`,
+      `<< /Title ${pdfLiteral(pdfWinAnsiBytes(cleanPdfTitle))} /Creator (Aporia Atelier Command Center) /Producer (ResearcherCommandCenterCore PDF 1.4) >>`,
       "<< /Type /Pages /Kids [8 0 R] /Count 1 >>",
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
       "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>",

@@ -44,8 +44,11 @@
   }
 
   const WORD_CHAR_RE = /[\p{L}\p{N}]/u;
+  const LETTER_CHAR_RE = /\p{L}/u;
+  const LOWER_LETTER_RE = /\p{Ll}/u;
+  const UPPER_LETTER_RE = /[\p{Lu}\p{Lt}]/u;
+  const DIGIT_CHAR_RE = /\p{N}/u;
   const UNSPACED_SCRIPT_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}]/u;
-  const TRAILING_SPACED_BOUNDARY = "(?:(?![\\p{L}\\p{N}])|(?=[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}]))";
 
   function codePointStrAt(str, idx) {
     if (idx < 0 || idx >= str.length) return "";
@@ -55,6 +58,40 @@
       if (prev > 0xffff) return String.fromCodePoint(prev);
     }
     return String.fromCodePoint(cp);
+  }
+
+  function classifyBoundaryChar(ch) {
+    if (!ch) return "none";
+    if (UNSPACED_SCRIPT_RE.test(ch)) return "unspaced";
+    if (LOWER_LETTER_RE.test(ch)) return "lower";
+    if (UPPER_LETTER_RE.test(ch)) return "upper";
+    if (LETTER_CHAR_RE.test(ch)) return "otherLetter";
+    if (DIGIT_CHAR_RE.test(ch)) return "digit";
+    return "sep";
+  }
+
+  function isBlockedLeadingTransition(prevCh, firstCh) {
+    const prevCls = classifyBoundaryChar(prevCh);
+    const firstCls = classifyBoundaryChar(firstCh);
+    if (prevCls === "none" || prevCls === "sep" || prevCls === "unspaced") return false;
+    if (firstCls === "none" || firstCls === "sep" || firstCls === "unspaced") return false;
+    if (firstCls === "digit") return prevCls === "digit";
+    // firstCls is a letter: allow letter<->digit ("01Dillion") and lower->Upper camelCase ("paperDillion")
+    if (prevCls === "digit") return false;
+    if (prevCls === "lower" && firstCls === "upper") return false;
+    return true;
+  }
+
+  function isBlockedTrailingTransition(lastCh, nextCh) {
+    const lastCls = classifyBoundaryChar(lastCh);
+    const nextCls = classifyBoundaryChar(nextCh);
+    if (nextCls === "none" || nextCls === "sep" || nextCls === "unspaced") return false;
+    if (lastCls === "none" || lastCls === "sep" || lastCls === "unspaced") return false;
+    if (lastCls === "digit") return nextCls === "digit";
+    // lastCls is a letter: allow letter<->digit ("Dillion2026") and lower->Upper camelCase ("@dillionPsychology2026")
+    if (nextCls === "digit") return false;
+    if (lastCls === "lower" && nextCls === "upper") return false;
+    return true;
   }
 
   function isSpacedWordCharAt(str, idx) {
@@ -295,12 +332,11 @@
       if (!realMap.has(k)) {
         const pat = buildRealPattern(byReal[i].real);
         if (!pat) continue;
-        const cleanReal = nfc(byReal[i].real).trim();
-        const needsTrail = isSpacedWordCharAt(cleanReal, cleanReal.length - 1);
         realMap.set(k, byReal[i].pseudonym);
-        realParts.push(needsTrail ? `(?:${pat})${TRAILING_SPACED_BOUNDARY}` : pat);
+        realParts.push(`(?:${pat})`);
         fallbackEntries.push({
           rx: new RegExp("^(?:" + pat + ")$", "iu"),
+          prefixRx: new RegExp("^(?:" + pat + ")", "iu"),
           pseudonym: byReal[i].pseudonym,
         });
       }
@@ -365,23 +401,52 @@
           continue;
         }
         // Enforce Unicode word boundaries without lookbehinds (iOS/Safari safe);
-        // skip boundary rejection for unspaced scripts (CJK/Thai/Lao/Khmer) and underscores.
-        if (isSpacedWordCharAt(match, 0) && offset > 0 && isSpacedWordCharAt(src, offset - 1)) {
+        // allow letter<->digit ("Dillion2026"), lower->Upper camelCase ("@dillionPsychology2026"),
+        // unspaced scripts (CJK/Thai/Lao/Khmer), and separators/underscores.
+        let matchText = match;
+        const firstCh = codePointStrAt(matchText, 0);
+        const prevCh = offset > 0 ? codePointStrAt(src, offset - 1) : "";
+        if (isBlockedLeadingTransition(prevCh, firstCh)) {
           const step = src.codePointAt(offset) > 0xffff ? 2 : 1;
           rx.lastIndex = offset + step;
           continue;
         }
-        const afterIdx = offset + match.length;
-        if (isSpacedWordCharAt(match, match.length - 1) && afterIdx < src.length && isSpacedWordCharAt(src, afterIdx)) {
-          const step = src.codePointAt(offset) > 0xffff ? 2 : 1;
-          rx.lastIndex = offset + step;
-          continue;
+        let afterIdx = offset + matchText.length;
+        let fallbackRep = undefined;
+        const lastCh = codePointStrAt(matchText, matchText.length - 1);
+        const nextCh = afterIdx < src.length ? codePointStrAt(src, afterIdx) : "";
+        if (isBlockedTrailingTransition(lastCh, nextCh)) {
+          let shortened = false;
+          if (compiled.fallbackEntries) {
+            for (let i = 0; i < compiled.fallbackEntries.length; i++) {
+              const fb = compiled.fallbackEntries[i];
+              const sub = fb.prefixRx ? fb.prefixRx.exec(matchText) : null;
+              if (!sub || !sub[0] || sub[0].length >= matchText.length) continue;
+              const subText = sub[0];
+              const subAfter = offset + subText.length;
+              const subLast = codePointStrAt(subText, subText.length - 1);
+              const subNext = subAfter < src.length ? codePointStrAt(src, subAfter) : "";
+              if (!isBlockedTrailingTransition(subLast, subNext)) {
+                matchText = subText;
+                afterIdx = subAfter;
+                fallbackRep = fb.pseudonym;
+                rx.lastIndex = subAfter;
+                shortened = true;
+                break;
+              }
+            }
+          }
+          if (!shortened) {
+            const step = src.codePointAt(offset) > 0xffff ? 2 : 1;
+            rx.lastIndex = offset + step;
+            continue;
+          }
         }
-        const normKey = normalizeRealKey(match);
-        let rep = compiled.realMap.get(normKey);
+        const normKey = normalizeRealKey(matchText);
+        let rep = fallbackRep !== undefined ? fallbackRep : compiled.realMap.get(normKey);
         if (rep === undefined && compiled.fallbackEntries) {
           for (let i = 0; i < compiled.fallbackEntries.length; i++) {
-            if (compiled.fallbackEntries[i].rx.test(match)) {
+            if (compiled.fallbackEntries[i].rx.test(matchText)) {
               rep = compiled.fallbackEntries[i].pseudonym;
               break;
             }
@@ -429,7 +494,14 @@
   function containsUnscrubbedRealEntities(text, store, opts) {
     const raw = String(text == null ? "" : text);
     if (!raw) return false;
-    const res = scrubTextWithShield(raw, store, Object.assign({ force: true }, opts || {}));
+    const norm = normalizePseudonymStore(store);
+    if (!norm.entries.length) return false;
+    const compiled = _compileStoreMatchers(norm);
+    const masked =
+      compiled && compiled.pseudoRx
+        ? raw.replace(compiled.pseudoRx, " \uFFFD ")
+        : raw;
+    const res = scrubTextWithShield(masked, norm, Object.assign({ force: true }, opts || {}));
     return Boolean(res && res.replacements > 0);
   }
 
