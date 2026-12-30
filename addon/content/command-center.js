@@ -1929,6 +1929,14 @@ window.TaxonomyTriageCommandCenter = (function () {
         const openBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent" }, "Open");
         openBtn.addEventListener("click", () => api.openZoteroAsset(asset.itemID));
         right.append(kitBtn, openBtn);
+        if (window.AporiaPipelineGuideZotero && typeof window.AporiaPipelineGuideZotero.pairZoteroButtonWithPopout === "function") {
+          window.AporiaPipelineGuideZotero.pairZoteroButtonWithPopout(
+            document,
+            openBtn,
+            () => api.openZoteroAsset(asset.itemID, { openInWindow: true }),
+            { title: "Open asset in a standalone Zotero Reader / Note Editor window" }
+          );
+        }
         row.append(left, right);
         listBox.appendChild(row);
       }
@@ -8331,6 +8339,14 @@ window.TaxonomyTriageCommandCenter = (function () {
     const openBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn tpt-cc-btn-accent" }, "Open");
     openBtn.addEventListener("click", () => api.openZoteroAsset(asset.itemID));
     aRow1.appendChild(openBtn);
+    if (window.AporiaPipelineGuideZotero && typeof window.AporiaPipelineGuideZotero.pairZoteroButtonWithPopout === "function") {
+      window.AporiaPipelineGuideZotero.pairZoteroButtonWithPopout(
+        document,
+        openBtn,
+        () => api.openZoteroAsset(asset.itemID, { openInWindow: true }),
+        { title: "Open asset in a standalone Zotero Reader / Note Editor window" }
+      );
+    }
 
     const selBtn = h("button", { type: "button", cls: "tpt-cc-mini-btn" }, "Select in Zotero");
     selBtn.addEventListener("click", () => api.selectZoteroAsset(asset.itemID));
@@ -8871,6 +8887,14 @@ window.TaxonomyTriageCommandCenter = (function () {
       const openNoteBtn = h("button", { type: "button", cls: "tpt-cc-btn tpt-cc-btn-accent" }, "📄 Open Synthesis Note in Zotero");
       openNoteBtn.addEventListener("click", () => api.openZoteroAsset(nlmLastSavedSynthesis.noteID));
       retActs.appendChild(openNoteBtn);
+      if (window.AporiaPipelineGuideZotero && typeof window.AporiaPipelineGuideZotero.pairZoteroButtonWithPopout === "function") {
+        window.AporiaPipelineGuideZotero.pairZoteroButtonWithPopout(
+          document,
+          openNoteBtn,
+          () => api.openZoteroAsset(nlmLastSavedSynthesis.noteID, { openInWindow: true }),
+          { title: "Open Synthesis Note in a standalone Zotero Note Editor window" }
+        );
+      }
     }
 
     const auditBtn = h(

@@ -2645,16 +2645,23 @@
     return false;
   }
 
-  async function openZoteroAsset(itemID) {
+  async function openZoteroAsset(itemID, opts = {}) {
+    const openInWin = Boolean(opts && opts.openInWindow);
+    const pgz = Zotero.AporiaPipelineGuideZotero || null;
     const item = await Zotero.Items.getAsync(Number(itemID));
     if (!item || item.deleted) return false;
     if (item.isAttachment()) {
       const filePath = await item.getFilePathAsync();
       if (filePath) {
         const isPdf = /\.pdf$/i.test(filePath) || String(item.attachmentContentType || "").includes("pdf");
-        if (isPdf && Zotero.Reader && typeof Zotero.Reader.open === "function") {
-          await Zotero.Reader.open(item.id);
-          return true;
+        if (isPdf) {
+          if (openInWin && pgz && typeof pgz.openZoteroPdfTarget === "function") {
+            return await pgz.openZoteroPdfTarget(item.id, { openInWindow: true });
+          }
+          if (Zotero.Reader && typeof Zotero.Reader.open === "function") {
+            await Zotero.Reader.open(item.id, undefined, openInWin ? { openInWindow: true } : undefined);
+            return true;
+          }
         }
         Zotero.launchFile(filePath);
         return true;
@@ -2672,9 +2679,20 @@
       return selectZoteroAsset(item.id);
     }
     if (item.isNote()) {
+      if (openInWin) {
+        if (pgz && typeof pgz.openZoteroNoteTarget === "function") {
+          return await pgz.openZoteroNoteTarget(item.id, { openInWindow: true });
+        }
+        const zp = getActiveZoteroPaneSafe();
+        if (zp && typeof zp.openNoteWindow === "function") {
+          zp.openNoteWindow(item.id);
+          return true;
+        }
+      }
       await selectZoteroAsset(item.id);
+      if (openInWin) return true;
       const zp = getActiveZoteroPaneSafe();
-      if (zp && typeof zp.openNoteWindow === "function") {
+      if (zp && typeof zp.openNoteWindow === "function" && opts && opts.openNoteDialog) {
         zp.openNoteWindow(item.id);
       }
       return true;

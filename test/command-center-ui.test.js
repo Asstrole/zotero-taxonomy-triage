@@ -641,7 +641,7 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     assert.ok(pgz && typeof pgz.getZoteroStatusBarPipelineSpecs === "function");
     assert.ok(pgz && typeof pgz.getZoteroObsidianSubmenuSpecs === "function");
     const specs = pgz.getZoteroStatusBarPipelineSpecs();
-    assert.equal(specs.length, 11, "Zotero Section 2 pipeline menu must list all 11 native Zotero L0->L5 stage workspaces");
+    assert.equal(specs.length, 12, "Zotero Section 2 pipeline menu must list all 12 native Zotero L0->L5 stage workspaces");
     const specIds = specs.map((s) => s.id);
     for (const expectedId of [
       "library-sentinel",
@@ -652,6 +652,7 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
       "taxonomy-triage",
       "research-radar",
       "taxonomy-constellation",
+      "synthesis-matrix",
       "evidence-loom",
       "citation-provenance",
       "atelier-organon",

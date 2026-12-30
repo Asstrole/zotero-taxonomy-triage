@@ -190,4 +190,104 @@ describe("Universal 2-Compartment Atelier Cart (Zotero 7–11)", () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it("B7-S2-F04 & Part B: translates ProseMirror <browser> coordinates via browsingContext.embedderElement and opens Dual-Open Note/PDF pop-out windows", async () => {
+    const hostWin = { innerWidth: 1360, innerHeight: 860, mozInnerScreenX: 100, mozInnerScreenY: 50 };
+    const hostDoc = { defaultView: hostWin, querySelectorAll: () => [] };
+    hostWin.document = hostDoc;
+
+    // Simulate Zotero 11 Note Editor <browser> where frameElement === null and win.top === win,
+    // exposed via browsingContext.embedderElement at (920, 140) inside hostDoc!
+    const embedderEl = {
+      ownerDocument: hostDoc,
+      getBoundingClientRect: () => ({ left: 920, top: 140, width: 420, height: 680 }),
+      clientLeft: 1,
+      clientTop: 1,
+    };
+    const iframeWin = {
+      frameElement: null,
+      browsingContext: { embedderElement: embedderEl },
+    };
+    iframeWin.top = iframeWin;
+    iframeWin.parent = iframeWin;
+
+    const translated = pgz.translateRectToHostWindow(
+      { left: 380, top: 12, right: 404, bottom: 36, width: 24, height: 24 },
+      iframeWin,
+      hostWin
+    );
+    assert.equal(translated.left, 920 + 1 + 380, "translates iframe X into host window coordinate space");
+    assert.equal(translated.top, 140 + 1 + 12, "translates iframe Y into host window coordinate space");
+
+    // Verify openZoteroNoteTarget & openZoteroPdfTarget standalone window routing
+    const calls = [];
+    const mockNote = { id: 77, deleted: false, isNote: () => true };
+    const mockPdf = { id: 88, deleted: false, isPDFAttachment: () => true };
+    const fakeZotero = {
+      Items: {
+        getAsync: async (id) => (id === 77 ? mockNote : id === 88 ? mockPdf : null),
+      },
+      Notes: {
+        open: async (id, _p, opts) => { calls.push({ kind: "note", id, opts }); },
+      },
+      Reader: {
+        open: async (id, loc, opts) => { calls.push({ kind: "pdf", id, loc, opts }); return {}; },
+      },
+      getActiveZoteroPane: () => ({ selectItem: async () => {} }),
+      getMainWindow: () => hostWin,
+    };
+    hostWin.Zotero = fakeZotero;
+
+    const noteOk = await pgz.openZoteroNoteTarget(77, { openInWindow: true, hostWin });
+    assert.equal(noteOk, true);
+    assert.equal(calls[0].kind, "note");
+    assert.equal(calls[0].opts.openInWindow, true);
+
+    const pdfOk = await pgz.openZoteroPdfTarget(88, { openInWindow: true, pageIndex: 4, hostWin });
+    assert.equal(pdfOk, true);
+    assert.equal(calls[1].kind, "pdf");
+    assert.equal(calls[1].loc.pageIndex, 4);
+    assert.equal(calls[1].opts.openInWindow, true);
+
+    // Verify pairZoteroButtonWithPopout callback-first invocation fires on [⧉] click
+    let popFired = 0;
+    const mkFakeNode = (tag) => {
+      const listeners = {};
+      const attrs = {};
+      const node = {
+        tagName: tag.toUpperCase(),
+        className: "",
+        textContent: "",
+        children: [],
+        parentNode: null,
+        classList: {
+          contains: (c) => node.className.split(/\s+/).includes(c),
+          add: (c) => { if (!node.classList.contains(c)) node.className = (node.className + " " + c).trim(); },
+        },
+        setAttribute: (k, v) => { attrs[k] = v; },
+        getAttribute: (k) => attrs[k],
+        appendChild: (ch) => { ch.parentNode = node; node.children.push(ch); return ch; },
+        insertBefore: (ch, ref) => {
+          ch.parentNode = node;
+          const idx = node.children.indexOf(ref);
+          if (idx >= 0) node.children.splice(idx, 0, ch);
+          else node.children.push(ch);
+          return ch;
+        },
+        addEventListener: (ev, fn) => { listeners[ev] = fn; },
+        _listeners: listeners,
+      };
+      return node;
+    };
+    const fakeDoc = { createElementNS: (_ns, tag) => mkFakeNode(tag), createElement: (tag) => mkFakeNode(tag) };
+    const rowHost = mkFakeNode("div");
+    const mainBtn = mkFakeNode("button");
+    mainBtn.className = "tpt-cc-mini-btn";
+    rowHost.appendChild(mainBtn);
+    const cluster = pgz.pairZoteroButtonWithPopout(fakeDoc, mainBtn, () => { popFired++; }, { title: "Pop out" });
+    assert.ok(cluster && cluster.children.length === 2);
+    assert.equal(cluster.children[1].getAttribute("title"), "Pop out");
+    cluster.children[1]._listeners.click({ preventDefault() {}, stopPropagation() {} });
+    assert.equal(popFired, 1, "callback-first pairZoteroButtonWithPopout triggers on [⧉] click");
+  });
 });

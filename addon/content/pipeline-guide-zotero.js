@@ -32,7 +32,7 @@
     typeof window === "undefined"
   );
   const api = factory();
-  api._rev = 25;
+  api._rev = 31;
   if (isBootstrapLoad) {
     api._isBootstrapInstance = true;
   }
@@ -606,12 +606,18 @@
   function applyStagePillColors(el, stage, isLight, tone) {
     const ov = tone && TONE_STAGE_PILL_TOKENS[String(tone).toLowerCase()];
     const tok = ov || stage;
+    setCssVar(el, "--aa-stage-c-dark", tok.colorDark);
+    setCssVar(el, "--aa-stage-bg-dark", tok.bgDark);
+    setCssVar(el, "--aa-stage-bd-dark", tok.borderDark);
+    setCssVar(el, "--aa-stage-c-light", tok.colorLight);
+    setCssVar(el, "--aa-stage-bg-light", tok.bgLight);
+    setCssVar(el, "--aa-stage-bd-light", tok.borderLight);
     setCssVar(el, "--aa-stage-c", isLight ? tok.colorLight : tok.colorDark);
     setCssVar(el, "--aa-stage-bg", isLight ? tok.bgLight : tok.bgDark);
     setCssVar(el, "--aa-stage-bd", isLight ? tok.borderLight : tok.borderDark);
   }
 
-  const ZOTERO_PIPELINE_CSS_REV = "14";
+  const ZOTERO_PIPELINE_CSS_REV = "19";
 
   function ensureZoteroPipelineStylesheet(doc, opts) {
     if (!doc) return;
@@ -972,6 +978,10 @@
     ".tct-clickable-row",
     ".tct-contrast-strip",
     ".tct-caveat-box",
+    ".tct-bases-paper-link",
+    ".tct-bases-paper-sub",
+    ".tct-bases-excerpt-btn",
+    ".tct-bases-quote-card",
     ".zcp-title-wrap",
     ".zcp-diff-del",
     ".zcp-diff-ins",
@@ -2695,6 +2705,9 @@
       addPath("m13.41 10.59 5.66-5.66");
     } else if (kind === "constellation") {
       addPath("m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z");
+    } else if (kind === "matrix") {
+      addPath("M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5z");
+      addPath("M3 10h18M9 3v18");
     } else if (kind === "loom") {
       addPath("m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z");
       addPath("m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65");
@@ -2731,6 +2744,7 @@
       { target: "command-center", stageId: "l2", tone: "cc", label: "L2 · Aporia Atelier Command Center" },
       { target: "research-radar", special: "radar", stageId: "l2", tone: "radar", label: "L2 · Research Radar — Focus Live Item-Pane Dossier" },
       { target: "taxonomy-constellation", stageId: "l3", tone: "constellation", label: "L3 · Taxonomy Constellation — Open Epistemic Graph" },
+      { target: "synthesis-matrix", special: "matrix", stageId: "l3", tone: "matrix", label: "L3 · Synthesis Matrix — Open 5-Lens Corpus Table" },
       { target: "evidence-loom", stageId: "l35", tone: "loom", label: "L3.5 · Evidence Loom — Open Manuscript Outliner & R&R Studio" },
       { target: "citation-provenance", stageId: "l4", tone: "shield", label: "L4 · Citation Provenance — Open Quote & Retraction Auditor" },
       { target: "atelier-organon", stageId: "l5-ai", tone: "organon", label: "L5 · Atelier Organon — Open Multi-Model AI Workbench" },
@@ -2754,6 +2768,14 @@
         if (z.TaxonomyTriage && !isDeadObj(z.TaxonomyTriage)) {
           items.push(Object.assign({}, d, {
             open: () => launchZoteroPipelineSpec(z, win, doc, { id: "research-radar", stageId: "l2" }),
+          }));
+        }
+        continue;
+      }
+      if (d.special === "matrix") {
+        if (z.TaxonomyConstellation && !isDeadObj(z.TaxonomyConstellation)) {
+          items.push(Object.assign({}, d, {
+            open: () => launchZoteroPipelineSpec(z, win, doc, { id: "synthesis-matrix", stageId: "l3" }),
           }));
         }
         continue;
@@ -3550,6 +3572,9 @@
     if (!holder._aaCartLastCompartment) {
       holder._aaCartLastCompartment = "snaps";
     }
+    if (!holder._aaAtelierCartHydrated && !holder._aaAtelierCartHydratePromise) {
+      void ensureZoteroAtelierCartHydrated(mainWin);
+    }
     return {
       items: holder._aaDoctorCaptureCart,
       listeners: holder._aaDoctorCaptureCartListeners,
@@ -3671,11 +3696,311 @@
         z.AporiaShareKitCart = apiObj;
       }
     } catch (_) {}
+    if (!holder._aaAtelierCartHydrated && !holder._aaAtelierCartHydratePromise) {
+      void ensureZoteroAtelierCartHydrated(mainWin);
+    }
     return {
       items: holder._aaShareKitCart,
       listeners: holder._aaDoctorCaptureCartListeners,
       holder,
     };
+  }
+
+  function resolveZoteroAtelierCartFilePath(z, win) {
+    const core = getCore();
+    const fname = (core && core.APORIA_PERSISTED_CART_FILENAME) || "aporia-atelier-cart.json";
+    if (z && typeof z._mockCartFilePath === "string" && z._mockCartFilePath.trim()) {
+      return z._mockCartFilePath.trim();
+    }
+    const profDir = z && z.Profile && typeof z.Profile.dir === "string" ? z.Profile.dir.trim() : "";
+    if (profDir) {
+      const pu =
+        (typeof PathUtils !== "undefined" && PathUtils) ||
+        (win && win.PathUtils) ||
+        null;
+      if (pu && typeof pu.join === "function") {
+        try { return pu.join(profDir, fname); } catch (_) {}
+      }
+      const osp = (typeof OS !== "undefined" && OS && OS.Path) || (win && win.OS && win.OS.Path) || null;
+      if (osp && typeof osp.join === "function") {
+        try { return osp.join(profDir, fname); } catch (_) {}
+      }
+      const sep = profDir.includes("\\") ? "\\" : "/";
+      return profDir.replace(/[\\/]+$/, "") + sep + fname;
+    }
+    try {
+      const svc = (win && win.Services) || (typeof Services !== "undefined" ? Services : null);
+      const { CiRef } = resolveZoteroXpcom(win);
+      if (svc && svc.dirsvc && CiRef && CiRef.nsIFile) {
+        const f = svc.dirsvc.get("ProfD", CiRef.nsIFile).clone();
+        f.append(fname);
+        if (f.path) return String(f.path);
+      }
+    } catch (_) {}
+    return "";
+  }
+
+  async function readZoteroAtelierCartText(cartPath, win) {
+    if (!cartPath) return "";
+    const ioRef = resolveZoteroIoUtils(win);
+    if (ioRef && typeof ioRef.readUTF8 === "function") {
+      try {
+        const exists = typeof ioRef.exists === "function" ? await ioRef.exists(cartPath) : true;
+        if (!exists) return "";
+        return String((await ioRef.readUTF8(cartPath)) || "");
+      } catch (_) {
+        return "";
+      }
+    }
+    if (typeof require === "function" && typeof process !== "undefined" && process && process.versions && process.versions.node) {
+      try {
+        const nodeFs = require("fs");
+        if (!nodeFs.existsSync(cartPath)) return "";
+        return String(nodeFs.readFileSync(cartPath, "utf8") || "");
+      } catch (_) {}
+    }
+    return "";
+  }
+
+  async function writeZoteroAtelierCartText(cartPath, jsonText, win) {
+    if (!cartPath) return false;
+    const ioRef = resolveZoteroIoUtils(win);
+    if (ioRef && typeof ioRef.writeUTF8 === "function") {
+      try {
+        await ioRef.writeUTF8(cartPath, jsonText, { tmpPath: cartPath + ".tmp" });
+        return true;
+      } catch (_) {
+        try {
+          await ioRef.writeUTF8(cartPath, jsonText);
+          return true;
+        } catch (_2) {
+          return false;
+        }
+      }
+    }
+    if (typeof require === "function" && typeof process !== "undefined" && process && process.versions && process.versions.node) {
+      try {
+        const nodeFs = require("fs");
+        const tmp = cartPath + ".tmp";
+        nodeFs.writeFileSync(tmp, jsonText, "utf8");
+        nodeFs.renameSync(tmp, cartPath);
+        return true;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  async function flushPersistZoteroAtelierCart(win) {
+    const boot = getBootstrapSingleton(win, _selfApiRef);
+    if (boot && typeof boot.flushPersistZoteroAtelierCart === "function") {
+      return boot.flushPersistZoteroAtelierCart(resolveMainZoteroCompartment(win, getZoteroRef(win)));
+    }
+    const core = getCore();
+    if (!core || typeof core.serializePersistedAtelierCart !== "function") return false;
+    const z = getZoteroRef(win);
+    const holder = z || win || (typeof globalThis !== "undefined" ? globalThis : {});
+    const mainWin = resolveMainZoteroCompartment(win, z);
+    if (holder._aaAtelierCartPersistTimer != null) {
+      try {
+        const clr = (mainWin && typeof mainWin.clearTimeout === "function" && mainWin.clearTimeout.bind(mainWin)) || clearTimeout;
+        clr(holder._aaAtelierCartPersistTimer);
+      } catch (_) {}
+      holder._aaAtelierCartPersistTimer = null;
+    }
+    const cartPath = resolveZoteroAtelierCartFilePath(z, mainWin);
+    if (!cartPath) return false;
+    if (!holder._aaAtelierCartHydrated) {
+      holder._aaAtelierCartNeedsPostHydratePersist = true;
+      await ensureZoteroAtelierCartHydrated(mainWin);
+    }
+    try {
+      const capSt = getZoteroCaptureCartStore(mainWin);
+      const shareSt = getZoteroShareKitCartStore(mainWin);
+      const rawSnaps = (capSt.items && capSt.items.__aaRawArray) ? capSt.items.__aaRawArray : capSt.items;
+      const rawShares = (shareSt.items && shareSt.items.__aaRawArray) ? shareSt.items.__aaRawArray : shareSt.items;
+      const payload = core.serializePersistedAtelierCart({
+        lastActiveCompartment: holder._aaCartLastCompartment,
+        viewMode: holder._aaCartViewMode,
+        drawerWidthPx: holder._aaCartDrawerWidthPx,
+        shareItems: Array.from(rawShares || []).filter((x) => x && !isDeadObj(x)),
+        snapItems: Array.from(rawSnaps || []).filter((x) => x && !isDeadObj(x)),
+      });
+      const nextJson = JSON.stringify(payload, null, 2) + "\n";
+      if (holder._aaAtelierCartLastWrittenJson === nextJson) return true;
+      holder._aaAtelierCartWriteChain = Promise.resolve(holder._aaAtelierCartWriteChain)
+        .catch(() => {})
+        .then(async () => {
+          const ok = await writeZoteroAtelierCartText(cartPath, nextJson, mainWin);
+          if (ok) holder._aaAtelierCartLastWrittenJson = nextJson;
+          return ok;
+        });
+      return Boolean(await holder._aaAtelierCartWriteChain);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function schedulePersistZoteroAtelierCart(win, delayMs) {
+    const boot = getBootstrapSingleton(win, _selfApiRef);
+    if (boot && typeof boot.schedulePersistZoteroAtelierCart === "function") {
+      return boot.schedulePersistZoteroAtelierCart(resolveMainZoteroCompartment(win, getZoteroRef(win)), delayMs);
+    }
+    const z = getZoteroRef(win);
+    const holder = z || win || (typeof globalThis !== "undefined" ? globalThis : {});
+    const mainWin = resolveMainZoteroCompartment(win, z);
+    const cartPath = resolveZoteroAtelierCartFilePath(z, mainWin);
+    if (!cartPath) return;
+    if (!holder._aaAtelierCartHydrated) {
+      holder._aaAtelierCartNeedsPostHydratePersist = true;
+      void ensureZoteroAtelierCartHydrated(mainWin);
+      return;
+    }
+    const wait = typeof delayMs === "number" && delayMs >= 0 ? delayMs : 120;
+    const setT = (mainWin && typeof mainWin.setTimeout === "function" && mainWin.setTimeout.bind(mainWin)) || setTimeout;
+    const clrT = (mainWin && typeof mainWin.clearTimeout === "function" && mainWin.clearTimeout.bind(mainWin)) || clearTimeout;
+    if (holder._aaAtelierCartPersistTimer != null) {
+      try { clrT(holder._aaAtelierCartPersistTimer); } catch (_) {}
+    }
+    holder._aaAtelierCartPersistTimer = setT(() => {
+      holder._aaAtelierCartPersistTimer = null;
+      void flushPersistZoteroAtelierCart(mainWin);
+    }, wait);
+  }
+
+  async function ensureZoteroAtelierCartHydrated(win) {
+    const boot = getBootstrapSingleton(win, _selfApiRef);
+    if (boot && typeof boot.ensureZoteroAtelierCartHydrated === "function") {
+      return boot.ensureZoteroAtelierCartHydrated(resolveMainZoteroCompartment(win, getZoteroRef(win)));
+    }
+    const core = getCore();
+    const z = getZoteroRef(win);
+    const holder = z || win || (typeof globalThis !== "undefined" ? globalThis : {});
+    const mainWin = resolveMainZoteroCompartment(win, z);
+    if (holder._aaAtelierCartHydrated) return holder._aaAtelierCartHydratedResult || null;
+    if (holder._aaAtelierCartHydratePromise) return holder._aaAtelierCartHydratePromise;
+
+    const cartPath = resolveZoteroAtelierCartFilePath(z, mainWin);
+    if (!cartPath || !core || typeof core.deserializePersistedAtelierCart !== "function") {
+      holder._aaAtelierCartHydrated = true;
+      return null;
+    }
+
+    holder._aaAtelierCartHydratePromise = (async () => {
+      let deserialized = null;
+      try {
+        const rawTxt = await readZoteroAtelierCartText(cartPath, mainWin);
+        if (rawTxt && rawTxt.trim()) {
+          deserialized = core.deserializePersistedAtelierCart(rawTxt);
+        }
+      } catch (_) {
+        deserialized = null;
+      }
+
+      const capSt = getZoteroCaptureCartStore(mainWin);
+      const shareSt = getZoteroShareKitCartStore(mainWin);
+      const rawSnaps = (capSt.items && capSt.items.__aaRawArray) ? capSt.items.__aaRawArray : capSt.items;
+      const rawShares = (shareSt.items && shareSt.items.__aaRawArray) ? shareSt.items.__aaRawArray : shareSt.items;
+      const jsonApi = (mainWin && mainWin.JSON) || JSON;
+      const cloneMain = (obj) => jsonApi.parse(jsonApi.stringify(obj));
+      let changed = false;
+
+      if (deserialized && deserialized.ok) {
+        const irbRes = deserialized.shareItems.length > 0 ? loadZoteroIrbShieldSync(z) : null;
+        const canScrubIrb = Boolean(irbRes && !irbRes.error);
+
+        if (!holder._aaClearedShareBeforeHydrate && deserialized.shareItems.length > 0) {
+          const seenShare = new Set(
+            Array.from(rawShares || []).map((it) => it && !isDeadObj(it) && (it.id || it.path)).filter(Boolean)
+          );
+          const prependShares = [];
+          for (let i = 0; i < deserialized.shareItems.length; i++) {
+            const sIt = deserialized.shareItems[i];
+            if (!sIt) continue;
+            const key = sIt.id || sIt.path;
+            if (!key || seenShare.has(key)) continue;
+            const checkTarget = sIt.path || sIt.fileName || sIt.title || "";
+            if (ZOTERO_BLOCKED_IRB_RE.test(checkTarget) || core.isShareKitBlockedIrbPath(checkTarget)) continue;
+            if (sIt.content && UNIFIED_ZOTERO_IRB_SCHEMA_RE.test(sIt.content)) continue;
+            seenShare.add(key);
+            const cleanShare = canScrubIrb
+              ? Object.assign({}, sIt, {
+                  title: applyZoteroIrbScrub(scrubZoteroText(sIt.title), irbRes),
+                  fileName: applyZoteroIrbScrub(scrubZoteroText(sIt.fileName), irbRes),
+                  content: sIt.content ? applyZoteroIrbScrub(sIt.content, irbRes) : "",
+                })
+              : Object.assign({}, sIt);
+            prependShares.push(cloneMain(cleanShare));
+          }
+          if (prependShares.length > 0) {
+            if (rawShares.length > 0) holder._aaAtelierCartNeedsPostHydratePersist = true;
+            rawShares.unshift(...prependShares);
+            changed = true;
+          }
+        }
+
+        if (!holder._aaClearedSnapsBeforeHydrate && deserialized.snapItems.length > 0) {
+          const seenSnaps = new Set(
+            Array.from(rawSnaps || []).map((it) => it && !isDeadObj(it) && it.id).filter(Boolean)
+          );
+          const prependSnaps = [];
+          for (let i = 0; i < deserialized.snapItems.length; i++) {
+            const sn = deserialized.snapItems[i];
+            if (!sn || !sn.id || seenSnaps.has(sn.id)) continue;
+            if (sn.isImage !== false && !isValidZoteroRasterDataUrl(sn.origDataUrl)) continue;
+            if (isBlockedZoteroIrbFile({ name: sn.filename }) || ZOTERO_BLOCKED_IRB_RE.test(sn.filename || "")) continue;
+            seenSnaps.add(sn.id);
+            prependSnaps.push(cloneMain(sn));
+          }
+          if (prependSnaps.length > 0) {
+            if (rawSnaps.length > 0) holder._aaAtelierCartNeedsPostHydratePersist = true;
+            const room = Math.max(0, 12 - rawSnaps.length);
+            if (room > 0) {
+              rawSnaps.unshift(...prependSnaps.slice(0, room));
+              renumberZoteroCartItems(rawSnaps);
+              changed = true;
+            }
+          }
+        }
+
+        if (!holder._aaUserSetCompartment && deserialized.lastActiveCompartment) {
+          holder._aaCartLastCompartment = deserialized.lastActiveCompartment === "share" ? "share" : "snaps";
+        }
+        if (!holder._aaCartViewMode && deserialized.viewMode) {
+          holder._aaCartViewMode = deserialized.viewMode;
+        }
+        if (!holder._aaCartDrawerWidthPx && deserialized.drawerWidthPx >= 360) {
+          holder._aaCartDrawerWidthPx = deserialized.drawerWidthPx;
+        }
+      }
+
+      holder._aaAtelierCartHydrated = true;
+      holder._aaAtelierCartHydratedResult = deserialized;
+
+      if (
+        rawShares.length > 0 &&
+        z &&
+        z.TaxonomyTriage &&
+        z.TaxonomyTriage.api &&
+        typeof z.TaxonomyTriage.api.stageAssetsInShareKit === "function"
+      ) {
+        try {
+          z.TaxonomyTriage.api.stageAssetsInShareKit(
+            Array.from(rawShares).map((it) => it && it.id).filter(Boolean),
+            { _fromUniversalCart: true }
+          );
+        } catch (_) {}
+      }
+      if (changed) {
+        notifyZoteroCaptureCartChanged(mainWin, { skipPersist: true });
+      }
+      if (holder._aaAtelierCartNeedsPostHydratePersist) {
+        holder._aaAtelierCartNeedsPostHydratePersist = false;
+        schedulePersistZoteroAtelierCart(mainWin, 60);
+      }
+      return deserialized;
+    })();
+
+    return holder._aaAtelierCartHydratePromise;
   }
 
   function pulseZoteroShareCartButtons(win) {
@@ -3970,6 +4295,10 @@
     }
     const o = opts && typeof opts === "object" ? opts : {};
     const z = getZoteroRef(win);
+    const holder = z || win || (typeof globalThis !== "undefined" ? globalThis : {});
+    if (!holder._aaAtelierCartHydrated) {
+      holder._aaClearedShareBeforeHydrate = true;
+    }
     const mainWin = resolveMainZoteroCompartment(win, z);
     const shareSt = getZoteroShareKitCartStore(mainWin);
     shareSt.items.splice(0, shareSt.items.length);
@@ -4068,122 +4397,392 @@
     return { ok: true, path: saveRes.path, count: safeItems.length };
   }
 
-  function appendZoteroInlineMdTokens(doc, parent, rawLine) {
+  function appendZoteroInlineMdTokens(doc, parent, rawLine, win) {
+    const core = getCore();
     const txt = String(rawLine == null ? "" : rawLine);
-    const re = /(\*\*[^*]+\*\*|`[^`]+`)/g;
-    let last = 0;
-    let m;
-    while ((m = re.exec(txt)) !== null) {
-      if (m.index > last) parent.appendChild(doc.createTextNode(txt.slice(last, m.index)));
-      const tok = m[0];
-      if (tok.startsWith("**") && tok.endsWith("**")) {
-        parent.appendChild(h(doc, "strong", "", tok.slice(2, -2)));
-      } else {
-        parent.appendChild(h(doc, "code", "aa-zshare-md-inline-code", tok.slice(1, -1)));
-      }
-      last = m.index + tok.length;
+    if (!core || typeof core.tokenizeMarkdownInline !== "function") {
+      parent.appendChild(doc.createTextNode(txt));
+      return;
     }
-    if (last < txt.length) parent.appendChild(doc.createTextNode(txt.slice(last)));
+    const z = getZoteroRef(win);
+    const tokens = core.tokenizeMarkdownInline(txt);
+    const appendTokens = (hostEl, list) => {
+      for (let i = 0; i < list.length; i++) {
+        const tok = list[i];
+        if (!tok) continue;
+        if (tok.type === "text") {
+          hostEl.appendChild(doc.createTextNode(tok.value));
+        } else if (tok.type === "code") {
+          hostEl.appendChild(h(doc, "code", "aa-zshare-md-inline-code", tok.value));
+        } else if (tok.type === "strong") {
+          const st = h(doc, "strong", "");
+          if (Array.isArray(tok.children) && tok.children.length > 0) {
+            appendTokens(st, tok.children);
+          } else {
+            st.textContent = tok.value;
+          }
+          hostEl.appendChild(st);
+        } else if (tok.type === "em") {
+          const em = h(doc, "em", "");
+          if (Array.isArray(tok.children) && tok.children.length > 0) {
+            appendTokens(em, tok.children);
+          } else {
+            em.textContent = tok.value;
+          }
+          hostEl.appendChild(em);
+        } else if (tok.type === "strong_em") {
+          const st = h(doc, "strong", "");
+          st.appendChild(h(doc, "em", "", tok.value));
+          hostEl.appendChild(st);
+        } else if (tok.type === "mark") {
+          hostEl.appendChild(h(doc, "mark", "aa-zshare-md-mark", tok.value));
+        } else if (tok.type === "del") {
+          hostEl.appendChild(h(doc, "span", "aa-zshare-md-del", tok.value));
+        } else if (tok.type === "wikilink") {
+          const chip = h(doc, "span", "aa-zshare-md-wikilink", `📄 ${tok.value}`);
+          chip.setAttribute("title", tok.target || tok.value);
+          hostEl.appendChild(chip);
+        } else if (tok.type === "link") {
+          const isSafeHttps = /^https:\/\//i.test(String(tok.href || ""));
+          if (isSafeHttps && z && typeof z.launchURL === "function") {
+            const btn = h(doc, "button", "aa-zshare-md-link", `${tok.value} ↗`);
+            btn.setAttribute("type", "button");
+            btn.setAttribute("title", tok.href);
+            btn.addEventListener("click", () => {
+              try { z.launchURL(tok.href); } catch (_) {}
+            });
+            hostEl.appendChild(btn);
+          } else {
+            const sp = h(doc, "span", "aa-zshare-md-link", isSafeHttps ? `${tok.value} ↗` : tok.value);
+            sp.setAttribute("title", tok.href || tok.value);
+            hostEl.appendChild(sp);
+          }
+        } else if (tok.type === "img_badge") {
+          hostEl.appendChild(h(doc, "span", "aa-zshare-md-wikilink", `🖼️ ${tok.value || "Figure"}`));
+        } else {
+          hostEl.appendChild(doc.createTextNode(String(tok.value || "")));
+        }
+      }
+    };
+    appendTokens(parent, tokens);
   }
 
-  function renderZoteroSafeMarkdownDom(doc, host, mdText) {
+  function renderZoteroSafeMarkdownDom(doc, host, mdText, opts) {
+    const core = getCore();
+    const o = opts && typeof opts === "object" ? opts : {};
+    const win = doc && doc.defaultView;
+    const theme = o.theme || detectTheme(doc);
     const wrap = h(doc, "div", "aa-zshare-md-preview");
-    const lines = String(mdText == null ? "" : mdText).replace(/\r\n/g, "\n").split("\n");
-    const splitPipeRow = (ln) => {
-      let s = String(ln || "").trim();
-      if (s.startsWith("|")) s = s.slice(1);
-      if (s.endsWith("|")) s = s.slice(0, -1);
-      return s.split("|").map((c) => c.trim());
+
+    const model = core && typeof core.prepareMarkdownVisualPeekModel === "function"
+      ? core.prepareMarkdownVisualPeekModel(mdText, o)
+      : { chronicle: null, frontmatter: { hasFrontmatter: false, primaryEntries: [], tags: [], extraEntries: [] }, blocks: [{ type: "paragraph", text: String(mdText || "") }] };
+
+    const scrollToStageAnchor = (code) => {
+      if (!code || typeof wrap.querySelector !== "function") return;
+      const target = wrap.querySelector(`[data-aa-stage-anchor="${code}"]`);
+      if (!target) return;
+      if (typeof target.scrollIntoView === "function") {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+      if (target.classList) target.classList.add("is-stage-spotlight");
+      const setT = (win && typeof win.setTimeout === "function" && win.setTimeout.bind(win)) || setTimeout;
+      setT(() => {
+        try { if (target.classList) target.classList.remove("is-stage-spotlight"); } catch (_) {}
+      }, 1100);
     };
-    let i = 0;
-    while (i < lines.length) {
-      const line = lines[i];
-      const trimmed = line.trim();
-      if (!trimmed) { i++; continue; }
-      if (/^```/.test(trimmed)) {
-        const codeLines = [];
-        i++;
-        while (i < lines.length && !/^```/.test(lines[i].trim())) { codeLines.push(lines[i]); i++; }
-        if (i < lines.length) i++;
-        wrap.appendChild(h(doc, "pre", "aa-zshare-md-code", codeLines.join("\n")));
+
+    // 1. Avionics Executive Telemetry Deck for Study Chronicle (.md)
+    if (model.chronicle && model.chronicle.chronicle && model.chronicle.traffic) {
+      const cInfo = model.chronicle;
+      const chron = cInfo.chronicle;
+      const tr = cInfo.traffic;
+      const chronDeck = h(doc, "div", "aa-zshare-chron-deck");
+      const topRow = h(doc, "div", "aa-zshare-chron-top");
+      const leftCol = h(doc, "div", "aa-zshare-chron-title-col");
+      leftCol.appendChild(
+        h(
+          doc,
+          "div",
+          "aa-zshare-chron-kicker",
+          cInfo.kind === "single-level" && cInfo.levelCode
+            ? `STUDY CHRONICLE STAGE SLICE · ${cInfo.levelCode} TELEMETRY`
+            : "L0 → L5 STUDY CHRONICLE · LIVE REPRODUCIBILITY TELEMETRY"
+        )
+      );
+      leftCol.appendChild(h(doc, "div", "aa-zshare-chron-title", chron.studyName || "Active Research Study"));
+      const subFacts = [];
+      if (chron.updatedAt) subFacts.push(`Updated ${String(chron.updatedAt).slice(0, 16).replace("T", " ")}`);
+      const ckCount = (chron.cohort && Array.isArray(chron.cohort.citekeys) && chron.cohort.citekeys.length) || 0;
+      if (ckCount > 0) subFacts.push(`${ckCount.toLocaleString("en-US")} cohort @citekeys`);
+      if (subFacts.length > 0) {
+        leftCol.appendChild(h(doc, "div", "aa-zshare-chron-sub", subFacts.join(" · ")));
+      }
+      topRow.appendChild(leftCol);
+
+      const counters = h(doc, "div", "aa-zshare-chron-counters");
+      const mkCnt = (dotCls, lbl) => {
+        const sp = h(doc, "span", "aa-zshare-chron-counter");
+        sp.appendChild(h(doc, "span", `aa-zshare-led ${dotCls}`));
+        sp.appendChild(h(doc, "span", "", lbl));
+        return sp;
+      };
+      counters.appendChild(mkCnt("is-emerald", `${tr.greenCount || 0} FRESH`));
+      if ((tr.orangeCount || 0) > 0) counters.appendChild(mkCnt("is-amber", `${tr.orangeCount} STALE`));
+      counters.appendChild(mkCnt("is-slate", `${tr.offCount || 0} UNRUN`));
+      topRow.appendChild(counters);
+      chronDeck.appendChild(topRow);
+
+      if (core && typeof core.renderChronicleExecutiveFunnelSVG === "function" && cInfo.kind !== "single-level") {
+        const fHost = h(doc, "div", "aa-zshare-chron-funnel");
+        appendSafeSvg(doc, fHost, core.renderChronicleExecutiveFunnelSVG(chron, tr, theme));
+        fHost.addEventListener("click", (ev) => {
+          const hit = ev.target && typeof ev.target.closest === "function" ? ev.target.closest("[data-chronicle-level]") : null;
+          if (hit) scrollToStageAnchor(hit.getAttribute("data-chronicle-level"));
+        });
+        chronDeck.appendChild(fHost);
+      }
+
+      if (Array.isArray(tr.stages) && tr.stages.length > 0 && cInfo.kind !== "single-level") {
+        const jumpBar = h(doc, "div", "aa-zshare-chron-jump-bar");
+        for (let si = 0; si < tr.stages.length; si++) {
+          const st = tr.stages[si];
+          const jBtn = h(doc, "button", `aa-zshare-chron-jump-btn is-${st.light || "grey"}`);
+          jBtn.setAttribute("type", "button");
+          jBtn.setAttribute("title", `Jump to ${st.code} — ${st.title} (${st.statusLabel})`);
+          jBtn.appendChild(h(doc, "span", "aa-zshare-jump-dot"));
+          jBtn.appendChild(h(doc, "span", "", st.code));
+          jBtn.addEventListener("click", () => scrollToStageAnchor(st.code));
+          jumpBar.appendChild(jBtn);
+        }
+        chronDeck.appendChild(jumpBar);
+      }
+      wrap.appendChild(chronDeck);
+    }
+
+    // 2. Structured Document Metadata Frontmatter Deck
+    if (model.frontmatter && model.frontmatter.hasFrontmatter) {
+      const fm = model.frontmatter;
+      const fmDeck = h(doc, "div", "aa-zshare-fm-deck");
+      const fmHead = h(doc, "div", "aa-zshare-fm-head");
+      fmHead.appendChild(h(doc, "span", "aa-zshare-fm-kicker", "DOCUMENT METADATA"));
+      let extraGrid = null;
+      if (fm.extraEntries.length > 0) {
+        const moreBtn = h(doc, "button", "aa-zshare-fm-more-btn", `+${fm.extraEntries.length} more fields`);
+        moreBtn.setAttribute("type", "button");
+        let openExtra = false;
+        moreBtn.addEventListener("click", () => {
+          openExtra = !openExtra;
+          moreBtn.textContent = openExtra ? "Hide extra fields" : `+${fm.extraEntries.length} more fields`;
+          if (extraGrid) extraGrid.style.display = openExtra ? "" : "none";
+        });
+        fmHead.appendChild(moreBtn);
+      }
+      fmDeck.appendChild(fmHead);
+
+      const appendFmCells = (gridEl, list) => {
+        for (let ei = 0; ei < list.length; ei++) {
+          const ent = list[ei];
+          const cell = h(doc, "div", "aa-zshare-fm-cell");
+          cell.appendChild(h(doc, "div", "aa-zshare-fm-key", ent.label));
+          cell.appendChild(h(doc, "div", "aa-zshare-fm-val", ent.value));
+          gridEl.appendChild(cell);
+        }
+      };
+
+      if (fm.primaryEntries.length > 0) {
+        const grid = h(doc, "div", "aa-zshare-fm-grid");
+        appendFmCells(grid, fm.primaryEntries);
+        fmDeck.appendChild(grid);
+      }
+      if (fm.extraEntries.length > 0) {
+        extraGrid = h(doc, "div", "aa-zshare-fm-grid");
+        extraGrid.style.display = "none";
+        appendFmCells(extraGrid, fm.extraEntries);
+        fmDeck.appendChild(extraGrid);
+      }
+      if (fm.tags.length > 0) {
+        const tagRow = h(doc, "div", "aa-zshare-fm-tags");
+        for (let ti = 0; ti < fm.tags.length; ti++) {
+          tagRow.appendChild(h(doc, "span", "aa-zshare-fm-tag", `#${fm.tags[ti]}`));
+        }
+        fmDeck.appendChild(tagRow);
+      }
+      wrap.appendChild(fmDeck);
+    }
+
+    // 3. Clean Zero-Comment Scholarly Markdown Blocks
+    for (let bi = 0; bi < model.blocks.length; bi++) {
+      const blk = model.blocks[bi];
+      if (!blk) continue;
+
+      if (blk.type === "heading") {
+        const tag = blk.level === 1 ? "h2" : blk.level === 2 ? "h3" : blk.level === 3 ? "h4" : "h5";
+        const hEl = h(doc, tag, `aa-zshare-md-h is-h${blk.level}${blk.stageAnchor ? " is-stage-heading" : ""}`);
+        if (blk.stageAnchor) hEl.setAttribute("data-aa-stage-anchor", blk.stageAnchor);
+        appendZoteroInlineMdTokens(doc, hEl, blk.text, win);
+        wrap.appendChild(hEl);
         continue;
       }
-      if (
-        trimmed.includes("|") &&
-        i + 1 < lines.length &&
-        /^\s*\|?\s*:?-{1,}:?(?:\s*\|\s*:?-{1,}:?)+\s*\|?\s*$/.test(lines[i + 1])
-      ) {
-        const headers = splitPipeRow(line);
-        i += 2;
+
+      if (blk.type === "chronicle_level_meta" && blk.meta) {
+        const metaBox = h(doc, "div", "aa-zshare-level-meta");
+        if (Array.isArray(blk.meta.paletteSlots) && blk.meta.paletteSlots.length > 0) {
+          metaBox.appendChild(h(doc, "div", "aa-zshare-level-meta-kicker", `ACTIVE ${blk.meta.paletteSlots.length}-SLOT SEMANTIC CODING PALETTE`));
+          const swGrid = h(doc, "div", "aa-zshare-swatch-grid");
+          for (let si = 0; si < blk.meta.paletteSlots.length; si++) {
+            const sl = blk.meta.paletteSlots[si];
+            const chip = h(doc, "div", "aa-zshare-swatch-chip");
+            const dot = h(doc, "span", "aa-zshare-swatch-dot");
+            setCssVar(dot, "--aa-zsw-c", sl.hex || "#38bdf8");
+            chip.appendChild(dot);
+            chip.appendChild(h(doc, "span", "aa-zshare-swatch-lbl", `${sl.num ? sl.num + " · " : ""}${sl.name || "Slot"}${sl.label ? " — " + sl.label : ""}`));
+            swGrid.appendChild(chip);
+          }
+          metaBox.appendChild(swGrid);
+        }
+        if (Array.isArray(blk.meta.objectiveNames) && blk.meta.objectiveNames.length > 0) {
+          const objRow = h(doc, "div", "aa-zshare-level-meta-row");
+          objRow.appendChild(h(doc, "span", "aa-zshare-level-meta-kicker", `ARMED RESEARCH OBJECTIVES (${blk.meta.objectiveNames.length}):`));
+          for (let oi = 0; oi < blk.meta.objectiveNames.length; oi++) {
+            objRow.appendChild(h(doc, "span", "aa-zshare-meta-badge", `🎯 ${blk.meta.objectiveNames[oi]}`));
+          }
+          metaBox.appendChild(objRow);
+        }
+        if (blk.meta.citekeyCount > 0) {
+          const ckRow = h(doc, "div", "aa-zshare-level-meta-row");
+          ckRow.appendChild(h(doc, "span", "aa-zshare-level-meta-kicker", `INDEXED COHORT (${blk.meta.citekeyCount.toLocaleString("en-US")} @CITEKEYS):`));
+          for (let ci = 0; ci < blk.meta.sampleCitekeys.length; ci++) {
+            ckRow.appendChild(h(doc, "code", "aa-zshare-md-inline-code", `@${blk.meta.sampleCitekeys[ci]}`));
+          }
+          if (blk.meta.citekeyCount > blk.meta.sampleCitekeys.length) {
+            ckRow.appendChild(h(doc, "span", "aa-zshare-meta-more", `+${(blk.meta.citekeyCount - blk.meta.sampleCitekeys.length).toLocaleString("en-US")} more`));
+          }
+          metaBox.appendChild(ckRow);
+        }
+        wrap.appendChild(metaBox);
+        continue;
+      }
+
+      if (blk.type === "code") {
+        const cWrap = h(doc, "div", "aa-zshare-md-code-wrap");
+        if (blk.lang) cWrap.appendChild(h(doc, "div", "aa-zshare-md-code-lang", blk.lang.toUpperCase()));
+        cWrap.appendChild(h(doc, "pre", "aa-zshare-md-code", blk.text));
+        wrap.appendChild(cWrap);
+        continue;
+      }
+
+      if (blk.type === "table") {
         const tblWrap = h(doc, "div", "aa-zshare-md-table-wrap");
         const tbl = h(doc, "table", "aa-zshare-md-table");
         const thead = h(doc, "thead", "");
         const trH = h(doc, "tr", "");
-        for (const hCell of headers) {
-          const th = h(doc, "th", "");
-          appendZoteroInlineMdTokens(doc, th, hCell);
+        for (let hi = 0; hi < blk.headers.length; hi++) {
+          const align = (blk.alignments && blk.alignments[hi]) || "left";
+          const th = h(doc, "th", align !== "left" ? `is-align-${align}` : "");
+          appendZoteroInlineMdTokens(doc, th, blk.headers[hi], win);
           trH.appendChild(th);
         }
         thead.appendChild(trH);
         tbl.appendChild(thead);
         const tbody = h(doc, "tbody", "");
-        while (i < lines.length && lines[i].trim().includes("|")) {
-          const cells = splitPipeRow(lines[i]);
-          const tr = h(doc, "tr", "");
-          for (let ci = 0; ci < Math.max(headers.length, cells.length); ci++) {
-            const td = h(doc, "td", "");
-            appendZoteroInlineMdTokens(doc, td, cells[ci] || "");
-            tr.appendChild(td);
+        for (let ri = 0; ri < blk.rows.length; ri++) {
+          const cells = blk.rows[ri];
+          const trEl = h(doc, "tr", "");
+          const colLen = Math.max(blk.headers.length, cells.length);
+          for (let ci = 0; ci < colLen; ci++) {
+            const cellVal = cells[ci] || "";
+            const align = (blk.alignments && blk.alignments[ci]) || "left";
+            const isNum = /^[-+]?\d[\d,.]*(?:\s*%|\s*KB|\s*MB|\/\d+)?$/.test(cellVal.trim());
+            const clsParts = [];
+            if (align !== "left") clsParts.push(`is-align-${align}`);
+            if (isNum) clsParts.push("is-num-cell");
+            const td = h(doc, "td", clsParts.join(" "));
+            appendZoteroInlineMdTokens(doc, td, cellVal, win);
+            trEl.appendChild(td);
           }
-          tbody.appendChild(tr);
-          i++;
+          tbody.appendChild(trEl);
         }
         tbl.appendChild(tbody);
         tblWrap.appendChild(tbl);
         wrap.appendChild(tblWrap);
         continue;
       }
-      const hm = /^(#{1,4})\s+(.+)$/.exec(trimmed);
-      if (hm) {
-        const tag = hm[1].length === 1 ? "h2" : hm[1].length === 2 ? "h3" : "h4";
-        const hEl = h(doc, tag, "aa-zshare-md-h");
-        appendZoteroInlineMdTokens(doc, hEl, hm[2]);
-        wrap.appendChild(hEl);
-        i++;
+
+      if (blk.type === "callout") {
+        const co = h(doc, "div", "aa-zshare-md-callout");
+        setCssVar(co, "--aa-zco-c", blk.accentHex || "#38bdf8");
+        const coHead = h(doc, "div", "aa-zshare-md-callout-head");
+        coHead.appendChild(h(doc, "span", "aa-zshare-md-callout-badge", blk.badgeLabel || "NOTE"));
+        if (blk.title) {
+          const coTitle = h(doc, "span", "aa-zshare-md-callout-title");
+          appendZoteroInlineMdTokens(doc, coTitle, blk.title, win);
+          coHead.appendChild(coTitle);
+        }
+        co.appendChild(coHead);
+        if (Array.isArray(blk.lines) && blk.lines.length > 0) {
+          const coBody = h(doc, "div", "aa-zshare-md-callout-body");
+          for (let li = 0; li < blk.lines.length; li++) {
+            if (!blk.lines[li].trim()) continue;
+            const row = h(doc, "div", "");
+            appendZoteroInlineMdTokens(doc, row, blk.lines[li], win);
+            coBody.appendChild(row);
+          }
+          co.appendChild(coBody);
+        }
+        wrap.appendChild(co);
         continue;
       }
-      if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-        wrap.appendChild(h(doc, "hr", "aa-zshare-md-hr"));
-        i++;
-        continue;
-      }
-      if (/^>\s?/.test(trimmed)) {
+
+      if (blk.type === "blockquote") {
         const bq = h(doc, "blockquote", "aa-zshare-md-quote");
-        while (i < lines.length && /^>\s?/.test(lines[i].trim())) {
+        for (let qi = 0; qi < blk.lines.length; qi++) {
           const row = h(doc, "div", "");
-          appendZoteroInlineMdTokens(doc, row, lines[i].trim().replace(/^>\s?/, ""));
+          appendZoteroInlineMdTokens(doc, row, blk.lines[qi], win);
           bq.appendChild(row);
-          i++;
         }
         wrap.appendChild(bq);
         continue;
       }
-      if (/^(?:[-*+]|\d+\.)\s+/.test(trimmed)) {
-        const isOl = /^\d+\.\s+/.test(trimmed);
-        const listEl = h(doc, isOl ? "ol" : "ul", "aa-zshare-md-list");
-        while (i < lines.length && (isOl ? /^\d+\.\s+/.test(lines[i].trim()) : /^[-*+]\s+/.test(lines[i].trim()))) {
+
+      if (blk.type === "list") {
+        const hasTasks = blk.items.some((it) => it.checked !== null);
+        const listEl = h(doc, blk.ordered ? "ol" : "ul", `aa-zshare-md-list${hasTasks ? " is-task-list" : ""}`);
+        const renderItem = (parentList, itemObj) => {
           const li = h(doc, "li", "");
-          appendZoteroInlineMdTokens(doc, li, lines[i].trim().replace(/^(?:[-*+]|\d+\.)\s+/, ""));
-          listEl.appendChild(li);
-          i++;
+          if (itemObj.checked !== null) {
+            li.className = `aa-zshare-md-task-li${itemObj.checked ? " is-checked" : ""}`;
+            li.appendChild(h(doc, "span", `aa-zshare-md-task-box${itemObj.checked ? " is-checked" : ""}`, itemObj.checked ? "✓" : ""));
+            const tx = h(doc, "span", "aa-zshare-md-task-text");
+            appendZoteroInlineMdTokens(doc, tx, itemObj.text, win);
+            li.appendChild(tx);
+          } else {
+            appendZoteroInlineMdTokens(doc, li, itemObj.text, win);
+          }
+          if (Array.isArray(itemObj.subItems) && itemObj.subItems.length > 0) {
+            const subUl = h(doc, "ul", "aa-zshare-md-list is-sublist");
+            for (let si = 0; si < itemObj.subItems.length; si++) {
+              renderItem(subUl, itemObj.subItems[si]);
+            }
+            li.appendChild(subUl);
+          }
+          parentList.appendChild(li);
+        };
+        for (let li = 0; li < blk.items.length; li++) {
+          renderItem(listEl, blk.items[li]);
         }
         wrap.appendChild(listEl);
         continue;
       }
+
+      if (blk.type === "hr") {
+        wrap.appendChild(h(doc, "hr", "aa-zshare-md-hr"));
+        continue;
+      }
+
       const p = h(doc, "p", "aa-zshare-md-p");
-      appendZoteroInlineMdTokens(doc, p, trimmed);
+      appendZoteroInlineMdTokens(doc, p, blk.text, win);
       wrap.appendChild(p);
-      i++;
     }
     host.appendChild(wrap);
   }
@@ -4227,7 +4826,7 @@
       ? core.inferShareKitStageMeta(item)
       : { stageCode: "L2" };
     const cleanTitle = scrubWithIrb(item.title || item.fileName || "Deliverable Preview");
-    const cleanTxt = scrubWithIrb(String(item.content || ""));
+    let cleanTxt = scrubWithIrb(String(item.content || ""));
     const copyCol = h(doc, "div", "aa-zcart-head-copy");
     const irbBadgeTxt = irbRes.active && irbRes.store && Array.isArray(irbRes.store.entries) && irbRes.store.entries.length > 0
       ? `🛡️ PSEUDONYMIZED (${irbRes.store.entries.length})`
@@ -4249,18 +4848,28 @@
         appendSafeSvg(doc, svgBox, cleanTxt);
         body.appendChild(svgBox);
       } else if (isMdItem && !showRawMd && cleanTxt) {
-        renderZoteroSafeMarkdownDom(doc, body, cleanTxt);
+        renderZoteroSafeMarkdownDom(doc, body, cleanTxt, { theme: detectTheme(doc) });
       } else {
-        body.appendChild(h(doc, "pre", "aa-zshare-pre", cleanTxt || (item.path ? `Local file path: ${scrubWithIrb(item.path)}` : "(Empty deliverable)")));
+        body.appendChild(h(doc, "pre", "aa-zshare-pre", cleanTxt || (item.path ? `Loading local deliverable: ${scrubWithIrb(item.path)}…` : "(Empty deliverable)")));
       }
     };
 
-    if (isMdItem && cleanTxt) {
-      const rawBtn = h(doc, "button", "aa-zdoc-tab", "Raw .md");
+    if (!cleanTxt && item.path) {
+      void readZoteroAtelierCartText(item.path, win).then((diskTxt) => {
+        if (!diskTxt || !lb.isConnected) return;
+        if (UNIFIED_ZOTERO_IRB_SCHEMA_RE.test(diskTxt)) return;
+        cleanTxt = scrubWithIrb(diskTxt);
+        item.content = cleanTxt;
+        renderBody();
+      });
+    }
+
+    if (isMdItem) {
+      const rawBtn = h(doc, "button", "aa-zdoc-tab", "{ } Raw .md");
       rawBtn.setAttribute("type", "button");
       rawBtn.addEventListener("click", () => {
         showRawMd = !showRawMd;
-        rawBtn.textContent = showRawMd ? "Rendered" : "Raw .md";
+        rawBtn.textContent = showRawMd ? "👁️ Visual View" : "{ } Raw .md";
         rawBtn.classList.toggle("is-active", showRawMd);
         renderBody();
       });
@@ -4311,19 +4920,22 @@
     return { close: closeLb };
   }
 
-  function notifyZoteroCaptureCartChanged(win) {
+  function notifyZoteroCaptureCartChanged(win, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
     const boot = getBootstrapSingleton(win, _selfApiRef);
     if (boot && typeof boot.notifyZoteroCaptureCartChanged === "function") {
-      return boot.notifyZoteroCaptureCartChanged(resolveMainZoteroCompartment(win, getZoteroRef(win)));
+      return boot.notifyZoteroCaptureCartChanged(resolveMainZoteroCompartment(win, getZoteroRef(win)), o);
     }
     const z = getZoteroRef(win);
     const holder = z || win || (typeof globalThis !== "undefined" ? globalThis : {});
+    const mainWin = resolveMainZoteroCompartment(win, z);
     try {
       if (holder._aaCancelPendingCartNotify && !isDeadObj(holder._aaCancelPendingCartNotify) && typeof holder._aaCancelPendingCartNotify === "function") {
         holder._aaCancelPendingCartNotify();
       }
     } catch (_) {}
     const st = getZoteroCaptureCartStore(win);
+    const shareSt = getZoteroShareKitCartStore(win);
     const painted = new Set();
     let listenersCopy = [];
     try { listenersCopy = Array.from(st.listeners); } catch (_) { listenersCopy = []; }
@@ -4358,7 +4970,8 @@
     }
     try {
       const wins = new Set();
-      if (win) wins.add(win);
+      if (win && !isDeadObj(win)) wins.add(win);
+      if (mainWin && !isDeadObj(mainWin)) wins.add(mainWin);
       try { if (win && win.opener && !win.opener.closed) wins.add(win.opener); } catch (_) {}
       const svc = (win && win.Services) || (typeof Services !== "undefined" ? Services : null);
       if (svc && svc.wm && typeof svc.wm.getEnumerator === "function") {
@@ -4370,22 +4983,32 @@
           } catch (_) {}
         }
       }
+      const snapCount = Number(st.items && st.items.length) || 0;
+      const shareCount = Number(shareSt.items && shareSt.items.length) || 0;
       for (const w of wins) {
         try {
-          if (!w || w.closed) continue;
+          if (!w || isDeadObj(w) || w.closed) continue;
           const d = w.document;
-          if (!d || typeof d.querySelectorAll !== "function") continue;
-          const btns = d.querySelectorAll("button.aa-zcart-icon-btn");
-          for (let i = 0; i < btns.length; i++) {
-            const b = btns[i];
-            if (b && !painted.has(b) && typeof b.__aaPaintCartBtn === "function") {
-              painted.add(b);
-              try { b.__aaPaintCartBtn(); } catch (_) {}
+          if (d && typeof d.querySelectorAll === "function") {
+            const btns = d.querySelectorAll("button.aa-zcart-icon-btn");
+            for (let i = 0; i < btns.length; i++) {
+              const b = btns[i];
+              if (b && !painted.has(b) && typeof b.__aaPaintCartBtn === "function") {
+                painted.add(b);
+                try { b.__aaPaintCartBtn(); } catch (_) {}
+              }
             }
+          }
+          const EvCtor = (typeof w.CustomEvent === "function" && w.CustomEvent) || (typeof CustomEvent === "function" ? CustomEvent : null);
+          if (EvCtor && typeof w.dispatchEvent === "function") {
+            w.dispatchEvent(new EvCtor("aa-zcart-changed", { detail: { count: snapCount, snapCount, shareCount } }));
           }
         } catch (_) {}
       }
     } catch (_) {}
+    if (!o.skipPersist) {
+      schedulePersistZoteroAtelierCart(mainWin);
+    }
   }
 
   function createCaptureCartButton(doc, opts) {
@@ -4876,6 +5499,7 @@
         win.removeEventListener("paste", onPaste, true);
       }
       if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+      void flushPersistZoteroAtelierCart(win);
     };
     backdrop.__aaCartClose = close;
     backdrop.__aaClose = close;
@@ -5015,28 +5639,75 @@
       head.appendChild(xBtn);
       drawer.appendChild(head);
 
-      // 2-Compartment Switcher + Egress Boundary Strip
-      const modeWrap = h(doc, "div", "aa-zcart-mode-wrap");
+      // 2-Compartment Avionics Master Mode Selector Deck + Flush Egress Telemetry Readout
+      const modeWrap = h(doc, "div", `aa-zcart-mode-wrap ${isShareMode ? "is-share-active" : "is-snaps-active"}`);
+      const bezelHead = h(doc, "div", "aa-zcart-mode-bezel-head");
+      bezelHead.appendChild(h(doc, "span", "aa-zcart-mode-bezel-kicker", "CART COMPARTMENT · SELECT 1 OF 2 ISOLATED MODES"));
+      bezelHead.appendChild(
+        h(
+          doc,
+          "span",
+          `aa-zcart-mode-bezel-state ${isShareMode ? "is-share" : "is-snaps"}`,
+          isShareMode ? "● MODE 1 / 2 ACTIVE" : "● MODE 2 / 2 ACTIVE"
+        )
+      );
+      modeWrap.appendChild(bezelHead);
+
       const modeTabs = h(doc, "div", "aa-zcart-mode-tabs");
-      const shareTabBtn = h(doc, "button", `aa-zcart-mode-tab is-share-tab${isShareMode ? " is-active" : ""}`, "");
+      modeTabs.setAttribute("role", "tablist");
+      modeTabs.setAttribute("aria-label", "Atelier Cart Compartment Mode (1 of 2)");
+
+      const shareTabBtn = h(
+        doc,
+        "button",
+        `aa-zcart-mode-tab is-share-tab${isShareMode ? " is-active" : ""}${!isShareMode && shareItems.length > 0 ? " has-waiting" : ""}`,
+        ""
+      );
       shareTabBtn.setAttribute("type", "button");
-      shareTabBtn.appendChild(h(doc, "span", "", "🎁 Colleague Share Kit"));
-      shareTabBtn.appendChild(h(doc, "span", "aa-zcart-mode-cnt", String(shareItems.length)));
+      shareTabBtn.setAttribute("role", "tab");
+      shareTabBtn.setAttribute("aria-selected", isShareMode ? "true" : "false");
+      const shareTop = h(doc, "div", "aa-zcart-mode-top");
+      const shareKick = h(doc, "span", "aa-zcart-mode-kicker-wrap");
+      shareKick.appendChild(h(doc, "span", "aa-zcart-mode-led"));
+      shareKick.appendChild(h(doc, "span", "aa-zcart-mode-idx", "MODE 1 · LOCAL BUNDLE"));
+      shareTop.appendChild(shareKick);
+      shareTop.appendChild(h(doc, "span", "aa-zcart-mode-cnt", String(shareItems.length)));
+      shareTabBtn.appendChild(shareTop);
+      shareTabBtn.appendChild(h(doc, "div", "aa-zcart-mode-lbl", "🎁 Colleague Share Kit"));
+      shareTabBtn.appendChild(h(doc, "div", "aa-zcart-mode-sub", "Research studies, notes & .zip"));
       shareTabBtn.addEventListener("click", () => {
         activeCompartment = "share";
         zHolder._aaCartLastCompartment = "share";
+        zHolder._aaUserSetCompartment = true;
+        schedulePersistZoteroAtelierCart(win, 120);
         cartNotice = "";
         render();
       });
       modeTabs.appendChild(shareTabBtn);
 
-      const snapsTabBtn = h(doc, "button", `aa-zcart-mode-tab is-snaps-tab${!isShareMode ? " is-active" : ""}`, "");
+      const snapsTabBtn = h(
+        doc,
+        "button",
+        `aa-zcart-mode-tab is-snaps-tab${!isShareMode ? " is-active" : ""}${isShareMode && items.length > 0 ? " has-waiting" : ""}`,
+        ""
+      );
       snapsTabBtn.setAttribute("type", "button");
-      snapsTabBtn.appendChild(h(doc, "span", "", "📸 Diagnostic Snaps"));
-      snapsTabBtn.appendChild(h(doc, "span", "aa-zcart-mode-cnt", String(items.length)));
+      snapsTabBtn.setAttribute("role", "tab");
+      snapsTabBtn.setAttribute("aria-selected", !isShareMode ? "true" : "false");
+      const snapsTop = h(doc, "div", "aa-zcart-mode-top");
+      const snapsKick = h(doc, "span", "aa-zcart-mode-kicker-wrap");
+      snapsKick.appendChild(h(doc, "span", "aa-zcart-mode-led"));
+      snapsKick.appendChild(h(doc, "span", "aa-zcart-mode-idx", "MODE 2 · SUITE DOCTOR"));
+      snapsTop.appendChild(snapsKick);
+      snapsTop.appendChild(h(doc, "span", "aa-zcart-mode-cnt", String(items.length)));
+      snapsTabBtn.appendChild(snapsTop);
+      snapsTabBtn.appendChild(h(doc, "div", "aa-zcart-mode-lbl", "📸 Diagnostic Snaps"));
+      snapsTabBtn.appendChild(h(doc, "div", "aa-zcart-mode-sub", "Blurred UI snaps → GitHub"));
       snapsTabBtn.addEventListener("click", () => {
         activeCompartment = "snaps";
         zHolder._aaCartLastCompartment = "snaps";
+        zHolder._aaUserSetCompartment = true;
+        schedulePersistZoteroAtelierCart(win, 120);
         cartNotice = "";
         render();
       });
@@ -5058,9 +5729,32 @@
       if (isShareMode) {
         const z = getZoteroRef(win);
         const sTrack = h(doc, "div", "aa-zcart-track");
-        const stageSelBtn = h(doc, "button", "aa-zdoc-send-btn aa-zshare-primary-btn", "+ Stage Selected");
+        let curSel = [];
+        try {
+          const zpInit = z && typeof z.getActiveZoteroPane === "function" ? z.getActiveZoteroPane() : null;
+          curSel = (zpInit && typeof zpInit.getSelectedItems === "function" && zpInit.getSelectedItems()) || [];
+        } catch (_) {
+          curSel = [];
+        }
+        const curSelIds = curSel.slice(0, 12).map((it) => `zitem_${it.id}`);
+        const isSelInCart =
+          curSelIds.length > 0 &&
+          curSelIds.every((id) => shareItems.some((it) => it && !isDeadObj(it) && it.id === id));
+        const selCountSuffix = curSelIds.length > 1 ? ` (${curSelIds.length})` : "";
+        const stageSelBtn = h(
+          doc,
+          "button",
+          `aa-zdoc-tab aa-zshare-toggle-btn${isSelInCart ? " is-loaded-toggle" : ""}`,
+          isSelInCart ? `✓ Selected${selCountSuffix}` : `+ Stage Selected${selCountSuffix}`
+        );
         stageSelBtn.setAttribute("type", "button");
-        stageSelBtn.setAttribute("title", "Stage the currently selected Zotero item or note into the Colleague Share Kit");
+        stageSelBtn.setAttribute("aria-pressed", isSelInCart ? "true" : "false");
+        stageSelBtn.setAttribute(
+          "title",
+          isSelInCart
+            ? "Selected Zotero item(s) loaded in Share Kit Cart — click again to unload"
+            : "Click to load the selected Zotero item or note into the Colleague Share Kit"
+        );
         stageSelBtn.addEventListener("click", async () => {
           try {
             const zp = z && typeof z.getActiveZoteroPane === "function" ? z.getActiveZoteroPane() : null;
@@ -5071,12 +5765,30 @@
               return;
             }
             const ids = sel.slice(0, 12).map((it) => `zitem_${it.id}`);
+            const nowAllInCart = ids.every((id) => shareItems.some((it) => it && !isDeadObj(it) && it.id === id));
+            if (nowAllInCart) {
+              unstageZoteroShareKitAssets(win, ids);
+              cartNotice = `🗑️ Unloaded ${ids.length} selected Zotero item(s) from Share Kit.`;
+              render();
+              return;
+            }
             await stageZoteroShareKitAssets(win, ids, { stageId: o.stageId || "l0", sourceLabel: "Zotero Selection" });
             cartNotice = `🎁 Staged ${ids.length} selected Zotero item(s) in Share Kit.`;
             render();
           } catch (_) {}
         });
         sTrack.appendChild(stageSelBtn);
+
+        const itemsTreeEl = doc.getElementById && doc.getElementById("zotero-items-tree");
+        if (itemsTreeEl && typeof itemsTreeEl.addEventListener === "function") {
+          const onTreeSel = () => {
+            if (backdrop.isConnected && activeCompartment === "share") render();
+          };
+          itemsTreeEl.addEventListener("select", onTreeSel);
+          drawerCleanups.add(() => {
+            try { itemsTreeEl.removeEventListener("select", onTreeSel); } catch (_) {}
+          });
+        }
 
         const sfIn = h(doc, "input", "");
         sfIn.setAttribute("type", "file");
@@ -5119,11 +5831,51 @@
         sAttBtn.addEventListener("click", () => sfIn.click());
         sTrack.append(sfIn, sAttBtn);
 
-        const sChronBtn = h(doc, "button", "aa-zdoc-tab", "+ 📜 Chronicle");
+        const zRtProbe = core ? getZoteroChronicleRuntime(z, core) : null;
+        const zLiveChron = zRtProbe && typeof zRtProbe.getDisplayedChronicle === "function" ? zRtProbe.getDisplayedChronicle() : null;
+        const zExpectedChronId = zLiveChron && core && typeof core.sanitizeChronicleStudyName === "function"
+          ? `zchron_${core.sanitizeChronicleStudyName(zLiveChron.studyName || "Study")}`
+          : "";
+        const zActiveStudyId = zLiveChron && zLiveChron.studyId ? String(zLiveChron.studyId) : "";
+        const zMatchedChronIds = [];
+        for (let ci = 0; ci < shareItems.length; ci++) {
+          const sIt = shareItems[ci];
+          if (!sIt || isDeadObj(sIt)) continue;
+          const sid = String(sIt.id || "");
+          const isDirect = Boolean(zExpectedChronId && sid === zExpectedChronId);
+          const isChronStage = sid.startsWith("zchron_") || sid.startsWith("chronicle_") || sIt.stageId === "l0_5" || sIt.sourceLabel === "Study Chronicle (L0→L5)";
+          const matchesStudy =
+            !zLiveChron ||
+            !zLiveChron.studyName ||
+            String(sIt.title || "").includes(zLiveChron.studyName) ||
+            (zActiveStudyId && typeof sIt.content === "string" && sIt.content.includes(zActiveStudyId));
+          if (isDirect || (isChronStage && matchesStudy)) {
+            zMatchedChronIds.push(sid);
+          }
+        }
+        const isZChronInCart = zMatchedChronIds.length > 0;
+        const sChronBtn = h(
+          doc,
+          "button",
+          `aa-zdoc-tab aa-zshare-toggle-btn${isZChronInCart ? " is-loaded-toggle" : ""}`,
+          isZChronInCart ? "✓ 📜 Chronicle" : "+ 📜 Chronicle"
+        );
         sChronBtn.setAttribute("type", "button");
-        sChronBtn.setAttribute("title", "Stage the active L0 -> L5 Study Chronicle (.md) directly into the Share Kit Cart");
+        sChronBtn.setAttribute("aria-pressed", isZChronInCart ? "true" : "false");
+        sChronBtn.setAttribute(
+          "title",
+          isZChronInCart
+            ? "Study Chronicle loaded in Share Kit Cart — click again to unload"
+            : "Click to load the active L0 -> L5 Study Chronicle (.md) into the Share Kit Cart"
+        );
         sChronBtn.addEventListener("click", async () => {
           try {
+            if (isZChronInCart) {
+              unstageZoteroShareKitAssets(win, zMatchedChronIds);
+              cartNotice = "📜 Unloaded Study Chronicle from Share Kit.";
+              render();
+              return;
+            }
             const zRt = core ? getZoteroChronicleRuntime(z, core) : null;
             const chron = zRt && typeof zRt.getDisplayedChronicle === "function" ? zRt.getDisplayedChronicle() : null;
             if (!chron || !core || typeof core.formatOverallStudyChronicleMD !== "function") {
@@ -5153,10 +5905,32 @@
           let zqPayload = null;
           try { zqPayload = z.QualitativeStudio.getQualitativeCodebookPayload(); } catch (_) {}
           if (zqPayload && zqPayload.codeCount > 0 && zqPayload.qdcXml) {
-            const sQdcBtn = h(doc, "button", "aa-zdoc-tab", `+ 🏷️ .qdc (${zqPayload.codeCount})`);
+            const zMatchedQdcIds = shareItems
+              .filter((it) => it && !isDeadObj(it) && (it.id === "zlive_qualitative_studio_codebook_qdc" || it.fileName === "Qualitative_Studio_Codebook.qdc"))
+              .map((it) => it.id)
+              .filter(Boolean);
+            const isZQdcInCart = zMatchedQdcIds.length > 0;
+            const sQdcBtn = h(
+              doc,
+              "button",
+              `aa-zdoc-tab aa-zshare-toggle-btn${isZQdcInCart ? " is-loaded-toggle" : ""}`,
+              `${isZQdcInCart ? "✓" : "+"} 🏷️ .qdc (${zqPayload.codeCount})`
+            );
             sQdcBtn.setAttribute("type", "button");
-            sQdcBtn.setAttribute("title", `Stage Qualitative Studio REFI-QDA Codebook (${zqPayload.codeCount} codes) into Share Kit`);
+            sQdcBtn.setAttribute("aria-pressed", isZQdcInCart ? "true" : "false");
+            sQdcBtn.setAttribute(
+              "title",
+              isZQdcInCart
+                ? `Qualitative Studio Codebook (${zqPayload.codeCount} codes) loaded in Share Kit — click again to unload`
+                : `Click to load Qualitative Studio REFI-QDA Codebook (${zqPayload.codeCount} codes) into Share Kit`
+            );
             sQdcBtn.addEventListener("click", async () => {
+              if (isZQdcInCart) {
+                unstageZoteroShareKitAssets(win, zMatchedQdcIds);
+                cartNotice = `🏷️ Unloaded Qualitative Studio Codebook (${zqPayload.codeCount} codes) from Share Kit.`;
+                render();
+                return;
+              }
               await stageZoteroShareKitAssets(win, [{
                 id: "zlive_qualitative_studio_codebook_qdc",
                 fileName: "Qualitative_Studio_Codebook.qdc",
@@ -5279,15 +6053,18 @@
         zAvDeck.appendChild(zStageRail);
         drawer.appendChild(zAvDeck);
 
-        // Prominent 6-Bay Package Builder Cockpit Bridge
+        // Prominent 6-Bay Package Builder Cockpit Bridge (tied directly to Mode 1 Emerald)
         const ttApiRef = z && z.TaxonomyTriage && !isDeadObj(z.TaxonomyTriage) && z.TaxonomyTriage.api;
         if (ttApiRef && typeof ttApiRef.openCommandCenterWindow === "function") {
           const zBridge = h(doc, "div", "aa-zshare-builder-bridge");
           const zBHead = h(doc, "div", "aa-zshare-bridge-head");
           const zBTitle = h(doc, "div", "aa-zshare-bridge-title-wrap");
-          zBTitle.appendChild(h(doc, "span", "aa-zshare-bridge-kicker", "6-BAY COLLEAGUE PACKAGE BUILDER"));
-          zBTitle.appendChild(h(doc, "span", "aa-zshare-bridge-sub", "Bundle staged cart items with Codebooks, Objectives, Prompts, Posters & Chronicle"));
-          const zOpenFull = h(doc, "button", "aa-zshare-bridge-cta", "🎛️ Open Package Builder ↗");
+          const zBKickRow = h(doc, "div", "aa-zshare-bridge-kicker-row");
+          zBKickRow.appendChild(h(doc, "span", "aa-zshare-led is-emerald"));
+          zBKickRow.appendChild(h(doc, "span", "aa-zshare-bridge-kicker", "MODE 1 · 6-BAY MISSION PROFILES"));
+          zBTitle.appendChild(zBKickRow);
+          zBTitle.appendChild(h(doc, "span", "aa-zshare-bridge-sub", "Pre-arm staged cart deliverables (Bay 04) with Codebooks, Objectives, Prompts, Posters & Chronicle"));
+          const zOpenFull = h(doc, "button", "aa-zshare-bridge-cta", "🎛️ Open 6-Bay Studio ↗");
           zOpenFull.setAttribute("type", "button");
           zOpenFull.setAttribute("title", "Open full 6-Bay Package Builder in Command Center with all cart deliverables pre-staged");
           zOpenFull.addEventListener("click", () => {
@@ -5299,16 +6076,16 @@
 
           const zRecRow = h(doc, "div", "aa-zshare-bridge-recipes");
           const zQuickRecs = [
-            { id: "advisor_update", label: "🎓 Advisor", bays: "01·02·04·05·06", tip: "Arm Advisor Update profile in 6-Bay Package Builder" },
-            { id: "co_coder_irr", label: "🤝 Co-Coder IRR", bays: "01·02·04", tip: "Arm Co-Coder IRR Onboarding profile in 6-Bay Package Builder" },
-            { id: "peer_review_supplement", label: "📚 Peer Review", bays: "01·02·03·05·06", tip: "Arm Peer-Review Methods Supplement profile in 6-Bay Package Builder" },
-            { id: "custom_bundle", label: "🗂️ Custom Bays", bays: "01–06", tip: "Open manual 6-Bay Package Builder switchboard" },
+            { id: "advisor_update", label: "🎓 Advisor", bays: "BAYS 01·02·04·05·06", tip: "Arm Advisor Update profile in 6-Bay Package Builder" },
+            { id: "co_coder_irr", label: "🤝 Co-Coder IRR", bays: "BAYS 01·02·04", tip: "Arm Co-Coder IRR Onboarding profile in 6-Bay Package Builder" },
+            { id: "peer_review_supplement", label: "📚 Peer Review", bays: "BAYS 01·02·03·05·06", tip: "Arm Peer-Review Methods Supplement profile in 6-Bay Package Builder" },
+            { id: "custom_bundle", label: "🗂️ Custom Bays", bays: "BAYS 01–06", tip: "Open manual 6-Bay Package Builder switchboard" },
           ];
           for (let ri = 0; ri < zQuickRecs.length; ri++) {
             const qr = zQuickRecs[ri];
             const rb = h(doc, "button", "aa-zshare-recipe-chip");
             rb.setAttribute("type", "button");
-            rb.setAttribute("title", `${qr.tip} (Bays ${qr.bays})`);
+            rb.setAttribute("title", `${qr.tip} (${qr.bays})`);
             rb.appendChild(h(doc, "span", "aa-zshare-recipe-lbl", qr.label));
             rb.appendChild(h(doc, "span", "aa-zshare-recipe-bays", qr.bays));
             rb.addEventListener("click", () => {
@@ -5450,11 +6227,13 @@
         drawer.appendChild(sBody);
 
         const sFoot = h(doc, "div", "aa-zcart-foot aa-zshare-foot");
+        sFoot.appendChild(h(doc, "div", "aa-zshare-foot-kicker", "EXPORT COLLEAGUE & ADVISOR SHARE KIT (LOCAL ONLY)"));
+        const zCheckoutRow = h(doc, "div", "aa-zshare-checkout-row");
         const zipBtn = h(
           doc,
           "button",
           "aa-zdoc-send-btn aa-zshare-primary-btn",
-          `📦 Save Share Kit (.zip${shareItems.length ? " · " + shareItems.length : ""})`
+          shareItems.length ? `📦 Save Share Kit (${shareItems.length} .zip)` : "📦 Save Share Kit (.zip)"
         );
         zipBtn.setAttribute("type", "button");
         zipBtn.disabled = shareItems.length === 0;
@@ -5468,7 +6247,7 @@
             render();
           }
         });
-        sFoot.appendChild(zipBtn);
+        zCheckoutRow.appendChild(zipBtn);
 
         const cpAllBtn = h(doc, "button", "aa-zdoc-act-btn", "📋 Copy Combined (.md)");
         cpAllBtn.setAttribute("type", "button");
@@ -5497,17 +6276,47 @@
             render();
           }
         });
-        sFoot.appendChild(cpAllBtn);
+        zCheckoutRow.appendChild(cpAllBtn);
+        sFoot.appendChild(zCheckoutRow);
 
         if (z && z.TaxonomyTriage && z.TaxonomyTriage.api && typeof z.TaxonomyTriage.api.openCommandCenterWindow === "function") {
-          const openCcShareBtn = h(doc, "button", "aa-zdoc-act-btn", "🎛️ 6-Bay Builder ↗");
+          const zStudioCradle = h(doc, "div", "aa-zshare-studio-mode-cradle");
+          const openCcShareBtn = h(doc, "button", "aa-zshare-studio-mode-card");
           openCcShareBtn.setAttribute("type", "button");
           openCcShareBtn.setAttribute("title", "Open Command Center -> 6-Bay Colleague Package Builder & Co-Author Diff Studio");
+          const zStTop = h(doc, "div", "aa-zshare-studio-mode-top");
+          const zStKick = h(doc, "span", "aa-zshare-studio-mode-kicker-wrap");
+          zStKick.appendChild(h(doc, "span", "aa-zshare-studio-mode-led"));
+          zStKick.appendChild(h(doc, "span", "aa-zshare-studio-mode-idx", "MODE 1 · FULL 6-BAY WORKSTATION"));
+          zStTop.appendChild(zStKick);
+          zStTop.appendChild(
+            h(
+              doc,
+              "span",
+              "aa-zshare-studio-mode-cnt",
+              shareItems.length > 0 ? `BAY 04: ${shareItems.length} · 6 BAYS ↗` : "OPEN 6 BAYS ↗"
+            )
+          );
+          openCcShareBtn.appendChild(zStTop);
+          openCcShareBtn.appendChild(
+            h(doc, "div", "aa-zshare-studio-mode-lbl", "🎛️ 6-Bay Package Builder & Co-Author Diff")
+          );
+          openCcShareBtn.appendChild(
+            h(
+              doc,
+              "div",
+              "aa-zshare-studio-mode-sub",
+              shareItems.length > 0
+                ? `Carries ${shareItems.length} staged cart deliverable${shareItems.length === 1 ? "" : "s"} into Bay 04 + Codebooks, Posters & Chronicle`
+                : "Codebooks (.qdc), Objectives, Prompts, Posters, Chronicle & side-by-side Co-Author Diff"
+            )
+          );
           openCcShareBtn.addEventListener("click", () => {
             close();
             z.TaxonomyTriage.api.openCommandCenterWindow({ parentWin: win, tab: "package-builder" });
           });
-          sFoot.appendChild(openCcShareBtn);
+          zStudioCradle.appendChild(openCcShareBtn);
+          sFoot.appendChild(zStudioCradle);
         }
         drawer.appendChild(sFoot);
         return;
@@ -5629,6 +6438,9 @@
         const clrBtn = h(doc, "button", "aa-zdoc-tab", "Clear");
         clrBtn.setAttribute("type", "button");
         clrBtn.addEventListener("click", () => {
+          if (!zHolder._aaAtelierCartHydrated) {
+            zHolder._aaClearedSnapsBeforeHydrate = true;
+          }
           items.length = 0;
           editingId = null;
           cartNotice = "";
@@ -5790,7 +6602,10 @@
             capIn.setAttribute("type", "text");
             capIn.setAttribute("placeholder", "Step note (auto-fills bug repro steps)…");
             capIn.value = ci.caption || "";
-            capIn.addEventListener("input", () => { ci.caption = capIn.value; });
+            capIn.addEventListener("input", () => {
+              ci.caption = capIn.value;
+              schedulePersistZoteroAtelierCart(win, 280);
+            });
             card.appendChild(capIn);
 
             const acts = h(doc, "div", "aa-zdoc-actions");
@@ -6324,6 +7139,7 @@
         win.removeEventListener("paste", onDoctorPaste, true);
       }
       if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+      void flushPersistZoteroAtelierCart(win);
     };
     backdrop.__aaClose = close;
     const onKey = (ev) => {
@@ -7800,10 +8616,10 @@
     }
     if (logoCol) {
       if (!logoCol.querySelector(".aa-stage-pill")) {
-        appendStagePill(doc, logoCol, stageId, { micro: true, tone, initialPage: o.initialPage });
+        appendStagePill(doc, logoCol, stageId, { micro: true, tone, initialPage: o.initialPage, microLabel: o.microLabel });
       }
     } else if (!stack.querySelector(".aa-stage-pill")) {
-      appendStagePill(doc, stack, stageId, { micro: true, tone, initialPage: o.initialPage });
+      appendStagePill(doc, stack, stageId, { micro: true, tone, initialPage: o.initialPage, microLabel: o.microLabel });
     }
 
     if (o.showWorkspaceRow) {
@@ -10054,7 +10870,7 @@
 
   function buildStandaloneBridgeEndpoints(zotero, bridgeState) {
     const Zotero = zotero;
-    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.8");
+    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.9");
     const safeGetField = (item, field) => {
       if (!item || typeof item.getField !== "function") return "";
       try {
@@ -12263,7 +13079,7 @@
       z.AporiaLocalBridge = {
         protocolVersion: 2,
         owners: new Map(),
-        latestVersion: "1.32.8",
+        latestVersion: "1.32.9",
         standaloneEndpoints: null,
       };
     }
@@ -12911,6 +13727,7 @@
       { id: "taxonomy-triage", levelCode: "L2", sortOrder: 5, chronCode: "L2", stageId: "l2", tone: "l2", icon: "triage", label: "Taxonomy Triage", role: "Analyze PDFs…", guideId: "taxonomy-triage-studio" },
       { id: "research-radar", levelCode: "L2", sortOrder: 6, chronCode: "L2", stageId: "l2", tone: "radar", icon: "radar", label: "Research Radar", role: "Item-Pane Dossier", guideId: "research-radar" },
       { id: "taxonomy-constellation", levelCode: "L3", sortOrder: 7, chronCode: "L3", stageId: "l3", tone: "l3", icon: "constellation", label: "Taxonomy Constellation", role: "Epistemic Graph", guideId: "taxonomy-constellation" },
+      { id: "synthesis-matrix", levelCode: "L3", sortOrder: 7.5, chronCode: "L3", stageId: "l3", tone: "l3", icon: "matrix", label: "Synthesis Matrix", role: "5-Lens Corpus Table", guideId: "taxonomy-constellation" },
       { id: "evidence-loom", levelCode: "L3.5", widePill: true, sortOrder: 8, chronCode: "L3.5", stageId: "l35", tone: "l35", icon: "loom", label: "Evidence Loom", role: "Manuscript & R&R", guideId: "evidence-loom" },
       { id: "citation-provenance", levelCode: "L4", sortOrder: 9, chronCode: "L4", stageId: "l4", tone: "l4", icon: "shield", label: "Citation Provenance", role: "Quote & Retraction Audit", guideId: "citation-provenance" },
       { id: "atelier-organon", levelCode: "L5", sortOrder: 10, chronCode: "L5", stageId: "l5-ai", tone: "l5", icon: "organon", label: "Atelier Organon", role: "AI Workbench", guideId: "atelier-organon" },
@@ -12923,7 +13740,7 @@
       { id: "qualitative-studio-obs", levelCode: "L1.5", widePill: true, tone: "l15", icon: "qual", label: "Qualitative Studio", role: "Vault CAQDAS ↗", obsidianTarget: "qualitative-studio", guideId: "qualitative-studio", stageId: "l15" },
       { id: "command-center-obs", levelCode: "L2", tone: "l2", icon: "cc", label: "Command Center", role: "Vault Hub ↗", obsidianTarget: "command-center", guideId: "command-center", stageId: "l2" },
       { id: "package-builder", levelCode: "KIT", widePill: true, tone: "share", icon: "kit", label: "Package Builder", role: "6-Bay .zip ↗", obsidianTarget: "package-builder", guideId: "command-center", stageId: "l2" },
-      { id: "synthesis-matrix", levelCode: "L3", tone: "l3", icon: "matrix", label: "Synthesis Matrix (.base)", role: "Obsidian Bases ↗", obsidianTarget: "synthesis-matrix", guideId: "taxonomy-constellation", stageId: "l3" },
+      { id: "synthesis-matrix-obs", levelCode: "L3", tone: "l3", icon: "matrix", label: "Synthesis Matrix (.base)", role: "Obsidian Bases ↗", obsidianTarget: "synthesis-matrix", guideId: "taxonomy-constellation", stageId: "l3" },
       { id: "evidence-loom-obs", levelCode: "L3.5", widePill: true, tone: "l35", icon: "loom", label: "Evidence Loom", role: "Vault Outliner ↗", obsidianTarget: "evidence-loom", guideId: "evidence-loom", stageId: "l35" },
       { id: "citation-provenance-obs", levelCode: "L4", tone: "l4", icon: "shield", label: "Citation Provenance", role: "Vault Gutter ↗", obsidianTarget: "citation-provenance", guideId: "citation-provenance", stageId: "l4" },
       { id: "atelier-organon-obs", levelCode: "L5", tone: "l5", icon: "organon", label: "Atelier Organon", role: "Vault AI Chat ↗", obsidianTarget: "atelier-organon", guideId: "atelier-organon", stageId: "l5-ai" },
@@ -12941,7 +13758,9 @@
     if (spec.id === "command-center" || spec.id === "taxonomy-triage" || spec.id === "research-radar") {
       return Boolean(z.TaxonomyTriage && !isDeadObj(z.TaxonomyTriage));
     }
-    if (spec.id === "taxonomy-constellation") return Boolean(z.TaxonomyConstellation && !isDeadObj(z.TaxonomyConstellation));
+    if (spec.id === "taxonomy-constellation" || spec.id === "synthesis-matrix") {
+      return Boolean(z.TaxonomyConstellation && !isDeadObj(z.TaxonomyConstellation));
+    }
     if (spec.id === "evidence-loom") return Boolean(z.EvidenceLoom && !isDeadObj(z.EvidenceLoom));
     if (spec.id === "citation-provenance") return Boolean(z.CitationProvenance && !isDeadObj(z.CitationProvenance));
     if (spec.id === "atelier-organon") return Boolean(z.AtelierOrganon && !isDeadObj(z.AtelierOrganon));
@@ -12960,9 +13779,12 @@
     ".zao-pane-aa-btn",
     ".zao-pane-aa-mark",
     "[class*='-aa-corner-seal']",
+    "[class*='-aa-seal']",
+    "[class*='-aa-orb']",
     "[class*='-aa-mark']",
     "[class*='-aa-btn']:not(.tnt-tool)",
     "[id$='-aa-seal']",
+    "[id$='-aa-orb']",
     "[id$='-aa-mark']",
     "[id$='-aa-btn']:not(.tnt-tool)",
   ].join(", ");
@@ -12985,7 +13807,7 @@
       if (/\bzls\b|zls-|library-sentinel|sentinel\.xhtml/.test(sig)) return "l0";
       if (/\btnt\b|tnt-|taxonomy-notetaker|tag-tree|digest\.xhtml/.test(sig)) return "l1";
       if (/\btpt\b|tpt-|taxonomy-triage|zradar|command-center|triage-dialog/.test(sig)) return "l2";
-      if (/\btct\b|tct-|taxonomy-constellation|constellation\.xhtml/.test(sig)) return "l3";
+      if (/\btct\b|tct-|taxonomy-constellation|constellation\.xhtml|synthesis-matrix\.xhtml/.test(sig)) return "l3";
       if (/\bzcp\b|zcp-|citation-provenance|provenance\.xhtml/.test(sig)) return "l4";
       if (/\bzao\b|zao-|atelier-organon|organon\.xhtml|zdoc/.test(sig)) return "l5-ai";
     } catch (_) {}
@@ -13013,23 +13835,113 @@
     return "noop";
   }
 
+  function findEmbeddingFrameInHostDoc(hostDoc, childWin) {
+    if (!hostDoc || !childWin || typeof hostDoc.querySelectorAll !== "function") return null;
+    const matchInRoot = (rootNode) => {
+      if (!rootNode || typeof rootNode.querySelectorAll !== "function") return null;
+      const frames = rootNode.querySelectorAll("browser, iframe, frame, editor");
+      for (let i = 0; i < frames.length; i++) {
+        const f = frames[i];
+        try {
+          if (f && f.contentWindow === childWin) return f;
+        } catch (_) {}
+      }
+      const hosts = rootNode.querySelectorAll("note-editor, zotero-note-editor, item-pane, #zotero-item-pane-content *");
+      for (let i = 0; i < hosts.length; i++) {
+        const sr = hosts[i] && hosts[i].shadowRoot;
+        if (sr) {
+          const hit = matchInRoot(sr);
+          if (hit) return hit;
+        }
+      }
+      return null;
+    };
+    return matchInRoot(hostDoc);
+  }
+
+  function translateRectToHostWindow(rawEl, subWin, hostWin, hostDoc) {
+    const isPlainRect = rawEl && typeof rawEl.getBoundingClientRect !== "function" && typeof rawEl.left === "number" && typeof rawEl.top === "number";
+    if (!rawEl || (typeof rawEl.getBoundingClientRect !== "function" && !isPlainRect)) {
+      return { left: 12, right: 42, top: 44, bottom: 74, width: 30, height: 30 };
+    }
+    const r = isPlainRect ? rawEl : rawEl.getBoundingClientRect();
+    const startWin = subWin || (rawEl.ownerDocument && rawEl.ownerDocument.defaultView) || null;
+    if (!startWin || !hostWin || startWin === hostWin) {
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+    }
+    let dx = 0;
+    let dy = 0;
+    let cur = startWin;
+    let translated = false;
+    for (let depth = 0; depth < 8 && cur && cur !== hostWin; depth++) {
+      let fe = null;
+      try {
+        fe =
+          cur.frameElement ||
+          (cur.browsingContext && cur.browsingContext.embedderElement) ||
+          (cur.docShell && cur.docShell.chromeEventHandler) ||
+          null;
+      } catch (_) {
+        fe = null;
+      }
+      if (!fe && hostDoc) {
+        fe = findEmbeddingFrameInHostDoc(hostDoc, cur);
+      }
+      if (!fe || typeof fe.getBoundingClientRect !== "function") break;
+      const fr = fe.getBoundingClientRect();
+      dx += (fr.left || 0) + (Number(fe.clientLeft) || 0);
+      dy += (fr.top || 0) + (Number(fe.clientTop) || 0);
+      translated = true;
+      const nextWin = (fe.ownerDocument && fe.ownerDocument.defaultView) || (cur.parent !== cur ? cur.parent : null);
+      if (!nextWin || nextWin === cur) break;
+      cur = nextWin;
+    }
+    if (!translated && Number.isFinite(startWin.mozInnerScreenX) && Number.isFinite(hostWin.mozInnerScreenX)) {
+      dx = startWin.mozInnerScreenX - hostWin.mozInnerScreenX;
+      dy = startWin.mozInnerScreenY - hostWin.mozInnerScreenY;
+    }
+    return {
+      left: r.left + dx,
+      right: r.right + dx,
+      top: r.top + dy,
+      bottom: r.bottom + dy,
+      width: r.width,
+      height: r.height,
+    };
+  }
+
+  function resolveZoteroOrbAnchorRectInHost(anchorEl, hostWin, hostDoc) {
+    const virt = (anchorEl && anchorEl.__aaHostVirtualAnchor) ? anchorEl.__aaHostVirtualAnchor : anchorEl;
+    if (virt && virt.__aaRawElement) {
+      return translateRectToHostWindow(virt.__aaRawElement, virt.__aaSubWin, hostWin, hostDoc);
+    }
+    if (virt && virt.ownerDocument && hostDoc && virt.ownerDocument !== hostDoc) {
+      return translateRectToHostWindow(virt, virt.ownerDocument.defaultView, hostWin, hostDoc);
+    }
+    if (virt && typeof virt.getBoundingClientRect === "function") {
+      return virt.getBoundingClientRect();
+    }
+    return { left: 12, right: 42, top: 44, bottom: 74, width: 30, height: 30 };
+  }
+
   function handleZoteroAporiaOrbActivation(win, doc, anchorEl, ev, opts) {
     const o = opts && typeof opts === "object" ? opts : {};
-    const targetDoc = doc || (anchorEl && anchorEl.ownerDocument) || (win && win.document) || null;
+    const effAnchor = (anchorEl && anchorEl.__aaHostVirtualAnchor) ? anchorEl.__aaHostVirtualAnchor : anchorEl;
+    const targetDoc = doc || (effAnchor && effAnchor.ownerDocument) || (win && win.document) || null;
     const targetWin = win || (targetDoc && targetDoc.defaultView) || null;
     if (ev && ev.shiftKey) {
-      return openZoteroCommandCenterFromOrb(targetWin, targetDoc, anchorEl);
+      return openZoteroCommandCenterFromOrb(targetWin, targetDoc, effAnchor);
     }
     const ctrl = o.ctrl || (targetWin && targetWin.__aaZoteroStatusBarCtrl) || null;
-    const stageId = o.stageId || resolveZoteroOrbStageId(anchorEl, targetDoc);
-    openZoteroSuiteStatusMenu(targetWin, targetDoc, anchorEl, ctrl, {
+    const stageId = o.stageId || resolveZoteroOrbStageId(effAnchor, targetDoc);
+    openZoteroSuiteStatusMenu(targetWin, targetDoc, effAnchor, ctrl, {
       stageId,
       hideBarToggle: o.hideBarToggle,
     });
     return "suite-menu";
   }
 
-  const UNIFIED_ZOTERO_ORBS_REV = 18;
+  const UNIFIED_ZOTERO_ORBS_REV = 20;
 
   function bindUnifiedZoteroOrbsInDoc(doc, win) {
     const targetDoc = doc || (win && win.document) || null;
@@ -13163,6 +14075,12 @@
         const tt = z.TaxonomyTriage;
         const fn = tt && (tt.api?.openCommandCenterWindow || tt.openCommandCenterWindow);
         if (fn) fn.call(tt.api || tt, { parentWin: mainWin, tab: "objectives" });
+        return;
+      }
+      if (spec.id === "synthesis-matrix") {
+        const tc = z.TaxonomyConstellation;
+        const fn = tc && (tc.api?.openSynthesisMatrixWindow || tc.openSynthesisMatrixWindow);
+        if (fn) fn.call(tc.api || tc, { parentWin: mainWin });
         return;
       }
       if (spec.id === "taxonomy-triage") {
@@ -13630,16 +14548,35 @@
 
     (doc.body || doc.documentElement).appendChild(pop);
 
-    // Viewport-clamped positioning (upward from bottom bar, or downward from top-right Orb)
-    const aRect = anchorEl.getBoundingClientRect();
-    const pRect = pop.getBoundingClientRect();
+    // Viewport-clamped positioning (upward from bottom bar, or downward from top/iframe Orb)
+    const aRect = resolveZoteroOrbAnchorRectInHost(anchorEl, win, doc);
     const vw = win.innerWidth || 1280;
     const vh = win.innerHeight || 900;
-    const leftPx = Math.max(6, Math.min(Math.max(6, Math.round(vw - pRect.width - 8)), Math.round(aRect.right - pRect.width)));
-    const rawTop = aRect.top > vh * 0.5
-      ? Math.round(aRect.top - pRect.height - 5)
-      : Math.round(aRect.bottom + 5);
-    const topPx = Math.max(8, Math.min(Math.max(8, Math.round(vh - pRect.height - 8)), rawTop));
+    let pRect = pop.getBoundingClientRect();
+    const spaceBelow = vh - aRect.bottom - 12;
+    const spaceAbove = aRect.top - 12;
+    const flipUp = aRect.top > vh * 0.5 && (pRect.height > spaceBelow || spaceAbove > spaceBelow);
+    if (flipUp) {
+      const maxUpH = Math.max(160, Math.floor(aRect.top - 14));
+      if (pRect.height > maxUpH) {
+        pop.style.maxHeight = `${maxUpH}px`;
+        pop.style.overflowY = "auto";
+        pRect = pop.getBoundingClientRect();
+      }
+    } else {
+      const maxDownH = Math.max(160, Math.floor(vh - aRect.bottom - 14));
+      if (pRect.height > maxDownH) {
+        pop.style.maxHeight = `${maxDownH}px`;
+        pop.style.overflowY = "auto";
+        pRect = pop.getBoundingClientRect();
+      }
+    }
+    const alignRight = aRect.left + pRect.width > vw - 8 || aRect.left > vw * 0.5;
+    const desiredLeft = alignRight ? Math.round(aRect.right - pRect.width) : Math.round(aRect.left);
+    const leftPx = Math.max(6, Math.min(Math.max(6, Math.round(vw - pRect.width - 8)), desiredLeft));
+    const topPx = flipUp
+      ? Math.max(8, Math.round(aRect.top - pRect.height - 6))
+      : Math.max(8, Math.min(Math.max(8, Math.round(vh - pRect.height - 8)), Math.round(aRect.bottom + 5)));
     pop.style.left = `${leftPx}px`;
     pop.style.top = `${topPx}px`;
 
@@ -14744,6 +15681,277 @@
     if (targetWin) bindSafeWindowTeardown(targetWin, cleanup);
   }
 
+  async function openZoteroNoteTarget(zOrSpec, targetSpecOrOpts, maybeOpts) {
+    const hasExplicitZ = Boolean(zOrSpec && typeof zOrSpec === "object" && zOrSpec.Items);
+    const targetSpec = hasExplicitZ ? targetSpecOrOpts : zOrSpec;
+    const opts = hasExplicitZ ? maybeOpts : targetSpecOrOpts;
+    const o = opts && typeof opts === "object" ? opts : {};
+    const zRef =
+      (hasExplicitZ ? zOrSpec : null) ||
+      o.zotero ||
+      (o.hostWin && o.hostWin.Zotero) ||
+      (o.parentWin && o.parentWin.Zotero) ||
+      (typeof Zotero !== "undefined" ? Zotero : null);
+    if (!zRef || !zRef.Items) return false;
+    const openInWindow = Boolean(o.openInWindow);
+    let noteItem = null;
+
+    if (targetSpec && typeof targetSpec === "object" && typeof targetSpec.isNote === "function") {
+      noteItem = targetSpec;
+    } else if (typeof targetSpec === "number" || (typeof targetSpec === "string" && /^\d+$/.test(targetSpec.trim()))) {
+      try {
+        noteItem = await zRef.Items.getAsync(Number(targetSpec));
+      } catch (_) {}
+    } else if (targetSpec && typeof targetSpec === "object") {
+      if (targetSpec.noteItem && typeof targetSpec.noteItem.isNote === "function") {
+        noteItem = targetSpec.noteItem;
+      } else if (targetSpec.noteItemID || targetSpec.itemID || targetSpec.id) {
+        try {
+          noteItem = await zRef.Items.getAsync(Number(targetSpec.noteItemID || targetSpec.itemID || targetSpec.id));
+        } catch (_) {}
+      }
+      if (!noteItem && (targetSpec.noteKey || targetSpec.key)) {
+        const libID = Number(targetSpec.libraryID) || (zRef.Libraries && zRef.Libraries.userLibraryID) || 1;
+        if (typeof zRef.Items.getByLibraryAndKeyAsync === "function") {
+          noteItem = await zRef.Items.getByLibraryAndKeyAsync(libID, String(targetSpec.noteKey || targetSpec.key));
+        }
+      }
+    } else if (typeof targetSpec === "string" && targetSpec.trim()) {
+      const s = targetSpec.trim();
+      const m = /\/items\/([A-Za-z0-9]{8})/i.exec(s);
+      const key = m ? m[1] : (/^[A-Za-z0-9]{8}$/.test(s) ? s : "");
+      if (key && typeof zRef.Items.getByLibraryAndKeyAsync === "function") {
+        const gM = /\/groups\/(\d+)\//i.exec(s);
+        let libID = (zRef.Libraries && zRef.Libraries.userLibraryID) || 1;
+        if (gM && zRef.Groups && typeof zRef.Groups.getLibraryIDFromGroupID === "function") {
+          libID = zRef.Groups.getLibraryIDFromGroupID(Number(gM[1])) || libID;
+        }
+        noteItem = await zRef.Items.getByLibraryAndKeyAsync(libID, key);
+      }
+    }
+
+    if (noteItem && typeof noteItem.isNote === "function" && !noteItem.isNote() && typeof noteItem.getNotes === "function") {
+      const childIds = noteItem.getNotes() || [];
+      if (childIds.length > 0) {
+        noteItem = await zRef.Items.getAsync(childIds[0]);
+      }
+    }
+    if (!noteItem || !noteItem.id) return false;
+
+    const mainWin = (o.parentWin && o.parentWin.ZoteroPane ? o.parentWin : null) ||
+      (typeof zRef.getMainWindow === "function" ? zRef.getMainWindow() : null);
+    const zp = (mainWin && mainWin.ZoteroPane) || (typeof zRef.getActiveZoteroPane === "function" ? zRef.getActiveZoteroPane() : null);
+
+    try {
+      if (openInWindow) {
+        if (zRef.Notes && typeof zRef.Notes.open === "function") {
+          await zRef.Notes.open(noteItem.id, undefined, { openInWindow: true });
+          return true;
+        }
+        if (zp && typeof zp.openNoteWindow === "function") {
+          zp.openNoteWindow(noteItem.id);
+          return true;
+        }
+      }
+      if (zRef.Notes && typeof zRef.Notes.open === "function") {
+        await zRef.Notes.open(noteItem.id, undefined, {
+          openInWindow: false,
+          window: mainWin || undefined,
+        });
+        if (mainWin && typeof mainWin.focus === "function") mainWin.focus();
+        return true;
+      }
+      if (zp && typeof zp.openNote === "function") {
+        await zp.openNote(noteItem.id, { openInWindow: false });
+        if (mainWin && typeof mainWin.focus === "function") mainWin.focus();
+        return true;
+      }
+      if (zp && typeof zp.selectItem === "function") {
+        await zp.selectItem(noteItem.id);
+        if (mainWin && typeof mainWin.focus === "function") mainWin.focus();
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  async function openZoteroPdfTarget(zOrSpec, targetSpecOrOpts, maybeOpts) {
+    const hasExplicitZ = Boolean(zOrSpec && typeof zOrSpec === "object" && zOrSpec.Items);
+    const targetSpec = hasExplicitZ ? targetSpecOrOpts : zOrSpec;
+    const opts = hasExplicitZ ? maybeOpts : targetSpecOrOpts;
+    const o = opts && typeof opts === "object" ? opts : {};
+    const zRef =
+      (hasExplicitZ ? zOrSpec : null) ||
+      o.zotero ||
+      (o.hostWin && o.hostWin.Zotero) ||
+      (o.parentWin && o.parentWin.Zotero) ||
+      (typeof Zotero !== "undefined" ? Zotero : null);
+    if (!zRef || !zRef.Items) return false;
+    const openInWindow = Boolean(o.openInWindow);
+    let attItem = null;
+    let pageIndex = Number.isInteger(o.pageIndex) && o.pageIndex >= 0 ? o.pageIndex : null;
+    let annotationKey = String(o.annotationKey || "").trim();
+
+    if (targetSpec && typeof targetSpec === "object" && typeof targetSpec.isAttachment === "function") {
+      attItem = targetSpec;
+    } else if (typeof targetSpec === "number" || (typeof targetSpec === "string" && /^\d+$/.test(targetSpec.trim()))) {
+      try {
+        attItem = await zRef.Items.getAsync(Number(targetSpec));
+      } catch (_) {}
+    } else if (targetSpec && typeof targetSpec === "object") {
+      if (targetSpec.attItem && typeof targetSpec.attItem.isAttachment === "function") {
+        attItem = targetSpec.attItem;
+      } else if (targetSpec.attachmentID || targetSpec.itemID || targetSpec.id) {
+        try {
+          attItem = await zRef.Items.getAsync(Number(targetSpec.attachmentID || targetSpec.itemID || targetSpec.id));
+        } catch (_) {}
+      }
+      if (!attItem && (targetSpec.attachmentKey || targetSpec.key)) {
+        const libID = Number(targetSpec.libraryID) || (zRef.Libraries && zRef.Libraries.userLibraryID) || 1;
+        if (typeof zRef.Items.getByLibraryAndKeyAsync === "function") {
+          attItem = await zRef.Items.getByLibraryAndKeyAsync(libID, String(targetSpec.attachmentKey || targetSpec.key));
+        }
+      }
+      if (pageIndex === null && Number.isInteger(targetSpec.pageIndex) && targetSpec.pageIndex >= 0) {
+        pageIndex = targetSpec.pageIndex;
+      } else if (pageIndex === null && targetSpec.page && /^\d+$/.test(String(targetSpec.page))) {
+        pageIndex = Math.max(0, parseInt(String(targetSpec.page), 10) - 1);
+      }
+      if (!annotationKey && targetSpec.annotationKey) annotationKey = String(targetSpec.annotationKey).trim();
+    } else if (typeof targetSpec === "string" && targetSpec.trim()) {
+      const s = targetSpec.trim();
+      const m = /\/items\/([A-Za-z0-9]{8})/i.exec(s);
+      const pm = /[?&]page=(\d+)/i.exec(s);
+      const am = /[?&]annotation=([A-Za-z0-9]+)/i.exec(s);
+      if (pm && pageIndex === null) pageIndex = Math.max(0, parseInt(pm[1], 10) - 1);
+      if (am && !annotationKey) annotationKey = am[1];
+      if (m && typeof zRef.Items.getByLibraryAndKeyAsync === "function") {
+        const gM = /\/groups\/(\d+)\//i.exec(s);
+        let libID = (zRef.Libraries && zRef.Libraries.userLibraryID) || 1;
+        if (gM && zRef.Groups && typeof zRef.Groups.getLibraryIDFromGroupID === "function") {
+          libID = zRef.Groups.getLibraryIDFromGroupID(Number(gM[1])) || libID;
+        }
+        attItem = await zRef.Items.getByLibraryAndKeyAsync(libID, m[1]);
+      }
+    }
+
+    if (attItem && typeof attItem.isRegularItem === "function" && attItem.isRegularItem() && typeof attItem.getBestAttachment === "function") {
+      attItem = await attItem.getBestAttachment();
+    }
+    if (!attItem || !attItem.id || !zRef.Reader || typeof zRef.Reader.open !== "function") return false;
+
+    const location = {};
+    if (annotationKey) location.annotationID = annotationKey;
+    if (pageIndex !== null && pageIndex >= 0) location.pageIndex = pageIndex;
+    const hasLoc = Object.keys(location).length > 0;
+    const mainWin = typeof zRef.getMainWindow === "function" ? zRef.getMainWindow() : null;
+
+    try {
+      if (openInWindow && typeof zRef.Reader._openInNewWindow === "function") {
+        await zRef.Reader._openInNewWindow(attItem, {
+          location: hasLoc ? location : undefined,
+        });
+        return true;
+      }
+      await zRef.Reader.open(
+        attItem.id,
+        hasLoc ? location : undefined,
+        {
+          openInWindow,
+          openInBackground: false,
+          window: !openInWindow && mainWin ? mainWin : undefined,
+          annotationKey: annotationKey || undefined,
+        }
+      );
+      if (!openInWindow && mainWin && typeof mainWin.focus === "function") mainWin.focus();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function pairZoteroButtonWithPopout(doc, mainBtn, popSpec, extraOpts) {
+    if (!doc || !mainBtn || !mainBtn.parentNode) return null;
+    const o = typeof popSpec === "function"
+      ? Object.assign({}, extraOpts && typeof extraOpts === "object" ? extraOpts : {}, { onNewWindowOpen: popSpec })
+      : (popSpec && typeof popSpec === "object" ? popSpec : {});
+    const parent = mainBtn.parentNode;
+    if (parent.classList && typeof parent.classList.contains === "function" && parent.classList.contains("aa-zdual-open-cluster")) {
+      return parent;
+    }
+    const cluster = h(doc, "span", `aa-zdual-open-cluster${o.clusterCls ? ` ${o.clusterCls}` : ""}`);
+    parent.insertBefore(cluster, mainBtn);
+    if (mainBtn.classList && typeof mainBtn.classList.add === "function") {
+      mainBtn.classList.add("aa-zdual-open-main");
+    }
+    cluster.appendChild(mainBtn);
+
+    const inheritedCls = o.popCls != null
+      ? String(o.popCls)
+      : String(mainBtn.className || "")
+          .split(/\s+/)
+          .filter((c) => c && c !== "aa-zdual-open-main" && c !== "is-primary")
+          .join(" ");
+    const popBtn = h(doc, "button", `${inheritedCls ? `${inheritedCls} ` : ""}aa-zdual-open-pop`, "⧉");
+    popBtn.setAttribute("type", "button");
+    const winTip = String(o.winTip || o.title || "Open in a standalone New Window");
+    popBtn.setAttribute("title", winTip);
+    popBtn.setAttribute("aria-label", winTip);
+    popBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (typeof o.onNewWindowOpen === "function") {
+        o.onNewWindowOpen(ev, popBtn);
+      } else if (typeof o.onOpen === "function") {
+        o.onOpen(true, ev, popBtn);
+      }
+    });
+    cluster.appendChild(popBtn);
+    return cluster;
+  }
+
+  function renderZoteroDualOpenCluster(doc, host, spec) {
+    if (!doc || !host) return null;
+    const o = spec && typeof spec === "object" ? spec : {};
+    const cluster = h(doc, "span", `aa-zdual-open-cluster${o.clusterCls ? ` ${o.clusterCls}` : ""}`);
+    const baseCls = String(o.btnCls || "aa-zdoc-tab").trim();
+    const mainBtn = h(doc, "button", `${baseCls} aa-zdual-open-main${o.mainExtraCls ? ` ${o.mainExtraCls}` : ""}`, String(o.label || "Open"));
+    mainBtn.setAttribute("type", "button");
+    if (o.tabTip) {
+      mainBtn.setAttribute("title", String(o.tabTip));
+      mainBtn.setAttribute("aria-label", String(o.tabTip));
+    }
+    mainBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (typeof o.onNormalOpen === "function") {
+        o.onNormalOpen(ev, mainBtn);
+      } else if (typeof o.onOpen === "function") {
+        o.onOpen(false, ev, mainBtn);
+      }
+    });
+
+    const popBaseCls = String(o.popCls != null ? o.popCls : baseCls.split(/\s+/).filter((c) => c !== "is-primary").join(" ")).trim();
+    const popBtn = h(doc, "button", `${popBaseCls ? `${popBaseCls} ` : ""}aa-zdual-open-pop`, "⧉");
+    popBtn.setAttribute("type", "button");
+    const winTip = String(o.winTip || "Open in a standalone New Window");
+    popBtn.setAttribute("title", winTip);
+    popBtn.setAttribute("aria-label", winTip);
+    popBtn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (typeof o.onNewWindowOpen === "function") {
+        o.onNewWindowOpen(ev, popBtn);
+      } else if (typeof o.onOpen === "function") {
+        o.onOpen(true, ev, popBtn);
+      }
+    });
+
+    cluster.append(mainBtn, popBtn);
+    host.appendChild(cluster);
+    return cluster;
+  }
+
   const exportedApi = {
     seedCalmItemPaneDefault,
     registerAporiaLocalBridgeOwner,
@@ -14761,6 +15969,12 @@
     launchObsidianUriFromZotero,
     launchObsidianSuiteTargetFromZotero,
     handleZoteroAporiaOrbActivation,
+    translateRectToHostWindow,
+    resolveZoteroOrbAnchorRectInHost,
+    openZoteroNoteTarget,
+    openZoteroPdfTarget,
+    pairZoteroButtonWithPopout,
+    renderZoteroDualOpenCluster,
     openZoteroCommandCenterFromOrb,
     bindUnifiedZoteroOrbsInDoc,
     detectTheme,
@@ -14784,6 +15998,9 @@
     createZoteroComponentTriggerButton,
     getZoteroCaptureCartStore,
     getZoteroShareKitCartStore,
+    ensureZoteroAtelierCartHydrated,
+    schedulePersistZoteroAtelierCart,
+    flushPersistZoteroAtelierCart,
     stageZoteroShareKitAssets,
     unstageZoteroShareKitAssets,
     clearZoteroShareKitCart,

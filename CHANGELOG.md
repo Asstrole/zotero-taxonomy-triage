@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.32.9] - 2026-12-31
+
+- Dual-Open ([Open | ⧉] & [Open Synthesis Note in Zotero | ⧉]) standalone window pop-out clusters across Command Center Assets & NotebookLM, 12-workspace L3 Synthesis Matrix Suite Menu integration, and Zero-Comment Study Chronicle Visual Peek.
+
 ## [1.32.8] - 2026-12-30
 
 - Promoted global 📦 Package & Share console CTA (8 single-row domain tabs), 6-Bay Avionics Package Builder + live Qualitative Studio .qdc harvest, unified ProfD/QualitativeStudio fail-closed IRB loader, pre-scrub Executive Poster PDF, itemized 00_Contents.md Preview Guide, and Research Radar Ego-Graph pan/zoom HUD.

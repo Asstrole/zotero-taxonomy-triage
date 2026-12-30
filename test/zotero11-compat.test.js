@@ -290,6 +290,7 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
       "L2",
       "L2",
       "L3",
+      "L3",
       "L3.5",
       "L4",
       "L5",
@@ -298,6 +299,7 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
       "BAR",
     ]);
     assert.match(menuEl.textContent, /Qualitative Studio/);
+    assert.match(menuEl.textContent, /Synthesis Matrix/);
     assert.match(menuEl.textContent, /Evidence Loom/);
     assert.match(menuEl.textContent, /Open in Obsidian/);
 
@@ -351,7 +353,7 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
     assert.equal(mockDoc.getElementById("aa-zotero-status-style"), null);
   });
 
-  it("survives pre-mount Dark -> Light -> Dark round-trips and launches Handyman Sweep with 🔧 yellow-orange styling", () => {
+  it("survives pre-mount Dark -> Light -> Dark round-trips and launches Handyman Sweep with 🔧 yellow-orange styling", async () => {
     const pgCore = require("../addon/content/pipeline-guide-core.js");
     globalThis.AporiaPipelineGuideCore = pgCore;
     delete require.cache[require.resolve("../addon/content/pipeline-guide-zotero.js")];
@@ -493,5 +495,99 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
     assert.equal(ccLaunchPayload.tab, "cockpit");
     assert.equal(ccLaunchPayload.openHandyman, true, "passes openHandyman: true so Handyman Workbench pops open");
     assert.equal(ccLaunchPayload.autoSweep, true, "passes autoSweep: true");
+
+    // 4. Verify Zotero cross-session aporia-atelier-cart.json persistence & Study Chronicle Visual Peek zero-comment rendering
+    const osMod = require("node:os");
+    const tmpCartPath = path.join(osMod.tmpdir(), `aa-zcart-test-${process.pid}-${Date.now()}.json`);
+    const validPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    try {
+      mockZotero._mockCartFilePath = tmpCartPath;
+      await pgZotero.ensureZoteroAtelierCartHydrated(mockWin);
+
+      let chron = pgCore.createEmptyStudyChronicle("Zotero Study Reboot Check");
+      chron = pgCore.applyLevelReportToChronicle(chron, {
+        levelCode: "L1",
+        stageId: "l1",
+        title: "Close-Reading & Semantic Coding",
+        hasRun: true,
+        pluginName: "Taxonomy Note-Taker",
+        platform: "zotero",
+        headline: "128 coded highlights · 9-slot palette",
+        metrics: { codedHighlights: 128 },
+        rehydration: { paletteSlots: [{ num: 1, name: "Yellow", label: "Core", hex: "#FFD400", enabled: true }] },
+      });
+      const chronMd = pgCore.formatOverallStudyChronicleMD(chron);
+
+      await pgZotero.stageZoteroShareKitAssets(
+        mockWin,
+        [{ id: "zchron_reboot", title: "Zotero Study Chronicle", fileName: "Zotero_Study_Chronicle.md", ext: ".md", stageId: "l0_5", content: chronMd }],
+        { silent: true }
+      );
+      const zCap1 = pgZotero.getZoteroCaptureCartStore(mockWin);
+      zCap1.holder._aaCartLastCompartment = "share";
+      zCap1.items.push({
+        id: "zsnap-reboot-1",
+        filename: "01_zotero.png",
+        caption: "Zotero restart test",
+        isImage: true,
+        blurVeilApplied: true,
+        redacted: true,
+        rects: [],
+        origDataUrl: validPng,
+        redactedDataUrl: validPng,
+      });
+      const wroteOk = await pgZotero.flushPersistZoteroAtelierCart(mockWin);
+      assert.equal(wroteOk, true, "writes aporia-atelier-cart.json to Zotero profile dir");
+      assert.equal(fs.existsSync(tmpCartPath), true);
+
+      // Simulate Zotero cold restart by wiping in-memory cart arrays & hydration flags on mockZotero
+      delete mockZotero._aaDoctorCaptureCart;
+      delete mockZotero._aaShareKitCart;
+      delete mockZotero._aaCartLastCompartment;
+      delete mockZotero._aaAtelierCartHydrated;
+      delete mockZotero._aaAtelierCartHydratePromise;
+      delete mockZotero._aaAtelierCartLastWrittenJson;
+
+      let firedZCartEvent = 0;
+      mockWin.CustomEvent = class MockCustomEvent {
+        constructor(type, init) {
+          this.type = type;
+          this.detail = init && init.detail;
+        }
+      };
+      mockWin.dispatchEvent = (ev) => {
+        if (ev && ev.type === "aa-zcart-changed") firedZCartEvent++;
+      };
+
+      await pgZotero.ensureZoteroAtelierCartHydrated(mockWin);
+      assert.equal(pgZotero.getZoteroShareKitCartStore(mockWin).items.length, 1, "restores Zotero Share Kit item across restart");
+      assert.equal(pgZotero.getZoteroCaptureCartStore(mockWin).items.length, 1, "restores Zotero Diagnostic Snap across restart");
+      assert.equal(pgZotero.getZoteroCaptureCartStore(mockWin).items[0].caption, "Zotero restart test");
+      assert.equal(mockZotero._aaCartLastCompartment, "share", "restores lastActiveCompartment across restart");
+      assert.ok(firedZCartEvent >= 1, "dispatches aa-zcart-changed event on cold hydration");
+
+      // Open Zotero Visual Peek Lightbox on the restored Study Chronicle and verify zero raw AA_CHRONICLE HTML comments render
+      const lbHandle = pgZotero.openZoteroShareKitLightbox(
+        mockDoc,
+        pgZotero.getZoteroShareKitCartStore(mockWin).items[0]
+      );
+      assert.ok(lbHandle, "opens Zotero Share Kit Visual Peek lightbox");
+      const lbEl = mockDoc.getElementById("aa-zdoc-lightbox-backdrop");
+      assert.ok(lbEl, "mounts #aa-zdoc-lightbox-backdrop");
+      const collectAllText = (node) => {
+        if (!node) return "";
+        let s = typeof node._text === "string" ? node._text : (typeof node.nodeValue === "string" ? node.nodeValue : "");
+        const kids = node.children || node.childNodes || [];
+        for (const k of kids) s += " " + collectAllText(k);
+        return s;
+      };
+      const renderedText = collectAllText(lbEl);
+      assert.ok(!renderedText.includes("AA_CHRONICLE_LEVEL_DATA"), "zero AA_CHRONICLE_LEVEL_DATA JSON comment leaked in Zotero Visual Peek");
+      assert.ok(!renderedText.includes("AA_CHRONICLE_STATE_JSON"), "zero AA_CHRONICLE_STATE_JSON leaked in Zotero Visual Peek");
+      assert.ok(renderedText.includes("Zotero Study Reboot Check"), "renders Study Chronicle Executive Telemetry title");
+      lbHandle.close();
+    } finally {
+      try { if (fs.existsSync(tmpCartPath)) fs.unlinkSync(tmpCartPath); } catch (_) {}
+    }
   });
 });
