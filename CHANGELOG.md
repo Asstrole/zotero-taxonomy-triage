@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.32.8] - 2026-12-30
+
+- Promoted global 📦 Package & Share console CTA (8 single-row domain tabs), 6-Bay Avionics Package Builder + live Qualitative Studio .qdc harvest, unified ProfD/QualitativeStudio fail-closed IRB loader, pre-scrub Executive Poster PDF, itemized 00_Contents.md Preview Guide, and Research Radar Ego-Graph pan/zoom HUD.
+
 ## [1.32.7] - 2026-12-30
 
 - Added interactive Pop-Out Chart Lightbox, inline pan/zoom HUD, and one-click Share Kit vector chart staging in Zotero Command Center Analytics.
