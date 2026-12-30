@@ -6260,18 +6260,36 @@
       modal.appendChild(navRow);
 
       const strip = h(doc, "div", "aa-zdoc-telemetry");
-      strip.appendChild(h(doc, "span", "aa-zdoc-pill is-ok", `Suite: ${snapshot.installedPlugins.length} active`));
-      strip.appendChild(h(doc, "span", "aa-zdoc-pill " + (snapshot.liveSync.localApiEnabled === false ? "is-warn" : "is-ok"), `Local API: ${snapshot.liveSync.localApiEnabled === false ? "Off" : "On"}`));
-      strip.appendChild(h(doc, "span", "aa-zdoc-pill " + (snapshot.liveSync.writeBridgeOnline ? "is-ok" : "is-warn"), `Write Bridge: ${snapshot.liveSync.writeBridgeOnline ? "Ready" : "Inactive"}`));
+      const stripCells = h(doc, "div", "aa-zdoc-tel-grid");
+      const addZdocTelCell = (kicker, val, toneCls) => {
+        const cell = h(doc, "div", "aa-zdoc-tel-cell " + (toneCls || "is-ok"));
+        cell.appendChild(h(doc, "span", "aa-zdoc-tel-kicker", kicker));
+        const vRow = h(doc, "div", "aa-zdoc-tel-val");
+        vRow.appendChild(h(doc, "span", "aa-zdoc-tel-led " + (toneCls || "is-ok")));
+        vRow.appendChild(h(doc, "span", "", val));
+        stripCells.appendChild(cell);
+      };
+      addZdocTelCell("SUITE", `${snapshot.installedPlugins.length} ACTIVE`, "is-ok");
+      addZdocTelCell(
+        "LOCAL API",
+        snapshot.liveSync.localApiEnabled === false ? "OFF" : "ON",
+        snapshot.liveSync.localApiEnabled === false ? "is-warn" : "is-ok"
+      );
+      addZdocTelCell(
+        "WRITE BRIDGE",
+        snapshot.liveSync.writeBridgeOnline ? "READY" : "INACTIVE",
+        snapshot.liveSync.writeBridgeOnline ? "is-ok" : "is-warn"
+      );
       if (snapshot.studyChronicle && snapshot.studyChronicle.orangeCount > 0) {
         const sc = snapshot.studyChronicle;
         const lvTxt = sc.staleLevels && sc.staleLevels.length ? ` (${sc.staleLevels.join(", ")})` : "";
-        strip.appendChild(h(doc, "span", "aa-zdoc-pill is-warn", `Chronicle: ${sc.orangeCount} stale${lvTxt}`));
+        addZdocTelCell("CHRONICLE", `${sc.orangeCount} STALE${lvTxt}`, "is-warn");
       }
       if (cart.length > 0) {
-        strip.appendChild(h(doc, "span", "aa-zdoc-pill is-ok", `🛒 Cart: ${cart.length}`));
+        addZdocTelCell("CART", `${cart.length} SNAP${cart.length === 1 ? "" : "S"}`, "is-ok");
       }
-      strip.appendChild(h(doc, "span", "aa-zdoc-pill is-ok", "Privacy Scrubbed ✓"));
+      addZdocTelCell("PRIVACY", "SCRUBBED ✓", "is-ok");
+      strip.appendChild(stripCells);
       strip.appendChild(h(doc, "span", "aa-zdoc-track-kicker", "LIVE TELEMETRY"));
       modal.appendChild(strip);
 
@@ -6329,23 +6347,47 @@
           })
         );
         scopeBar.appendChild(scopeLeft);
-        scopeBar.appendChild(h(doc, "span", "aa-zdoc-pill is-ok", "⚡ $0.00 Offline Rules Engine (0 network calls)"));
+        const engReadout = h(doc, "div", "aa-zdoc-engine-readout is-ok");
+        engReadout.appendChild(h(doc, "span", "aa-zdoc-tel-kicker", "DIAGNOSTIC ENGINE"));
+        const engVal = h(doc, "div", "aa-zdoc-tel-val");
+        engVal.appendChild(h(doc, "span", "aa-zdoc-tel-led is-ok"));
+        engVal.appendChild(h(doc, "span", "", "$0.00 OFFLINE · 0 NETWORK CALLS"));
+        engReadout.appendChild(engVal);
+        scopeBar.appendChild(engReadout);
         body.appendChild(scopeBar);
 
         const fBox = h(doc, "div", "aa-zdoc-card");
-        fBox.appendChild(h(doc, "div", "aa-zdoc-card-title", "Live Diagnostic Findings ($0.00 Offline)"));
-        const ul = h(doc, "ul", "aa-zdoc-list");
-        for (const f of (lastDiag.findings || [])) {
-          const li = h(doc, "li", "");
-          appendFormattedInlineCode(doc, li, f);
-          ul.appendChild(li);
+        const findingsArr = Array.isArray(lastDiag.findings) ? lastDiag.findings : [];
+        const recsArr = Array.isArray(lastDiag.recommendations) ? lastDiag.recommendations : [];
+        const classifyZdocLine = (txt) => {
+          const t = String(txt || "");
+          if (/\b(error|fail|failed|404|500|unmatched|bug|unreachable|offline|disabled|not active)\b/i.test(t)) return "is-li-error";
+          if (/\b(stale|pending|queued|drift|handyman|inactive)\b/i.test(t)) return "is-li-warn";
+          if (/\b(healthy|online|ready|no live blocking)\b/i.test(t)) return "is-li-ok";
+          return "";
+        };
+
+        if (findingsArr.length > 0) {
+          fBox.appendChild(h(doc, "div", "aa-zdoc-sec-head is-findings", "LIVE FINDINGS"));
+          const fUl = h(doc, "ul", "aa-zdoc-sec-list is-findings");
+          for (const f of findingsArr) {
+            const li = h(doc, "li", classifyZdocLine(f));
+            appendFormattedInlineCode(doc, li, f);
+            fUl.appendChild(li);
+          }
+          fBox.appendChild(fUl);
         }
-        for (const r of (lastDiag.recommendations || [])) {
-          const li = h(doc, "li", "");
-          appendFormattedInlineCode(doc, li, r);
-          ul.appendChild(li);
+
+        if (recsArr.length > 0) {
+          fBox.appendChild(h(doc, "div", "aa-zdoc-sec-head is-steps", "RECOMMENDED NEXT STEPS"));
+          const rUl = h(doc, "ul", "aa-zdoc-sec-list is-steps");
+          for (const r of recsArr) {
+            const li = h(doc, "li", "");
+            appendFormattedInlineCode(doc, li, r);
+            rUl.appendChild(li);
+          }
+          fBox.appendChild(rUl);
         }
-        fBox.appendChild(ul);
 
         const aRow = h(doc, "div", "aa-zdoc-actions");
         for (const act of (lastDiag.suggestedActions || [])) {
@@ -6367,6 +6409,25 @@
         }
         fBox.appendChild(aRow);
         body.appendChild(fBox);
+
+        const promptRow = h(doc, "div", "aa-zdoc-prompt-row");
+        promptRow.appendChild(h(doc, "span", "aa-zdoc-prompt-kicker", "ASK:"));
+        for (const [pLbl, pQuery] of [
+          ["▸ Diagnose Local API & Bridge", "Diagnose my Zotero Local API (:23119) and Write Bridge status."],
+          ["▸ Check Study Chronicle", "Explain Study Chronicle staleness and upstream pipeline handoffs."],
+          ["▸ Troubleshoot Active Studio", `Troubleshoot common setup or workflow issues in ${snapshot.sourcePluginName}.`],
+        ]) {
+          const pb = h(doc, "button", "aa-zdoc-prompt-chip", pLbl);
+          pb.setAttribute("type", "button");
+          pb.addEventListener("click", () => {
+            lastDiag = runDiag(pQuery);
+            statusWarn = false;
+            statusMsg = `Ran offline diagnosis: ${pLbl.replace(/^▸\s*/, "")}.`;
+            render();
+          });
+          promptRow.appendChild(pb);
+        }
+        body.appendChild(promptRow);
 
         const comp = h(doc, "div", "aa-zdoc-composer");
         const inp = h(doc, "input", "aa-zdoc-input");
@@ -9506,7 +9567,7 @@
 
   function buildStandaloneBridgeEndpoints(zotero, bridgeState) {
     const Zotero = zotero;
-    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.5");
+    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.6");
     const safeGetField = (item, field) => {
       if (!item || typeof item.getField !== "function") return "";
       try {
@@ -11676,7 +11737,7 @@
       z.AporiaLocalBridge = {
         protocolVersion: 2,
         owners: new Map(),
-        latestVersion: "1.32.5",
+        latestVersion: "1.32.6",
         standaloneEndpoints: null,
       };
     }
