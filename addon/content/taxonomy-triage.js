@@ -1629,6 +1629,25 @@
 
     const rows = [
       {
+        id: "zotero-library-sentinel",
+        name: "Zotero Library Sentinel",
+        layer: 0,
+        layerLabel: "Layer 0 · Hygiene",
+        installed: senActive,
+        version: senActive ? Zotero.LibrarySentinel?.version || senEntry?.version || "" : "",
+        registered: senActive && regMap.has("zotero-library-sentinel"),
+        description: "APA 7 sentence-casing linter, preprint→published upgrader, Living Frontier, In-Reader Citation Chaser, Tag Collision Merger & PDF Filename Linter",
+        actions: senActive
+          ? ensureSettingsAction(
+              getRegActions(senEntry, [
+                { label: "🛡️ Open Sentinel", run: (w) => (Zotero.LibrarySentinel?.openWindow || Zotero.LibrarySentinel?.api?.openSentinelWindow)?.({ parentWin: w }) },
+              ]),
+              "zotero-library-sentinel@asstrole",
+              () => Zotero.LibrarySentinel?.openPreferencesPane?.()
+            )
+          : [{ label: "↗ GitHub", tooltip: "View Zotero Library Sentinel on GitHub", run: () => openExternal("https://github.com/Asstrole/zotero-library-sentinel") }],
+      },
+      {
         id: "zotero-taxonomy-notetaker",
         name: "Zotero Taxonomy Note-Taker",
         layer: 1,
@@ -1739,25 +1758,6 @@
           : [{ label: "↗ GitHub", tooltip: "View Zotero Citation Provenance Auditor on GitHub", run: () => openExternal("https://github.com/Asstrole/zotero-citation-provenance") }],
       },
       {
-        id: "zotero-library-sentinel",
-        name: "Zotero Library Sentinel",
-        layer: 4.5,
-        layerLabel: "Hygiene",
-        installed: senActive,
-        version: senActive ? Zotero.LibrarySentinel?.version || senEntry?.version || "" : "",
-        registered: senActive && regMap.has("zotero-library-sentinel"),
-        description: "APA 7 sentence-casing linter, preprint→published upgrader, In-Reader Citation Chaser, Tag Collision Merger & PDF Filename Linter",
-        actions: senActive
-          ? ensureSettingsAction(
-              getRegActions(senEntry, [
-                { label: "🛡️ Open Sentinel", run: (w) => (Zotero.LibrarySentinel?.openWindow || Zotero.LibrarySentinel?.api?.openSentinelWindow)?.({ parentWin: w }) },
-              ]),
-              "zotero-library-sentinel@asstrole",
-              () => Zotero.LibrarySentinel?.openPreferencesPane?.()
-            )
-          : [{ label: "↗ GitHub", tooltip: "View Zotero Library Sentinel on GitHub", run: () => openExternal("https://github.com/Asstrole/zotero-library-sentinel") }],
-      },
-      {
         id: "zotero-atelier-organon",
         name: "Zotero Atelier Organon",
         layer: 5,
@@ -1779,31 +1779,12 @@
       {
         id: "obsidian-bridge",
         name: vaultName ? `Obsidian Bridge (${vaultName})` : "Obsidian Bridge",
-        layer: 0,
+        layer: 5.5,
         installed: Boolean(vaultName),
         version: vaultName ? "configured" : "",
         registered: false,
         description: "1-click Excalidraw Visual Book handoff via obsidian:// URI (pairs with Zotero Desk, Qualitative Studio & Evidence Loom)",
         actions: [{ label: "⚙️ Configure Vault", run: () => openPreferencesPane() }],
-      },
-      {
-        id: "vault-fleet-sync",
-        name: "Vault Fleet Sync (Obsidian)",
-        layer: 6,
-        layerLabel: "Multi-Vault",
-        installed: false,
-        statusLabel: "○ Obsidian Companion",
-        version: "",
-        registered: false,
-        description:
-          "Optional Obsidian desktop plugin to sync Aporia Atelier plugins, CSS snippets, hotkeys, blueprints & encrypted API keys across vaults",
-        actions: [
-          {
-            label: "↗ GitHub",
-            tooltip: "View Vault Fleet Sync for Obsidian on GitHub",
-            run: () => openExternal("https://github.com/Asstrole/obsidian-vault-fleet-sync"),
-          },
-        ],
       },
       {
         id: "aporia-atelier-mcp",
@@ -1846,6 +1827,150 @@
     }
     rows.sort((a, b) => a.layer - b.layer || a.name.localeCompare(b.name));
     return rows;
+  }
+
+  function getObsidianCompanionSuitePlugins() {
+    const vaultName = getObsidianVaultName();
+    const openExternal = (url) => {
+      if (typeof Zotero.launchURL === "function") Zotero.launchURL(url);
+    };
+    const launchObsTarget = (hostWin, target, stageId, guideId) => {
+      const w = hostWin || Zotero.getMainWindow?.();
+      const d = w && w.document;
+      const pgz =
+        (w && w.AporiaPipelineGuideZotero) ||
+        (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+        Zotero?.AporiaPipelineGuideZotero;
+      if (pgz && typeof pgz.launchObsidianSuiteTargetFromZotero === "function") {
+        pgz.launchObsidianSuiteTargetFromZotero(Zotero, w, d, target, { stageId, guideId });
+      }
+    };
+    const specs = [
+      {
+        id: "obsidian-taxonomy-zotero-sync",
+        name: "Obsidian Zotero Desk & Library Sentinel",
+        layer: 0,
+        layerLabel: "Obsidian · L0",
+        target: "zotero-desk",
+        stageId: "l0",
+        guideId: "zotero-desk",
+        repo: "https://github.com/Asstrole/obsidian-taxonomy-zotero-sync",
+        description: "3-pane Obsidian Zotero browser, bidirectional localhost :23119 sync, Living Frontier & 6-lamp Library Sentinel hygiene studio",
+      },
+      {
+        id: "obsidian-taxonomy-notetaker",
+        name: "Obsidian Taxonomy Note-Taker",
+        layer: 1,
+        layerLabel: "Obsidian · L1",
+        target: "taxonomy-notetaker",
+        stageId: "l1",
+        guideId: "taxonomy-notetaker",
+        repo: "https://github.com/Asstrole/obsidian-taxonomy-notetaker",
+        description: "Alt+1..9 9-slot Markdown & PDF highlight coding, Nested Tag Tree, CIE76 E-Ink normalizer & Template Sync Zones",
+      },
+      {
+        id: "obsidian-qualitative-studio",
+        name: "Obsidian Qualitative Studio",
+        layer: 1.5,
+        layerLabel: "Obsidian · L1.5",
+        target: "qualitative-studio",
+        stageId: "l15",
+        guideId: "qualitative-studio",
+        repo: "https://github.com/Asstrole/obsidian-qualitative-studio",
+        description: "6-tab vault CAQDAS studio: hierarchical codebooks, waveform media transcripts, saturation matrices, triangulation, IRB Shield & REFI-QDA (.qdpx/.qdc)",
+      },
+      {
+        id: "obsidian-taxonomy-triage",
+        name: "Obsidian Taxonomy Triage",
+        layer: 2,
+        layerLabel: "Obsidian · L2",
+        target: "command-center",
+        stageId: "l2",
+        guideId: "taxonomy-triage",
+        repo: "https://github.com/Asstrole/obsidian-taxonomy-triage",
+        description: "Verbatim PDF & Markdown triage, Research Radar, 9-tab Command Center, FSRS .apkg decks, Study Chronicle & Excalidraw Visual Books",
+      },
+      {
+        id: "obsidian-taxonomy-constellation",
+        name: "Obsidian Taxonomy Constellation",
+        layer: 3,
+        layerLabel: "Obsidian · L3",
+        target: "synthesis-matrix",
+        stageId: "l3",
+        guideId: "taxonomy-constellation",
+        repo: "https://github.com/Asstrole/obsidian-taxonomy-constellation",
+        description: "Cross-corpus epistemic graph, Synthesis Matrix (.base), Swanson A-B-C bridges, Dialectical Pairs & Toulmin stances",
+      },
+      {
+        id: "obsidian-evidence-loom",
+        name: "Obsidian Evidence Loom",
+        layer: 3.5,
+        layerLabel: "Obsidian · L3.5",
+        target: "evidence-loom",
+        stageId: "l35",
+        guideId: "evidence-loom",
+        repo: "https://github.com/Asstrole/obsidian-evidence-loom",
+        description: "Zero-CLI vault manuscript outliner, live N_eff readiness gauge, R&R Point-by-Point Rebuttal Studio & .docx/.tex/.qmd/.typ/.bib/.md compiler",
+      },
+      {
+        id: "obsidian-citation-provenance",
+        name: "Obsidian Citation Provenance",
+        layer: 4,
+        layerLabel: "Obsidian · L4",
+        target: "citation-provenance",
+        stageId: "l4",
+        guideId: "citation-provenance",
+        repo: "https://github.com/Asstrole/obsidian-citation-provenance",
+        description: "Offline verbatim quote & .docx/.odt citation auditing, inline diff tokens, DOI Retraction Shield & OLED certificates",
+      },
+      {
+        id: "obsidian-atelier-organon",
+        name: "Obsidian Atelier Organon",
+        layer: 5,
+        layerLabel: "Obsidian · L5",
+        target: "atelier-organon",
+        stageId: "l5-ai",
+        guideId: "atelier-organon",
+        repo: "https://github.com/Asstrole/obsidian-atelier-organon",
+        description: "Multi-model vault AI synthesis workbench, Visual Blueprint Studio, Organon Suite Doctor (F4) & 2-Compartment Atelier Cart",
+      },
+      {
+        id: "obsidian-vault-fleet-sync",
+        name: "Obsidian Vault Fleet Sync",
+        layer: 6,
+        layerLabel: "Obsidian · Multi-Vault",
+        target: "vault-fleet-sync",
+        stageId: "l5-fleet",
+        guideId: "vault-fleet-sync",
+        repo: "https://github.com/Asstrole/obsidian-vault-fleet-sync",
+        description: "Desktop multi-vault sync matrix for Aporia Atelier plugins, CSS snippets, hotkeys, blueprints & encrypted API keys",
+      },
+    ];
+    return specs.map((s) => ({
+      id: s.id,
+      name: s.name,
+      layer: s.layer,
+      layerLabel: s.layerLabel,
+      vaultConfigured: Boolean(vaultName),
+      statusLabel: vaultName ? `✓ Bridge → ${vaultName}` : "○ Obsidian Companion",
+      description: s.description,
+      actions: [
+        ...(vaultName
+          ? [
+              {
+                label: "↗ Open in Obsidian",
+                tooltip: `Launch ${s.name} inside Obsidian (${vaultName})`,
+                run: (w) => launchObsTarget(w, s.target, s.stageId, s.guideId),
+              },
+            ]
+          : []),
+        {
+          label: "↗ GitHub",
+          tooltip: `View ${s.name} on GitHub`,
+          run: () => openExternal(s.repo),
+        },
+      ],
+    }));
   }
 
   async function scanLibraryCorpusForSaturation(libraryID = null) {
@@ -2228,21 +2353,31 @@
 
     try {
       const uCart = Zotero && Zotero.AporiaShareKitCart;
-      if (uCart && Array.isArray(uCart.items)) {
+      const uItems = uCart
+        ? typeof uCart.getItems === "function"
+          ? uCart.getItems()
+          : Array.isArray(uCart.items)
+          ? uCart.items
+          : []
+        : [];
+      if (uItems.length) {
         const todayISO = new Date().toISOString().slice(0, 10);
-        for (const uIt of uCart.items) {
-          if (!uIt || isDead(uIt) || !uIt.id || /^zitem_\d+$/.test(String(uIt.id))) continue;
-          if (!externalStagedShareAssets.has(uIt.id)) {
+        for (const uIt of uItems) {
+          if (!uIt || isDead(uIt) || !uIt.id) continue;
+          const sid = String(uIt.id);
+          stagedShareAssetIds.add(sid);
+          if (/^zitem_\d+$/.test(sid)) continue;
+          if (!externalStagedShareAssets.has(sid)) {
             const safeExt = String(uIt.ext || ".md").startsWith(".") ? String(uIt.ext || ".md") : `.${uIt.ext}`;
             const safeText = String(uIt.content || "");
             const classified = CommandCenterCore.classifyResearchAsset({
-              id: String(uIt.id),
+              id: sid,
               itemKind: "virtual",
               hasLocalFile: false,
               filePath: "",
               collection: String(uIt.sourceLabel || "Suite Staged"),
-              title: String(uIt.title || uIt.fileName || uIt.id),
-              fileName: String(uIt.fileName || `${uIt.id}${safeExt}`),
+              title: String(uIt.title || uIt.fileName || sid),
+              fileName: String(uIt.fileName || `${sid}${safeExt}`),
               ext: safeExt,
               sizeBytes: Number(uIt.sizeBytes) || safeText.length,
               mtime: Number(uIt.stagedAt) || Date.now(),
@@ -2251,7 +2386,7 @@
             });
             classified.isSuiteAsset = true;
             classified.virtualTextContent = safeText;
-            externalStagedShareAssets.set(String(uIt.id), classified);
+            externalStagedShareAssets.set(sid, classified);
           }
         }
       }
@@ -3897,6 +4032,7 @@
     if (!list.length) return;
     for (const id of list) {
       stagedShareAssetIds.delete(id);
+      externalStagedShareAssets.delete(id);
     }
     const dlg = getOpenCommandCenterWindowIfAny();
     if (dlg && !isDead(dlg) && typeof dlg.TaxonomyTriageCommandCenter?.unstageAssets === "function") {
@@ -3916,6 +4052,7 @@
 
   function clearShareKitCart({ _fromUniversalCart = false } = {}) {
     stagedShareAssetIds.clear();
+    externalStagedShareAssets.clear();
     const dlg = getOpenCommandCenterWindowIfAny();
     if (dlg && !isDead(dlg) && typeof dlg.TaxonomyTriageCommandCenter?.clearStagedAssets === "function") {
       dlg.TaxonomyTriageCommandCenter.clearStagedAssets({ skipUniversalSync: true });
@@ -3933,6 +4070,19 @@
   }
 
   function getStagedShareAssetIds() {
+    try {
+      const uCart = Zotero && Zotero.AporiaShareKitCart;
+      const uItems = uCart
+        ? typeof uCart.getItems === "function"
+          ? uCart.getItems()
+          : Array.isArray(uCart.items)
+          ? uCart.items
+          : []
+        : [];
+      for (const uIt of uItems) {
+        if (uIt && !isDead(uIt) && uIt.id) stagedShareAssetIds.add(String(uIt.id));
+      }
+    } catch (_) {}
     return [...stagedShareAssetIds];
   }
 
@@ -10096,19 +10246,25 @@
         return;
       }
       const NS = "http://www.w3.org/1999/xhtml";
+      const getPipelineGuideBridge = () =>
+        (targetWin && targetWin.AporiaPipelineGuideZotero) ||
+        (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+        (Zotero && Zotero.AporiaPipelineGuideZotero) ||
+        null;
+
+      const pgzPalette = getPipelineGuideBridge();
+      let isPaletteLight =
+        pgzPalette && typeof pgzPalette.detectTheme === "function"
+          ? pgzPalette.detectTheme(d) === "light"
+          : Boolean(targetWin?.matchMedia?.("(prefers-color-scheme: light)")?.matches);
+
       const overlay = d.createElementNS(NS, "div");
       overlay.id = "tpt-aporia-quick-palette";
-      overlay.setAttribute(
-        "style",
-        "position:fixed;inset:0;z-index:2147483000;background:rgba(5,7,14,0.62);display:flex;align-items:flex-start;justify-content:center;padding-top:9vh;font-family:system-ui,-apple-system,sans-serif;"
-      );
+      overlay.setAttribute("role", "dialog");
+      overlay.setAttribute("aria-modal", "true");
+      overlay.setAttribute("data-theme", isPaletteLight ? "light" : "dark");
       const card = d.createElementNS(NS, "div");
-      card.setAttribute(
-        "style",
-        "width:min(680px,92vw);max-height:74vh;display:flex;flex-direction:column;border-radius:12px;border:1px solid rgba(124,58,237,0.48);background:#0f172a;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,0.55);overflow:hidden;"
-      );
       const head = d.createElementNS(NS, "div");
-      head.setAttribute("style", "display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid rgba(148,163,184,0.2);background:#0b101b;");
       const bento = d.createElementNS(NS, "img");
       bento.src = rootURI + "content/icons/logo-bento.svg";
       bento.width = 48;
@@ -10130,18 +10286,35 @@
       const input = d.createElementNS(NS, "input");
       input.type = "text";
       input.placeholder = "Type a suite command, plugin name, or annotation keyword… (Esc to close)";
-      input.setAttribute("style", "padding:11px 14px;border:none;border-bottom:1px solid rgba(148,163,184,0.2);background:#111827;color:#f8fafc;font-size:13.5px;outline:none;");
       card.appendChild(input);
 
       const list = d.createElementNS(NS, "div");
-      list.setAttribute("style", "overflow:auto;padding:8px;display:flex;flex-direction:column;gap:4px;");
       card.appendChild(list);
 
-      const getPipelineGuideBridge = () =>
-        (targetWin && targetWin.AporiaPipelineGuideZotero) ||
-        (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
-        (Zotero && Zotero.AporiaPipelineGuideZotero) ||
-        null;
+      const applyPaletteTheme = (light) => {
+        overlay.setAttribute("data-theme", light ? "light" : "dark");
+        overlay.setAttribute(
+          "style",
+          `position:fixed;inset:0;z-index:2147483000;background:${light ? "rgba(15,23,42,0.34)" : "rgba(5,7,14,0.62)"};display:flex;align-items:flex-start;justify-content:center;padding-top:9vh;font-family:system-ui,-apple-system,sans-serif;`
+        );
+        card.setAttribute(
+          "style",
+          `width:min(680px,92vw);max-height:74vh;display:flex;flex-direction:column;border-radius:12px;border:1px solid ${light ? "rgba(109,40,217,0.36)" : "rgba(124,58,237,0.48)"};background:${light ? "#ffffff" : "#0f172a"};color:${light ? "#0f172a" : "#f8fafc"};box-shadow:${light ? "0 20px 48px rgba(15,23,42,0.22)" : "0 24px 60px rgba(0,0,0,0.55)"};overflow:hidden;`
+        );
+        head.setAttribute(
+          "style",
+          `display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid ${light ? "#cbd5e1" : "rgba(148,163,184,0.2)"};background:${light ? "#f8fafc" : "#0b101b"};`
+        );
+        input.setAttribute(
+          "style",
+          `padding:11px 14px;border:none;border-bottom:1px solid ${light ? "#cbd5e1" : "rgba(148,163,184,0.2)"};background:${light ? "#ffffff" : "#111827"};color:${light ? "#0f172a" : "#f8fafc"};font-size:13.5px;outline:none;`
+        );
+        list.setAttribute(
+          "style",
+          `overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:4px;scrollbar-width:thin;scrollbar-color:${light ? "rgba(109,40,217,0.42) #f1f5f9" : "rgba(167,139,250,0.52) rgba(11,17,30,0.78)"};`
+        );
+      };
+      applyPaletteTheme(isPaletteLight);
 
       const collectActions = () => {
         const pgz = getPipelineGuideBridge();
@@ -10198,29 +10371,64 @@
       };
       const allActions = collectActions();
 
+      let unsubPaletteTheme = null;
+      const onPaletteDocKeydown = (ev) => {
+        if (ev && ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+          closePalette();
+        }
+      };
       const closePalette = () => {
+        try { d.removeEventListener("keydown", onPaletteDocKeydown, true); } catch (_) {}
+        if (typeof unsubPaletteTheme === "function") {
+          try { unsubPaletteTheme(); } catch (_) {}
+          unsubPaletteTheme = null;
+        }
         try { overlay.remove(); } catch (_) {}
       };
+      d.addEventListener("keydown", onPaletteDocKeydown, true);
+      if (pgzPalette && typeof pgzPalette.bindZoteroThemeWatcher === "function") {
+        unsubPaletteTheme = pgzPalette.bindZoteroThemeWatcher(
+          d,
+          (nextTheme) => {
+            const nextLight = nextTheme === "light";
+            if (nextLight !== isPaletteLight) {
+              isPaletteLight = nextLight;
+              applyPaletteTheme(isPaletteLight);
+              renderMatches(input.value);
+            }
+          },
+          overlay
+        );
+      }
       const renderMatches = (queryStr) => {
         while (list.firstChild) list.removeChild(list.firstChild);
         const q = String(queryStr || "").trim().toLowerCase();
-        const hits = allActions.filter((a) => !q || (a.group + " " + a.label).toLowerCase().indexOf(q) !== -1).slice(0, 24);
+        const hits = allActions.filter((a) => !q || (a.group + " " + a.label).toLowerCase().indexOf(q) !== -1).slice(0, 120);
         if (!hits.length) {
           const empty = d.createElementNS(NS, "div");
           empty.textContent = "No matching Aporia Atelier actions.";
-          empty.setAttribute("style", "padding:14px;color:#94a3b8;font-size:12.5px;");
+          empty.setAttribute("style", `padding:14px;color:${isPaletteLight ? "#475569" : "#94a3b8"};font-size:12.5px;`);
           list.appendChild(empty);
           return;
         }
         for (const hItem of hits) {
           const btn = d.createElementNS(NS, "button");
           btn.type = "button";
-          btn.setAttribute("style", "display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:8px;border:1px solid rgba(148,163,184,0.16);background:#1e293b;color:#f8fafc;cursor:pointer;text-align:left;font-size:12.5px;");
+          btn.setAttribute(
+            "style",
+            `display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:8px;border:1px solid ${isPaletteLight ? "#cbd5e1" : "rgba(148,163,184,0.16)"};background:${isPaletteLight ? "#f8fafc" : "#1e293b"};color:${isPaletteLight ? "#0f172a" : "#f8fafc"};cursor:pointer;text-align:left;font-size:12.5px;`
+          );
           const left = d.createElementNS(NS, "span");
           left.textContent = hItem.label;
           const badge = d.createElementNS(NS, "span");
           badge.textContent = hItem.group;
-          badge.setAttribute("style", "font-size:10.5px;padding:2px 7px;border-radius:999px;background:rgba(56,189,248,0.18);color:#7dd3fc;white-space:nowrap;");
+          badge.setAttribute(
+            "style",
+            `font-size:10.5px;padding:2px 7px;border-radius:999px;background:${isPaletteLight ? "rgba(109,40,217,0.12)" : "rgba(56,189,248,0.18)"};color:${isPaletteLight ? "#6d28d9" : "#7dd3fc"};font-weight:600;white-space:nowrap;`
+          );
           btn.appendChild(left);
           btn.appendChild(badge);
           btn.addEventListener("click", () => {
@@ -11879,11 +12087,26 @@
     });
     rightCluster.appendChild(helpBtn);
 
+    const pgRadarOrb =
+      (win && win.AporiaPipelineGuideZotero) ||
+      (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+      Zotero?.AporiaPipelineGuideZotero ||
+      null;
+    const unifiedRadarOrbTip =
+      (pgRadarOrb && pgRadarOrb.ZOTERO_UNIFIED_ORB_TIP) ||
+      "Aporia Atelier — Click for Suite Cockpit & Plugins · Right-click for Organon Suite Doctor";
     const aaMark = mk("button", "tpt-zradar-aa-mark");
     aaMark.setAttribute("type", "button");
-    aaMark.setAttribute("title", "Aporia Atelier — Open Command Center");
-    aaMark.setAttribute("aria-label", "Aporia Atelier — Open Command Center");
-    aaMark.addEventListener("click", () => openCommandCenterWindow({ parentWin: win, tab: "objectives" }));
+    aaMark.setAttribute("title", unifiedRadarOrbTip);
+    aaMark.setAttribute("aria-label", unifiedRadarOrbTip);
+    const onRadarOrb = (ev) => {
+      if (ev && ev.defaultPrevented) return;
+      const pg = (win && win.AporiaPipelineGuideZotero) || pgRadarOrb || Zotero?.AporiaPipelineGuideZotero;
+      if (pg && pg.handleZoteroAporiaOrbActivation) return pg.handleZoteroAporiaOrbActivation(win, doc, aaMark, ev);
+      openCommandCenterWindow({ parentWin: win, tab: "cockpit" });
+    };
+    aaMark.addEventListener("click", onRadarOrb);
+    aaMark.addEventListener("contextmenu", onRadarOrb);
     const orbSvg = doc.createElementNS(SVG_NS, "svg");
     orbSvg.setAttribute("viewBox", "0 0 28 28");
     orbSvg.setAttribute("width", "13");
@@ -13209,7 +13432,7 @@
   // ── Native Zotero 7–11 Item-Tree "Suite" Column (1:1 Zotero Desk Parity) ──
   const SUITE_COLUMN_DATA_KEY = "tpt-aporia-suite";
   const SUITE_COLUMN_STYLE_ID = "tpt-suite-col-style";
-  const SUITE_COLUMN_STYLE_REV = "2";
+  const SUITE_COLUMN_STYLE_REV = "3";
   const SUITE_COLUMN_POPUP_ID = "tpt-suite-col-popup";
   let suiteColumnID = null;
   let suiteLedgerCacheRaw = null;
@@ -13243,22 +13466,36 @@
       ".tpt-suite-pill.is-prov-bad { color:#b91c1c; }",
       ".tpt-suite-act-btn { display:inline-flex; align-items:center; justify-content:center; width:17px; height:16px; padding:0; border-radius:3.5px; border:1px solid rgba(100,116,139,0.22); background:rgba(214,220,229,0.8); color:#6d28d9; font-size:10.5px; line-height:1; cursor:pointer; flex-shrink:0; user-select:none; box-sizing:border-box; }",
       ".tpt-suite-act-btn:hover { border-color:rgba(124,58,237,0.55); }",
-      ".row.selected .tpt-suite-pill { background:rgba(30,41,59,0.75); border-color:rgba(255,255,255,0.28); }",
-      ".row.selected .tpt-suite-act-btn { background:rgba(30,41,59,0.75); border-color:rgba(221,214,254,0.45); color:#ddd6fe; }",
+      ".row.selected .tpt-suite-pill { background:rgba(255,255,255,0.95); border-color:rgba(15,23,42,0.32); color:#0f172a; }",
+      ".row.selected .tpt-suite-pill.is-full { color:#047857; }",
+      ".row.selected .tpt-suite-pill.is-skim { color:#0369a1; }",
+      ".row.selected .tpt-suite-pill.is-triaged { color:#5b21b6; }",
+      ".row.selected .tpt-suite-pill.is-vb { color:#0f766e; }",
+      ".row.selected .tpt-suite-pill.is-ao { color:#6b21a8; }",
+      ".row.selected .tpt-suite-pill.is-prov-ok { color:#047857; }",
+      ".row.selected .tpt-suite-pill.is-prov-warn { color:#92400e; }",
+      ".row.selected .tpt-suite-pill.is-prov-bad { color:#991b1b; }",
+      ".row.selected .tpt-suite-act-btn { background:rgba(255,255,255,0.95); border-color:rgba(109,40,217,0.45); color:#5b21b6; }",
       "@media (prefers-color-scheme: dark) {",
       "  .virtualized-table-header .cell span.label[class*='tpt-aporia-suite']::before { background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M19.8 4.2A11.4 11.4 0 1 0 23.8 8.2' fill='none' stroke='%236366F1' stroke-width='2.15' stroke-linecap='round'/%3E%3Ccircle cx='22.3' cy='5.7' r='1.75' fill='%23A78BFA'/%3E%3Cpath d='M8.6 20.4L14 7.0L19.4 20.4' fill='none' stroke='%238B5CF6' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cline x1='10.6' y1='15.8' x2='17.4' y2='15.8' stroke='%237C3AED' stroke-width='1.7' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='15.8' r='1.9' fill='%237C3AED' stroke='%23C4B5FD' stroke-width='0.95'/%3E%3C/svg%3E\"); }",
       "  .tpt-suite-pill { background:rgba(51,55,64,0.8); border-color:rgba(148,163,184,0.16); }",
-      "  .tpt-suite-pill.is-full { color:#34d399; }",
-      "  .tpt-suite-pill.is-skim { color:#38bdf8; }",
-      "  .tpt-suite-pill.is-triaged { color:#c4b5fd; }",
-      "  .tpt-suite-pill.is-vb { color:#2dd4bf; }",
-      "  .tpt-suite-pill.is-ao { color:#c084fc; }",
-      "  .tpt-suite-pill.is-prov-ok { color:#34d399; }",
-      "  .tpt-suite-pill.is-prov-warn { color:#fbbf24; }",
-      "  .tpt-suite-pill.is-prov-bad { color:#f87171; }",
+      "  .tpt-suite-pill.is-full, .row.selected .tpt-suite-pill.is-full { color:#34d399; }",
+      "  .tpt-suite-pill.is-skim, .row.selected .tpt-suite-pill.is-skim { color:#38bdf8; }",
+      "  .tpt-suite-pill.is-triaged, .row.selected .tpt-suite-pill.is-triaged { color:#c4b5fd; }",
+      "  .tpt-suite-pill.is-vb, .row.selected .tpt-suite-pill.is-vb { color:#2dd4bf; }",
+      "  .tpt-suite-pill.is-ao, .row.selected .tpt-suite-pill.is-ao { color:#c084fc; }",
+      "  .tpt-suite-pill.is-prov-ok, .row.selected .tpt-suite-pill.is-prov-ok { color:#34d399; }",
+      "  .tpt-suite-pill.is-prov-warn, .row.selected .tpt-suite-pill.is-prov-warn { color:#fbbf24; }",
+      "  .tpt-suite-pill.is-prov-bad, .row.selected .tpt-suite-pill.is-prov-bad { color:#f87171; }",
       "  .tpt-suite-act-btn { color:#c4b5fd; border-color:rgba(148,163,184,0.16); background:rgba(51,55,64,0.8); }",
       "  .tpt-suite-act-btn:hover { color:#ede9fe; border-color:rgba(196,181,253,0.55); background:rgba(68,74,86,0.9); }",
+      "  .row.selected .tpt-suite-pill { background:rgba(30,41,59,0.88); border-color:rgba(255,255,255,0.28); color:#f8fafc; }",
+      "  .row.selected .tpt-suite-act-btn { background:rgba(30,41,59,0.88); border-color:rgba(221,214,254,0.45); color:#ddd6fe; }",
       "}",
+      ":root[data-color-scheme='dark'] .row.selected .tpt-suite-pill { background:rgba(30,41,59,0.88); border-color:rgba(255,255,255,0.28); color:#f8fafc; }",
+      ":root[data-color-scheme='dark'] .row.selected .tpt-suite-act-btn { background:rgba(30,41,59,0.88); border-color:rgba(221,214,254,0.45); color:#ddd6fe; }",
+      ":root[data-color-scheme='light'] .row.selected .tpt-suite-pill { background:rgba(255,255,255,0.95); border-color:rgba(15,23,42,0.32); color:#0f172a; }",
+      ":root[data-color-scheme='light'] .row.selected .tpt-suite-act-btn { background:rgba(255,255,255,0.95); border-color:rgba(109,40,217,0.45); color:#5b21b6; }",
     ].join("\n");
     if (!existing) (doc.head || doc.documentElement).appendChild(style);
   }
@@ -14785,6 +15022,7 @@
       getSuitePalettePeers,
       broadcastPaletteToSuite,
       getDetectedSuitePlugins,
+      getObsidianCompanionSuitePlugins,
       scanLibraryCorpusForSaturation,
       scanZoteroResearchAssets,
       selectZoteroAsset,

@@ -744,13 +744,16 @@ window#tpt-command-center-window,
   background: var(--cc-amber);
 }
 
-.tpt-cc-status-cell,
-.tpt-cc-actions-cell {
+.tpt-cc-status-cell {
   white-space: nowrap;
 }
 
+.tpt-cc-actions-cell {
+  white-space: normal;
+}
+
 .tpt-cc-actions-cell .tpt-cc-btn-row {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .tpt-cc-cell-pill,

@@ -640,6 +640,28 @@ window.TaxonomyTriageCommandCenter = (function () {
     shareCart = Object.assign({}, cart, { stagedAssetIds: [...selectedAssetIds] });
   }
 
+  function hydrateSelectionFromSharedCart() {
+    try {
+      if (api && typeof api.getStagedShareAssetIds === "function") {
+        for (const id of api.getStagedShareAssetIds() || []) {
+          if (id) selectedAssetIds.add(String(id));
+        }
+      }
+      const zHost = (io && io.Zotero) || (typeof Zotero !== "undefined" ? Zotero : null);
+      const uCart = zHost && zHost.AporiaShareKitCart;
+      const uItems = uCart
+        ? typeof uCart.getItems === "function"
+          ? uCart.getItems()
+          : Array.isArray(uCart.items)
+          ? uCart.items
+          : []
+        : [];
+      for (const uIt of uItems) {
+        if (uIt && uIt.id) selectedAssetIds.add(String(uIt.id));
+      }
+    } catch (_) {}
+  }
+
   function stageAssets(ids, { skipRender = false, skipUniversalSync = false } = {}) {
     if (!CommandCenterCore) {
       const raw = Array.isArray(ids) ? ids : [ids];
@@ -648,11 +670,51 @@ window.TaxonomyTriageCommandCenter = (function () {
       }
       return;
     }
+    const rawInputs = Array.isArray(ids) ? ids : [ids];
+    const virtualObjects = [];
     const assetById = new Map((Array.isArray(researchAssets) ? researchAssets : []).map((a) => [String(a.id), a]));
-    const list = (Array.isArray(ids) ? ids : [ids])
-      .map((x) => String(x || "").trim())
+    const todayISO = new Date().toISOString().slice(0, 10);
+    const list = rawInputs
+      .map((x) => {
+        if (!x) return "";
+        if (typeof x === "object") {
+          const rawObjId = String(x.id || (x.itemID ? `zitem_${x.itemID}` : "") || "").trim();
+          const vText = typeof x.content === "string" ? x.content : (typeof x.virtualTextContent === "string" ? x.virtualTextContent : null);
+          if (vText !== null) {
+            const safeExt = String(x.ext || ".md").startsWith(".") ? String(x.ext || ".md") : `.${x.ext}`;
+            const safeFn = String(x.fileName || x.filename || `${x.title || rawObjId || "staged_asset"}${safeExt}`).trim();
+            const vId = rawObjId || `ext_${safeFn.replace(/[^a-zA-Z0-9_-]+/g, "_")}`;
+            if (!assetById.has(vId)) {
+              const classified = CommandCenterCore.classifyResearchAsset({
+                id: vId,
+                itemKind: "virtual",
+                hasLocalFile: false,
+                filePath: "",
+                collection: String(x.collection || x.sourceLabel || "Suite Staged"),
+                title: String(x.title || safeFn),
+                fileName: safeFn,
+                ext: safeExt,
+                sizeBytes: Number(x.sizeBytes) || vText.length,
+                mtime: Date.now(),
+                dateISO: todayISO,
+                tags: Array.isArray(x.tags) ? x.tags : ["#aporia-staged"],
+              });
+              classified.isSuiteAsset = true;
+              classified.virtualTextContent = vText;
+              researchAssets = Array.isArray(researchAssets) ? [...researchAssets, classified] : [classified];
+              assetById.set(vId, classified);
+            }
+            virtualObjects.push(Object.assign({}, x, { id: vId }));
+            return vId;
+          }
+          if (!rawObjId) return "";
+          return /^\d+$/.test(rawObjId) ? `zitem_${rawObjId}` : rawObjId;
+        }
+        const s = String(x || "").trim();
+        return /^\d+$/.test(s) ? `zitem_${s}` : s;
+      })
       .filter((id) => {
-        if (!id) return false;
+        if (!id || id === "[object Object]") return false;
         const a = assetById.get(id);
         if (
           a &&
@@ -663,6 +725,9 @@ window.TaxonomyTriageCommandCenter = (function () {
         }
         return true;
       });
+    if (virtualObjects.length > 0 && api && typeof api.stageAssetsInShareKit === "function") {
+      void api.stageAssetsInShareKit(virtualObjects, { _fromUniversalCart: Boolean(skipUniversalSync) });
+    }
     for (const id of list) selectedAssetIds.add(id);
     shareCart = CommandCenterCore.stageAssetsInCart(ensureShareCart(), list);
     if (!skipUniversalSync && list.length > 0 && typeof AporiaPipelineGuideZotero !== "undefined" && typeof AporiaPipelineGuideZotero.stageZoteroShareKitAssets === "function") {
@@ -1055,7 +1120,9 @@ window.TaxonomyTriageCommandCenter = (function () {
         zoteroNotePacks = [];
       }
       try {
+        hydrateSelectionFromSharedCart();
         researchAssets = typeof api.scanZoteroResearchAssets === "function" ? await api.scanZoteroResearchAssets() : [];
+        hydrateSelectionFromSharedCart();
         const validIds = new Set(researchAssets.map((a) => a.id));
         for (const id of [...selectedAssetIds]) {
           if (!validIds.has(id)) selectedAssetIds.delete(id);
@@ -4922,6 +4989,58 @@ window.TaxonomyTriageCommandCenter = (function () {
     table.appendChild(tbody);
     wrap.appendChild(table);
     container.appendChild(wrap);
+
+    // Obsidian Vault Companion Plugins Matrix (All 9 Obsidian Companions for 18-Repo Suite Parity)
+    const obsCompanions = typeof api.getObsidianCompanionSuitePlugins === "function"
+      ? api.getObsidianCompanionSuitePlugins()
+      : [];
+    if (obsCompanions.length > 0) {
+      const oWrap = h("div", { cls: "tpt-cc-table-wrap tpt-cc-mt-12" });
+      const oTable = h("table", { cls: "tpt-cc-table" });
+      const oHr = h("tr");
+      for (const lbl of ["Obsidian Vault Suite Companions (9 Plugins)", "Bridge Status", "Quick Actions"]) {
+        oHr.appendChild(h("th", {}, lbl));
+      }
+      const oHead = h("thead");
+      oHead.appendChild(oHr);
+      oTable.appendChild(oHead);
+      const oBody = h("tbody");
+      for (const op of obsCompanions) {
+        const tr = h("tr");
+        const mTd = h("td", { cls: "tpt-cc-meta-cell" });
+        const tl = h("div", { cls: "tpt-cc-title-line" });
+        tl.appendChild(h("span", { cls: "tpt-cc-item-name" }, op.name));
+        const oStId = resolveZotStageId(op.id, op.layer);
+        if (oStId && window.AporiaPipelineGuideZotero) {
+          window.AporiaPipelineGuideZotero.appendStagePill(document, tl, oStId, { compact: true, initialPage: oStId });
+        } else if (op.layerLabel) {
+          tl.appendChild(h("span", { cls: "tpt-cc-item-id" }, op.layerLabel));
+        }
+        mTd.appendChild(tl);
+        if (op.description) mTd.appendChild(h("div", { cls: "tpt-cc-item-desc" }, op.description));
+        tr.appendChild(mTd);
+
+        const stTd = h("td", { cls: "tpt-cc-status-cell" });
+        stTd.appendChild(
+          h("span", { cls: `tpt-cc-cell-pill ${op.vaultConfigured ? "is-ok" : "is-disabled"}` }, op.statusLabel || "○ Obsidian Companion")
+        );
+        tr.appendChild(stTd);
+
+        const aTd = h("td", { cls: "tpt-cc-actions-cell" });
+        const aRow = h("div", { cls: "tpt-cc-btn-row" });
+        for (const act of op.actions || []) {
+          const btn = h("button", { type: "button", cls: "tpt-cc-mini-btn", title: act.tooltip || "" }, act.label);
+          btn.addEventListener("click", () => act.run(window));
+          aRow.appendChild(btn);
+        }
+        aTd.appendChild(aRow);
+        tr.appendChild(aTd);
+        oBody.appendChild(tr);
+      }
+      oTable.appendChild(oBody);
+      oWrap.appendChild(oTable);
+      container.appendChild(oWrap);
+    }
 
     // Team & IRR panel positioned below the Aporia Atelier Plugin matrix
     renderTeamIrrPanel(container);
@@ -9026,6 +9145,7 @@ window.TaxonomyTriageCommandCenter = (function () {
           activeGuideTabId = activeTab;
         }
       }
+      hydrateSelectionFromSharedCart();
       refreshData({ rescanLibrary: true });
       if (io.initialOpenHandyman) {
         openHandymanWorkbench({ autoSweep: io.initialAutoSweep !== false });

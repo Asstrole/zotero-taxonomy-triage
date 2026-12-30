@@ -105,30 +105,58 @@
 
   function normalizePseudonymStore(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
-    let list = null;
-    if (Array.isArray(raw)) list = raw;
-    else if (Array.isArray(src.entries)) list = src.entries;
-    else if (Array.isArray(src.participants)) list = src.participants;
-    else if (Array.isArray(src.pseudonyms)) list = src.pseudonyms;
-    else if (Array.isArray(src.mappings)) list = src.mappings;
-    else if (src.mappings && typeof src.mappings === "object") {
-      list = Object.entries(src.mappings).map(([real, pseudonym]) => ({ real, pseudonym }));
+    const list = [];
+    const pushArr = (arr) => {
+      if (Array.isArray(arr)) {
+        for (let k = 0; k < arr.length; k++) list.push(arr[k]);
+      }
+    };
+    const pushMapObj = (obj, invert) => {
+      if (!obj || typeof obj !== "object" || Array.isArray(obj)) return;
+      const keys = Object.keys(obj);
+      for (let k = 0; k < keys.length; k++) {
+        const keyName = keys[k];
+        if (!keyName || BAD_IRB_KEYS.has(keyName.toLowerCase())) continue;
+        const val = obj[keyName];
+        if (val == null || typeof val === "object") continue;
+        if (invert) {
+          list.push({ real: String(val), pseudonym: String(keyName) });
+        } else {
+          list.push({ real: String(keyName), pseudonym: String(val) });
+        }
+      }
+    };
+
+    if (Array.isArray(raw)) {
+      pushArr(raw);
     } else {
-      list = [];
+      pushArr(src.entries);
+      pushArr(src.participants);
+      pushArr(src.pseudonyms);
+      if (Array.isArray(src.rules)) pushArr(src.rules);
+      else pushMapObj(src.rules, false);
+      if (Array.isArray(src.mappings)) pushArr(src.mappings);
+      else pushMapObj(src.mappings, false);
+      pushMapObj(src.realToPseudo, false);
+      pushMapObj(src.pseudoToReal, true);
     }
+
     const seenReal = new Set();
     const entries = [];
     for (let i = 0; i < list.length; i++) {
       const row = list[i];
       if (!row || typeof row !== "object") continue;
       if (row.enabled === false) continue;
-      const pseudonym = String(row.pseudonym || row.pseudo || row.token || row.code || "").trim();
+      const pseudonym = String(row.pseudonym || row.pseudo || row.token || row.code || row.replacement || row.replace || "").trim();
       const category = String(row.category || "person").trim().toLowerCase();
       if (!pseudonym) continue;
       const rawVariants = [
         row.real,
+        row.find,
         row.original,
         row.realName,
+        row.pattern,
+        row.match,
         ...(Array.isArray(row.aliases) ? row.aliases : []),
       ];
       for (let j = 0; j < rawVariants.length; j++) {
