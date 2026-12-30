@@ -2351,6 +2351,7 @@
       } catch (_) {}
     }
 
+    const seenRawAssetIds = new Set(rawAssets.map((a) => String(a && a.id)));
     try {
       const uCart = Zotero && Zotero.AporiaShareKitCart;
       const uItems = uCart
@@ -2366,18 +2367,27 @@
           if (!uIt || isDead(uIt) || !uIt.id) continue;
           const sid = String(uIt.id);
           stagedShareAssetIds.add(sid);
-          if (/^zitem_\d+$/.test(sid)) continue;
+          if (seenRawAssetIds.has(sid)) {
+            const existing = rawAssets.find((a) => a && String(a.id) === sid);
+            if (existing) {
+              existing.fromGlobalCart = true;
+              if (uIt.stageId && !existing.stageId) existing.stageId = uIt.stageId;
+            }
+            continue;
+          }
           if (!externalStagedShareAssets.has(sid)) {
             const safeExt = String(uIt.ext || ".md").startsWith(".") ? String(uIt.ext || ".md") : `.${uIt.ext}`;
             const safeText = String(uIt.content || "");
+            const safeFn = String(uIt.fileName || `${sid}${safeExt}`);
+            if (typeof CommandCenterCore.isIrbLocalOnlyPath === "function" && CommandCenterCore.isIrbLocalOnlyPath(safeFn)) continue;
             const classified = CommandCenterCore.classifyResearchAsset({
               id: sid,
               itemKind: "virtual",
               hasLocalFile: false,
               filePath: "",
-              collection: String(uIt.sourceLabel || "Suite Staged"),
+              collection: String(uIt.sourceLabel || "Global Cart Staged"),
               title: String(uIt.title || uIt.fileName || sid),
-              fileName: String(uIt.fileName || `${sid}${safeExt}`),
+              fileName: safeFn,
               ext: safeExt,
               sizeBytes: Number(uIt.sizeBytes) || safeText.length,
               mtime: Number(uIt.stagedAt) || Date.now(),
@@ -2385,6 +2395,8 @@
               tags: Array.isArray(uIt.tags) ? [...uIt.tags] : ["#aporia-staged"],
             });
             classified.isSuiteAsset = true;
+            classified.fromGlobalCart = true;
+            classified.stageId = uIt.stageId || "";
             classified.virtualTextContent = safeText;
             externalStagedShareAssets.set(sid, classified);
           }
@@ -2393,7 +2405,10 @@
     } catch (_) {}
 
     for (const extAsset of externalStagedShareAssets.values()) {
-      if (extAsset && extAsset.id) rawAssets.push(extAsset);
+      if (extAsset && extAsset.id && !seenRawAssetIds.has(String(extAsset.id))) {
+        seenRawAssetIds.add(String(extAsset.id));
+        rawAssets.push(extAsset);
+      }
     }
 
     return CommandCenterCore.detectSupersededAssets(rawAssets);
@@ -4089,6 +4104,7 @@
   function openCommandCenterWindow({
     parentWin = null,
     tab = "objectives",
+    recipeId = "",
     contextCollection = null,
     filterQuery = "",
     notebooklmScopeKey = "",
@@ -4099,6 +4115,7 @@
     autoSweep = true,
   } = {}) {
     const tabOpts = {
+      recipeId: String(recipeId || ""),
       contextCollection,
       filterQuery,
       notebooklmScopeKey,
@@ -4142,6 +4159,7 @@
       Services,
       Components,
       initialTab: tab,
+      initialRecipeId: String(recipeId || ""),
       initialContextCollection: contextCollection || null,
       initialFilterQuery: String(filterQuery || ""),
       initialNotebookLMScopeKey: String(notebooklmScopeKey || ""),

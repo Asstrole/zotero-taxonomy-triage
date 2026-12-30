@@ -407,7 +407,7 @@ describe("command-center-core", () => {
     assert.equal(bundle.zipBytes[0], 0x50);
     assert.equal(bundle.zipBytes[1], 0x4b);
     assert.deepEqual(bundle.files, [
-      "00_START_HERE.md",
+      "00_Contents.md",
       "Methodology_Pack.md",
       "Codebook_CAQDAS.qdc",
       "Methodology_Handout.html",
@@ -419,6 +419,9 @@ describe("command-center-core", () => {
     const entries = Array.isArray(zipParsed) ? zipParsed : zipParsed.entries;
     assert.equal(entries.length, 5);
     const byName = Object.fromEntries(entries.map((e) => [e.name, new TextDecoder("utf-8").decode(e.data)]));
+    assert.ok(byName["00_Contents.md"].includes("Itemized File-by-File Guide"));
+    assert.ok(byName["00_Contents.md"].includes("Opens with:"));
+    assert.ok(byName["00_Contents.md"].includes("Where to Start (No Software Required)"));
 
     // 2. Round-trip via parseColleagueImportPayload into Co-Author Diff engine
     const reparsed = cc.parseColleagueImportPayload(bundle.zipBytes, { triageCore });
@@ -2698,7 +2701,7 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
       includeOledBrief: true,
       includePrismaFunnel: true,
     });
-    assert.equal(preview.rootFile, "00_START_HERE.md");
+    assert.equal(preview.rootFile, "00_Contents.md");
     assert.deepEqual(preview.folders.map((f) => f.path), [
       "/01_Codebook/",
       "/02_Objectives/",
@@ -2855,7 +2858,7 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
     assert.notEqual(assetsSvg, analyticsSvg, "Research Assets and Analytics & Posters banners must be visually distinct");
   });
 
-  it("v1.24.0 exports COMMAND_CENTER_TAB_ORDER in workflow progression order with Study Chronicle last", () => {
+  it("v1.24.0 exports COMMAND_CENTER_TAB_ORDER as the 8 domain tabs in workflow progression order (Package & Share promoted to global CTA)", () => {
     assert.deepEqual(cc.COMMAND_CENTER_TAB_ORDER, [
       "cockpit",
       "palettes",
@@ -2863,10 +2866,13 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
       "packs",
       "assets",
       "notebooklm",
-      "share",
       "analytics",
       "chronicle",
     ]);
+    const studioSpec = cc.getStudioGuideSpec ? cc.getStudioGuideSpec("command-center") : null;
+    if (studioSpec && Array.isArray(studioSpec.tabs)) {
+      assert.ok(studioSpec.tabs.some((t) => t.id === "share"), "Studio Guide still includes Package & Share guide tab");
+    }
   });
 
   it("v1.33.1 integrates Study Chronicle & per-level L0-L5 slices into Share Kit Cart, /06_Study_Chronicle/ ZIP & Asset classifier", () => {
@@ -4460,5 +4466,53 @@ describe("Wave 2 Hardening Sprint (W2-ZP-05/20, W2-FA-04/05/28/61/74)", () => {
       assert.equal(pt.markdown.includes("Maria Santos"), false, "IRB participant pseudonymized");
       assert.ok(/\[p\.\s*\d+\s*\|\s*@scholar\d+study\]/.test(pt.markdown), "[p. X | @citekey] anchor preserved");
     }
+  });
+
+  it("Avionics Package Builder: inferResearchAssetStageCode classifies L0..L5 stages & renderPackageBuilderTelemetrySVG renders pure-vector 6-bay arc gauge", () => {
+    assert.equal(typeof cc.inferResearchAssetStageCode, "function");
+    assert.equal(typeof cc.renderPackageBuilderTelemetrySVG, "function");
+
+    for (const rec of cc.SHARE_KIT_RECIPES) {
+      assert.ok(rec.shortSubtitle && rec.baysLabel && Array.isArray(rec.bays), `Recipe ${rec.id} carries Avionics metadata`);
+    }
+
+    assert.deepEqual(cc.inferResearchAssetStageCode({ category: "refi_qda", ext: ".qdc" }), { code: "L1.5", tone: "l15", label: "Qualitative Studio" });
+    assert.deepEqual(cc.inferResearchAssetStageCode({ category: "matrix_prisma", fileName: "Synthesis_Matrix.base" }), { code: "L3", tone: "l3", label: "Constellation" });
+    assert.deepEqual(cc.inferResearchAssetStageCode({ category: "manuscript", ext: ".docx" }), { code: "L3.5", tone: "l35", label: "Evidence Loom" });
+    assert.deepEqual(cc.inferResearchAssetStageCode({ category: "study_chronicle", fileName: "Chronicle.md" }), { code: "L0–L5", tone: "l3", label: "Study Chronicle" });
+    assert.deepEqual(cc.inferResearchAssetStageCode({ fileName: "Citation_Provenance_Audit.md" }), { code: "L4", tone: "l4", label: "Citation Provenance" });
+    assert.deepEqual(cc.inferResearchAssetStageCode({ fileName: "Atelier_Organon_Debate.md" }), { code: "L5", tone: "l5", label: "Atelier Organon" });
+    assert.deepEqual(cc.inferResearchAssetStageCode({ fileName: "Sentinel_Hygiene_Report.md" }), { code: "L0", tone: "l0", label: "Library Sentinel" });
+    assert.deepEqual(cc.inferResearchAssetStageCode({ category: "visual_book", ext: ".svg" }), { code: "L2", tone: "l2", label: "Taxonomy Triage" });
+    assert.equal(cc.applyShareKitRecipe(cc.createDefaultShareKitCart(), "advisor_briefing").activeRecipe, "advisor_update");
+    assert.equal(cc.applyShareKitRecipe(cc.createDefaultShareKitCart(), "peer_review_appendix").activeRecipe, "peer_review_supplement");
+
+    const basePack = cc.normalizeStudyPack({
+      name: "Avionics Flight Test",
+      palette: cc.DEFAULT_SLOTS,
+      objectives: [{ id: "o1", name: "Lens A", color: "#38BDF8", enabled: true }],
+    });
+    const fullTree = cc.buildShareKitZipPreviewTree(basePack, {
+      dateISO: "2026-12-30",
+      includeQdc: true,
+      includeHtml: true,
+      includeObjectives: true,
+      includeNlmPrompts: true,
+      selectedAssets: [{ id: "a1", fileName: "Study1.md", scopeName: "Study 1", sizeBytes: 4096 }],
+      includeExecutivePoster: true,
+      includeStudyChronicle: true,
+      chronicleFiles: [{ name: "Active_Study_Chronicle.md", sizeBytes: 3200 }],
+    });
+    const svgDark = cc.renderPackageBuilderTelemetrySVG(fullTree, { theme: "dark", strippedCount: 3, blockedIrbCount: 0 });
+    const svgLight = cc.renderPackageBuilderTelemetrySVG({ folders: [], totalFiles: 1 }, { theme: "light" });
+
+    assert.ok(svgDark.startsWith("<svg") && svgDark.includes('viewBox="0 0 156 72"'));
+    assert.ok(svgDark.includes("6/6 BAYS"));
+    assert.ok(svgDark.includes("3 SCRUB"));
+    assert.ok(!/NaN|undefined|onclick\s*=/i.test(svgDark));
+
+    assert.ok(svgLight.startsWith("<svg") && svgLight.includes("0/6 BAYS"));
+    assert.ok(svgLight.includes("IRB · 0 LEAKS"));
+    assert.ok(!/NaN|undefined|onclick\s*=/i.test(svgLight));
   });
 });

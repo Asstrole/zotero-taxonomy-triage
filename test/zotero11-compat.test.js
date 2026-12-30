@@ -280,6 +280,7 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
     const pills = menuEl.querySelectorAll(".aa-zsmenu-lvl-pill").map((p) => p.textContent);
     assert.deepEqual(pills, [
       "L0–L5",
+      "KIT",
       "MAP",
       "L0",
       "L1",

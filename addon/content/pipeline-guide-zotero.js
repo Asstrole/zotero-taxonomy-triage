@@ -32,7 +32,7 @@
     typeof window === "undefined"
   );
   const api = factory();
-  api._rev = 23;
+  api._rev = 24;
   if (isBootstrapLoad) {
     api._isBootstrapInstance = true;
   }
@@ -3893,7 +3893,7 @@
         hostLabel: "Aporia Atelier · Zotero Desktop",
       })
     );
-    entries.unshift({ name: "00_SHARE_KIT_MANIFEST.md", content: manifestMd });
+    entries.unshift({ name: "00_Contents.md", content: manifestMd });
     const zipBytes = core.buildPureStoreZipBytes(entries);
     const defaultName = `Aporia_Colleague_Share_Kit_${stamp}.zip`;
 
@@ -4341,9 +4341,10 @@
     const st = getZoteroCaptureCartStore(win);
     const shareSt = getZoteroShareKitCartStore(win);
     const zHolder = getZoteroRef(win) || win || {};
+    const reqComp = o.initialCompartment || o.compartment;
     let activeCompartment =
-      o.initialCompartment === "share" || o.initialCompartment === "snaps"
-        ? o.initialCompartment
+      reqComp === "share" || reqComp === "snaps"
+        ? reqComp
         : shareSt.items.length > 0 && (zHolder._aaCartLastCompartment === "share" || st.items.length === 0)
         ? "share"
         : "snaps";
@@ -4774,7 +4775,7 @@
       if (isShareMode) {
         const z = getZoteroRef(win);
         const sTrack = h(doc, "div", "aa-zcart-track");
-        const stageSelBtn = h(doc, "button", "aa-zdoc-send-btn aa-zshare-primary-btn", "+ Stage Selected Item/Note");
+        const stageSelBtn = h(doc, "button", "aa-zdoc-send-btn aa-zshare-primary-btn", "+ Stage Selected");
         stageSelBtn.setAttribute("type", "button");
         stageSelBtn.setAttribute("title", "Stage the currently selected Zotero item or note into the Colleague Share Kit");
         stageSelBtn.addEventListener("click", async () => {
@@ -4830,10 +4831,65 @@
             }
           }
         });
-        const sAttBtn = h(doc, "button", "aa-zdoc-tab", "📂 Attach File");
+        const sAttBtn = h(doc, "button", "aa-zdoc-tab", "📂 Attach");
         sAttBtn.setAttribute("type", "button");
         sAttBtn.addEventListener("click", () => sfIn.click());
         sTrack.append(sfIn, sAttBtn);
+
+        const sChronBtn = h(doc, "button", "aa-zdoc-tab", "+ 📜 Chronicle");
+        sChronBtn.setAttribute("type", "button");
+        sChronBtn.setAttribute("title", "Stage the active L0 -> L5 Study Chronicle (.md) directly into the Share Kit Cart");
+        sChronBtn.addEventListener("click", async () => {
+          try {
+            const zRt = core ? getZoteroChronicleRuntime(z, core) : null;
+            const chron = zRt && typeof zRt.getDisplayedChronicle === "function" ? zRt.getDisplayedChronicle() : null;
+            if (!chron || !core || typeof core.formatOverallStudyChronicleMD !== "function") {
+              cartNotice = "No Study Chronicle recorded yet.";
+              render();
+              return;
+            }
+            const safeStudy = core.sanitizeChronicleStudyName(chron.studyName || "Study");
+            const md = core.formatOverallStudyChronicleMD(chron);
+            await stageZoteroShareKitAssets(win, [{
+              id: `zchron_${safeStudy}`,
+              fileName: `${safeStudy}_Study_Chronicle.md`,
+              title: `${chron.studyName || "Active Study"} — L0→L5 Study Chronicle`,
+              ext: ".md",
+              stageId: "l3",
+              sourceLabel: "Study Chronicle (L0→L5)",
+              content: md,
+              sizeBytes: md.length,
+            }]);
+            cartNotice = `📜 Staged Study Chronicle "${chron.studyName || "Study"}" in Share Kit.`;
+            render();
+          } catch (_) {}
+        });
+        sTrack.appendChild(sChronBtn);
+
+        if (z && z.QualitativeStudio && !isDeadObj(z.QualitativeStudio) && typeof z.QualitativeStudio.getQualitativeCodebookPayload === "function") {
+          let zqPayload = null;
+          try { zqPayload = z.QualitativeStudio.getQualitativeCodebookPayload(); } catch (_) {}
+          if (zqPayload && zqPayload.codeCount > 0 && zqPayload.qdcXml) {
+            const sQdcBtn = h(doc, "button", "aa-zdoc-tab", `+ 🏷️ .qdc (${zqPayload.codeCount})`);
+            sQdcBtn.setAttribute("type", "button");
+            sQdcBtn.setAttribute("title", `Stage Qualitative Studio REFI-QDA Codebook (${zqPayload.codeCount} codes) into Share Kit`);
+            sQdcBtn.addEventListener("click", async () => {
+              await stageZoteroShareKitAssets(win, [{
+                id: "zlive_qualitative_studio_codebook_qdc",
+                fileName: "Qualitative_Studio_Codebook.qdc",
+                title: `Qualitative Studio Codebook (${zqPayload.codeCount} inductive codes)`,
+                ext: ".qdc",
+                stageId: "l15",
+                sourceLabel: "Qualitative Studio · L1.5",
+                content: zqPayload.qdcXml,
+                sizeBytes: zqPayload.qdcXml.length,
+              }]);
+              cartNotice = `🏷️ Staged Qualitative Studio Codebook (${zqPayload.codeCount} codes).`;
+              render();
+            });
+            sTrack.appendChild(sQdcBtn);
+          }
+        }
 
         if (shareItems.length > 0) {
           const sClrBtn = h(doc, "button", "aa-zdoc-tab", `🗑️ Clear (${shareItems.length})`);
@@ -4846,6 +4902,102 @@
           sTrack.appendChild(sClrBtn);
         }
         drawer.appendChild(sTrack);
+
+        // Avionics Payload Telemetry & L0->L5 Stage Coverage Annunciator Bezel
+        const zTotalBytes = shareItems.reduce((acc, sIt) => {
+          if (!sIt || isDeadObj(sIt)) return acc;
+          return acc + Number(sIt.sizeBytes || (sIt.content ? sIt.content.length : 0) || 0);
+        }, 0);
+        const zKbText = zTotalBytes > 0
+          ? `${Math.max(0.1, Math.round((zTotalBytes / 1024) * 10) / 10)} KB`
+          : "0.0 KB";
+        const zStageCounts = { L0: 0, L1: 0, "L1.5": 0, L2: 0, L3: 0, "L3.5": 0, L4: 0, L5: 0 };
+        for (let si = 0; si < shareItems.length; si++) {
+          const sIt = shareItems[si];
+          if (!sIt || isDeadObj(sIt)) continue;
+          const sm = core && typeof core.inferShareKitStageMeta === "function" ? core.inferShareKitStageMeta(sIt) : { stageCode: "L2" };
+          const code = String((sm && sm.stageCode) || "L2").toUpperCase();
+          if (Object.prototype.hasOwnProperty.call(zStageCounts, code)) zStageCounts[code]++;
+          else zStageCounts.L2++;
+        }
+        const zLitStages = Object.keys(zStageCounts).filter((k) => zStageCounts[k] > 0).length;
+
+        const zAvDeck = h(doc, "div", "aa-zshare-avionics-deck");
+        const zAvTop = h(doc, "div", "aa-zshare-avionics-top");
+        const zAvLcd = h(doc, "div", "aa-zshare-avionics-lcd");
+        zAvLcd.appendChild(h(doc, "span", "aa-zshare-avionics-kicker", "PAYLOAD TELEMETRY"));
+        zAvLcd.appendChild(h(doc, "span", "aa-zshare-avionics-readout", `${shareItems.length} STAGED · ${zKbText} · ${zLitStages}/8 STAGES`));
+        const zAvShield = h(doc, "span", "aa-zshare-avionics-shield");
+        zAvShield.appendChild(h(doc, "span", "aa-zshare-led is-emerald"));
+        zAvShield.appendChild(h(doc, "span", "", "IRB SHIELD ARMED"));
+        zAvTop.append(zAvLcd, zAvShield);
+        zAvDeck.appendChild(zAvTop);
+
+        const zStageRail = h(doc, "div", "aa-zshare-stage-rail");
+        const zLampSpecs = [
+          { code: "L0", name: "Library & Sentinel" },
+          { code: "L1", name: "Taxonomy Note-Taker" },
+          { code: "L1.5", name: "Qualitative Studio" },
+          { code: "L2", name: "Taxonomy Triage" },
+          { code: "L3", name: "Constellation" },
+          { code: "L3.5", name: "Evidence Loom" },
+          { code: "L4", name: "Citation Provenance" },
+          { code: "L5", name: "Atelier Organon" },
+        ];
+        for (let li = 0; li < zLampSpecs.length; li++) {
+          const sp = zLampSpecs[li];
+          const cnt = zStageCounts[sp.code] || 0;
+          const lamp = h(doc, "div", `aa-zshare-stage-lamp${cnt > 0 ? " is-lit" : ""}`);
+          lamp.setAttribute("title", `${sp.code} · ${sp.name}: ${cnt} deliverable${cnt === 1 ? "" : "s"} staged`);
+          lamp.appendChild(h(doc, "span", "aa-zshare-lamp-dot"));
+          lamp.appendChild(h(doc, "span", "aa-zshare-lamp-code", sp.code));
+          if (cnt > 0) lamp.appendChild(h(doc, "span", "aa-zshare-lamp-cnt", String(cnt)));
+          zStageRail.appendChild(lamp);
+        }
+        zAvDeck.appendChild(zStageRail);
+        drawer.appendChild(zAvDeck);
+
+        // Prominent 6-Bay Package Builder Cockpit Bridge
+        const ttApiRef = z && z.TaxonomyTriage && !isDeadObj(z.TaxonomyTriage) && z.TaxonomyTriage.api;
+        if (ttApiRef && typeof ttApiRef.openCommandCenterWindow === "function") {
+          const zBridge = h(doc, "div", "aa-zshare-builder-bridge");
+          const zBHead = h(doc, "div", "aa-zshare-bridge-head");
+          const zBTitle = h(doc, "div", "aa-zshare-bridge-title-wrap");
+          zBTitle.appendChild(h(doc, "span", "aa-zshare-bridge-kicker", "6-BAY COLLEAGUE PACKAGE BUILDER"));
+          zBTitle.appendChild(h(doc, "span", "aa-zshare-bridge-sub", "Bundle staged cart items with Codebooks, Objectives, Prompts, Posters & Chronicle"));
+          const zOpenFull = h(doc, "button", "aa-zshare-bridge-cta", "🎛️ Open Package Builder ↗");
+          zOpenFull.setAttribute("type", "button");
+          zOpenFull.setAttribute("title", "Open full 6-Bay Package Builder in Command Center with all cart deliverables pre-staged");
+          zOpenFull.addEventListener("click", () => {
+            close();
+            ttApiRef.openCommandCenterWindow({ parentWin: win, tab: "package-builder" });
+          });
+          zBHead.append(zBTitle, zOpenFull);
+          zBridge.appendChild(zBHead);
+
+          const zRecRow = h(doc, "div", "aa-zshare-bridge-recipes");
+          const zQuickRecs = [
+            { id: "advisor_update", label: "🎓 Advisor", bays: "01·02·04·05·06", tip: "Arm Advisor Update profile in 6-Bay Package Builder" },
+            { id: "co_coder_irr", label: "🤝 Co-Coder IRR", bays: "01·02·04", tip: "Arm Co-Coder IRR Onboarding profile in 6-Bay Package Builder" },
+            { id: "peer_review_supplement", label: "📚 Peer Review", bays: "01·02·03·05·06", tip: "Arm Peer-Review Methods Supplement profile in 6-Bay Package Builder" },
+            { id: "custom_bundle", label: "🗂️ Custom Bays", bays: "01–06", tip: "Open manual 6-Bay Package Builder switchboard" },
+          ];
+          for (let ri = 0; ri < zQuickRecs.length; ri++) {
+            const qr = zQuickRecs[ri];
+            const rb = h(doc, "button", "aa-zshare-recipe-chip");
+            rb.setAttribute("type", "button");
+            rb.setAttribute("title", `${qr.tip} (Bays ${qr.bays})`);
+            rb.appendChild(h(doc, "span", "aa-zshare-recipe-lbl", qr.label));
+            rb.appendChild(h(doc, "span", "aa-zshare-recipe-bays", qr.bays));
+            rb.addEventListener("click", () => {
+              close();
+              ttApiRef.openCommandCenterWindow({ parentWin: win, tab: "package-builder", recipeId: qr.id });
+            });
+            zRecRow.appendChild(rb);
+          }
+          zBridge.appendChild(zRecRow);
+          drawer.appendChild(zBridge);
+        }
 
         if (cartNotice) {
           drawer.appendChild(h(doc, "div", "aa-zcart-notice", cartNotice));
@@ -5015,12 +5167,12 @@
         sFoot.appendChild(cpAllBtn);
 
         if (z && z.TaxonomyTriage && z.TaxonomyTriage.api && typeof z.TaxonomyTriage.api.openCommandCenterWindow === "function") {
-          const openCcShareBtn = h(doc, "button", "aa-zdoc-act-btn", "↗ Full Share Studio");
+          const openCcShareBtn = h(doc, "button", "aa-zdoc-act-btn", "🎛️ 6-Bay Builder ↗");
           openCcShareBtn.setAttribute("type", "button");
-          openCcShareBtn.setAttribute("title", "Open Command Center -> Share Kit & Coder-Diff Studio");
+          openCcShareBtn.setAttribute("title", "Open Command Center -> 6-Bay Colleague Package Builder & Co-Author Diff Studio");
           openCcShareBtn.addEventListener("click", () => {
             close();
-            z.TaxonomyTriage.api.openCommandCenterWindow({ parentWin: win, tab: "share" });
+            z.TaxonomyTriage.api.openCommandCenterWindow({ parentWin: win, tab: "package-builder" });
           });
           sFoot.appendChild(openCcShareBtn);
         }
@@ -11827,7 +11979,7 @@
 
   // ── Optional 22px Zotero Desktop Bottom Status Bar & Smart-Sorted L0->L5 Suite Menu ──
   const ZOTERO_STATUS_STYLE_ID = "aa-zotero-status-style";
-  const ZOTERO_STATUS_STYLE_REV = "4";
+  const ZOTERO_STATUS_STYLE_REV = "5";
   const ZOTERO_STATUS_BAR_ID = "aa-zotero-status-bar";
   const ZOTERO_STATUS_TOP_ORB_ID = "aa-zotero-top-orb-btn";
   const ZOTERO_STATUS_MENU_ID = "aa-zotero-status-menu";
@@ -11920,7 +12072,7 @@
       ".aa-zsmenu-pop[data-aa-theme='light'] .aa-zsmenu-pack-chk { color:#0369a1; }",
       /* Dark Stage Tones */
       ".aa-zsmenu-pop [data-lvl-tone='l0'] { --aa-zlvl-c:#f87171; --aa-zlvl-bg:rgba(248,113,113,0.14); --aa-zlvl-bd:rgba(248,113,113,0.45); }",
-      ".aa-zsmenu-pop [data-lvl-tone='sentinel'], .aa-zsmenu-pop [data-lvl-tone='doctor'] { --aa-zlvl-c:#34d399; --aa-zlvl-bg:rgba(52,211,153,0.14); --aa-zlvl-bd:rgba(52,211,153,0.45); }",
+      ".aa-zsmenu-pop [data-lvl-tone='sentinel'], .aa-zsmenu-pop [data-lvl-tone='doctor'], .aa-zsmenu-pop [data-lvl-tone='share'] { --aa-zlvl-c:#34d399; --aa-zlvl-bg:rgba(52,211,153,0.14); --aa-zlvl-bd:rgba(52,211,153,0.45); }",
       ".aa-zsmenu-pop [data-lvl-tone='l1'] { --aa-zlvl-c:#fbbf24; --aa-zlvl-bg:rgba(245,158,11,0.15); --aa-zlvl-bd:rgba(245,158,11,0.46); }",
       ".aa-zsmenu-pop [data-lvl-tone='l15'] { --aa-zlvl-c:#e879f9; --aa-zlvl-bg:rgba(232,121,249,0.15); --aa-zlvl-bd:rgba(232,121,249,0.48); }",
       ".aa-zsmenu-pop [data-lvl-tone='l2'], .aa-zsmenu-pop [data-lvl-tone='pack'], .aa-zsmenu-pop [data-lvl-tone='yaml'] { --aa-zlvl-c:#38bdf8; --aa-zlvl-bg:rgba(56,189,248,0.14); --aa-zlvl-bd:rgba(56,189,248,0.45); }",
@@ -11932,7 +12084,7 @@
       ".aa-zsmenu-pop [data-lvl-tone='guide'], .aa-zsmenu-pop [data-lvl-tone='bar'] { --aa-zlvl-c:#818cf8; --aa-zlvl-bg:rgba(129,140,248,0.15); --aa-zlvl-bd:rgba(129,140,248,0.46); }",
       /* Light WCAG AA Stage Tones */
       ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l0'] { --aa-zlvl-c:#b91c1c; --aa-zlvl-bg:#fee2e2; --aa-zlvl-bd:#fca5a5; }",
-      ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='sentinel'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='doctor'] { --aa-zlvl-c:#047857; --aa-zlvl-bg:#d1fae5; --aa-zlvl-bd:#6ee7b7; }",
+      ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='sentinel'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='doctor'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='share'] { --aa-zlvl-c:#047857; --aa-zlvl-bg:#d1fae5; --aa-zlvl-bd:#6ee7b7; }",
       ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l1'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l4'] { --aa-zlvl-c:#b45309; --aa-zlvl-bg:#fef3c7; --aa-zlvl-bd:#fcd34d; }",
       ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l15'] { --aa-zlvl-c:#a21caf; --aa-zlvl-bg:#fae8ff; --aa-zlvl-bd:#f0abfc; }",
       ".aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='l2'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='pack'], .aa-zsmenu-pop[data-aa-theme='light'] [data-lvl-tone='yaml'] { --aa-zlvl-c:#0369a1; --aa-zlvl-bg:#e0f2fe; --aa-zlvl-bd:#7dd3fc; }",
@@ -12018,6 +12170,11 @@
       addPath("M8 21h12a2 2 0 0 0 2-2v-2H10v2a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v3h4");
       addPath("M19 17V5a2 2 0 0 0-2-2H4");
       addPath("M15 8h-5M15 12h-5");
+    } else if (kind === "kit" || kind === "share") {
+      addPath("M16.5 9.4 7.55 4.24");
+      addPath("M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z");
+      addPath("M3.29 7 12 12l8.71-5M12 22V12");
+      addPath("m9 15 2 2 4-4");
     } else if (kind === "pack") {
       addPath("M16.5 9.4 7.55 4.24");
       addPath("M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z");
@@ -12391,6 +12548,7 @@
       { id: "zotero-desk", levelCode: "L0", tone: "l0", icon: "library", label: "Zotero Desk", role: "Library & Loupe ↗", obsidianTarget: "zotero-desk", guideId: "zotero-desk", stageId: "l0" },
       { id: "qualitative-studio-obs", levelCode: "L1.5", widePill: true, tone: "l15", icon: "qual", label: "Qualitative Studio (Obsidian)", role: "Vault CAQDAS ↗", obsidianTarget: "qualitative-studio", guideId: "qualitative-studio", stageId: "l15" },
       { id: "command-center-obs", levelCode: "L2", tone: "l2", icon: "cc", label: "Command Center (Obsidian)", role: "Vault Hub ↗", obsidianTarget: "command-center", guideId: "command-center", stageId: "l2" },
+      { id: "package-builder", levelCode: "KIT", widePill: true, tone: "share", icon: "kit", label: "Package Builder (Obsidian)", role: "6-Bay .zip ↗", obsidianTarget: "package-builder", guideId: "command-center", stageId: "l2" },
       { id: "synthesis-matrix", levelCode: "L3", tone: "l3", icon: "matrix", label: "Synthesis Matrix (.base)", role: "Obsidian Bases ↗", obsidianTarget: "synthesis-matrix", guideId: "taxonomy-constellation", stageId: "l3" },
       { id: "evidence-loom-obs", levelCode: "L3.5", widePill: true, tone: "l35", icon: "loom", label: "Evidence Loom (Obsidian)", role: "Vault Outliner ↗", obsidianTarget: "evidence-loom", guideId: "evidence-loom", stageId: "l35" },
       { id: "citation-provenance-obs", levelCode: "L4", tone: "l4", icon: "shield", label: "Citation Provenance (Obsidian)", role: "Vault Gutter ↗", obsidianTarget: "citation-provenance", guideId: "citation-provenance", stageId: "l4" },
@@ -12497,7 +12655,7 @@
     return "suite-menu";
   }
 
-  const UNIFIED_ZOTERO_ORBS_REV = 17;
+  const UNIFIED_ZOTERO_ORBS_REV = 18;
 
   function bindUnifiedZoteroOrbsInDoc(doc, win) {
     const targetDoc = doc || (win && win.document) || null;
@@ -12922,6 +13080,30 @@
       });
       packBtn.addEventListener("mouseenter", () => openPackSubmenu(packBtn));
     }
+
+    const zShareCartStore = getZoteroShareKitCartStore(mainWin);
+    const zStagedCnt = zShareCartStore && Array.isArray(zShareCartStore.items) ? zShareCartStore.items.length : 0;
+    addMenuRow({
+      pill: "KIT",
+      widePill: true,
+      tone: "share",
+      icon: "kit",
+      label: "Share Kit & Package Builder",
+      role: zStagedCnt > 0 ? `${zStagedCnt} Staged · 6-Bay .zip` : "6-Bay .zip & Cart",
+      ledLight: zStagedCnt > 0 ? "green" : "",
+      tip: "Open 6-Bay Colleague Package Builder in Command Center · Shift+Click for quick Global Share Kit Cart drawer",
+      onClick: (clickEv) => {
+        const useDrawer = Boolean(
+          (clickEv && (clickEv.shiftKey || clickEv.altKey)) ||
+          !(packMeta.hasTriage && packMeta.ttApi && typeof packMeta.ttApi.openCommandCenterWindow === "function")
+        );
+        if (useDrawer) {
+          openZoteroCaptureCartDrawer(doc, { compartment: "share", stageId: originStageId || "l2" });
+        } else {
+          packMeta.ttApi.openCommandCenterWindow({ parentWin: mainWin, tab: "package-builder" });
+        }
+      },
+    });
 
     addMenuRow({
       pill: "MAP",

@@ -187,11 +187,19 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     ctrl.init();
     await new Promise((r) => setTimeout(r, 30));
 
-    // All 9 tabs render without throwing
+    // All 8 domain tabs + global Package & Share console render without throwing and toggle back cleanly
     for (const tabId of ["objectives", "chronicle", "packs", "palettes", "share", "cockpit", "assets", "analytics", "notebooklm"]) {
       ctrl.selectTab(tabId);
-      assert.equal(root.querySelectorAll(".tpt-cc-tab-btn").length, 9, `Expected 9 tabs on ${tabId}`);
+      assert.equal(root.querySelectorAll(".tpt-cc-tab-btn").length, 8, `Expected 8 domain tabs on ${tabId}`);
     }
+    ctrl.selectTab("objectives");
+    const globalShareBtn = root.querySelector(".tpt-cc-share-cta");
+    assert.ok(globalShareBtn, "Global Package & Share CTA must render in Zotero Command Center header");
+    assert.ok(!globalShareBtn.classList.contains("is-active"));
+    globalShareBtn.click();
+    assert.ok(root.querySelector(".tpt-cc-share-cta").classList.contains("is-active"), "Global Package & Share CTA latches .is-active when open");
+    root.querySelector(".tpt-cc-share-cta").click();
+    assert.ok(!root.querySelector(".tpt-cc-share-cta").classList.contains("is-active"), "Clicking latched global Package & Share CTA returns to previous domain tab");
 
     // Dedicated Research Assets Workbench
     ctrl.selectTab("assets");
@@ -218,7 +226,7 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     const stageBtn = root.querySelectorAll("button").find((b) => b.textContent.includes("Stage Poster / Brief"));
     assert.ok(stageBtn);
     stageBtn.click();
-    assert.ok(stageBtn.textContent.includes("Stage Poster") || root.querySelectorAll(".tpt-cc-share-cta").some((b) => b.textContent.includes("Share Kit (")));
+    assert.ok(stageBtn.textContent.includes("Stage Poster") || root.querySelectorAll(".tpt-cc-share-cta").some((b) => b.textContent.includes("Package & Share (")));
 
     // Share & Diff 3 sub-tabs + Dual-Pane Transfer Studio + Recipe switch
     ctrl.selectTab("share");
@@ -633,7 +641,7 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     assert.ok(pgz && typeof pgz.getZoteroStatusBarPipelineSpecs === "function");
     assert.ok(pgz && typeof pgz.getZoteroObsidianSubmenuSpecs === "function");
     const specs = pgz.getZoteroStatusBarPipelineSpecs();
-    assert.equal(specs.length, 11, "Zotero main pipeline menu must list all 11 native Zotero L0->L5 workspaces");
+    assert.equal(specs.length, 11, "Zotero Section 2 pipeline menu must list all 11 native Zotero L0->L5 stage workspaces");
     const specIds = specs.map((s) => s.id);
     for (const expectedId of [
       "library-sentinel",
@@ -650,6 +658,8 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     ]) {
       assert.ok(specIds.includes(expectedId), `Zotero native main menu must include ${expectedId}`);
     }
+    const obsSubIds = pgz.getZoteroObsidianSubmenuSpecs().map((s) => s.id);
+    assert.ok(obsSubIds.includes("package-builder"), "Obsidian submenu includes KIT · Share Kit & Package Builder");
     for (const sp of specs) {
       assert.notEqual(sp.host, "obsidian", `Main Zotero menu row ${sp.id} must not trigger external obsidian:// handler`);
     }
@@ -672,6 +682,7 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
       "zotero-desk",
       "qualitative-studio",
       "command-center",
+      "package-builder",
       "synthesis-matrix",
       "evidence-loom",
       "vault-fleet-sync",
@@ -700,5 +711,106 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     assert.equal(aoSig.sortText, "Skim · AO");
     assert.ok(aoSig.summaryTip.includes("Atelier Organon: Synthesis Note"));
     assert.ok(aoSig.summaryTip.includes("Obsidian: Linked Literature Note"));
+  });
+
+  it("Zotero Avionics Package Builder deep-links recipeId, renders 6-bay LED rockers & harvesters, and auto-harvests live Zotero.QualitativeStudio .qdc", async () => {
+    const root = makeMockNode("div");
+    root.setAttribute("id", "tpt-cc-root");
+    const mockDoc = {
+      body: makeMockNode("body"),
+      createElementNS: (_ns, tag) => makeMockNode(tag),
+      getElementById: (id) => (id === "tpt-cc-root" ? root : null),
+      importNode: (n) => n,
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const state = {
+      palette: cc.DEFAULT_SLOTS.map((s) => Object.assign({ enabled: true }, s)),
+      objectives: [{ id: "o1", name: "Provenance Lens", color: "#38BDF8", enabled: true, objective: "Examine provenance.", lensEntries: [] }],
+      batchDefaults: { layout: "bento", theme: "dark" },
+      activeStudyPackId: "",
+    };
+    const sampleQdc = '<?xml version="1.0" encoding="utf-8"?><CodeBook xmlns="urn:QDA-XML:codebook:1.0"><Codes><Code guid="g-z1" name="authenticity" isCodable="true" color="#E879F9"/></Codes></CodeBook>';
+    const mockZotero = {
+      QualitativeStudio: {
+        getQualitativeCodebookPayload: () => ({
+          codeCount: 1,
+          qdcXml: sampleQdc,
+          markdownIndex: "# Qualitative Codebook Index\n- `#authenticity`\n",
+        }),
+      },
+    };
+    const mockApi = {
+      _lastCorpusItems: [],
+      getResearchProfiles: () => state.objectives,
+      getSavedPacks: () => [],
+      getWorkspaceSnapshots: () => [],
+      getSavedPalettes: () => [],
+      getActiveStudyPackId: () => "",
+      getCurrentBatchDefaults: () => state.batchDefaults,
+      getCommandCenterWorkspaceState: () => JSON.parse(JSON.stringify(state)),
+      resolveTaxonomy: () => ({ slots: state.palette }),
+      getSuitePalettePeers: () => [],
+      getSelectedLibraryID: () => 1,
+      getCoderId: () => "aa",
+      inspectZoteroLibraryCapabilities: () => ({ mode: "personal_rw", isGroup: false, canAttachFiles: true, canWriteNotes: true, libraryName: "My Library" }),
+      getDetectedSuitePlugins: () => [],
+      getActiveAnalyticsChartId: () => "coding_balance",
+      getAnalyticsVelocityBucket: () => "auto",
+      scanLibraryCorpusForSaturation: async () => ({ saturation: [], corpusStats: { paperCount: 0, passageCount: 0, tier1Count: 0 } }),
+      listSavedMethodologyNotes: async () => [],
+      scanZoteroResearchAssets: async () => [],
+      onCommandCenterChange: () => () => {},
+      getActiveNotebookLMLedger: () => ({ id: "default", label: "Default", syncedHashes: {} }),
+      getNotebookLMLedgers: () => ({ activeNotebookId: "default", notebooks: { default: { id: "default", label: "Default", syncedHashes: {} } } }),
+      resolveZoteroNotebookLMScopeSync: () => ({ scopeName: "My Library", items: [], slot2Limitations: [], slot7Gaps: [], citekeyMap: {} }),
+      getLiveConstellationContext: () => ({ installed: false, available: false, clashes: [], bridges: [], clusters: [] }),
+    };
+
+    const mockWin = {
+      arguments: [{ api: mockApi, TriageCore: triageCore, CommandCenterCore: cc, initialTab: "package-builder", recipeId: "co_coder_irr", Zotero: mockZotero }],
+      document: mockDoc,
+      Zotero: mockZotero,
+      matchMedia: () => ({ matches: false }),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const src = fs.readFileSync(path.join(__dirname, "../addon/content/command-center.js"), "utf8");
+    vm.runInNewContext(src, {
+      window: mockWin,
+      document: mockDoc,
+      Zotero: mockZotero,
+      DOMParser: function () {
+        this.parseFromString = () => ({ documentElement: Object.assign(makeMockNode("svg"), { nodeName: "svg" }) });
+      },
+      Set, Map, Array, Object, Number, String, Boolean, JSON, Date, Math, RegExp, Error, Promise,
+      encodeURIComponent, decodeURIComponent, parseInt, parseFloat, isFinite,
+    });
+
+    const ctrl = mockWin.TaxonomyTriageCommandCenter;
+    ctrl.init();
+    await new Promise((r) => setTimeout(r, 30));
+
+    assert.equal(root.querySelectorAll(".tpt-cc-pb-cockpit").length, 1, "Avionics 6-bay cockpit renders");
+    assert.equal(root.querySelectorAll(".tpt-cc-pb-bay-lamp").length, 6, "6 bay annunciator lamps render");
+    assert.equal(root.querySelectorAll(".tpt-cc-mission-card").length, 4, "4 Mission Profile cards render");
+    assert.equal(root.querySelectorAll(".tpt-cc-rocker-btn").length, 12, "12 LED bay rockers render");
+    assert.equal(root.querySelectorAll(".tpt-cc-pb-harvest-btn").length, 6, "6 live L0->L5 harvesters render");
+
+    // Verify recipeId "co_coder_irr" was activated on boot AND live Zotero.QualitativeStudio .qdc appears in Flight Manifest!
+    const activeCards = root.querySelectorAll(".tpt-cc-mission-card").filter((b) => b.classList.contains("is-active"));
+    assert.equal(activeCards.length, 1);
+    assert.ok(activeCards[0].querySelectorAll("span").some((s) => s.textContent.includes("Co-Coder IRR")));
+    const zipFilesText = root.querySelectorAll(".tpt-cc-zip-file").map((f) => f.textContent).join("\n");
+    assert.ok(zipFilesText.includes("Qualitative_Studio_Codebook.qdc"), "Live Zotero.QualitativeStudio .qdc auto-bundled into /01_Codebook/");
+
+    // Switch via selectTab("package-builder", { recipeId: "advisor_briefing" })
+    ctrl.selectTab("package-builder", { recipeId: "advisor_briefing" });
+    const advCard = root.querySelectorAll(".tpt-cc-mission-card").find((b) =>
+      b.querySelectorAll("span").some((s) => s.textContent.includes("Advisor"))
+    );
+    assert.ok(advCard && advCard.classList.contains("is-active"));
+
+    ctrl.cleanup();
   });
 });

@@ -1428,7 +1428,6 @@
     "packs",
     "assets",
     "notebooklm",
-    "share",
     "analytics",
     "chronicle",
   ];
@@ -1492,17 +1491,17 @@
     },
     share: {
       id: "share",
-      title: "Colleague Share Kit, Diff & Methods",
-      kicker: "6-FOLDER PRIVACY-SCRUBBED COLLABORATION · 2-COMPARTMENT [🛒] ATELIER CART",
+      title: "6-Bay Package Builder, Global Cart & Co-Author Diff",
+      kicker: "AVIONICS L0 → L5 PAYLOAD CONSOLE · 2-COMPARTMENT [🛒] ATELIER CART",
       accent: "#f59e0b",
-      summary: "Package 6-folder Share Kits (/01_Codebook/ Qualitative_Studio_Codebook.qdc + Qualitative_Codebook_Index.md through /06_Study_Chronicle/), sync live with the universal [🛒] Atelier Cart's 🎁 Colleague Share Kit compartment (strictly isolated from 📸 Diagnostic Snaps), inspect inductive .qdc tree diffs, and copy Methods prose.",
-      guideHeadline: "6-Folder Reproducibility Kits, 2-Compartment [🛒] Cart & Co-Author Diff",
+      summary: "Assemble 6-bay reproducibility packages (/01_Codebook/ through /06_Study_Chronicle/) via Mission Profiles, live L0–L5 Studio Harvesters, and LED Bay Rocker Switches — bidirectionally synced with the universal [🛒] Atelier Cart's 🎁 Colleague Share Kit compartment (strictly isolated from 📸 Diagnostic Snaps).",
+      guideHeadline: "6-Bay Avionics Package Builder, Global [🛒] Cart Sync & Co-Author Diff",
       guideCards: [
-        { title: "6-Folder Kits & 2-Compartment [🛒] Sync", svgSummary: "🎁 Share Kit .zip vs. 📸 Diagnostic Snaps", desc: "Pick Advisor Update, Co-Coder IRR, or Peer-Review presets, or stage deliverables from any L0–L5 studio into [🛒] 🎁 Colleague Share Kit (with 👁️ Visual Peek, standalone pure-JS .zip export, and zero cross-bleed into 📸 Diagnostic Snaps)." },
+        { title: "6-Bay Console & Live L0–L5 Harvesters", svgSummary: "Mission Profiles + LED Bay Rockers + L0–L5", desc: "Arm Advisor Update, Co-Coder IRR, or Peer-Review Mission Profiles, toggle individual Bay 01–06 LED rockers, and harvest live L0–L5 deliverables synced 1:1 with [🛒] 🎁 Colleague Share Kit." },
         { title: "Co-Author Diff & Inductive Tree Preview", svgSummary: "Diff .zip/.md/.qdpx/.qdc + tree status pills", desc: "Drop any colleague .zip, .md, .qdpx/.qdc, or .json to preview slot, objective, and inductive .qdc tree diffs (added, renamed, recolored, deleted) — or redirect Chronicles in 1 click." },
-        { title: "Fail-Closed IRB Shield & Methods Prose", svgSummary: "Scrubs pseudonyms, paths & blocks IRB keys", desc: "Enforces fail-closed IRB pseudonym scrubbing, blocks _IRB_Key_Local_Only files, redacts local paths, obsidian:// URIs, and API keys across all 6 folders, and generates APA / PRISMA coding methods prose." },
+        { title: "Fail-Closed IRB Shield & Methods Prose", svgSummary: "Scrubs pseudonyms, paths & blocks IRB keys", desc: "Enforces fail-closed IRB pseudonym scrubbing, blocks _IRB_Key_Local_Only files, redacts local paths, obsidian:// URIs, and API keys across all 6 bays, and generates APA / PRISMA coding methods prose." },
       ],
-      quickTip: "All 6-folder Share Kits and standalone [🛒] Share Kit .zip exports include a manifest guide and never cross-contaminate Suite Doctor diagnostic screenshots.",
+      quickTip: "Launch Package Builder in 1 click from any [Ⓐ] Suite Orb menu or directly from the [🛒] Global Cart Drawer anywhere across Obsidian and Zotero.",
     },
     cockpit: {
       id: "cockpit",
@@ -1818,8 +1817,8 @@
       desc: "Tracks synced packet hashes so you only upload changed studies to Google NotebookLM, while keeping `[p. X | @citekey]` citations verifiable.",
     },
     share: {
-      title: "00_START_HERE Reproducibility Guide",
-      desc: "Every 6-folder `.zip` kit auto-generates a `00_START_HERE.md` onboarding index with re-import instructions for advisors, co-coders, and peer reviewers.",
+      title: "00_Contents.md Itemized Reader's Guide",
+      desc: "Every 6-folder `.zip` kit auto-generates an itemized `00_Contents.md` manifest & plain-English reader's guide explaining every file and how to open or re-import it.",
     },
     analytics: {
       title: "Corpus Diversity & Author N_eff",
@@ -1842,7 +1841,7 @@
     packs: { label: "4 · Study Packs", light: "#6d28d9", pills: ["9 Built-In + Custom", "Time-Machine Undo", "Portable .md Packs", "Cherry-Pick Diffs"] },
     assets: { label: "5 · Assets & Cart", light: "#0d9488", pills: ["11 Output Categories", "6-Lamp Study Coverage", "+ Share Kit Staging", "Quick Peek Provenance"] },
     notebooklm: { label: "6 · NotebookLM", light: "#b45309", pills: ["350k-Word Compiler", "8 Grounded Prompts", "[p. X | @citekey]", "Delta Sync Ledger"] },
-    share: { label: "7 · Share Kits", light: "#b45309", pills: ["3 Recipes + Custom", "6-Folder .zip Tree", "Fail-Closed IRB Scrub", "00_START_HERE.md"] },
+    share: { label: "7 · Share Kits", light: "#b45309", pills: ["3 Recipes + Custom", "6-Folder .zip Tree", "Fail-Closed IRB Scrub", "00_Contents.md"] },
     analytics: { label: "8 · Analytics", light: "#be185d", pills: ["Vector SVG · PDF", "OLED Dark/Light HTML", "PRISMA Tier Funnel", "Author N_eff Index"] },
     chronicle: { label: "9 · Chronicle", light: "#4338ca", pills: ["8-Lamp L0–L5 Strip", "Multi-Study Ledger", "Transitive DAG Watch", "50-Run Pin + Undo"] },
     handyman: { label: "10 · Handyman", light: "#b45309", pills: ["Dry-Run Preview Diff", "zotero:// + YAML Fix", "Reclaim Superseded", "Clean Audit .md"] },
@@ -1939,7 +1938,7 @@
   }
 
   function buildCommandCenterStudioGuideSpec() {
-    const order = [...COMMAND_CENTER_TAB_ORDER, "handyman"];
+    const order = [...COMMAND_CENTER_TAB_ORDER, "share", "handyman"];
     const tabs = order
       .filter((id) => Boolean(COMMAND_CENTER_TAB_GUIDES[id]))
       .map((id) => {
@@ -2494,7 +2493,7 @@
           (e) =>
             e &&
             /\.md$/i.test(String(e.name || "")) &&
-            !/(?:^|\/)(?:00_START_HERE|06_Study_Chronicle|Study_Chronicle)\b|Study Chronicle\.md$|Qualitative_Codebook_Index\.md$/i.test(
+            !/(?:^|\/)(?:00_Contents|Contents|00_START_HERE|00_SHARE_KIT_MANIFEST|06_Study_Chronicle|Study_Chronicle)\b|Study Chronicle\.md$|Qualitative_Codebook_Index\.md$/i.test(
               String(e.name || "")
             )
         );
@@ -3859,6 +3858,10 @@
       id: "advisor_update",
       icon: "🎓",
       label: "Advisor Update",
+      shortSubtitle: "Objectives, OLED Brief, Poster, Chronicle & staged studies",
+      bays: ["01", "02", "04", "05", "06"],
+      baysLabel: "BAYS 01·02·04·05·06",
+      accent: "#38bdf8",
       description: "Active Objectives + OLED Progress Brief + Executive Poster + Study Chronicle + staged studies.",
       ingredients: {
         includeObjectives: true,
@@ -3880,6 +3883,10 @@
       id: "co_coder_irr",
       icon: "🤝",
       label: "Co-Coder IRR Onboarding",
+      shortSubtitle: "REFI-QDA .qdc, Palette .json, Handout & blind #coder-* studies",
+      bays: ["01", "02", "04"],
+      baysLabel: "BAYS 01·02·04",
+      accent: "#34d399",
       description: "Codebook .qdc + Palette .json + Active Objectives + OLED Handout + staged studies for blind #coder-* coding.",
       ingredients: {
         includeObjectives: true,
@@ -3901,6 +3908,10 @@
       id: "peer_review_supplement",
       icon: "📚",
       label: "Peer-Review Methods Supplement",
+      shortSubtitle: ".qdc, Methods Protocol, PRISMA, 8 Prompts & L0–L5 Chronicle",
+      bays: ["01", "02", "03", "05", "06"],
+      baysLabel: "BAYS 01·02·03·05·06",
+      accent: "#a78bfa",
       description: "Codebook .qdc + Methods Transparency Boilerplate + PRISMA Funnel + Executive Poster + All 8 NotebookLM Prompts + Study Chronicle & L0–L5 Slices.",
       ingredients: {
         includeObjectives: true,
@@ -3922,10 +3933,128 @@
       id: "custom_bundle",
       icon: "🗂️",
       label: "Custom Bundle",
+      shortSubtitle: "Manual bay switchboard across L0–L5 studios & Global Cart",
+      bays: ["01", "02", "03", "04", "05", "06"],
+      baysLabel: "MANUAL 01–06",
+      accent: "#f59e0b",
       description: "Manual selection of workspace ingredients, study packs, prompts, analytics, Study Chronicle, and staged studies.",
       ingredients: null,
     },
   ];
+
+  function inferResearchAssetStageCode(asset) {
+    if (!asset || typeof asset !== "object") return { code: "L2", tone: "l2", label: "Taxonomy Triage" };
+    const rawStage = String(asset.stageId || asset.stageCode || "").trim().toLowerCase();
+    if (rawStage === "l0" || rawStage === "sentinel" || rawStage === "zotero") return { code: "L0", tone: "l0", label: "Library & Sentinel" };
+    if (rawStage === "l1" || rawStage === "notetaker") return { code: "L1", tone: "l1", label: "Taxonomy Note-Taker" };
+    if (rawStage === "l15" || rawStage === "l1.5" || rawStage === "qual" || rawStage === "qualitative") return { code: "L1.5", tone: "l15", label: "Qualitative Studio" };
+    if (rawStage === "l2" || rawStage === "triage" || rawStage === "radar") return { code: "L2", tone: "l2", label: "Taxonomy Triage" };
+    if (rawStage === "l3" || rawStage === "constellation") return { code: "L3", tone: "l3", label: "Constellation" };
+    if (rawStage === "l35" || rawStage === "l3.5" || rawStage === "loom") return { code: "L3.5", tone: "l35", label: "Evidence Loom" };
+    if (rawStage === "l4" || rawStage === "provenance") return { code: "L4", tone: "l4", label: "Citation Provenance" };
+    if (rawStage === "l5" || rawStage === "l5-ai" || rawStage === "l5-fleet" || rawStage === "organon") return { code: "L5", tone: "l5", label: "Atelier Organon" };
+
+    const cat = String(asset.category || "").toLowerCase();
+    const hay = `${asset.path || ""} ${asset.filePath || ""} ${asset.fileName || ""} ${asset.title || ""} ${asset.collection || ""} ${(Array.isArray(asset.tags) ? asset.tags.join(" ") : "")}`.toLowerCase();
+    if (cat === "refi_qda" || /_qda_exports|qualitative_studio|sankey|cooccurrence|co-occurrence|\.qdpx\b|\.qdc\b/.test(hay)) {
+      return { code: "L1.5", tone: "l15", label: "Qualitative Studio" };
+    }
+    if (cat === "manuscript" || /_manuscripts|evidence[_ -]?loom|r_and_r|response[_ -]?matrix/.test(hay)) {
+      return { code: "L3.5", tone: "l35", label: "Evidence Loom" };
+    }
+    if (/_provenance|provenance[_ -]?audit|retraction|quote[_ -]?audit/.test(hay)) {
+      return { code: "L4", tone: "l4", label: "Citation Provenance" };
+    }
+    if (/_organon|atelier[_ -]?organon|blueprint|synthesis[_ -]?thread/.test(hay)) {
+      return { code: "L5", tone: "l5", label: "Atelier Organon" };
+    }
+    if (/_constellation|constellation|synthesis_matrix\.base|swanson/.test(hay)) {
+      return { code: "L3", tone: "l3", label: "Constellation" };
+    }
+    if (/sentinel|hygiene|frontier[_ -]?digest|citation[_ -]?chaser/.test(hay)) {
+      return { code: "L0", tone: "l0", label: "Library Sentinel" };
+    }
+    if (/digest|notetaker|9-slot[_ -]?card/.test(hay)) {
+      return { code: "L1", tone: "l1", label: "Taxonomy Note-Taker" };
+    }
+    if (cat === "study_chronicle") {
+      return { code: "L0–L5", tone: "l3", label: "Study Chronicle" };
+    }
+    return { code: "L2", tone: "l2", label: "Taxonomy Triage" };
+  }
+
+  function renderPackageBuilderTelemetrySVG(
+    previewTree,
+    { theme = "dark", strippedCount = 0, blockedIrbCount = 0 } = {}
+  ) {
+    const isLight = theme === "light";
+    const folders = Array.isArray(previewTree && previewTree.folders) ? previewTree.folders : [];
+    const totalBays = 6;
+    const armedBays = Math.max(
+      0,
+      Math.min(totalBays, folders.filter((f) => f && Array.isArray(f.files) && f.files.length > 0).length)
+    );
+    const totalFiles = Math.max(1, Number((previewTree && previewTree.totalFiles) || 1) || 1);
+    const ratio = totalBays > 0 ? armedBays / totalBays : 0;
+
+    const bg = isLight ? "#f8fafc" : "#070c16";
+    const stroke = isLight ? "#cbd5e1" : "#1e293b";
+    const track = isLight ? "#e2e8f0" : "#172236";
+    const accent = armedBays >= 4 ? (isLight ? "#059669" : "#34d399") : (isLight ? "#0284c7" : "#38bdf8");
+    const textMain = isLight ? "#0f172a" : "#f1f5f9";
+    const textMuted = isLight ? "#64748b" : "#94a3b8";
+    const shieldCol = isLight ? "#047857" : "#34d399";
+    const shieldBg = isLight ? "#d1fae5" : "#062c24";
+
+    // Semi-circle arc from 180 deg (left: x=14, y=54) to 0 deg (right: x=62, y=54), center (38, 54), r=24
+    const cx = 38;
+    const cy = 54;
+    const r = 24;
+    const endAngle = Math.PI * (1 - Math.max(0, Math.min(1, ratio)));
+    const ex = Number((cx + r * Math.cos(endAngle)).toFixed(2));
+    const ey = Number((cy - r * Math.sin(endAngle)).toFixed(2));
+    const nx = Number((cx + (r - 5) * Math.cos(endAngle)).toFixed(2));
+    const ny = Number((cy - (r - 5) * Math.sin(endAngle)).toFixed(2));
+
+    const tickLines = [];
+    for (let i = 0; i <= 6; i++) {
+      const a = Math.PI * (1 - i / 6);
+      const x1 = (cx + (r + 2) * Math.cos(a)).toFixed(2);
+      const y1 = (cy - (r + 2) * Math.sin(a)).toFixed(2);
+      const x2 = (cx + (r + 5) * Math.cos(a)).toFixed(2);
+      const y2 = (cy - (r + 5) * Math.sin(a)).toFixed(2);
+      const lit = i <= armedBays;
+      tickLines.push(
+        `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${lit ? accent : track}" stroke-width="1.4" stroke-linecap="round"/>`
+      );
+    }
+
+    const activeArc =
+      armedBays > 0
+        ? `<path d="M ${(cx - r).toFixed(2)} ${cy} A ${r} ${r} 0 0 1 ${ex} ${ey}" fill="none" stroke="${accent}" stroke-width="4.2" stroke-linecap="round"/>`
+        : "";
+    const scrubNote =
+      Number(strippedCount) > 0 || Number(blockedIrbCount) > 0
+        ? `${Number(strippedCount) || 0} SCRUB`
+        : "0 LEAKS";
+
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 156 72" width="156" height="72" role="img" aria-label="Package Builder Payload Telemetry: ${armedBays} of 6 bays armed, ${totalFiles} files">`,
+      `<rect x="0.5" y="0.5" width="155" height="71" rx="8" fill="${bg}" stroke="${stroke}" stroke-width="1"/>`,
+      `<path d="M ${(cx - r).toFixed(2)} ${cy} A ${r} ${r} 0 0 1 ${(cx + r).toFixed(2)} ${cy}" fill="none" stroke="${track}" stroke-width="4.2" stroke-linecap="round"/>`,
+      activeArc,
+      tickLines.join(""),
+      `<line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="${accent}" stroke-width="1.9" stroke-linecap="round"/>`,
+      `<circle cx="${cx}" cy="${cy}" r="3" fill="${accent}"/>`,
+      `<text x="${cx}" y="66" text-anchor="middle" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="7.5" font-weight="700" fill="${textMuted}">${armedBays}/6 BAYS</text>`,
+      `<text x="78" y="18" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="7.5" font-weight="800" letter-spacing="0.6" fill="${textMuted}">FLIGHT PAYLOAD</text>`,
+      `<text x="78" y="36" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="15.5" font-weight="800" fill="${textMain}">${totalFiles} FILE${totalFiles === 1 ? "" : "S"}</text>`,
+      `<rect x="78" y="45" width="69" height="17" rx="4" fill="${shieldBg}" stroke="${shieldCol}" stroke-opacity="0.55" stroke-width="0.9"/>`,
+      `<circle cx="85.5" cy="53.5" r="2.4" fill="${shieldCol}"/>`,
+      `<text x="91.5" y="56.5" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="7.6" font-weight="800" fill="${shieldCol}">IRB · ${escapeXml(scrubNote)}</text>`,
+      `</svg>`,
+    ].join("");
+  }
 
   function createDefaultShareKitCart(overrides = {}) {
     const ov = overrides && typeof overrides === "object" ? overrides : {};
@@ -3958,7 +4087,16 @@
 
   function applyShareKitRecipe(cartState, recipeId) {
     const base = createDefaultShareKitCart(cartState);
-    const recipe = SHARE_KIT_RECIPES.find((r) => r.id === recipeId) || SHARE_KIT_RECIPES[SHARE_KIT_RECIPES.length - 1];
+    const rawId = String(recipeId || "").trim().toLowerCase();
+    const aliasMap = {
+      advisor_briefing: "advisor_update",
+      advisor: "advisor_update",
+      peer_review_appendix: "peer_review_supplement",
+      peer_review: "peer_review_supplement",
+      custom: "custom_bundle",
+    };
+    const resolvedId = aliasMap[rawId] || rawId;
+    const recipe = SHARE_KIT_RECIPES.find((r) => r.id === resolvedId) || SHARE_KIT_RECIPES[SHARE_KIT_RECIPES.length - 1];
     const nextIngredients = recipe.ingredients
       ? Object.assign({}, base.ingredients, recipe.ingredients)
       : Object.assign({}, base.ingredients);
@@ -4173,7 +4311,7 @@
   ) {
     const norm = normalizeStudyPack(pack) || createStudyPackFromWorkspace({});
     const dateStr = dateISO || nowIsoString().slice(0, 10);
-    const seen = new Set(["00_start_here.md"]);
+    const seen = new Set(["00_contents.md"]);
 
     const folders = [
       { id: "codebook", path: "/01_Codebook/", label: "01_Codebook", files: [] },
@@ -4184,7 +4322,7 @@
       { id: "chronicle", path: "/06_Study_Chronicle/", label: "06_Study_Chronicle", files: [] },
     ];
     const byId = Object.fromEntries(folders.map((f) => [f.id, f]));
-    let estimatedBytes = 1200; // 00_START_HERE.md
+    let estimatedBytes = 2400; // 00_Contents.md
 
     const pushFile = (folderKey, subFolder, rawName, sizeBytes = 0, fallback = "item.txt") => {
       const fObj = byId[folderKey];
@@ -4316,13 +4454,13 @@
       }
     }
 
-    const allPaths = ["00_START_HERE.md"];
+    const allPaths = ["00_Contents.md"];
     for (const f of folders) {
       for (const fi of f.files) allPaths.push(fi.fullPath);
     }
     const nonEmptyFolders = folders.filter((f) => f.files.length > 0);
     return {
-      rootFile: "00_START_HERE.md",
+      rootFile: "00_Contents.md",
       folders,
       nonEmptyFolders,
       allPaths,
@@ -4334,51 +4472,415 @@
 
   // ── Colleague Share Kit ZIP Packager ───────────────────────────────────────
 
-  function buildColleagueStartHereMD(pack, { dateISO = "", files = [] } = {}) {
+  function describeColleagueZipEntry(entryPath, ctx = {}) {
+    const p = String(entryPath || "").replace(/\\/g, "/").replace(/^\/+/, "");
+    const base = p.split("/").pop() || p;
+    const lower = p.toLowerCase();
+    const lowerBase = base.toLowerCase();
+    const activeSlots = Number(ctx.activeSlots || 9);
+    const activeObjs = Number(ctx.activeObjs || 0);
+    const qualCodes = Number(ctx.qualCodeCount || 0);
+
+    if (/^(?:00_contents|contents|00_start_here|00_share_kit_manifest)\.md$/i.test(lowerBase)) {
+      return {
+        bay: "Root Guide",
+        stage: "KIT",
+        role: "Itemized Package Contents & Reader's Guide",
+        desc: "At-a-glance manifest table and plain-English explanation of every file in this archive.",
+        opensWith: "Any Markdown or plain-text viewer",
+      };
+    }
+    if (/methodology_pack\.md$/i.test(lowerBase)) {
+      return {
+        bay: "Bay 01 · Codebook",
+        stage: "L2",
+        role: "Master 9-Slot Taxonomy & Research Objectives Pack",
+        desc: `Portable methodology specification defining ${activeSlots}/9 semantic highlight slots and ${activeObjs} Research Objective lens${activeObjs === 1 ? "" : "es"}.`,
+        opensWith: "Any Markdown reader, or re-import in Obsidian / Zotero Command Center → Co-Author Diff & Merge",
+      };
+    }
+    if (/codebook_caqdas\.qdc$/i.test(lowerBase)) {
+      return {
+        bay: "Bay 01 · Codebook",
+        stage: "L1–L2",
+        role: "Deductive 9-Slot & Objective Codebook (REFI-QDA 1.0 XML)",
+        desc: "Standard QDA-XML codebook mapping the 9 semantic highlight colors and armed Research Objectives for cross-platform qualitative coding.",
+        opensWith: "NVivo, ATLAS.ti, MAXQDA, Dedoose, Taguette, Quirkos, or Aporia Atelier Qualitative Studio",
+      };
+    }
+    if (/qualitative_studio_codebook.*\.qdc$/i.test(lowerBase)) {
+      return {
+        bay: "Bay 01 · Codebook",
+        stage: "L1.5",
+        role: "Inductive Qualitative Codebook (REFI-QDA 1.0 XML)",
+        desc: `Hierarchical inductive qualitative codebook${qualCodes > 0 ? ` (${qualCodes} codes)` : ""} with code colors, parent-child paths, and definitions.`,
+        opensWith: "NVivo, ATLAS.ti, MAXQDA, Taguette, or Qualitative Studio → REFI-QDA (.qdpx)",
+      };
+    }
+    if (/qualitative_codebook_index\.md$/i.test(lowerBase)) {
+      return {
+        bay: "Bay 01 · Codebook",
+        stage: "L1.5",
+        role: "Human-Readable Qualitative Codebook Dictionary",
+        desc: "Formatted Markdown dictionary of all inductive qualitative codes, hierarchy paths, and analytical definitions.",
+        opensWith: "Any Markdown or plain-text viewer",
+      };
+    }
+    if (/methodology_handout\.html$/i.test(lowerBase)) {
+      return {
+        bay: "Bay 01 · Codebook",
+        stage: "L2",
+        role: "Standalone Visual Methodology Handout (Zero-Install HTML)",
+        desc: "Self-contained offline HTML5 briefing displaying the 9-slot color palette, WCAG swatches, and Research Objective rubrics with Dark/Light & Print support.",
+        opensWith: "Any web browser (Chrome, Firefox, Safari, Edge) — double-click to open",
+      };
+    }
+    if (/palette_only\.json$/i.test(lowerBase)) {
+      return {
+        bay: "Bay 01 · Codebook",
+        stage: "L1",
+        role: "9-Slot Chromatic Palette Schema (JSON)",
+        desc: "Machine-readable 9-slot hex color and semantic meaning definition for 1-click palette synchronization.",
+        opensWith: "Any text/JSON viewer or Command Center → Palettes",
+      };
+    }
+    if (/methods_coding_protocol\.md$|methods_transparency_protocol/i.test(lowerBase)) {
+      return {
+        bay: "Bay 01 · Codebook",
+        stage: "L2",
+        role: "Methods Section Transparency Boilerplate",
+        desc: "Draft methodological transparency prose documenting coding architecture, corpus saturation thresholds, and reflexive audit controls.",
+        opensWith: "Any Markdown reader or Word processor",
+      };
+    }
+    if (lower.startsWith("02_objectives/study_packs/") || lower.startsWith("study_packs/")) {
+      return {
+        bay: "Bay 02 · Objectives",
+        stage: "L2",
+        role: "Saved Comparative Study Pack",
+        desc: "Reusable study pack snapshot bundling palette slots, objective lenses, and batch triage defaults.",
+        opensWith: "Any Markdown reader or Command Center → Study Packs",
+      };
+    }
+    if (lower.startsWith("02_objectives/")) {
+      return {
+        bay: "Bay 02 · Objectives",
+        stage: "L2",
+        role: "Research Objective Lens Specification",
+        desc: "Standalone specification for an individual Research Objective, its guiding analytical rubric, and sub-lenses.",
+        opensWith: "Any Markdown or plain-text viewer",
+      };
+    }
+    if (lower.startsWith("03_prompts/") || lower.startsWith("notebooklm_prompts/")) {
+      return {
+        bay: "Bay 03 · Prompts",
+        stage: "L2",
+        role: "Citation-Grounded Synthesis Prompt",
+        desc: "Structured prompt engineered to preserve verbatim `[p. X | @citekey]` page anchors in Google NotebookLM or LLM literature synthesis.",
+        opensWith: "Any text editor; paste into Google NotebookLM or Atelier Organon",
+      };
+    }
+    if (lower.startsWith("05_analytics/") || lower.startsWith("analytics/")) {
+      if (/executive_poster.*\.pdf$/i.test(lowerBase)) {
+        return {
+          bay: "Bay 05 · Analytics",
+          stage: "L2",
+          role: "Single-Page Executive Progress Poster (PDF)",
+          desc: "Print-ready vector PDF poster summarizing corpus coding balance, objective saturation, and diversity metrics.",
+          opensWith: "Any PDF reader",
+        };
+      }
+      if (/oled_progress_brief.*\.html$/i.test(lowerBase)) {
+        return {
+          bay: "Bay 05 · Analytics",
+          stage: "L2",
+          role: "Interactive OLED Corpus Analytics & Saturation Brief (HTML)",
+          desc: "Self-contained browser dashboard presenting corpus saturation matrices, 9-slot balance, and screening metrics.",
+          opensWith: "Any web browser — double-click to open offline",
+        };
+      }
+      if (/prisma.*\.svg$/i.test(lowerBase)) {
+        return {
+          bay: "Bay 05 · Analytics",
+          stage: "L2",
+          role: "PRISMA Corpus Screening Funnel (Vector SVG)",
+          desc: "Publication-grade vector diagram tracking corpus intake, tier screening, and triaged inclusion counts.",
+          opensWith: "Any web browser, Inkscape, Illustrator, or Word/LaTeX",
+        };
+      }
+      return {
+        bay: "Bay 05 · Analytics",
+        stage: "L2",
+        role: "Corpus Analytics Visualization",
+        desc: "Quantitative/chromatic synthesis chart summarizing coded corpus distribution.",
+        opensWith: /\.svg$/i.test(lowerBase) ? "Any web browser or vector editor" : "Standard document viewer",
+      };
+    }
+    if (lower.startsWith("06_study_chronicle/") || lower.startsWith("study_chronicle/")) {
+      if (/executive_funnel.*\.svg$/i.test(lowerBase)) {
+        return {
+          bay: "Bay 06 · Chronicle",
+          stage: "L0–L5",
+          role: "L0 → L5 Pipeline Executive Funnel Diagram (SVG)",
+          desc: "End-to-end visual pipeline diagram summarizing stage completion from library hygiene (L0) to synthesis (L5).",
+          opensWith: "Any web browser or vector graphics editor",
+        };
+      }
+      if (/methods_appendix.*\.md$/i.test(lowerBase)) {
+        return {
+          bay: "Bay 06 · Chronicle",
+          stage: "L0–L5",
+          role: "Study Chronicle Methods Appendix",
+          desc: "Structured methodological appendix derived from recorded L0 → L5 pipeline stage runs.",
+          opensWith: "Any Markdown reader or Word processor",
+        };
+      }
+      if (lower.includes("/stage_slices/")) {
+        return {
+          bay: "Bay 06 · Chronicle",
+          stage: "L0–L5",
+          role: "Single-Stage Pipeline Provenance Slice",
+          desc: "Focused provenance ledger and metrics snapshot for an individual L0 → L5 research pipeline stage.",
+          opensWith: "Any Markdown reader or Command Center → Study Chronicle (Read-Only Inspect Mode)",
+        };
+      }
+      return {
+        bay: "Bay 06 · Chronicle",
+        stage: "L0–L5",
+        role: "Master L0 → L5 Study Chronicle & Audit Ledger",
+        desc: "Chronological multi-stage research provenance record linking L0 library hygiene through L5 synthesis.",
+        opensWith: "Any Markdown reader or Command Center → Study Chronicle (Read-Only Inspect Mode)",
+      };
+    }
+
+    // Bay 04 / Staged Deliverables smart classification
+    if (/\.excalidraw\.md$/i.test(lowerBase)) {
+      return {
+        bay: "Bay 04 · Studies",
+        stage: "L2",
+        role: "Excalidraw Visual Book Board",
+        desc: "Spatial visual summary board mapping coded passages and objective findings for an individual source.",
+        opensWith: "Obsidian Excalidraw or any Markdown viewer",
+      };
+    }
+    if (/\.qdpx$/i.test(lowerBase)) {
+      return {
+        bay: "Bay 04 · Studies",
+        stage: "L1.5",
+        role: "REFI-QDA Full Qualitative Project Archive (.qdpx)",
+        desc: "Complete REFI-QDA 1.0 project archive bundling codebook, source texts, coded segments, and analytical memos.",
+        opensWith: "NVivo, ATLAS.ti, MAXQDA, Dedoose, Quirkos, or Qualitative Studio",
+      };
+    }
+    if (/\.qdc$/i.test(lowerBase)) {
+      return {
+        bay: "Bay 04 · Studies",
+        stage: "L1.5",
+        role: "REFI-QDA Qualitative Codebook (.qdc)",
+        desc: "Standard QDA-XML qualitative codebook exchange file.",
+        opensWith: "NVivo, ATLAS.ti, MAXQDA, Taguette, or Qualitative Studio",
+      };
+    }
+    if (/\.svg$/i.test(lowerBase)) {
+      const isSankey = /sankey/i.test(lowerBase);
+      const isHeatmap = /heatmap|cooccur/i.test(lowerBase);
+      const isVb = /^vs\s*[—_-]|visual[_ -]?book/i.test(lowerBase);
+      return {
+        bay: "Bay 04 · Studies",
+        stage: isSankey || isHeatmap ? "L1.5–L2" : "L2",
+        role: isSankey
+          ? "Lincoln & Guba Codebook Evolution Sankey (SVG)"
+          : isHeatmap
+          ? "Co-Occurrence / Saturation Matrix Diagram (SVG)"
+          : isVb
+          ? "Vector Visual Book Summary Diagram (SVG)"
+          : "Vector Research Analytical Diagram (SVG)",
+        desc: "Crisp scalable vector graphic exported from the study workspace for inspection or manuscript figures.",
+        opensWith: "Any web browser, Inkscape, Illustrator, or Word/LaTeX",
+      };
+    }
+    if (/\.pdf$/i.test(lowerBase)) {
+      return {
+        bay: "Bay 04 · Studies",
+        stage: "L2",
+        role: "Portable PDF Visual Summary / Report",
+        desc: "Print-ready vector PDF summary deliverable.",
+        opensWith: "Any PDF viewer",
+      };
+    }
+    if (/certificate|provenance|retraction/i.test(lowerBase)) {
+      return {
+        bay: "Bay 04 · Studies",
+        stage: "L4",
+        role: "Citation Provenance & Verbatim Quote Audit Deliverable",
+        desc: "Forensic audit report verifying verbatim quotation accuracy, page locators, and DOI retraction status.",
+        opensWith: /\.html$/i.test(lowerBase) ? "Any web browser" : /\.csv$/i.test(lowerBase) ? "Excel / LibreOffice Calc" : "Any Markdown viewer",
+      };
+    }
+    if (/frontier|sentinel|hygiene/i.test(lowerBase)) {
+      return {
+        bay: "Bay 04 · Studies",
+        stage: "L0",
+        role: "Library Hygiene & OpenAlex Living Frontier Digest",
+        desc: "Bibliographic hygiene audit or OpenAlex frontier literature discovery digest.",
+        opensWith: "Any Markdown or plain-text viewer",
+      };
+    }
+    if (/constellation|\.base$/i.test(lowerBase)) {
+      return {
+        bay: "Bay 04 · Studies",
+        stage: "L3",
+        role: "Cross-Corpus Epistemic Synthesis / Matrix",
+        desc: "Cross-paper synthesis brief mapping convergent claims, dialectical clashes, and structural bridges.",
+        opensWith: /\.base$/i.test(lowerBase) ? "Obsidian Bases or YAML/text viewer" : "Any Markdown viewer",
+      };
+    }
+    if (/loom|rebuttal|\.(?:docx|tex|qmd|typ)$/i.test(lowerBase)) {
+      return {
+        bay: "Bay 04 · Studies",
+        stage: "L3.5",
+        role: "Woven Manuscript / Peer-Review Rebuttal Deliverable",
+        desc: "Citation-anchored manuscript draft or point-by-point reviewer rebuttal matrix compiled in Evidence Loom.",
+        opensWith: /\.docx$/i.test(lowerBase) ? "Microsoft Word or LibreOffice Writer" : "Any Markdown / LaTeX / Typst editor",
+      };
+    }
+    if (/organon|thread|blueprint/i.test(lowerBase)) {
+      return {
+        bay: "Bay 04 · Studies",
+        stage: "L5",
+        role: "Grounded Synthesis Thread / Blueprint Deliverable",
+        desc: "Citation-anchored analytical synthesis exported from Atelier Organon.",
+        opensWith: "Any Markdown or plain-text viewer",
+      };
+    }
+    return {
+      bay: "Bay 04 · Studies",
+      stage: "L1–L2",
+      role: "Coded Literature Note / Triaged Study Deliverable",
+      desc: "Structured scholarly study note with semantic highlights, bibliographic metadata, and page-anchored excerpts.",
+      opensWith: /\.html$/i.test(lowerBase) ? "Any web browser" : "Any Markdown or plain-text viewer",
+    };
+  }
+
+  function buildColleagueContentsMD(pack, { dateISO = "", files = [], qualitativeCodebook = null } = {}) {
     const norm = normalizeStudyPack(pack);
     const dateStr = dateISO || nowIsoString().slice(0, 10);
     const activeSlots = norm.palette.filter((s) => s.enabled !== false).length;
     const activeObjs = norm.objectives.filter((o) => !o.archived).length;
+    const qualCodeCount = Number((qualitativeCodebook && qualitativeCodebook.codeCount) || 0);
+    const cleanFiles = Array.isArray(files) && files.length > 0 ? files.map(String) : ["00_Contents.md"];
+    const ctx = { activeSlots, activeObjs, qualCodeCount };
+
+    const findFirst = (re) => cleanFiles.find((f) => re.test(f));
+    const handoutFile = findFirst(/Methodology_Handout\.html$/i);
+    const oledBriefFile = findFirst(/OLED_Progress_Brief.*\.html$/i);
+    const posterPdfFile = findFirst(/Executive_Poster.*\.pdf$/i);
+    const chronMainFile = findFirst(/Study Chronicle\.md$/i);
+
+    const quickOpenLines = [];
+    if (handoutFile) {
+      quickOpenLines.push(`- **Visual Methodology & 9-Slot Palette Handout:** Double-click \`${handoutFile}\` in **any web browser** (100% offline; includes Dark/Light toggle & print-ready layout).`);
+    }
+    if (oledBriefFile) {
+      quickOpenLines.push(`- **Interactive Corpus Analytics & Saturation Brief:** Double-click \`${oledBriefFile}\` in **any web browser** to inspect visual coding balance and objective saturation.`);
+    }
+    if (posterPdfFile) {
+      quickOpenLines.push(`- **Single-Page Executive Poster:** Open \`${posterPdfFile}\` in **any PDF viewer**.`);
+    }
+    if (chronMainFile) {
+      quickOpenLines.push(`- **End-to-End L0 → L5 Research Audit Trail:** Open \`${chronMainFile}\` in **any Markdown or text reader** to trace every pipeline stage.`);
+    }
+    quickOpenLines.push("- **Universal Formats:** Every `.md` file is plain UTF-8 Markdown (readable in any text editor, GitHub, Word, or Obsidian); every `.svg` figure opens directly in any web browser; every `.qdc` / `.qdpx` file follows the open **REFI-QDA 1.0** standard for NVivo, ATLAS.ti, MAXQDA, Dedoose, and Taguette.");
+
+    const tableLines = [
+      "| # | Stage | File | Deliverable Role | Opens With |",
+      "| :-: | :---: | :--- | :--- | :--- |",
+    ];
+    cleanFiles.forEach((fp, idx) => {
+      const meta = describeColleagueZipEntry(fp, ctx);
+      const safeFp = fp.replace(/\|/g, "\\|");
+      tableLines.push(`| ${idx + 1} | \`${meta.stage}\` | \`${safeFp}\` | **${meta.role}** | ${meta.opensWith} |`);
+    });
+
+    const bayOrder = [
+      "Root Guide",
+      "Bay 01 · Codebook",
+      "Bay 02 · Objectives",
+      "Bay 03 · Prompts",
+      "Bay 04 · Studies",
+      "Bay 05 · Analytics",
+      "Bay 06 · Chronicle",
+    ];
+    const grouped = new Map();
+    for (const fp of cleanFiles) {
+      const meta = describeColleagueZipEntry(fp, ctx);
+      if (!grouped.has(meta.bay)) grouped.set(meta.bay, []);
+      grouped.get(meta.bay).push({ fp, meta });
+    }
+    const itemizedLines = [];
+    for (const bayName of bayOrder) {
+      const bucket = grouped.get(bayName);
+      if (!bucket || bucket.length === 0) continue;
+      itemizedLines.push(`### ${bayName} (${bucket.length} file${bucket.length === 1 ? "" : "s"})`);
+      itemizedLines.push("");
+      for (const { fp, meta } of bucket) {
+        itemizedLines.push(`- **\`${fp}\`** — *${meta.role}* (\`${meta.stage}\`)`);
+        itemizedLines.push(`  - **What it contains:** ${meta.desc}`);
+        itemizedLines.push(`  - **Opens with:** ${meta.opensWith}`);
+      }
+      itemizedLines.push("");
+    }
+
     return [
-      `# 📤 Colleague Share Kit — ${norm.name}`,
+      `# 📋 Package Contents & Reader's Guide — ${norm.name}`,
       "",
-      `> **Version:** v${norm.version} · **Exported:** ${dateStr} · **Taxonomy:** ${activeSlots}/9 active slots · **Objectives:** ${activeObjs}`,
+      `> **Version:** v${norm.version} · **Exported:** ${dateStr} · **Taxonomy:** ${activeSlots}/9 active slots · **Objectives:** ${activeObjs} · **Files:** ${cleanFiles.length}`,
+      `> **Privacy & IRB Attestation:** Local colleague Share Kit scrubbed of OS file paths, vault URIs, API keys, and restricted IRB Local-Only / pseudonym-key files.`,
       "",
       norm.description ? `${norm.description}\n` : "",
-      "## Included Files",
-      ...files.map((f) => `- \`${f}\``),
+      "## 🚀 Where to Start (No Software Required)",
       "",
-      "## 60-Second Import Guide",
+      ...quickOpenLines,
+      "",
+      "## 🗂️ At-a-Glance Manifest",
+      "",
+      ...tableLines,
+      "",
+      "## 📖 Itemized File-by-File Guide",
+      "",
+      ...itemizedLines,
+      "## 🔄 60-Second Co-Author & Software Import Guide",
       "",
       "### 1. Obsidian (`Taxonomy Triage` / `Taxonomy Note-Taker` / `Taxonomy Constellation`)",
-      "1. Open the **🎛️ Aporia Atelier Command Center** tab → **📤 Colleague Share, Diff & Methods**.",
+      "1. Open **🎛️ Aporia Atelier Command Center** → click the global **📦 Package & Share** console button → **🔀 Co-Author Diff & Merge**.",
       "2. Click **Load Colleague Kit / Pack** and choose either this `.zip` archive or `Methodology_Pack.md`.",
-      "3. Review the side-by-side color & lens diff, check the items you want, and click **Merge Selected (Auto-Snapshot)** (your previous setup is automatically backed up for 1-click rollback).",
+      "3. Review the side-by-side color & lens diff, check the items you want, and click **Merge Selected (Auto-Snapshot)** (your previous setup is backed up automatically for 1-click rollback).",
       "",
       "### 2. Zotero 7–11 (`Zotero Taxonomy Triage` / `Zotero Taxonomy Note-Taker`)",
-      "1. Open **Tools → 🎛️ Aporia Atelier Command Center…** → **📤 Colleague Share, Diff & Methods**.",
+      "1. Open **Tools → 🎛️ Aporia Atelier Command Center…** → click **📦 Package & Share** → **🔀 Co-Author Diff & Merge**.",
       "2. Load this `.zip` or `Methodology_Pack.md` to preview and selectively merge palette slots and Research Objectives.",
       "",
       "### 3. CAQDAS (NVivo, ATLAS.ti, MAXQDA, Taguette, Qualitative Studio)",
       "1. Import `Codebook_CAQDAS.qdc` (9-slot deductive palette & Research Objectives in standard REFI-QDA 1.0 XML).",
-      ...(Array.isArray(files) && files.some((f) => /Qualitative_Studio_Codebook\.qdc$/i.test(String(f)))
+      ...(cleanFiles.some((f) => /Qualitative_Studio_Codebook\.qdc$/i.test(String(f)))
         ? [
-            "2. Import `Qualitative_Studio_Codebook.qdc` into **Qualitative Studio** (**REFI-QDA (.qdpx)** tab or **Command Center → Share & Diff → Co-Author Diff**) or any REFI-QDA 1.0 CAQDAS suite to load the hierarchical inductive qualitative codebook.",
+            "2. Import `Qualitative_Studio_Codebook.qdc` into **Qualitative Studio** (**REFI-QDA (.qdpx)** tab or **Command Center → Package & Share → Co-Author Diff**) or any REFI-QDA 1.0 CAQDAS suite to load the hierarchical inductive qualitative codebook.",
           ]
         : []),
       "",
-      "### 4. Advisors, Committee Members & IRB Reviewers (No Software Needed)",
-      "1. Double-click `Methodology_Handout.html` in any web browser (works 100% offline, supports OLED Dark, Light, and clean Print/PDF).",
-      "",
-      ...(Array.isArray(files) && files.some((f) => /^(?:06_Study_Chronicle|Study_Chronicle)\//.test(String(f)))
+      ...(cleanFiles.some((f) => /^(?:06_Study_Chronicle|Study_Chronicle)\//.test(String(f)))
         ? [
-            "### 5. Re-Importing the Study Chronicle (`L0–L5`)",
+            "### 4. Re-Importing the Study Chronicle (`L0–L5`)",
             "1. Open **Aporia Atelier Command Center** → **📜 Study Chronicle** (Obsidian or Zotero) and load `<Study Name> - Study Chronicle.md` or any file in `Stage_Slices/`.",
             "2. Loaded Chronicles default strictly to **👁️ Read-Only Inspect Mode** so your active workspace stays untouched until you explicitly click **⚡ Make Entire Chronicle Active** (with 1-click **↩ Undo Activation**).",
             "",
           ]
         : []),
     ].join("\n");
+  }
+
+  function buildColleagueStartHereMD(pack, opts = {}) {
+    return buildColleagueContentsMD(pack, opts);
   }
 
   function buildColleagueShareBundle(
@@ -4446,7 +4948,7 @@
     const analyticsPrefix = structuredLayout ? "05_Analytics" : "Analytics";
     const chroniclePrefix = structuredLayout ? "06_Study_Chronicle" : "Study_Chronicle";
 
-    const fileList = ["00_START_HERE.md"];
+    const fileList = ["00_Contents.md"];
     const entries = [];
     const seenZipNames = new Set(fileList.map((n) => n.toLowerCase()));
     const addUniqueEntry = (folderPrefix, rawFileName, dataBytes) => {
@@ -4653,9 +5155,13 @@
       bundledChronicleCount++;
     }
 
-    let startHereMd = buildColleagueStartHereMD(scrubbedPack, { dateISO: dateStr, files: fileList });
+    let startHereMd = buildColleagueContentsMD(scrubbedPack, {
+      dateISO: dateStr,
+      files: fileList,
+      qualitativeCodebook: includeQdc ? qualitativeCodebook : null,
+    });
     startHereMd = invokeIrbScrubber(startHereMd);
-    entries.unshift({ name: "00_START_HERE.md", data: encodeUtf8Bytes(startHereMd) });
+    entries.unshift({ name: "00_Contents.md", data: encodeUtf8Bytes(startHereMd) });
 
     const zipBytes = triageCore.buildZipBytes(entries, { date: new Date(`${dateStr}T12:00:00Z`) });
     const fileName = `${sanitizeFileName(applyIrbNameScrub(scrubbedPack.name), "Colleague_Share_Kit")}_Share_Kit_${dateStr}.zip`;
@@ -9785,7 +10291,7 @@
       }
       const entry = entries.find((e) => /(?:^|\/)project\.qde$/i.test(e.name)) || entries.find((e) => /\.qde$/i.test(e.name));
       if (!entry) {
-        if (entries.some((e) => /(?:^|\/)00_START_HERE\.md$/i.test(e.name) || /Methodology_Pack\.md$/i.test(e.name))) {
+        if (entries.some((e) => /(?:^|\/)(?:00_Contents|Contents|00_START_HERE|00_SHARE_KIT_MANIFEST)\.md$/i.test(e.name) || /Methodology_Pack\.md$/i.test(e.name))) {
           throw new Error("This is a Colleague Share Kit (.zip), not an IRR Coder Bundle. Open Share Kit .zip files in Command Center → Share & Diff.");
         }
         throw new Error("No project.qde found inside QDPX archive — choose a REFI-QDA project (.qdpx) with coded selections or a tpt-irr-bundle-v1 (.json) file.");
@@ -16546,9 +17052,13 @@
     scrubForColleagueShare,
     scrubMarkdownString,
     renderColleagueHandoutHTML,
+    describeColleagueZipEntry,
+    buildColleagueContentsMD,
     buildColleagueStartHereMD,
     buildColleagueShareBundle,
     SHARE_KIT_RECIPES,
+    inferResearchAssetStageCode,
+    renderPackageBuilderTelemetrySVG,
     createDefaultShareKitCart,
     applyShareKitRecipe,
     stageAssetsInCart,

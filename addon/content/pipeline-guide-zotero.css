@@ -3063,8 +3063,7 @@ body.theme-light [data-aa-tone="aporia"],
   box-sizing: border-box;
 }
 
-:root :is(.tct-brand-left, .zls-brand, .zcp-brand, .zao-brand, .tnt-tt-brand).aa-uhead,
-:root .aa-uhead.is-workspace:not(:has(> .aa-uhead-right, > [class*="-brand-right"])) {
+:root :is(.tct-brand-left, .zls-brand, .zcp-brand, .zao-brand, .tnt-tt-brand, .zqs-brand, .zel-brand).aa-uhead {
   justify-content: flex-start;
   width: auto;
   flex: 0 1 auto;
@@ -4626,6 +4625,279 @@ body[data-theme="light"] .aa-zchart-hud-btn.is-popout {
 
 .aa-zchart-viewport.is-paper-surface .aa-zchart-canvas > svg {
   box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+}
+
+/* Avionics Payload Telemetry & 6-Bay Package Builder Bridge in Zotero Global [🛒] Share Kit Drawer */
+.aa-zshare-avionics-deck {
+  margin: 6px 12px 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(52, 211, 153, 0.32);
+  background: linear-gradient(180deg, rgba(8, 15, 28, 0.9) 0%, rgba(15, 23, 42, 0.75) 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zshare-avionics-deck {
+  background: linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%);
+  border-color: rgba(5, 150, 105, 0.32);
+}
+
+.aa-zshare-avionics-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.aa-zshare-avionics-lcd {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.aa-zshare-avionics-kicker {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8.8px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: #64748b;
+}
+
+.aa-zshare-avionics-readout {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: #6ee7b7;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zshare-avionics-readout {
+  color: #047857;
+}
+
+.aa-zshare-avionics-shield {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid rgba(52, 211, 153, 0.42);
+  background: rgba(16, 185, 129, 0.14);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #a7f3d0;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zshare-avionics-shield {
+  color: #065f46;
+  background: #d1fae5;
+  border-color: #6ee7b7;
+}
+
+.aa-zshare-led {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #475569;
+  flex: 0 0 6px;
+}
+
+.aa-zshare-led.is-emerald {
+  background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.72);
+}
+
+.aa-zshare-stage-rail {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 3px;
+}
+
+.aa-zshare-stage-lamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 2.5px 3px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.55);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8.6px;
+  font-weight: 750;
+  color: #64748b;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zshare-stage-lamp {
+  background: #ffffff;
+  border-color: #e2e8f0;
+  color: #94a3b8;
+}
+
+.aa-zshare-lamp-dot {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.36);
+  flex: 0 0 4.5px;
+}
+
+.aa-zshare-stage-lamp.is-lit {
+  border-color: rgba(52, 211, 153, 0.55);
+  background: rgba(16, 185, 129, 0.16);
+  color: #ecfdf5;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zshare-stage-lamp.is-lit {
+  border-color: #10b981;
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.aa-zshare-stage-lamp.is-lit .aa-zshare-lamp-dot {
+  background: #34d399;
+  box-shadow: 0 0 5px rgba(52, 211, 153, 0.75);
+}
+
+.aa-zshare-lamp-cnt {
+  font-weight: 800;
+  color: #6ee7b7;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zshare-lamp-cnt {
+  color: #047857;
+}
+
+.aa-zshare-builder-bridge {
+  margin: 4px 12px 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  border-left: 3px solid #38bdf8;
+  background: linear-gradient(180deg, rgba(14, 116, 144, 0.18) 0%, rgba(15, 23, 42, 0.74) 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zshare-builder-bridge {
+  background: linear-gradient(180deg, #f0f9ff 0%, #ffffff 100%);
+  border-color: #bae6fd;
+  border-left-color: #0284c7;
+}
+
+.aa-zshare-bridge-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.aa-zshare-bridge-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 170px;
+}
+
+.aa-zshare-bridge-kicker {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: #7dd3fc;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zshare-bridge-kicker {
+  color: #0369a1;
+}
+
+.aa-zshare-bridge-sub {
+  font-size: 10.4px;
+  line-height: 1.3;
+  opacity: 0.8;
+}
+
+.aa-zshare-bridge-cta {
+  appearance: none;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  background: linear-gradient(180deg, rgba(14, 165, 233, 0.34) 0%, rgba(2, 132, 199, 0.24) 100%);
+  color: #e0f2fe;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zshare-bridge-cta {
+  background: #0284c7;
+  border-color: #0369a1;
+  color: #ffffff;
+}
+
+.aa-zshare-bridge-recipes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.aa-zshare-recipe-chip {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  min-height: 32px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(9, 14, 26, 0.65);
+  color: #e2e8f0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zshare-recipe-chip {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  color: #0f172a;
+}
+
+.aa-zshare-recipe-chip:hover {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.16);
+}
+
+.aa-zshare-recipe-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.aa-zshare-recipe-bays {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 8.4px;
+  font-weight: 700;
+  color: #38bdf8;
+}
+
+.aa-zcart-backdrop[data-aa-theme="light"] .aa-zshare-recipe-bays {
+  color: #0369a1;
 }
 
 /* === APORIA_UNIFIED_HEADER_CSS_END === */
