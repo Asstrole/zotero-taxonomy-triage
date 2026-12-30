@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.32.7] - 2026-12-30
+
+- Added interactive Pop-Out Chart Lightbox, inline pan/zoom HUD, and one-click Share Kit vector chart staging in Zotero Command Center Analytics.
+
 ## [1.32.6] - 2026-12-29
 
 - Avionics Suite Doctor (F4) pre-flight annunciator & rule headers, 18-repo Cockpit & Quick Palette Light-Mode parity, and Battery 05 fixes.

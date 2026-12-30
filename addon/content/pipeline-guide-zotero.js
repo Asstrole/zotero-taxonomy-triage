@@ -32,7 +32,7 @@
     typeof window === "undefined"
   );
   const api = factory();
-  api._rev = 21;
+  api._rev = 23;
   if (isBootstrapLoad) {
     api._isBootstrapInstance = true;
   }
@@ -9567,7 +9567,7 @@
 
   function buildStandaloneBridgeEndpoints(zotero, bridgeState) {
     const Zotero = zotero;
-    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.6");
+    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.7");
     const safeGetField = (item, field) => {
       if (!item || typeof item.getField !== "function") return "";
       try {
@@ -11737,7 +11737,7 @@
       z.AporiaLocalBridge = {
         protocolVersion: 2,
         owners: new Map(),
-        latestVersion: "1.32.6",
+        latestVersion: "1.32.7",
         standaloneEndpoints: null,
       };
     }
@@ -12497,7 +12497,7 @@
     return "suite-menu";
   }
 
-  const UNIFIED_ZOTERO_ORBS_REV = 15;
+  const UNIFIED_ZOTERO_ORBS_REV = 17;
 
   function bindUnifiedZoteroOrbsInDoc(doc, win) {
     const targetDoc = doc || (win && win.document) || null;
@@ -12507,6 +12507,9 @@
     if (boot && typeof boot.bindUnifiedZoteroOrbsInDoc === "function") {
       return boot.bindUnifiedZoteroOrbsInDoc(targetDoc, targetWin);
     }
+    try {
+      bindZoteroChartStagesInDoc(targetDoc, targetWin);
+    } catch (_) {}
 
     const normalizeOrb = (orbEl) => {
       if (!orbEl || typeof orbEl.setAttribute !== "function") return;
@@ -13329,7 +13332,7 @@
     };
 
     const ctrl = {
-      _rev: 15,
+      _rev: 17,
       _disposed: false,
       refresh,
       scheduleRefresh: (ms) => {
@@ -13381,6 +13384,785 @@
     return ctrl;
   }
 
+  const ZOTERO_CHART_STAGE_SELECTOR = [
+    ".zqs-svg-box:not(.zqs-waveform-box)",
+    ".tpt-cc-svg-stage",
+    ".tpt-svg-stage",
+    ".tpt-prisma-box",
+    ".zel-svg-box",
+    "[data-aa-chart-stage]",
+  ].join(", ");
+
+  function sanitizeZoteroChartBaseName(raw) {
+    return (
+      String(raw || "analytical-chart")
+        .replace(/\.(svg|png)$/i, "")
+        .replace(/[\\/:*?"<>|#]+/g, "-")
+        .replace(/\s+/g, "-")
+        .replace(/-+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 92) || "analytical-chart"
+    );
+  }
+
+  function measureZoteroChartSvgBox(svgElOrMarkup) {
+    if (typeof svgElOrMarkup === "string") {
+      const m = /viewBox=["']\s*([-\d.]+)[,\s]+([-\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)\s*["']/i.exec(svgElOrMarkup);
+      if (m) {
+        return { width: Math.max(1, Number(m[3]) || 800), height: Math.max(1, Number(m[4]) || 480) };
+      }
+      const mw = /\bwidth=["']([\d.]+)/i.exec(svgElOrMarkup);
+      const mh = /\bheight=["']([\d.]+)/i.exec(svgElOrMarkup);
+      return {
+        width: Math.max(1, (mw && Number(mw[1])) || 800),
+        height: Math.max(1, (mh && Number(mh[1])) || 480),
+      };
+    }
+    if (svgElOrMarkup && typeof svgElOrMarkup.getAttribute === "function") {
+      const vb = String(svgElOrMarkup.getAttribute("viewBox") || "");
+      const parts = vb.trim().split(/[\s,]+/).map(Number);
+      if (parts.length === 4 && Number.isFinite(parts[2]) && parts[2] > 0 && Number.isFinite(parts[3]) && parts[3] > 0) {
+        return { width: parts[2], height: parts[3] };
+      }
+      const wAttr = Number(svgElOrMarkup.getAttribute("width")) || 0;
+      const hAttr = Number(svgElOrMarkup.getAttribute("height")) || 0;
+      return { width: wAttr > 0 ? wAttr : 800, height: hAttr > 0 ? hAttr : 480 };
+    }
+    return { width: 800, height: 480 };
+  }
+
+  function isEligibleZoteroAnalyticalSvg(svgEl) {
+    if (!svgEl || typeof svgEl.getAttribute !== "function") return false;
+    if (svgEl.getAttribute("data-aa-no-chart-hud") === "true") return false;
+    const dims = measureZoteroChartSvgBox(svgEl);
+    return dims.width >= 180 && dims.height >= 75;
+  }
+
+  function serializeZoteroLiveChartSvg(svgEl, win) {
+    if (!svgEl) return "";
+    try {
+      const clone = svgEl.cloneNode(true);
+      if (clone && clone.style) {
+        clone.style.transform = "";
+        clone.style.transformOrigin = "";
+      }
+      if (!clone.getAttribute("xmlns")) {
+        clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+      }
+      const dims = measureZoteroChartSvgBox(clone);
+      if (!clone.getAttribute("width")) clone.setAttribute("width", String(Math.round(dims.width)));
+      if (!clone.getAttribute("height")) clone.setAttribute("height", String(Math.round(dims.height)));
+      const Ser = (win && win.XMLSerializer) || XMLSerializer;
+      let raw = new Ser().serializeToString(clone);
+      if (!/\bxmlns=/.test(raw)) {
+        raw = raw.replace(/^<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+      }
+      return raw;
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function inferZoteroChartMetadata(doc, stageEl, svgEl) {
+    const explicit = (stageEl && stageEl.__aaZChartMeta && typeof stageEl.__aaZChartMeta === "object")
+      ? stageEl.__aaZChartMeta
+      : {};
+    let title = explicit.title || "";
+    if (!title && svgEl && typeof svgEl.getAttribute === "function") {
+      title = String(svgEl.getAttribute("aria-label") || "").trim();
+    }
+    if (!title && stageEl && typeof stageEl.closest === "function") {
+      const card = stageEl.closest(".zqs-card, .tpt-cc-card, .zel-card");
+      if (card && typeof card.querySelector === "function") {
+        const hd = card.querySelector(".zqs-card-title, .tpt-cc-chart-title, h3, h4");
+        if (hd && hd.textContent) title = String(hd.textContent).trim();
+      }
+    }
+    if (!title && doc && doc.title) {
+      title = String(doc.title).split("—")[0].trim();
+    }
+    const finalTitle = title || "Analytical Chart";
+    let stageId = explicit.stageId || "";
+    if (!stageId) {
+      const cls = String((stageEl && stageEl.className) || "");
+      if (/\bzqs-/.test(cls)) stageId = "l15";
+      else if (/\bzel-/.test(cls)) stageId = "l35";
+      else stageId = "l2";
+    }
+    return {
+      title: finalTitle,
+      fileNameBase: sanitizeZoteroChartBaseName(explicit.fileNameBase || finalTitle),
+      stageId,
+      collection: explicit.collection || "Zotero Analytics",
+      getSvgForTheme: typeof explicit.getSvgForTheme === "function" ? explicit.getSvgForTheme : null,
+      svgMarkup: typeof explicit.svgMarkup === "string" ? explicit.svgMarkup : "",
+    };
+  }
+
+  async function saveZoteroChartSvgViaPicker(doc, rawSvg, fileNameBase) {
+    if (!doc || !rawSvg) return false;
+    const win = doc.defaultView;
+    const z = getZoteroRef(win);
+    const irbRes = loadZoteroIrbShieldSync(z);
+    if (irbRes.error) {
+      showZoteroShareKitNotice(z, win, "⛔ IRB Shield Fail-Closed Block", irbRes.error);
+      return false;
+    }
+    const cleanSvg = applyZoteroIrbScrub(scrubZoteroText(rawSvg), irbRes);
+    const cleanName = sanitizeZoteroChartBaseName(applyZoteroIrbScrub(scrubZoteroText(fileNameBase), irbRes)) + ".svg";
+    try {
+      const { fp, nsIFP } = initZoteroFilePicker(win, "Export Vector Chart (.svg)", "modeSave");
+      fp.defaultString = cleanName;
+      fp.defaultExtension = "svg";
+      if (typeof fp.appendFilter === "function") fp.appendFilter("SVG Vector Image (*.svg)", "*.svg");
+      const rv = await new Promise((r) => fp.open(r));
+      if (rv !== nsIFP.returnOK && rv !== nsIFP.returnReplace) return false;
+      const savePath = fp.file && fp.file.path;
+      if (savePath && typeof IOUtils !== "undefined" && typeof IOUtils.writeUTF8 === "function") {
+        await IOUtils.writeUTF8(savePath, cleanSvg);
+        showZoteroShareKitNotice(z, win, "💾 Exported Vector Chart", cleanName);
+        return true;
+      }
+    } catch (_) {}
+    try {
+      const BlobCtor = (win && win.Blob) || Blob;
+      const UrlCtor = (win && win.URL) || URL;
+      const blob = new BlobCtor([cleanSvg], { type: "image/svg+xml;charset=utf-8" });
+      const url = UrlCtor.createObjectURL(blob);
+      const a = h(doc, "a", "");
+      a.setAttribute("href", url);
+      a.setAttribute("download", cleanName);
+      (doc.body || doc.documentElement).appendChild(a);
+      a.click();
+      a.parentNode.removeChild(a);
+      setTimeout(() => {
+        try { UrlCtor.revokeObjectURL(url); } catch (_) {}
+      }, 1600);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function rasterizeZoteroSvgToPngBytes(doc, svgMarkup, scaleFactor, surfaceBg) {
+    return new Promise((resolve, reject) => {
+      try {
+        const win = doc && doc.defaultView;
+        if (!doc || !win || !svgMarkup) {
+          reject(new Error("Missing Zotero window context for PNG rasterization"));
+          return;
+        }
+        const dims = measureZoteroChartSvgBox(svgMarkup);
+        const ratio = Math.max(1, Math.min(3, Number(scaleFactor) || 2));
+        const maxPx = 4096;
+        const clampScale = Math.min(ratio, maxPx / Math.max(1, dims.width), maxPx / Math.max(1, dims.height));
+        const outW = Math.max(64, Math.round(dims.width * clampScale));
+        const outH = Math.max(48, Math.round(dims.height * clampScale));
+        const ensured = /\bxmlns=/.test(svgMarkup)
+          ? svgMarkup
+          : svgMarkup.replace(/^<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+        const BlobCtor = win.Blob || Blob;
+        const UrlCtor = win.URL || URL;
+        const ImgCtor = win.Image || Image;
+        const blobUrl = UrlCtor.createObjectURL(new BlobCtor([ensured], { type: "image/svg+xml;charset=utf-8" }));
+        const img = new ImgCtor();
+        img.onload = () => {
+          try {
+            UrlCtor.revokeObjectURL(blobUrl);
+            const canvas = h(doc, "canvas", "");
+            canvas.width = outW;
+            canvas.height = outH;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              reject(new Error("Canvas 2D unavailable"));
+              return;
+            }
+            if (surfaceBg) {
+              ctx.fillStyle = surfaceBg;
+              ctx.fillRect(0, 0, outW, outH);
+            }
+            ctx.drawImage(img, 0, 0, outW, outH);
+            canvas.toBlob(async (pngBlob) => {
+              try {
+                if (!pngBlob) {
+                  reject(new Error("Empty PNG blob"));
+                  return;
+                }
+                const ab = await pngBlob.arrayBuffer();
+                resolve(new Uint8Array(ab));
+              } catch (e2) {
+                reject(e2);
+              }
+            }, "image/png");
+          } catch (err) {
+            reject(err);
+          }
+        };
+        img.onerror = () => {
+          try { UrlCtor.revokeObjectURL(blobUrl); } catch (_) {}
+          reject(new Error("SVG decode failed"));
+        };
+        img.src = blobUrl;
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  async function saveZoteroChartPngViaPicker(doc, rawSvg, fileNameBase, surfaceBg) {
+    if (!doc || !rawSvg) return false;
+    const win = doc.defaultView;
+    const z = getZoteroRef(win);
+    const irbRes = loadZoteroIrbShieldSync(z);
+    if (irbRes.error) {
+      showZoteroShareKitNotice(z, win, "⛔ IRB Shield Fail-Closed Block", irbRes.error);
+      return false;
+    }
+    const cleanSvg = applyZoteroIrbScrub(scrubZoteroText(rawSvg), irbRes);
+    const cleanName = sanitizeZoteroChartBaseName(applyZoteroIrbScrub(scrubZoteroText(fileNameBase), irbRes)) + ".png";
+    try {
+      const pngBytes = await rasterizeZoteroSvgToPngBytes(doc, cleanSvg, 2, surfaceBg);
+      const { fp, nsIFP } = initZoteroFilePicker(win, "Export 2× Retina Chart (.png)", "modeSave");
+      fp.defaultString = cleanName;
+      fp.defaultExtension = "png";
+      if (typeof fp.appendFilter === "function") fp.appendFilter("PNG Image (*.png)", "*.png");
+      const rv = await new Promise((r) => fp.open(r));
+      if (rv !== nsIFP.returnOK && rv !== nsIFP.returnReplace) return false;
+      const savePath = fp.file && fp.file.path;
+      if (savePath && typeof IOUtils !== "undefined" && typeof IOUtils.write === "function") {
+        await IOUtils.write(savePath, pngBytes);
+        showZoteroShareKitNotice(z, win, "🖼️ Exported 2× Retina PNG", cleanName);
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  function stageZoteroChartToShareKit(doc, rawSvg, meta) {
+    if (!doc || !rawSvg) return false;
+    const win = doc.defaultView;
+    const base = sanitizeZoteroChartBaseName((meta && meta.fileNameBase) || (meta && meta.title) || "chart");
+    const res = stageZoteroShareKitAssets(win, [
+      {
+        id: "zchart::" + String((meta && meta.stageId) || "l2") + "::" + base,
+        title: (meta && meta.title) || base,
+        fileName: base + ".svg",
+        ext: ".svg",
+        stageId: (meta && meta.stageId) || "l2",
+        collection: (meta && meta.collection) || "Zotero Analytics",
+        content: rawSvg,
+      },
+    ]);
+    return Boolean(res && res.ok);
+  }
+
+  function openZoteroChartLightbox(doc, opts) {
+    const win0 = doc && doc.defaultView;
+    const boot = getBootstrapSingleton(win0, _selfApiRef);
+    if (boot && typeof boot.openZoteroChartLightbox === "function") {
+      return boot.openZoteroChartLightbox(doc, opts);
+    }
+    if (!doc) return null;
+    const o = opts && typeof opts === "object" ? opts : {};
+    const win = doc.defaultView;
+    const z = getZoteroRef(win);
+    const irbRes = loadZoteroIrbShieldSync(z);
+    if (irbRes.error) {
+      showZoteroShareKitNotice(z, win, "⛔ IRB Shield Fail-Closed Block", irbRes.error);
+      return null;
+    }
+
+    const existing = doc.getElementById("aa-zchart-lightbox-backdrop");
+    if (existing) {
+      if (typeof existing.__aaClose === "function") existing.__aaClose();
+      else if (existing.parentNode) existing.parentNode.removeChild(existing);
+    }
+    const mountTarget = doc.body || doc.documentElement;
+    if (!mountTarget) return null;
+
+    let surfaceTheme = detectTheme(doc) === "light" ? "light" : "dark";
+    const resolveSvgMarkup = (th) => {
+      if (typeof o.getSvgForTheme === "function") {
+        try {
+          const res = o.getSvgForTheme(th, { fullLabels: true, lightbox: true });
+          if (typeof res === "string" && /<svg[\s>]/i.test(res)) return res;
+          if (res && typeof res.svg === "string" && /<svg[\s>]/i.test(res.svg)) return res.svg;
+        } catch (_) {}
+      }
+      if (typeof o.svgMarkup === "string" && /<svg[\s>]/i.test(o.svgMarkup)) return o.svgMarkup;
+      if (o.sourceEl) {
+        const liveSvg = o.sourceEl.tagName && String(o.sourceEl.tagName).toLowerCase() === "svg"
+          ? o.sourceEl
+          : (typeof o.sourceEl.querySelector === "function" ? o.sourceEl.querySelector("svg") : null);
+        if (liveSvg) return serializeZoteroLiveChartSvg(liveSvg, win);
+      }
+      return "";
+    };
+
+    let currentSvg = applyZoteroIrbScrub(scrubZoteroText(resolveSvgMarkup(surfaceTheme)), irbRes);
+    if (!currentSvg) return null;
+
+    const core = getCore();
+    const meta = {
+      title: applyZoteroIrbScrub(scrubZoteroText(o.title || "Interactive Chart Lightbox"), irbRes),
+      fileNameBase: sanitizeZoteroChartBaseName(o.fileNameBase || o.title || "analytical-chart"),
+      stageId: o.stageId || "l2",
+      collection: o.collection || "Zotero Analytics",
+    };
+    const stageMeta = core && typeof core.inferShareKitStageMeta === "function"
+      ? core.inferShareKitStageMeta({ stageId: meta.stageId, ext: ".svg" })
+      : { stageCode: "L2" };
+
+    const lb = h(doc, "div", "aa-zpipe-backdrop aa-zchart-backdrop");
+    lb.setAttribute("id", "aa-zchart-lightbox-backdrop");
+    lb.style.zIndex = String(nextZoteroBackdropZIndex(doc));
+    lb.setAttribute("data-aa-theme", detectTheme(doc));
+    const unwatchTheme = bindOverlayThemeWatcher(doc, win, lb, () => {
+      lb.setAttribute("data-aa-theme", detectTheme(doc));
+    });
+
+    const modal = h(doc, "div", "aa-zpipe-modal aa-zchart-lightbox");
+    const head = h(doc, "div", "aa-zcart-head aa-zchart-head");
+    const copyCol = h(doc, "div", "aa-zcart-head-copy");
+    copyCol.appendChild(h(doc, "div", "aa-zcart-kicker is-share-kicker", `${stageMeta.stageCode} · INTERACTIVE CHART LIGHTBOX · WHEEL TO ZOOM · DRAG TO PAN`));
+    copyCol.appendChild(h(doc, "div", "aa-zcart-title", meta.title));
+    head.appendChild(copyCol);
+
+    const toolbar = h(doc, "div", "aa-zchart-toolbar");
+    const mkBarBtn = (cls, txt, tip, fn) => {
+      const b = h(doc, "button", "aa-zdoc-tab aa-zchart-tbtn" + (cls ? " " + cls : ""), txt);
+      b.setAttribute("type", "button");
+      if (tip) b.setAttribute("title", tip);
+      b.addEventListener("click", fn);
+      toolbar.appendChild(b);
+      return b;
+    };
+
+    let scale = 1;
+    let tx = 0;
+    let ty = 0;
+    const viewport = h(
+      doc,
+      "div",
+      "aa-zchart-viewport " + (surfaceTheme === "light" ? "is-paper-surface" : "is-slate-surface")
+    );
+    const canvasHost = h(doc, "div", "aa-zchart-canvas");
+    viewport.appendChild(canvasHost);
+
+    let zoomReadoutBtn = null;
+    const applyTransform = () => {
+      canvasHost.style.setProperty("--aa-zclb-tx", tx.toFixed(1) + "px");
+      canvasHost.style.setProperty("--aa-zclb-ty", ty.toFixed(1) + "px");
+      canvasHost.style.setProperty("--aa-zclb-scale", scale.toFixed(4));
+      if (zoomReadoutBtn) zoomReadoutBtn.textContent = Math.round(scale * 100) + "%";
+    };
+    const resetFit = () => {
+      scale = 1;
+      tx = 0;
+      ty = 0;
+      applyTransform();
+    };
+    const mountSvg = (svgStr) => {
+      while (canvasHost.firstChild) canvasHost.removeChild(canvasHost.firstChild);
+      appendSafeSvg(doc, canvasHost, svgStr);
+      const sEl = canvasHost.querySelector("svg");
+      if (sEl) sEl.setAttribute("data-aa-no-chart-hud", "true");
+    };
+    const zoomAt = (factor, focalX, focalY) => {
+      const nextScale = Math.max(0.35, Math.min(5.5, scale * factor));
+      if (Math.abs(nextScale - scale) < 0.0005) return;
+      const vpRect = viewport.getBoundingClientRect();
+      const sEl = canvasHost.querySelector("svg");
+      const sRect = sEl ? sEl.getBoundingClientRect() : vpRect;
+      const fx = Number.isFinite(focalX) ? focalX : vpRect.left + vpRect.width / 2;
+      const fy = Number.isFinite(focalY) ? focalY : vpRect.top + vpRect.height / 2;
+      const ratio = nextScale / scale;
+      tx = (Number.isFinite(tx) ? tx : 0) + (fx - sRect.left) * (1 - ratio);
+      ty = (Number.isFinite(ty) ? ty : 0) + (fy - sRect.top) * (1 - ratio);
+      scale = nextScale;
+      applyTransform();
+    };
+
+    mkBarBtn("", "−", "Zoom out", () => zoomAt(1 / 1.25));
+    zoomReadoutBtn = mkBarBtn("is-readout", "100%", "Reset zoom & pan", resetFit);
+    mkBarBtn("", "+", "Zoom in", () => zoomAt(1.25));
+    mkBarBtn("", "Fit", "Reset to fit", resetFit);
+
+    const surfaceBtn = mkBarBtn("", surfaceTheme === "light" ? "☀ Paper" : "☾ Slate", "Toggle Slate / Paper surface", () => {
+      surfaceTheme = surfaceTheme === "light" ? "dark" : "light";
+      surfaceBtn.textContent = surfaceTheme === "light" ? "☀ Paper" : "☾ Slate";
+      viewport.classList.toggle("is-paper-surface", surfaceTheme === "light");
+      viewport.classList.toggle("is-slate-surface", surfaceTheme !== "light");
+      const liveIrb = loadZoteroIrbShieldSync(z);
+      if (!liveIrb.error) {
+        const fresh = resolveSvgMarkup(surfaceTheme);
+        if (fresh) {
+          currentSvg = applyZoteroIrbScrub(scrubZoteroText(fresh), liveIrb);
+          mountSvg(currentSvg);
+        }
+      }
+    });
+
+    const cpBtn = mkBarBtn("", "📋 Copy .svg", "Copy vector SVG markup", () => {
+      const liveIrb = loadZoteroIrbShieldSync(z);
+      if (liveIrb.error) {
+        showZoteroShareKitNotice(z, win, "⛔ IRB Shield Fail-Closed Block", liveIrb.error);
+        return;
+      }
+      copyZoteroShareString(applyZoteroIrbScrub(scrubZoteroText(currentSvg), liveIrb));
+      cpBtn.textContent = "✓ Copied";
+      setTimeout(() => {
+        if (cpBtn.isConnected) cpBtn.textContent = "📋 Copy .svg";
+      }, 1500);
+    });
+    mkBarBtn("", "💾 .svg", "Save vector .svg", () => {
+      void saveZoteroChartSvgViaPicker(doc, currentSvg, meta.fileNameBase);
+    });
+    mkBarBtn("", "🖼️ 2× .png", "Save 2× Retina .png", () => {
+      void saveZoteroChartPngViaPicker(doc, currentSvg, meta.fileNameBase, surfaceTheme === "light" ? "#f8fafc" : "#070b14");
+    });
+    const shBtn = mkBarBtn("is-share", "🎁 + Share Kit", "Stage chart (.svg) in Universal Share Kit Cart", () => {
+      if (stageZoteroChartToShareKit(doc, currentSvg, meta)) {
+        shBtn.textContent = "✓ Staged";
+        setTimeout(() => {
+          if (shBtn.isConnected) shBtn.textContent = "🎁 + Share Kit";
+        }, 1500);
+      }
+    });
+
+    head.appendChild(toolbar);
+
+    const closeLb = () => {
+      try { unwatchTheme(); } catch (_) {}
+      if (win) win.removeEventListener("keydown", onLbKey, true);
+      if (lb.parentNode) lb.parentNode.removeChild(lb);
+    };
+    lb.__aaClose = closeLb;
+    const xBtn = h(doc, "button", "aa-zpipe-close", "×");
+    xBtn.setAttribute("type", "button");
+    xBtn.addEventListener("click", closeLb);
+    head.appendChild(xBtn);
+    modal.appendChild(head);
+    modal.appendChild(viewport);
+    lb.appendChild(modal);
+
+    mountSvg(currentSvg);
+    applyTransform();
+
+    viewport.addEventListener(
+      "wheel",
+      (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        zoomAt(ev.deltaY < 0 ? 1.16 : 1 / 1.16, ev.clientX, ev.clientY);
+      },
+      { passive: false }
+    );
+
+    let drag = null;
+    viewport.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0 && ev.button !== 1) return;
+      drag = { id: ev.pointerId, sx: ev.clientX, sy: ev.clientY, otx: tx, oty: ty, cap: false };
+    });
+    viewport.addEventListener("pointermove", (ev) => {
+      if (!drag || ev.pointerId !== drag.id) return;
+      const dx = ev.clientX - drag.sx;
+      const dy = ev.clientY - drag.sy;
+      if (!drag.cap && Math.hypot(dx, dy) >= 4) {
+        drag.cap = true;
+        viewport.classList.add("is-panning");
+        try { viewport.setPointerCapture(ev.pointerId); } catch (_) {}
+      }
+      if (drag.cap) {
+        tx = drag.otx + dx;
+        ty = drag.oty + dy;
+        applyTransform();
+      }
+    });
+    const endDrag = (ev) => {
+      if (!drag || (ev && ev.pointerId !== drag.id)) return;
+      if (drag.cap) {
+        try { viewport.releasePointerCapture(drag.id); } catch (_) {}
+      }
+      viewport.classList.remove("is-panning");
+      drag = null;
+    };
+    viewport.addEventListener("pointerup", endDrag);
+    viewport.addEventListener("pointercancel", endDrag);
+    viewport.addEventListener("dblclick", resetFit);
+
+    const onLbKey = (ev) => {
+      if (!ev) return;
+      if (ev.key === "Escape") {
+        if (getTopmostZoteroBackdrop(doc) !== lb) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+        closeLb();
+      } else if ((ev.key === "=" || ev.key === "+") && !ev.metaKey && !ev.ctrlKey) {
+        ev.preventDefault();
+        zoomAt(1.22);
+      } else if (ev.key === "-" && !ev.metaKey && !ev.ctrlKey) {
+        ev.preventDefault();
+        zoomAt(1 / 1.22);
+      } else if (ev.key === "0" && !ev.metaKey && !ev.ctrlKey) {
+        ev.preventDefault();
+        resetFit();
+      }
+    };
+    if (win) win.addEventListener("keydown", onLbKey, true);
+    lb.addEventListener("click", (ev) => {
+      if (ev.target === lb) closeLb();
+    });
+    mountTarget.appendChild(lb);
+    return { close: closeLb };
+  }
+
+  function enhanceZoteroChartStage(doc, stageEl, opts) {
+    const win0 = (doc && doc.defaultView) || (stageEl && stageEl.ownerDocument && stageEl.ownerDocument.defaultView);
+    const boot = getBootstrapSingleton(win0, _selfApiRef);
+    if (boot && typeof boot.enhanceZoteroChartStage === "function") {
+      return boot.enhanceZoteroChartStage(doc, stageEl, opts);
+    }
+    const targetDoc = doc || (stageEl && stageEl.ownerDocument) || null;
+    if (!targetDoc || !stageEl || typeof stageEl.querySelector !== "function") return null;
+    if (opts && typeof opts === "object") {
+      stageEl.__aaZChartMeta = Object.assign({}, stageEl.__aaZChartMeta || {}, opts);
+    }
+    const svgEl = stageEl.querySelector("svg");
+    if (!isEligibleZoteroAnalyticalSvg(svgEl)) return null;
+    const win = targetDoc.defaultView;
+
+    stageEl.classList.add("aa-zchart-stage-enhanced");
+    let st = stageEl.__aaZChartZoomState;
+    if (!st) {
+      st = { scale: 1, tx: 0, ty: 0, readoutBtn: null, suppressClickUntil: 0 };
+      stageEl.__aaZChartZoomState = st;
+    }
+
+    const applyInline = () => {
+      const zoomed = Math.abs(st.scale - 1) > 0.01 || Math.hypot(st.tx, st.ty) > 1.5;
+      stageEl.style.setProperty("--aa-zcz-tx", st.tx.toFixed(1) + "px");
+      stageEl.style.setProperty("--aa-zcz-ty", st.ty.toFixed(1) + "px");
+      stageEl.style.setProperty("--aa-zcz-scale", st.scale.toFixed(4));
+      stageEl.classList.toggle("is-aa-zoomed", zoomed);
+      if (st.readoutBtn) {
+        st.readoutBtn.textContent = Math.round(st.scale * 100) + "%";
+        st.readoutBtn.classList.toggle("is-active", zoomed);
+      }
+    };
+
+    const resetInline = () => {
+      st.scale = 1;
+      st.tx = 0;
+      st.ty = 0;
+      applyInline();
+    };
+
+    const zoomInlineAt = (factor, focalX, focalY, snapToOne) => {
+      const nextScale = Math.max(0.65, Math.min(5.0, st.scale * factor));
+      if (snapToOne && nextScale <= 1.02 && factor < 1) {
+        resetInline();
+        return;
+      }
+      if (Math.abs(nextScale - st.scale) < 0.0005) return;
+      const rect = stageEl.getBoundingClientRect();
+      const curSvg = stageEl.querySelector("svg");
+      const sRect = curSvg ? curSvg.getBoundingClientRect() : rect;
+      const fx = Number.isFinite(focalX) ? focalX : rect.left + rect.width / 2;
+      const fy = Number.isFinite(focalY) ? focalY : rect.top + rect.height / 2;
+      const ratio = nextScale / st.scale;
+      st.tx = (Number.isFinite(st.tx) ? st.tx : 0) + (fx - sRect.left) * (1 - ratio);
+      st.ty = (Number.isFinite(st.ty) ? st.ty : 0) + (fy - sRect.top) * (1 - ratio);
+      st.scale = nextScale;
+      applyInline();
+    };
+
+    let existingHud = null;
+    const kids = stageEl.children || [];
+    for (let i = 0; i < kids.length; i++) {
+      if (kids[i] && kids[i].classList && kids[i].classList.contains("aa-zchart-hover-actions")) {
+        existingHud = kids[i];
+        break;
+      }
+    }
+
+    if (!existingHud) {
+      st.scale = 1;
+      st.tx = 0;
+      st.ty = 0;
+      const hud = h(targetDoc, "div", "aa-zchart-hover-actions");
+      const mkBtn = (cls, txt, tip, fn) => {
+        const b = h(targetDoc, "button", "aa-zchart-hud-btn" + (cls ? " " + cls : ""), txt);
+        b.setAttribute("type", "button");
+        if (tip) b.setAttribute("title", tip);
+        b.addEventListener("click", (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          fn(ev);
+        });
+        hud.appendChild(b);
+        return b;
+      };
+      mkBtn("", "−", "Zoom out inline (or Ctrl+Wheel)", () => zoomInlineAt(1 / 1.25, NaN, NaN, true));
+      st.readoutBtn = mkBtn("is-readout", "100%", "Reset inline zoom & pan to 100%", resetInline);
+      mkBtn("", "+", "Zoom in inline (then drag to pan)", () => zoomInlineAt(1.25, NaN, NaN, false));
+      hud.appendChild(h(targetDoc, "span", "aa-zchart-hud-sep"));
+      mkBtn("is-popout", "⤢", "Pop out interactive full-screen Chart Lightbox", () => {
+        const curSvg = stageEl.querySelector("svg");
+        const meta = inferZoteroChartMetadata(targetDoc, stageEl, curSvg);
+        openZoteroChartLightbox(targetDoc, Object.assign({}, meta, { sourceEl: stageEl }));
+      });
+      mkBtn("", ".svg", "Export IRB-scrubbed vector .svg", () => {
+        const curSvg = stageEl.querySelector("svg");
+        const meta = inferZoteroChartMetadata(targetDoc, stageEl, curSvg);
+        const th = detectTheme(targetDoc) === "light" ? "light" : "dark";
+        let raw = "";
+        if (meta.getSvgForTheme) {
+          try {
+            const r = meta.getSvgForTheme(th, { fullLabels: true });
+            raw = typeof r === "string" ? r : (r && r.svg) || "";
+          } catch (_) {}
+        }
+        if (!raw && curSvg) raw = serializeZoteroLiveChartSvg(curSvg, win);
+        if (raw) void saveZoteroChartSvgViaPicker(targetDoc, raw, meta.fileNameBase);
+      });
+      mkBtn("is-share", "🎁", "Stage active chart (.svg) in Universal Share Kit Cart", () => {
+        const curSvg = stageEl.querySelector("svg");
+        const meta = inferZoteroChartMetadata(targetDoc, stageEl, curSvg);
+        const th = detectTheme(targetDoc) === "light" ? "light" : "dark";
+        let raw = "";
+        if (meta.getSvgForTheme) {
+          try {
+            const r = meta.getSvgForTheme(th, { fullLabels: true });
+            raw = typeof r === "string" ? r : (r && r.svg) || "";
+          } catch (_) {}
+        }
+        if (!raw && curSvg) raw = serializeZoteroLiveChartSvg(curSvg, win);
+        if (raw) stageZoteroChartToShareKit(targetDoc, raw, meta);
+      });
+      stageEl.appendChild(hud);
+      applyInline();
+    }
+
+    if (!stageEl.__aaZChartEventsBound) {
+      stageEl.__aaZChartEventsBound = true;
+      stageEl.addEventListener(
+        "wheel",
+        (ev) => {
+          const curSvg = stageEl.querySelector("svg");
+          if (!isEligibleZoteroAnalyticalSvg(curSvg)) return;
+          const zoomed = Math.abs(st.scale - 1) > 0.01;
+          if (!ev.ctrlKey && !ev.metaKey && !zoomed) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          zoomInlineAt(ev.deltaY < 0 ? 1.18 : 1 / 1.18, ev.clientX, ev.clientY, !ev.ctrlKey && !ev.metaKey);
+        },
+        { passive: false }
+      );
+
+      let drag = null;
+      stageEl.addEventListener("pointerdown", (ev) => {
+        if (ev.button !== 0 && ev.button !== 1) return;
+        if (ev.target && typeof ev.target.closest === "function" && ev.target.closest(".aa-zchart-hover-actions")) return;
+        const curSvg = stageEl.querySelector("svg");
+        if (!isEligibleZoteroAnalyticalSvg(curSvg)) return;
+        drag = { id: ev.pointerId, sx: ev.clientX, sy: ev.clientY, otx: st.tx, oty: st.ty, pan: false };
+      });
+      stageEl.addEventListener("pointermove", (ev) => {
+        if (!drag || ev.pointerId !== drag.id) return;
+        const dx = ev.clientX - drag.sx;
+        const dy = ev.clientY - drag.sy;
+        if (!drag.pan && Math.hypot(dx, dy) >= 5) {
+          drag.pan = true;
+          stageEl.classList.add("is-aa-panning");
+          try { stageEl.setPointerCapture(ev.pointerId); } catch (_) {}
+        }
+        if (drag.pan) {
+          st.tx = drag.otx + dx;
+          st.ty = drag.oty + dy;
+          applyInline();
+        }
+      });
+      const endDrag = (ev) => {
+        if (!drag || (ev && ev.pointerId !== drag.id)) return;
+        if (drag.pan) {
+          st.suppressClickUntil = Date.now() + 90;
+          try { stageEl.releasePointerCapture(drag.id); } catch (_) {}
+        }
+        stageEl.classList.remove("is-aa-panning");
+        drag = null;
+      };
+      stageEl.addEventListener("pointerup", endDrag);
+      stageEl.addEventListener("pointercancel", endDrag);
+      stageEl.addEventListener(
+        "click",
+        (ev) => {
+          if (st.suppressClickUntil > Date.now()) {
+            st.suppressClickUntil = 0;
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+          }
+        },
+        true
+      );
+      stageEl.addEventListener("dblclick", (ev) => {
+        if (ev.target && typeof ev.target.closest === "function") {
+          if (ev.target.closest(".aa-zchart-hover-actions, .qs-hm-cell, .aa-pipe-svg-node, button, a")) return;
+        }
+        const curSvg = stageEl.querySelector("svg");
+        if (!isEligibleZoteroAnalyticalSvg(curSvg)) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        const meta = inferZoteroChartMetadata(targetDoc, stageEl, curSvg);
+        openZoteroChartLightbox(targetDoc, Object.assign({}, meta, { sourceEl: stageEl }));
+      });
+    }
+    return { resetZoom: resetInline };
+  }
+
+  function bindZoteroChartStagesInDoc(doc, win) {
+    const targetDoc = doc || (win && win.document) || null;
+    if (!targetDoc || typeof targetDoc.querySelectorAll !== "function") return;
+    const targetWin = win || targetDoc.defaultView || null;
+    const boot = getBootstrapSingleton(targetWin, _selfApiRef);
+    if (boot && typeof boot.bindZoteroChartStagesInDoc === "function") {
+      return boot.bindZoteroChartStagesInDoc(targetDoc, targetWin);
+    }
+    try {
+      const stages = targetDoc.querySelectorAll(ZOTERO_CHART_STAGE_SELECTOR);
+      for (let i = 0; i < stages.length; i++) {
+        enhanceZoteroChartStage(targetDoc, stages[i]);
+      }
+    } catch (_) {}
+    if (
+      targetDoc.__aaZChartStagesRev === UNIFIED_ZOTERO_ORBS_REV &&
+      typeof targetDoc.__aaZChartStagesCleanup === "function" &&
+      !isDeadObj(targetDoc.__aaZChartStagesCleanup)
+    ) {
+      return;
+    }
+    if (typeof targetDoc.__aaZChartStagesCleanup === "function") {
+      try { targetDoc.__aaZChartStagesCleanup(); } catch (_) {}
+    }
+    const onOver = (ev) => {
+      const t = ev && ev.target;
+      if (!t || typeof t.closest !== "function") return;
+      const hit = t.closest(ZOTERO_CHART_STAGE_SELECTOR);
+      if (hit) enhanceZoteroChartStage(targetDoc, hit);
+    };
+    targetDoc.addEventListener("pointerover", onOver, true);
+    const cleanup = () => {
+      try { targetDoc.removeEventListener("pointerover", onOver, true); } catch (_) {}
+      delete targetDoc.__aaZChartStagesCleanup;
+      delete targetDoc.__aaZChartStagesRev;
+    };
+    targetDoc.__aaZChartStagesCleanup = cleanup;
+    targetDoc.__aaZChartStagesRev = UNIFIED_ZOTERO_ORBS_REV;
+    if (targetWin) bindSafeWindowTeardown(targetWin, cleanup);
+  }
+
   const exportedApi = {
     seedCalmItemPaneDefault,
     registerAporiaLocalBridgeOwner,
@@ -13426,6 +14208,9 @@
     clearZoteroShareKitCart,
     saveZoteroShareKitZipViaPicker,
     openZoteroShareKitLightbox,
+    openZoteroChartLightbox,
+    enhanceZoteroChartStage,
+    bindZoteroChartStagesInDoc,
     notifyZoteroCaptureCartChanged,
     createBetaBadge,
     createCopySheetsSvg,

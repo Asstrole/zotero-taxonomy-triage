@@ -6359,27 +6359,86 @@ window.TaxonomyTriageCommandCenter = (function () {
 
     const captionBar = h("div", { cls: "tpt-cc-chart-caption-row" });
     captionBar.appendChild(h("span", { cls: "tpt-cc-muted" }, `${activeChartMeta.title} — ${activeChartMeta.caption}`));
+    const rightControls = h("div", { cls: "tpt-cc-pill-group" });
     if (activeChartId === "velocity_sparkline") {
-      const bktGrp = h("div", { cls: "tpt-cc-pill-group" });
       for (const [bId, bLbl] of [["auto", "Auto"], ["daily", "Daily"], ["weekly", "Weekly"]]) {
         const bBtn = h("button", { type: "button", cls: `tpt-cc-pill${analyticsVelocityBucket === bId ? " is-active" : ""}` }, bLbl);
         bBtn.addEventListener("click", () => { analyticsVelocityBucket = bId; api.setAnalyticsVelocityBucket?.(bId); render(); });
-        bktGrp.appendChild(bBtn);
+        rightControls.appendChild(bBtn);
       }
-      captionBar.appendChild(bktGrp);
     }
+
+    const renderChartForTheme = (th) =>
+      CommandCenterCore.renderAnalyticsChartSVG(activeChartId, stats, {
+        taxonomy: api.resolveTaxonomy(),
+        theme: th || analyticsTheme,
+        scopeName: scopeLabel,
+        bucket: analyticsVelocityBucket,
+        irrResult: liveIrr,
+        constellation: liveConstellation,
+      });
+
+    const svgRes = renderChartForTheme(analyticsTheme);
+    const chartBaseSlug = `cc-${activeChartId.replace(/_/g, "-")}`;
+    const chartStageMeta = {
+      title: `${activeChartMeta.title} (${scopeLabel})`,
+      fileNameBase: chartBaseSlug,
+      stageId: "l2",
+      collection: "Command Center Analytics",
+      getSvgForTheme: (th) => renderChartForTheme(th).svg,
+    };
+
+    const zGuide = typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null;
+    let svgStage = null;
+    const lbBtn = h(
+      "button",
+      {
+        type: "button",
+        cls: "tpt-cc-pill",
+        title: "Open interactive full-screen Chart Lightbox (wheel zoom, drag pan, Slate/Paper toggle, 2× PNG)",
+      },
+      "⤢ Pop-Out Lightbox"
+    );
+    lbBtn.addEventListener("click", () => {
+      if (zGuide && typeof zGuide.openZoteroChartLightbox === "function") {
+        zGuide.openZoteroChartLightbox(document, Object.assign({}, chartStageMeta, { sourceEl: svgStage || lbBtn }));
+      }
+    });
+    rightControls.appendChild(lbBtn);
+
+    const kitBtn = h(
+      "button",
+      {
+        type: "button",
+        cls: "tpt-cc-pill",
+        title: "Stage active vector chart (.svg) in the Universal Share Kit Cart",
+      },
+      "🎁 + Share Kit"
+    );
+    kitBtn.addEventListener("click", () => {
+      if (zGuide && typeof zGuide.stageZoteroShareKitAssets === "function") {
+        zGuide.stageZoteroShareKitAssets(window, [
+          {
+            id: `zcc-chart::${activeChartId}`,
+            title: chartStageMeta.title,
+            fileName: `${chartBaseSlug}.svg`,
+            ext: ".svg",
+            stageId: "l2",
+            collection: "Command Center Analytics",
+            content: renderChartForTheme(analyticsTheme).svg,
+          },
+        ]);
+      }
+    });
+    rightControls.appendChild(kitBtn);
+    captionBar.appendChild(rightControls);
     deckBody.appendChild(captionBar);
 
-    const svgRes = CommandCenterCore.renderAnalyticsChartSVG(activeChartId, stats, {
-      taxonomy: api.resolveTaxonomy(),
-      theme: analyticsTheme,
-      scopeName: scopeLabel,
-      bucket: analyticsVelocityBucket,
-      irrResult: liveIrr,
-      constellation: liveConstellation,
-    });
-    const svgStage = h("div", { cls: `tpt-cc-svg-stage${activeChartId === "executive_one_pager" ? " is-wide-poster" : ""}` });
+    svgStage = h("div", { cls: `tpt-cc-svg-stage${activeChartId === "executive_one_pager" ? " is-wide-poster" : ""}` });
     appendSvgNodeSafely(svgStage, svgRes.svg);
+    if (zGuide && typeof zGuide.enhanceZoteroChartStage === "function") {
+      zGuide.enhanceZoteroChartStage(document, svgStage, chartStageMeta);
+    }
     deckBody.appendChild(svgStage);
     deck.appendChild(deckBody);
     container.appendChild(deck);
