@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.32.10] - 2026-12-31
+
+- Guard cross-OS Windows linked-file attachmentFilename and IOUtils.exists calls across Command Center Assets, Share Kit .zip bundling, and modality page extraction against Zotero 11 PathUtils.filename NS_ERROR_FILE_UNRECOGNIZED_PATH throws.
+
 ## [1.32.9] - 2026-12-31
 
 - Dual-Open ([Open | ⧉] & [Open Synthesis Note in Zotero | ⧉]) standalone window pop-out clusters across Command Center Assets & NotebookLM, 12-workspace L3 Synthesis Matrix Suite Menu integration, and Zero-Comment Study Chronicle Visual Peek.

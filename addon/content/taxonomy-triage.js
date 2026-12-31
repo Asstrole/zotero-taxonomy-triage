@@ -2450,8 +2450,17 @@
         let sizeBytes = 0;
 
         if (isAtt) {
-          title = String(item.getField?.("title") || item.attachmentFilename || item.key || "").trim();
-          fileName = String(item.attachmentFilename || title || item.key || "").trim();
+          let attFn = "";
+          try {
+            attFn = typeof item.attachmentFilename === "string" ? item.attachmentFilename : "";
+          } catch (_) {
+            const rawAttPath = typeof item.attachmentPath === "string" ? item.attachmentPath : "";
+            if (rawAttPath) {
+              attFn = rawAttPath.replace(/^(?:attachments|storage):/i, "").split(/[/\\]/).filter(Boolean).pop() || "";
+            }
+          }
+          title = String(item.getField?.("title") || attFn || item.key || "").trim();
+          fileName = String(attFn || title || item.key || "").trim();
           try {
             filePath = (await item.getFilePathAsync()) || "";
             if (filePath) {
@@ -2734,8 +2743,25 @@
         ) {
           continue;
         }
-        if (typeof IOUtils === "undefined" || !(await IOUtils.exists(filePath))) continue;
-        const rawName = a.fileName || item.attachmentFilename || `${item.key}${a.ext || ""}`;
+        let fileExists = false;
+        if (typeof IOUtils !== "undefined" && typeof IOUtils.exists === "function") {
+          try {
+            fileExists = Boolean(await IOUtils.exists(filePath));
+          } catch (_) {
+            fileExists = false;
+          }
+        }
+        if (!fileExists) continue;
+        let attFn = "";
+        try {
+          attFn = typeof item.attachmentFilename === "string" ? item.attachmentFilename : "";
+        } catch (_) {
+          const rawAttPath = typeof item.attachmentPath === "string" ? item.attachmentPath : "";
+          if (rawAttPath) {
+            attFn = rawAttPath.replace(/^(?:attachments|storage):/i, "").split(/[/\\]/).filter(Boolean).pop() || "";
+          }
+        }
+        const rawName = a.fileName || attFn || `${item.key}${a.ext || ""}`;
         const extMatch = /\.[^.]+$/.exec(rawName.toLowerCase());
         const extLow = String(a.ext || (extMatch ? extMatch[0] : "")).toLowerCase();
         if (shield.active) {
@@ -3324,8 +3350,20 @@
   async function extractModalityPages(att) {
     if (!att) throw new Error("Target attachment missing.");
     const ctype = String(att.attachmentContentType || "").toLowerCase();
-    const fp = (typeof att.getFilePathAsync === "function" ? await att.getFilePathAsync() : "") || "";
-    const lowPath = String(fp || att.attachmentFilename || "").toLowerCase();
+    let fp = "";
+    try {
+      fp = (typeof att.getFilePathAsync === "function" ? await att.getFilePathAsync() : "") || "";
+    } catch (_) {}
+    let attFn = "";
+    try {
+      attFn = typeof att.attachmentFilename === "string" ? att.attachmentFilename : "";
+    } catch (_) {
+      const rawAttPath = typeof att.attachmentPath === "string" ? att.attachmentPath : "";
+      if (rawAttPath) {
+        attFn = rawAttPath.replace(/^(?:attachments|storage):/i, "").split(/[/\\]/).filter(Boolean).pop() || "";
+      }
+    }
+    const lowPath = String(fp || attFn || "").toLowerCase();
     const isEpub = ctype === "application/epub+zip" || lowPath.endsWith(".epub");
     const isHtml = ctype === "text/html" || lowPath.endsWith(".html") || lowPath.endsWith(".htm");
     const isTranscript = lowPath.endsWith(".vtt") || lowPath.endsWith(".srt") || lowPath.endsWith(".json");
