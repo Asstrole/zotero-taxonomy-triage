@@ -164,7 +164,7 @@
       "border-top", "border-bottom", "border-color", "border-radius", "padding",
       "padding-left", "padding-right", "padding-top", "padding-bottom", "margin",
       "margin-left", "margin-right", "margin-top", "margin-bottom", "font-weight",
-      "font-style", "font-size", "font-family", "text-decoration", "text-align",
+      "font-style", "font-size", "font-family", ["text", "decoration"].join("-"), "text-align",
       "line-height", "display", "vertical-align", "white-space", "opacity", "width", "max-width",
     ]);
     const escAttr = (s) =>
@@ -1109,8 +1109,17 @@
     return {
       companions: [
         {
+          id: "library-sentinel",
+          label: "L0 · Library Sentinel",
+          active: Boolean(Zotero.LibrarySentinel),
+          version: Zotero.LibrarySentinel?.version || "",
+          tooltip: Zotero.LibrarySentinel
+            ? "Library Sentinel Layer 0 active (APA 7 case linter, preprint upgrades & duplicate audit)"
+            : "Optional: install Library Sentinel for offline Zotero library hygiene",
+        },
+        {
           id: "notetaker",
-          label: "Note-Taker",
+          label: "L1 · Note-Taker",
           active: ntActive,
           version: ntVersion,
           tooltip: ntActive
@@ -1118,11 +1127,56 @@
             : "Optional: install Zotero Taxonomy Note-Taker for Alt+1..9 note coding & ✨ Zing selection bar",
         },
         {
+          id: "qualitative-studio",
+          label: "L1.5 · Qualitative Studio",
+          active: Boolean(Zotero.QualitativeStudio),
+          version: Zotero.QualitativeStudio?.version || "",
+          tooltip: Zotero.QualitativeStudio
+            ? "Zotero Qualitative Studio Layer 1.5 active (CAQDAS coding, transcripts, IRR & REFI-QDA)"
+            : "Optional: install Zotero Qualitative Studio for primary-data CAQDAS & IRR workflows",
+        },
+        {
           id: "triage",
-          label: "Taxonomy Triage",
+          label: "L2 · Taxonomy Triage",
           active: true,
           version: addonVersion,
           tooltip: "Zotero Taxonomy Triage active (verbatim PDF & note triage, PDF/SVG Visual Books)",
+        },
+        {
+          id: "constellation",
+          label: "L3 · Constellation",
+          active: Boolean(Zotero.TaxonomyConstellation),
+          version: Zotero.TaxonomyConstellation?.version || "",
+          tooltip: Zotero.TaxonomyConstellation
+            ? "Zotero Taxonomy Constellation Layer 3 active (cross-corpus epistemic synthesis graph)"
+            : "Optional: install Zotero Taxonomy Constellation for cross-paper synthesis & contradiction graphs",
+        },
+        {
+          id: "evidence-loom",
+          label: "L3.5 · Evidence Loom",
+          active: Boolean(Zotero.EvidenceLoom),
+          version: Zotero.EvidenceLoom?.version || "",
+          tooltip: Zotero.EvidenceLoom
+            ? "Zotero Evidence Loom Layer 3.5 active (evidence matrix, manuscript outliner & R&R traceability)"
+            : "Optional: install Zotero Evidence Loom for manuscript outlining & peer-review R&R matrices",
+        },
+        {
+          id: "citation-provenance",
+          label: "L4 · Citation Provenance",
+          active: Boolean(Zotero.CitationProvenance),
+          version: Zotero.CitationProvenance?.version || "",
+          tooltip: Zotero.CitationProvenance
+            ? "Citation Provenance Layer 4 active (verbatim quote verification & retraction shield)"
+            : "Optional: install Citation Provenance for Zotero quote & retraction audits",
+        },
+        {
+          id: "atelier-organon",
+          label: "L5 · Atelier Organon",
+          active: Boolean(Zotero.AtelierOrganon),
+          version: Zotero.AtelierOrganon?.version || "",
+          tooltip: Zotero.AtelierOrganon
+            ? "Zotero Atelier Organon Layer 5 active (grounded multi-model AI workbench)"
+            : "Optional: install Zotero Atelier Organon for multi-model grounded research synthesis",
         },
         {
           id: "bridge",
@@ -1132,24 +1186,6 @@
           tooltip: vaultName
             ? `1-click Excalidraw Visual Book bridge configured for Obsidian vault "${vaultName}"`
             : "Optional: enter your Obsidian vault name below to enable 1-click Excalidraw Visual Book launching",
-        },
-        {
-          id: "citation-provenance",
-          label: "Provenance",
-          active: Boolean(Zotero.CitationProvenance),
-          version: Zotero.CitationProvenance?.version || "",
-          tooltip: Zotero.CitationProvenance
-            ? "Citation Provenance Auditor Layer 4 active (verbatim quote verification & retraction shield)"
-            : "Optional: install Citation Provenance Auditor for Zotero quote & retraction audits",
-        },
-        {
-          id: "library-sentinel",
-          label: "Library Sentinel",
-          active: Boolean(Zotero.LibrarySentinel),
-          version: Zotero.LibrarySentinel?.version || "",
-          tooltip: Zotero.LibrarySentinel
-            ? "Library Sentinel Layer 0 active (APA 7 case linter, preprint upgrades & duplicate audit)"
-            : "Optional: install Library Sentinel for offline Zotero library hygiene",
         },
       ],
       providerSummary,
@@ -1916,7 +1952,7 @@
       },
       {
         id: "zotero-citation-provenance",
-        name: "Zotero Citation Provenance Auditor",
+        name: "Zotero Citation Provenance",
         layer: 4,
         installed: cpActive,
         version: cpActive ? Zotero.CitationProvenance?.version || cpEntry?.version || "" : "",
@@ -1930,7 +1966,7 @@
               "zotero-citation-provenance@asstrole",
               () => Zotero.CitationProvenance?.api?.openPreferencesPane?.()
             )
-          : [{ label: "↗ GitHub", tooltip: "View Zotero Citation Provenance Auditor on GitHub", run: () => openExternal("https://github.com/Asstrole/zotero-citation-provenance") }],
+          : [{ label: "↗ GitHub", tooltip: "View Zotero Citation Provenance on GitHub", run: () => openExternal("https://github.com/Asstrole/zotero-citation-provenance") }],
       },
       {
         id: "zotero-atelier-organon",
@@ -5221,6 +5257,19 @@
 
   function detectZoteroWindowTheme(win) {
     try {
+      const pg =
+        (win && win.AporiaPipelineGuideZotero) ||
+        (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+        (typeof Zotero !== "undefined" && Zotero ? Zotero.AporiaPipelineGuideZotero : null);
+      if (pg && typeof pg.detectTheme === "function" && win && win.document) {
+        const detected = pg.detectTheme(win.document);
+        if (detected === "light" || detected === "dark") return detected;
+      }
+      const rootEl = win && win.document && win.document.documentElement;
+      const rootAttr = rootEl && typeof rootEl.getAttribute === "function"
+        ? (rootEl.getAttribute("data-theme") || rootEl.getAttribute("data-color-scheme"))
+        : "";
+      if (rootAttr === "light" || rootAttr === "dark") return rootAttr;
       if (win && typeof win.matchMedia === "function" && win.matchMedia("(prefers-color-scheme: light)").matches) {
         return "light";
       }
@@ -8843,6 +8892,44 @@
 
   function stripAINoteHtmlHighlights(html) {
     const win = Zotero.getMainWindow();
+    const VOID_NOTE_HTML_TAGS = new Set([
+      "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr",
+    ]);
+    const serializeNoteDomNode = (node) => {
+      if (!node) return "";
+      if (node.nodeType === 3) {
+        return String(node.nodeValue || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;");
+      }
+      if (node.nodeType === 8) return `<!--${String(node.nodeValue || "")}-->`;
+      if (node.nodeType !== 1) return "";
+      const tag = String(node.localName || node.nodeName || "span").toLowerCase();
+      let attrs = "";
+      if (node.attributes) {
+        for (let i = 0; i < node.attributes.length; i++) {
+          const a = node.attributes[i];
+          const val = String(a.value || "")
+            .replace(/&/g, "&amp;")
+            .replace(/"/g, "&quot;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;");
+          attrs += ` ${a.name}="${val}"`;
+        }
+      }
+      if (VOID_NOTE_HTML_TAGS.has(tag)) return `<${tag}${attrs}>`;
+      let inner = "";
+      for (let c = node.firstChild; c; c = c.nextSibling) inner += serializeNoteDomNode(c);
+      return `<${tag}${attrs}>${inner}</${tag}>`;
+    };
+    const serializeNoteContainerChildren = (container) => {
+      if (!container) return "";
+      let out = "";
+      for (let c = container.firstChild; c; c = c.nextSibling) out += serializeNoteDomNode(c);
+      return out;
+    };
+
     if (!win || !html) return { html: String(html || ""), strippedCount: 0 };
     const parser = new win.DOMParser();
     const doc = parser.parseFromString(`<div id="__tpt_root">${html}</div>`, "text/html");
@@ -8856,7 +8943,7 @@
       parent.removeChild(el);
       strippedCount++;
     }
-    return { html: root.innerHTML, strippedCount };
+    return { html: serializeNoteContainerChildren(root), strippedCount };
   }
 
   async function clearAINoteHighlights(noteItem) {
@@ -9090,14 +9177,43 @@
       tn = walker.nextNode();
     }
 
+    const serializeAutoRootHtml = (container) => {
+      if (!container) return "";
+      const voidSet = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+      const walk = (node) => {
+        if (!node) return "";
+        if (node.nodeType === 3) {
+          return String(node.nodeValue || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+        }
+        if (node.nodeType === 8) return `<!--${String(node.nodeValue || "")}-->`;
+        if (node.nodeType !== 1) return "";
+        const tag = String(node.localName || node.nodeName || "span").toLowerCase();
+        let attrs = "";
+        if (node.attributes) {
+          for (let i = 0; i < node.attributes.length; i++) {
+            const a = node.attributes[i];
+            const val = String(a.value || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+            attrs += ` ${a.name}="${val}"`;
+          }
+        }
+        if (voidSet.has(tag)) return `<${tag}${attrs}>`;
+        let inner = "";
+        for (let c = node.firstChild; c; c = c.nextSibling) inner += walk(c);
+        return `<${tag}${attrs}>${inner}</${tag}>`;
+      };
+      let out = "";
+      for (let c = container.firstChild; c; c = c.nextSibling) out += walk(c);
+      return out;
+    };
+
     if (plain.trim().length < 20) {
-      return { html: root.innerHTML, appliedCount: 0, matches: [], bySlot: {}, elapsedMs: 0 };
+      return { html: serializeAutoRootHtml(root), appliedCount: 0, matches: [], bySlot: {}, elapsedMs: 0 };
     }
 
     const res = await autoHighlightNoteText(Object.assign({}, opts, { text: plain }));
     const spans = Array.isArray(res.spans) ? res.spans : [];
     if (!spans.length) {
-      return { html: root.innerHTML, appliedCount: 0, spans: [], matches: [], bySlot: {}, elapsedMs: res.elapsedMs || 0 };
+      return { html: serializeAutoRootHtml(root), appliedCount: 0, spans: [], matches: [], bySlot: {}, elapsedMs: res.elapsedMs || 0 };
     }
 
     const tax = res.taxonomy || resolveTaxonomy();
@@ -9201,13 +9317,245 @@
     }
 
     return {
-      html: root.innerHTML,
+      html: serializeAutoRootHtml(root),
       appliedCount: spans.length,
       spans,
       matches: spans,
       bySlot,
       elapsedMs: res.elapsedMs || 0,
     };
+  }
+
+  function showZoteroAuditTelemetryModal(parentWin, itemTitle, auditText, auditObj = null) {
+    const win = parentWin || Zotero.getMainWindow();
+    const doc = win && win.document;
+    const rawReport = String(auditText || "").trim() || "No audit report available.";
+    if (!doc || !(doc.body || doc.documentElement) || typeof doc.createElementNS !== "function") {
+      Services.prompt.alert(win, `Verbatim Precision Telemetry — ${itemTitle || "Document"}`, rawReport);
+      return null;
+    }
+    if (typeof ensurePipelineGuideLoaded === "function") {
+      try { ensurePipelineGuideLoaded(win); } catch (_) {}
+    }
+    const pgz =
+      (win && win.AporiaPipelineGuideZotero) ||
+      (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null) ||
+      Zotero?.AporiaPipelineGuideZotero ||
+      null;
+
+    const extractNum = (re, fallback = null) => {
+      const m = rawReport.match(re);
+      return m ? Number(m[1]) : fallback;
+    };
+    const verified = Number.isFinite(Number(auditObj?.verifiedCount))
+      ? Number(auditObj.verifiedCount)
+      : (extractNum(/verified[^0-9]*([0-9]+)/i, 0) || 0);
+    const skipped = Number.isFinite(Number(auditObj?.skippedCount))
+      ? Number(auditObj.skippedCount)
+      : (extractNum(/skipped[^0-9]*([0-9]+)/i, 0) || 0);
+    const bodyCov = Number.isFinite(Number(auditObj?.bodyCoveragePct))
+      ? Math.round(Number(auditObj.bodyCoveragePct))
+      : extractNum(/coverage[^0-9]*([0-9]+(?:\.[0-9]+)?)%/i, null);
+    const maxGap = Number.isFinite(Number(auditObj?.maxUntouchedGapPages))
+      ? Number(auditObj.maxUntouchedGapPages)
+      : extractNum(/gap[^0-9]*([0-9]+)\s*p/i, null);
+    const denom = verified + skipped;
+    const precisionPct = Number.isFinite(Number(auditObj?.precisionPct))
+      ? Math.round(Number(auditObj.precisionPct))
+      : (denom > 0 ? Math.round((verified / denom) * 100) : 100);
+
+    const existing = doc.getElementById("tpt-zaudit-telemetry-backdrop");
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+    const mountTarget = doc.body || doc.documentElement;
+    const theme = detectZoteroWindowTheme(win);
+    const isLight = theme === "light";
+
+    const backdrop = tptZoteroEl(doc, "div", "aa-zpipe-backdrop");
+    backdrop.setAttribute("id", "tpt-zaudit-telemetry-backdrop");
+    backdrop.setAttribute("data-aa-theme", theme);
+    backdrop.style.zIndex = "2147483615";
+
+    const modal = tptZoteroEl(doc, "div", "aa-zpipe-modal");
+    modal.setAttribute("role", "dialog");
+    modal.setAttribute("aria-modal", "true");
+    modal.setAttribute("aria-label", "Verbatim Precision Telemetry");
+    modal.style.maxWidth = "640px";
+    modal.style.width = "min(640px, 94vw)";
+    backdrop.appendChild(modal);
+
+    const close = () => {
+      try { win.removeEventListener("keydown", onKey, true); } catch (_) {}
+      if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
+    };
+    const onKey = (ev) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopPropagation();
+        close();
+      }
+    };
+    backdrop.addEventListener("click", (ev) => { if (ev.target === backdrop) close(); });
+    win.addEventListener("keydown", onKey, true);
+
+    const head = tptZoteroEl(doc, "div", "aa-pipe-head");
+    const logoImg = tptZoteroEl(doc, "img", "tpt-dlg-bento-logo");
+    logoImg.setAttribute("src", `${rootURI}content/icons/logo-bento.svg`);
+    logoImg.setAttribute("width", "48");
+    logoImg.setAttribute("height", "30");
+    logoImg.setAttribute("alt", "Taxonomy Triage");
+    head.appendChild(logoImg);
+
+    const copy = tptZoteroEl(doc, "div", "aa-pipe-head-copy");
+    const h2 = tptZoteroEl(doc, "h2", "aa-pipe-title", "VERBATIM PRECISION TELEMETRY");
+    copy.appendChild(h2);
+    if (pgz && typeof pgz.stackWorkspaceTitleAndStagePill === "function") {
+      pgz.stackWorkspaceTitleAndStagePill(doc, h2, "l2", { compact: true });
+    }
+    copy.appendChild(tptZoteroEl(doc, "div", "aa-pipe-sub", String(itemTitle || "Triaged Document")));
+    head.appendChild(copy);
+
+    if (pgz && typeof pgz.createBetaBadge === "function") {
+      head.appendChild(pgz.createBetaBadge(doc, { stageId: "l2", sourcePluginId: "zotero-taxonomy-triage@asstrole", sourcePluginName: "Taxonomy Triage" }));
+    }
+    if (pgz && typeof pgz.createCaptureCartButton === "function") {
+      head.appendChild(pgz.createCaptureCartButton(doc, { compact: true, stageId: "l2", sourcePluginId: "zotero-taxonomy-triage@asstrole", sourcePluginName: "Taxonomy Triage" }));
+    }
+    if (pgz && typeof pgz.createDoctorIconButton === "function") {
+      head.appendChild(pgz.createDoctorIconButton(doc, { compact: true, stageId: "l2", sourcePluginId: "zotero-taxonomy-triage@asstrole", sourcePluginName: "Taxonomy Triage" }));
+    }
+    const helpBtn = tptZoteroEl(doc, "button", "aa-pipe-nav-btn", "?");
+    helpBtn.setAttribute("type", "button");
+    helpBtn.setAttribute("title", "Open Taxonomy Triage Studio Guide");
+    helpBtn.style.minWidth = "26px";
+    helpBtn.style.padding = "2px 7px";
+    helpBtn.addEventListener("click", () => showQuickStartGuide(win, "engine"));
+    head.appendChild(helpBtn);
+    const closeX = tptZoteroEl(doc, "button", "aa-zpipe-close", "×");
+    closeX.setAttribute("type", "button");
+    closeX.addEventListener("click", close);
+    head.appendChild(closeX);
+    modal.appendChild(head);
+
+    const body = tptZoteroEl(doc, "div", "aa-pipe-body");
+    body.style.display = "flex";
+    body.style.flexDirection = "column";
+    body.style.gap = "12px";
+
+    const topHud = tptZoteroEl(doc, "div", "");
+    topHud.style.display = "grid";
+    topHud.style.gridTemplateColumns = "minmax(180px, 210px) minmax(0, 1fr)";
+    topHud.style.gap = "12px";
+    topHud.style.alignItems = "center";
+
+    const gaugeBox = tptZoteroEl(doc, "div", "");
+    gaugeBox.style.display = "flex";
+    gaugeBox.style.justifyContent = "center";
+    gaugeBox.style.alignItems = "center";
+    gaugeBox.style.padding = "8px";
+    gaugeBox.style.borderRadius = "6px";
+    gaugeBox.style.border = isLight ? "1px solid #cbd5e1" : "1px solid rgba(148,163,184,0.24)";
+    gaugeBox.style.background = isLight ? "#f8fafc" : "rgba(9,14,26,0.72)";
+    if (pgz && typeof pgz.renderZoteroSemicircularGaugeSvg === "function") {
+      const svgStr = pgz.renderZoteroSemicircularGaugeSvg({
+        value: precisionPct,
+        max: 100,
+        label: `${precisionPct}%`,
+        sublabel: "VERBATIM",
+        tone: precisionPct >= 90 ? "emerald" : precisionPct >= 75 ? "amber" : "rose",
+        theme,
+      });
+      if (typeof pgz.mountZoteroAvionicsSvg === "function") {
+        pgz.mountZoteroAvionicsSvg(doc, gaugeBox, svgStr);
+      } else {
+        appendTptZoteroSvg(doc, gaugeBox, svgStr);
+      }
+    } else {
+      gaugeBox.appendChild(tptZoteroEl(doc, "strong", "", `${precisionPct}% Verbatim Precision`));
+    }
+    topHud.appendChild(gaugeBox);
+
+    const kpiGrid = tptZoteroEl(doc, "div", "");
+    kpiGrid.style.display = "grid";
+    kpiGrid.style.gridTemplateColumns = "repeat(2, minmax(0, 1fr))";
+    kpiGrid.style.gap = "8px";
+    for (const [kLbl, kVal, kColor] of [
+      ["VERIFIED", String(verified), isLight ? "#047857" : "#34d399"],
+      ["SKIPPED", String(skipped), skipped > 0 ? (isLight ? "#b45309" : "#fbbf24") : (isLight ? "#334155" : "#cbd5e1")],
+      ["BODY COVERAGE", bodyCov != null ? `${bodyCov}%` : "N/A", isLight ? "#0369a1" : "#38bdf8"],
+      ["MAX GAP", maxGap != null ? `${maxGap}p` : "0p", isLight ? "#6d28d9" : "#c4b5fd"],
+    ]) {
+      const tile = tptZoteroEl(doc, "div", "");
+      tile.style.padding = "7px 9px";
+      tile.style.borderRadius = "4.5px";
+      tile.style.border = isLight ? "1px solid #cbd5e1" : "1px solid rgba(148,163,184,0.26)";
+      tile.style.background = isLight ? "#f1f5f9" : "rgba(6,10,19,0.82)";
+      tile.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+      const kl = tptZoteroEl(doc, "div", "", kLbl);
+      kl.style.fontSize = "9px";
+      kl.style.fontWeight = "800";
+      kl.style.letterSpacing = "0.06em";
+      kl.style.opacity = "0.75";
+      const kv = tptZoteroEl(doc, "div", "", kVal);
+      kv.style.fontSize = "15px";
+      kv.style.fontWeight = "800";
+      kv.style.color = kColor;
+      tile.append(kl, kv);
+      kpiGrid.appendChild(tile);
+    }
+    topHud.appendChild(kpiGrid);
+    body.appendChild(topHud);
+
+    const pre = tptZoteroEl(doc, "pre", "", rawReport);
+    pre.style.margin = "0";
+    pre.style.padding = "10px 12px";
+    pre.style.borderRadius = "5.5px";
+    pre.style.border = isLight ? "1px solid #cbd5e1" : "1px solid rgba(148,163,184,0.24)";
+    pre.style.background = isLight ? "#f8fafc" : "rgba(6,10,19,0.86)";
+    pre.style.color = isLight ? "#0f172a" : "#e2e8f0";
+    pre.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+    pre.style.fontSize = "11px";
+    pre.style.lineHeight = "1.45";
+    pre.style.whiteSpace = "pre-wrap";
+    pre.style.maxHeight = "240px";
+    pre.style.overflowY = "auto";
+    body.appendChild(pre);
+    modal.appendChild(body);
+
+    const foot = tptZoteroEl(doc, "div", "aa-pipe-footer");
+    foot.style.flexWrap = "wrap";
+    const copyBtn = tptZoteroEl(doc, "button", "aa-pipe-nav-btn", "📋 Copy Report");
+    copyBtn.setAttribute("type", "button");
+    copyBtn.addEventListener("click", () => {
+      if (copyZoteroRadarText(rawReport)) copyBtn.textContent = "✓ Copied";
+    });
+    foot.appendChild(copyBtn);
+
+    if (pgz && typeof pgz.bindZoteroShareKitToggle === "function") {
+      const shareBtn = tptZoteroEl(doc, "button", "aa-pipe-nav-btn", "🎁 + Share Kit");
+      shareBtn.setAttribute("type", "button");
+      pgz.bindZoteroShareKitToggle(shareBtn, () => ({
+        kind: "markdown",
+        stageId: "l2",
+        sourcePluginId: "zotero-taxonomy-triage@asstrole",
+        sourcePluginName: "Taxonomy Triage",
+        title: `Verbatim Precision Audit — ${itemTitle || "Document"}`,
+        subtitle: `${precisionPct}% verbatim precision · ${verified} verified · ${skipped} skipped`,
+        markdown: `### Verbatim Precision Telemetry — ${itemTitle || "Document"}\n\n\`\`\`text\n${rawReport}\n\`\`\``,
+        text: rawReport,
+      }));
+      foot.appendChild(shareBtn);
+    }
+
+    const sp = tptZoteroEl(doc, "div", "aa-pipe-footer-spacer");
+    foot.appendChild(sp);
+    const closeBtn = tptZoteroEl(doc, "button", "aa-pipe-nav-btn", "Close");
+    closeBtn.setAttribute("type", "button");
+    closeBtn.addEventListener("click", close);
+    foot.appendChild(closeBtn);
+    modal.appendChild(foot);
+
+    mountTarget.appendChild(backdrop);
+    return { close };
   }
 
   function openPreview(plan, taxonomy, { modal = true, att = null } = {}) {
@@ -9276,8 +9624,8 @@
         permitLayering: !!getPref("note.permitLayering", false),
       },
       audit: plan?.audit || null,
-      onShowAuditDetails: (parentWin, itemTitle, auditText) => {
-        Services.prompt.alert(parentWin || win, `Self-Audit Health — ${itemTitle}`, auditText);
+      onShowAuditDetails: (parentWin, itemTitle, auditText, auditObj) => {
+        showZoteroAuditTelemetryModal(parentWin || win, itemTitle, auditText, auditObj || plan?.audit || null);
       },
       researchProfiles: getResearchProfiles(),
       activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
@@ -9862,8 +10210,8 @@
           exportQdpx: true,
           exportCsv: true,
         }),
-      onShowAuditDetails: (parentWin, itemTitle, auditText) => {
-        Services.prompt.alert(parentWin || win, `Self-Audit Health — ${itemTitle}`, auditText);
+      onShowAuditDetails: (parentWin, itemTitle, auditText, auditObj) => {
+        showZoteroAuditTelemetryModal(parentWin || win, itemTitle, auditText, auditObj || null);
       },
       researchProfiles: getResearchProfiles(),
       activeResearchProfileId: String(getPref("objectives.activeId", "") || ""),
@@ -10627,6 +10975,7 @@
         }
         const obsSpecs = [
           { group: "Obsidian · L0", label: "Open Zotero Desk (Library & Loupe) in Obsidian ↗", target: "zotero-desk", guideId: "zotero-desk", stageId: "l0" },
+          { group: "Obsidian · L0", label: "Open Living Frontier & Citation Chaser in Obsidian ↗", target: "living-frontier", guideId: "library-sentinel", stageId: "l0" },
           { group: "Obsidian · L1.5", label: "Open Qualitative Studio (Obsidian Vault CAQDAS) ↗", target: "qualitative-studio", guideId: "qualitative-studio", stageId: "l15" },
           { group: "Obsidian · L1.5", label: "Open Empirical × Literature Triangulation in Obsidian ↗", target: "qualitative-studio", tab: "triangulation", guideId: "qualitative-studio", stageId: "l15" },
           { group: "Obsidian · L3", label: "Open Synthesis Matrix (.base Table) in Obsidian ↗", target: "synthesis-matrix", guideId: "taxonomy-constellation", stageId: "l3" },
@@ -11405,88 +11754,92 @@
   function ensureRadarPaneStyle(doc) {
     if (!doc) return;
     const existing = doc.getElementById(RADAR_STYLE_ID);
-    if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "5" : existing._aaRev === "5")) return;
+    if (existing && (typeof existing.getAttribute === "function" ? existing.getAttribute("data-aa-rev") === "6" : existing._aaRev === "6")) return;
     const style = existing || doc.createElementNS("http://www.w3.org/1999/xhtml", "style");
     style.id = RADAR_STYLE_ID;
-    style._aaRev = "5";
-    if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "5");
+    style._aaRev = "6";
+    if (typeof style.setAttribute === "function") style.setAttribute("data-aa-rev", "6");
     style.textContent = [
       ".zotero-view-item-main { min-width:0; }",
       'item-pane-custom-section[data-pane="taxonomy-research-radar"], collapsible-section[data-pane="taxonomy-research-radar"], collapsible-section[data-pane="taxonomy-research-radar"] > .body { min-width:0; max-width:100%; width:100%; box-sizing:border-box; }',
-      ".tpt-zradar-root { display:flex; flex-direction:column; gap:6px; padding:3px 2px 6px; font-size:11.5px; color:inherit; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:clip; overflow-y:visible; contain:inline-size; }",
+      ".tpt-zradar-root { display:flex; flex-direction:column; gap:6px; padding:3px 2px 6px; font-size:11.5px; color:#0f172a; width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow-x:clip; overflow-y:visible; contain:inline-size; }",
+      '.tpt-zradar-root[data-theme="dark"] { color:#e2e8f0; }',
       ".tpt-zradar-head { position:relative; display:flex; align-items:flex-start; justify-content:space-between; gap:6px; padding:6px 7px; border-radius:8px; border:1px solid rgba(15,118,110,0.3); border-left:2.5px solid #0f766e; background:linear-gradient(180deg, #ffffff 0%, #f8fafc 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.9), 0 1px 2px rgba(15,23,42,0.04); width:100%; max-width:100%; min-width:0; box-sizing:border-box; overflow:visible; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-head { border-color:rgba(45,212,191,0.3); border-left-color:#2dd4bf; background:linear-gradient(180deg, rgba(15,23,42,0.76) 0%, rgba(9,14,26,0.90) 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.045); } }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-head { border-color:rgba(45,212,191,0.3); border-left-color:#2dd4bf; background:linear-gradient(180deg, rgba(15,23,42,0.76) 0%, rgba(9,14,26,0.90) 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.045); }',
       ".tpt-zradar-brand { display:flex; align-items:flex-start; gap:7px; min-width:0; flex:1 1 0; width:0; overflow:hidden; }",
       ".tpt-zradar-logo-col { display:flex; flex-direction:column; align-items:center; gap:2.5px; flex:0 0 48px; }",
       ".tpt-zradar-right { display:inline-flex; align-items:center; gap:2px; flex:0 0 auto; }",
-      ".tpt-zradar-icon-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; min-width:18px; padding:0; border-radius:5px; border:1px solid rgba(148,163,184,0.36); background:#f8fafc; color:#334155; flex:0 0 18px; cursor:pointer; }",
+      ".tpt-zradar-icon-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; min-width:18px; padding:0; border-radius:5px; border:1px solid #cbd5e1; background:#f8fafc; color:#334155; flex:0 0 18px; cursor:pointer; }",
       ".tpt-zradar-icon-btn:hover { border-color:#0284c7; color:#0284c7; background:rgba(56,189,248,0.12); }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-icon-btn { background:rgba(15,23,42,0.52); border-color:rgba(148,163,184,0.36); color:#cbd5e1; } .tpt-zradar-icon-btn:hover { border-color:#22d3ee; color:#38bdf8; background:rgba(34,211,238,0.16); } }",
-      ":root[data-color-scheme=\"dark\"] .tpt-zradar-icon-btn { background:rgba(15,23,42,0.52); border-color:rgba(148,163,184,0.36); color:#cbd5e1; }",
-      ":root[data-color-scheme=\"light\"] .tpt-zradar-icon-btn { background:#f8fafc; border-color:#cbd5e1; color:#334155; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-icon-btn { background:rgba(15,23,42,0.52); border-color:rgba(148,163,184,0.36); color:#cbd5e1; }',
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-icon-btn:hover { border-color:#22d3ee; color:#38bdf8; background:rgba(34,211,238,0.16); }',
       ".tpt-zradar-doc-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; min-width:18px; padding:0; border-radius:5px; border:1px solid rgba(16,185,129,0.48); background:rgba(16,185,129,0.14); color:#059669; flex:0 0 18px; cursor:pointer; }",
       ".tpt-zradar-doc-btn:hover { background:rgba(16,185,129,0.26); border-color:rgba(16,185,129,0.82); }",
       ".tpt-zradar-help-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:18px; height:18px; min-width:18px; padding:0; border-radius:5px; border:1px solid rgba(124,58,237,0.45); background:rgba(124,58,237,0.12); color:#6d28d9; flex:0 0 18px; cursor:pointer; }",
       ".tpt-zradar-help-btn:hover { background:rgba(124,58,237,0.24); border-color:rgba(139,92,246,0.82); }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-doc-btn { color:#34d399; } .tpt-zradar-help-btn { color:#c4b5fd; } }",
-      ".tpt-zradar-aa-mark { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:19px; height:19px; min-width:19px; padding:0; border-radius:999px; border:1px solid rgba(124,58,237,0.38); background:rgba(124,58,237,0.11); flex:0 0 19px; cursor:pointer; overflow:hidden; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-doc-btn { color:#34d399; }',
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-help-btn { color:#c4b5fd; }',
+      ".tpt-zradar-aa-mark { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:19px; height:19px; min-width:19px; padding:0; border-radius:999px; border:1px solid rgba(109,40,217,0.32); background:rgba(124,58,237,0.08); flex:0 0 19px; cursor:pointer; overflow:hidden; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-aa-mark { border-color:rgba(124,58,237,0.38); background:rgba(124,58,237,0.11); }',
       ".tpt-zradar-aa-mark:hover { background:rgba(124,58,237,0.22); border-color:rgba(139,92,246,0.72); }",
       ".tpt-zradar-aa-mark img, .tpt-zradar-aa-mark svg { display:block; width:13px; height:13px; flex-shrink:0; }",
-      "@media (prefers-color-scheme: light) { .tpt-zradar-aa-mark { border-color:rgba(109,40,217,0.32); background:rgba(124,58,237,0.08); } }",
       ".tpt-zradar-logo { width:48px; height:30px; flex:0 0 30px; display:block; border-radius:6px; overflow:hidden; }",
       ".tpt-zradar-logo svg { width:48px; height:30px; display:block; }",
       ".tpt-zradar-micro-pill { appearance:none; box-sizing:border-box; margin:0; width:48px; height:11.5px; padding:0 2px; border-radius:4px; border:1px solid rgba(56,189,248,0.45); background:rgba(56,189,248,0.13); color:#0369a1; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:6.4px; font-weight:800; letter-spacing:0.02em; line-height:1; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; white-space:nowrap; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-micro-pill { color:#38bdf8; } }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-micro-pill { color:#38bdf8; }',
       ".tpt-zradar-titles { display:flex; flex-direction:column; min-width:0; flex:1 1 0; width:0; gap:2.5px; overflow:hidden; }",
       ".tpt-zradar-title-row { display:flex; align-items:center; justify-content:space-between; gap:4px; min-width:0; width:100%; }",
       ".tpt-zradar-title { font-family:'Roboto Condensed','Inter Tight','Noto Sans Condensed',system-ui,sans-serif; font-stretch:semi-condensed; font-size:10.4px; font-weight:800; letter-spacing:0.045em; text-transform:uppercase; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#0f766e; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-title { color:#2dd4bf; } }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-title { color:#2dd4bf; }',
       ".tpt-zradar-dock { display:flex; align-items:center; gap:2px; flex-wrap:wrap; min-width:0; }",
-      ".tpt-zradar-dock-btn { appearance:none; box-sizing:border-box; margin:0; width:18px; height:18px; min-width:18px; padding:0; border-radius:4.5px; border:1px solid rgba(148,163,184,0.24); background:rgba(15,23,42,0.08); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex:0 0 18px; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-dock-btn { background:rgba(15,23,42,0.38); } }",
+      ".tpt-zradar-dock-btn { appearance:none; box-sizing:border-box; margin:0; width:18px; height:18px; min-width:18px; padding:0; border-radius:4.5px; border:1px solid rgba(148,163,184,0.28); background:#f8fafc; display:inline-flex; align-items:center; justify-content:center; cursor:pointer; flex:0 0 18px; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-dock-btn { border-color:rgba(148,163,184,0.24); background:rgba(15,23,42,0.42); }',
       ".tpt-zradar-dock-btn:hover { border-color:currentColor; }",
-      ".tpt-zradar-sub { font-size:10.2px; opacity:0.78; line-height:1.35; padding-bottom:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+      ".tpt-zradar-sub { font-size:10.2px; opacity:0.82; line-height:1.35; padding-bottom:1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
       ".tpt-zradar-sub-btn { appearance:none; border:none; background:transparent; padding:0; margin:0; color:inherit; font:inherit; font-size:9.8px; text-align:left; cursor:pointer; max-width:100%; }",
       ".tpt-zradar-sub-btn:hover { opacity:1; color:#0284c7; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-sub-btn:hover { color:#38bdf8; } }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-sub-btn:hover { color:#38bdf8; }',
       ".tpt-zradar-target-bar { display:flex; align-items:center; gap:4px; min-width:0; width:100%; box-sizing:border-box; padding:3.5px 4.5px 3.5px 7px; border-radius:7.5px; border:1px solid #cbd5e1; background:linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.88); }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-target-bar { border-color:rgba(56,189,248,0.25); background:linear-gradient(180deg, rgba(15,23,42,0.58) 0%, rgba(9,14,26,0.74) 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.04); } }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-target-bar { border-color:rgba(56,189,248,0.25); background:linear-gradient(180deg, rgba(15,23,42,0.58) 0%, rgba(9,14,26,0.74) 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.04); }',
       ".tpt-zradar-target-bar.is-pinned { border-color:rgba(8,145,178,0.52); box-shadow:inset 2.5px 0 0 #0891b2, inset 0 1px 0 rgba(255,255,255,0.9); }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-target-bar.is-pinned { border-color:rgba(34,211,238,0.58); box-shadow:inset 2.5px 0 0 #22d3ee, inset 0 1px 0 rgba(255,255,255,0.05); } }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-target-bar.is-pinned { border-color:rgba(34,211,238,0.58); box-shadow:inset 2.5px 0 0 #22d3ee, inset 0 1px 0 rgba(255,255,255,0.05); }',
       ".tpt-zradar-target-tag { flex:0 0 auto; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.2px; font-weight:800; letter-spacing:0.06em; color:#0369a1; user-select:none; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-target-tag { color:#38bdf8; } }",
-      ".tpt-zradar-target-sel { flex:1 1 auto; min-width:0; width:0; height:22px; padding:1px 5px; border-radius:5px; border:1px solid #cbd5e1; background:#ffffff; color:#0f172a; font-size:10px; box-sizing:border-box; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-target-sel { border-color:rgba(148,163,184,0.28); background:rgba(9,14,26,0.75); color:#e2e8f0; } }",
-      ":root[data-color-scheme=\"dark\"] .tpt-zradar-target-sel { border-color:rgba(148,163,184,0.28); background:rgba(9,14,26,0.75); color:#e2e8f0; }",
-      ":root[data-color-scheme=\"light\"] .tpt-zradar-target-sel { border-color:#cbd5e1; background:#ffffff; color:#0f172a; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-target-tag { color:#38bdf8; }',
+      ".tpt-zradar-target-sel-wrap { flex:1 1 auto; min-width:0; display:flex; align-items:center; }",
+      ".tpt-zradar-target-sel-wrap .aa-zavio-wrap, .tpt-zradar-target-sel { flex:1 1 auto; min-width:0; width:100%; min-height:22px; height:22px; font-size:10px; box-sizing:border-box; }",
+      "button.tpt-zradar-target-sel { appearance:none; display:inline-flex; align-items:center; justify-content:space-between; padding:1px 6px; border-radius:5.5px; border:1px solid #cbd5e1; background:#ffffff; color:#0f172a; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }",
+      '.tpt-zradar-root[data-theme="dark"] button.tpt-zradar-target-sel { border-color:rgba(148,163,184,0.28); background:rgba(9,14,26,0.75); color:#e2e8f0; }',
       ".tpt-zradar-pin-btn { appearance:none; box-sizing:border-box; margin:0; display:inline-flex; align-items:center; justify-content:center; width:22px; min-width:22px; height:22px; padding:0; border-radius:5.5px; border:1px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer; flex:0 0 22px; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-pin-btn { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.72); color:#cbd5e1; } }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-pin-btn { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.72); color:#cbd5e1; }',
       ".tpt-zradar-pin-btn:hover { border-color:#0284c7; color:#0284c7; background:rgba(56,189,248,0.12); }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-pin-btn:hover { border-color:#38bdf8; color:#38bdf8; background:rgba(56,189,248,0.16); } }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-pin-btn:hover { border-color:#38bdf8; color:#38bdf8; background:rgba(56,189,248,0.16); }',
       ".tpt-zradar-pin-btn.is-active { border-color:#0891b2; background:rgba(8,145,178,0.16); color:#0891b2; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-pin-btn.is-active { border-color:#22d3ee; background:rgba(34,211,238,0.18); color:#22d3ee; } }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-pin-btn.is-active { border-color:#22d3ee; background:rgba(34,211,238,0.18); color:#22d3ee; }',
       ".tpt-zradar-doc-head { display:flex; flex-direction:column; gap:1.5px; min-width:0; }",
       ".tpt-zradar-doc-title { font-size:10.9px; font-weight:750; line-height:1.28; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }",
       ".tpt-zradar-doc-byline { font-size:9.8px; opacity:0.76; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }",
       ".tpt-zradar-slot-chips { display:flex; flex-wrap:wrap; gap:3px; align-items:center; }",
-      ".tpt-zradar-slot-chip { display:inline-flex; align-items:center; gap:3px; padding:1px 5px; border-radius:999px; font-size:9.6px; font-weight:700; border:1px solid rgba(148,163,184,0.32); background:rgba(148,163,184,0.08); color:inherit; cursor:pointer; }",
-      ".tpt-zradar-slot-chip.is-selected { border-color:#38bdf8; background:rgba(56,189,248,0.18); }",
-      ".tpt-zradar-tier-group { display:inline-flex; align-items:center; gap:2px; padding:1px; border-radius:5px; border:1px solid rgba(148,163,184,0.28); background:rgba(148,163,184,0.08); }",
-      ".tpt-zradar-tier-btn { padding:1px 5px; border-radius:4px; border:none; background:transparent; color:inherit; font-size:9.3px; font-weight:700; cursor:pointer; opacity:0.72; }",
+      ".tpt-zradar-slot-chip { display:inline-flex; align-items:center; gap:3px; padding:1.5px 6px; border-radius:5.5px; font-size:9.6px; font-weight:700; border:1px solid #cbd5e1; background:#ffffff; color:#0f172a; cursor:pointer; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-slot-chip { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.68); color:#e2e8f0; }',
+      ".tpt-zradar-slot-chip.is-selected { border-color:#0284c7; background:rgba(56,189,248,0.18); color:#0369a1; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-slot-chip.is-selected { border-color:#38bdf8; background:rgba(56,189,248,0.2); color:#7dd3fc; }',
+      ".tpt-zradar-tier-group { display:inline-flex; align-items:center; gap:2px; padding:1px; border-radius:5.5px; border:1px solid rgba(148,163,184,0.32); background:rgba(148,163,184,0.1); }",
+      ".tpt-zradar-tier-btn { padding:1px 5px; border-radius:4.5px; border:none; background:transparent; color:inherit; font-size:9.3px; font-weight:700; cursor:pointer; opacity:0.74; }",
       ".tpt-zradar-tier-btn.is-active { opacity:1; background:rgba(56,189,248,0.2); color:#0284c7; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-tier-btn.is-active { color:#38bdf8; } }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-tier-btn.is-active { color:#38bdf8; }',
       ".tpt-zradar-chron { display:flex; flex-direction:column; gap:3.5px; padding:4.5px 6px; border-radius:7.5px; border:1px solid rgba(56,189,248,0.28); border-left:2.5px solid #0284c7; background:linear-gradient(180deg, #ffffff 0%, #f8fafc 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.9); width:100%; box-sizing:border-box; min-width:0; overflow:hidden; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-chron { border-left-color:#38bdf8; background:linear-gradient(180deg, rgba(15,23,42,0.68) 0%, rgba(9,14,26,0.82) 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.04); } }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-chron { border-left-color:#38bdf8; background:linear-gradient(180deg, rgba(15,23,42,0.68) 0%, rgba(9,14,26,0.82) 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,0.04); }',
       ".tpt-zradar-chron-top { display:flex; align-items:center; justify-content:space-between; gap:5px; width:100%; min-width:0; }",
       ".tpt-zradar-chron-study { font-size:8.6px; font-weight:750; opacity:0.82; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }",
       ".tpt-zradar-chron-row { display:flex; align-items:center; gap:4px; width:100%; min-width:0; overflow:hidden; }",
       ".tpt-zradar-bezel { display:flex; flex-direction:column; gap:5px; padding:5.5px 6.5px; border-radius:8px; border:1px solid rgba(15,118,110,0.24); border-left:2.5px solid #0f766e; background:linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%); box-shadow:inset 0 1px 2px rgba(15,23,42,0.04); min-width:0; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-bezel { border-color:rgba(45,212,191,0.26); border-left-color:#2dd4bf; background:linear-gradient(180deg, rgba(8,13,23,0.74) 0%, rgba(15,23,38,0.64) 100%); box-shadow:inset 0 1px 3px rgba(0,0,0,0.42); } }",
-      ".tpt-zradar-chron-sum { display:inline-flex; align-items:center; gap:4px; padding:1.5px 5.5px; border-radius:4.5px; border:1px solid rgba(148,163,184,0.3); background:rgba(148,163,184,0.1); color:inherit; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:9px; font-weight:750; cursor:pointer; flex:0 0 auto; white-space:nowrap; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-bezel { border-color:rgba(45,212,191,0.26); border-left-color:#2dd4bf; background:linear-gradient(180deg, rgba(8,13,23,0.74) 0%, rgba(15,23,38,0.64) 100%); box-shadow:inset 0 1px 3px rgba(0,0,0,0.42); }',
+      ".tpt-zradar-chron-sum { display:inline-flex; align-items:center; gap:4px; padding:1.5px 5.5px; border-radius:4.5px; border:1px solid rgba(148,163,184,0.34); background:#f8fafc; color:inherit; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:9px; font-weight:750; cursor:pointer; flex:0 0 auto; white-space:nowrap; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-chron-sum { background:rgba(15,23,42,0.65); border-color:rgba(148,163,184,0.3); }',
       ".tpt-zradar-chron-sum:hover { border-color:#38bdf8; }",
       ".tpt-zradar-chron-lamps { display:flex; align-items:center; justify-content:space-between; flex:1 1 0; min-width:0; gap:2.5px; overflow:hidden; }",
-      ".tpt-zradar-lamp { display:inline-flex; align-items:center; justify-content:center; gap:2.5px; padding:2px 3px; border-radius:4.5px; border:1px solid rgba(148,163,184,0.2); background:rgba(148,163,184,0.06); color:inherit; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.4px; font-weight:750; line-height:1.2; cursor:pointer; min-width:0; flex:1 1 auto; white-space:nowrap; opacity:0.86; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-lamp { background:rgba(9,14,26,0.6); } }",
+      ".tpt-zradar-lamp { display:inline-flex; align-items:center; justify-content:center; gap:2.5px; padding:2px 3px; border-radius:4.5px; border:1px solid rgba(148,163,184,0.28); background:#f8fafc; color:inherit; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.4px; font-weight:750; line-height:1.2; cursor:pointer; min-width:0; flex:1 1 auto; white-space:nowrap; opacity:0.88; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-lamp { border-color:rgba(148,163,184,0.2); background:rgba(9,14,26,0.6); }',
       ".tpt-zradar-lamp:hover { opacity:1; border-color:rgba(56,189,248,0.6); background:rgba(56,189,248,0.14); }",
       ".tpt-zradar-lamp.is-green { opacity:1; background:rgba(16,185,129,0.14); border-color:rgba(52,211,153,0.45); }",
       ".tpt-zradar-lamp.is-orange { opacity:1; background:rgba(249,115,22,0.16); border-color:rgba(251,146,60,0.52); }",
@@ -11494,18 +11847,23 @@
       ".tpt-zradar-lamp.is-green .tpt-zradar-led { box-shadow:0 0 5px rgba(52,211,153,0.7); }",
       ".tpt-zradar-lamp.is-orange .tpt-zradar-led { box-shadow:0 0 5px rgba(249,115,22,0.72); }",
       ".tpt-zradar-pills { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }",
-      ".tpt-zradar-badge { display:inline-flex; align-items:center; gap:3px; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:650; border:1px solid rgba(148,163,184,0.34); background:rgba(148,163,184,0.12); max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
-      ".tpt-zradar-badge.is-mono { display:inline-block; vertical-align:middle; box-sizing:border-box; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; max-width:136px; padding:1px 7px; line-height:1.4; color:inherit; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }",
-      ".tpt-zradar-badge.is-rose { border-color:rgba(251,113,133,0.48); background:rgba(251,113,133,0.16); color:#e11d48; }",
+      "span.tpt-zradar-badge { display:inline-flex; align-items:center; gap:3px; padding:1px 6px; border-radius:4.5px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:9.6px; font-weight:700; border:1px solid #cbd5e1; background:#f1f5f9; color:#334155; cursor:default; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+      '.tpt-zradar-root[data-theme="dark"] span.tpt-zradar-badge { border-color:rgba(148,163,184,0.28); background:rgba(6,10,19,0.78); color:#cbd5e1; }',
+      "button.tpt-zradar-badge { appearance:none; display:inline-flex; align-items:center; gap:3px; padding:1.5px 6.5px; border-radius:5.5px; font-size:9.8px; font-weight:700; border:1px solid #cbd5e1; background:#ffffff; color:#0f172a; cursor:pointer; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+      '.tpt-zradar-root[data-theme="dark"] button.tpt-zradar-badge { border-color:rgba(148,163,184,0.34); background:rgba(15,23,42,0.72); color:#e2e8f0; }',
+      "button.tpt-zradar-badge:hover { border-color:#0284c7; }",
+      '.tpt-zradar-root[data-theme="dark"] button.tpt-zradar-badge:hover { border-color:#38bdf8; }',
+      ".tpt-zradar-badge.is-mono { display:inline-block; vertical-align:middle; box-sizing:border-box; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; max-width:136px; padding:1px 7px; line-height:1.4; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }",
+      ".tpt-zradar-badge.is-rose { border-color:rgba(251,113,133,0.48); background:rgba(251,113,133,0.14); color:#e11d48; }",
       ".tpt-zradar-badge.is-sky { border-color:rgba(34,211,238,0.48); background:rgba(34,211,238,0.14); color:#0891b2; }",
       ".tpt-zradar-badge.is-amber { border-color:rgba(251,191,36,0.48); background:rgba(251,191,36,0.16); color:#b45309; }",
       ".tpt-zradar-badge.is-emerald { border-color:rgba(52,211,153,0.48); background:rgba(52,211,153,0.16); color:#047857; }",
       ".tpt-zradar-badge.is-violet { border-color:rgba(167,139,250,0.48); background:rgba(167,139,250,0.16); color:#6d28d9; }",
       ".tpt-zradar-badge.is-warn { border-color:rgba(245,158,11,0.55); background:rgba(245,158,11,0.16); color:#b45309; }",
-      ".tpt-zradar-cov { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:4px; align-items:center; padding:3px; border-radius:6.5px; border:1px solid rgba(148,163,184,0.22); background:rgba(15,23,42,0.06); }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-cov { background:rgba(9,14,26,0.58); } }",
-      ".tpt-zradar-cov-pill { display:inline-flex; align-items:center; justify-content:center; gap:4px; height:21px; padding:0 5px; border-radius:4.5px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:9.3px; font-weight:750; letter-spacing:0.04em; border:1px solid rgba(148,163,184,0.28); background:rgba(255,255,255,0.65); color:inherit; cursor:pointer; opacity:0.74; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-cov-pill { background:rgba(15,23,42,0.65); } }",
+      ".tpt-zradar-cov { display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:4px; align-items:center; padding:3px; border-radius:6.5px; border:1px solid #cbd5e1; background:#f1f5f9; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-cov { border-color:rgba(148,163,184,0.22); background:rgba(9,14,26,0.58); }',
+      ".tpt-zradar-cov-pill { display:inline-flex; align-items:center; justify-content:center; gap:4px; height:21px; padding:0 5px; border-radius:5.5px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:9.3px; font-weight:750; letter-spacing:0.04em; border:1px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer; opacity:0.86; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-cov-pill { border-color:rgba(148,163,184,0.28); background:rgba(15,23,42,0.65); color:#cbd5e1; }',
       ".tpt-zradar-cov-pill::before { content:''; width:5px; height:5px; border-radius:999px; background:currentColor; opacity:0.4; flex-shrink:0; }",
       ".tpt-zradar-cov-pill:hover { border-color:#38bdf8; opacity:1; }",
       ".tpt-zradar-cov-pill.is-ok { border-color:rgba(52,211,153,0.5); background:rgba(52,211,153,0.16); color:#047857; opacity:1; }",
@@ -11513,51 +11871,61 @@
       ".tpt-zradar-cov-pill.is-warn { border-color:rgba(251,191,36,0.55); background:rgba(251,191,36,0.16); color:#b45309; opacity:1; }",
       ".tpt-zradar-cov-pill.is-warn::before { opacity:1; }",
       ".tpt-zradar-kicker { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.9px; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#0369a1; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-kicker { color:#7dd3fc; } }",
-      ".tpt-zradar-brief { border:1px solid rgba(148,163,184,0.28); border-radius:6.5px; padding:4px 7px; background:rgba(148,163,184,0.06); display:flex; flex-direction:column; gap:4px; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-kicker { color:#7dd3fc; }',
+      ".tpt-zradar-brief { border:1px solid #cbd5e1; border-radius:6.5px; padding:4px 7px; background:#f8fafc; display:flex; flex-direction:column; gap:4px; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-brief { border-color:rgba(148,163,184,0.28); background:rgba(15,23,42,0.52); }',
       ".tpt-zradar-brief-btn { background:transparent; border:none; padding:0; color:inherit; font-size:10.8px; font-weight:700; text-align:left; cursor:pointer; }",
       ".tpt-zradar-brief-row { font-size:10.6px; line-height:1.36; opacity:0.92; }",
-      ".tpt-zradar-ribbon { display:flex; width:100%; height:12px; padding:1.5px; box-sizing:border-box; border-radius:6px; overflow:hidden; border:1px solid rgba(148,163,184,0.28); background:rgba(15,23,42,0.12); gap:1.5px; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-ribbon { background:rgba(9,14,26,0.72); box-shadow:inset 0 1px 2px rgba(0,0,0,0.35); } }",
-      ".tpt-zradar-seg { min-width:5px; height:100%; border-radius:2.5px; cursor:pointer; border:none; padding:0; }",
+      ".tpt-zradar-ribbon { display:flex; width:100%; height:12px; padding:1.5px; box-sizing:border-box; border-radius:4.5px; overflow:hidden; border:1px solid #cbd5e1; background:#e2e8f0; gap:1.5px; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-ribbon { border-color:rgba(148,163,184,0.28); background:rgba(9,14,26,0.72); box-shadow:inset 0 1px 2px rgba(0,0,0,0.35); }',
+      ".tpt-zradar-seg { min-width:5px; height:100%; border-radius:2px; cursor:pointer; border:none; padding:0; }",
       ".tpt-zradar-seg.is-dimmed { opacity:0.35; }",
-      ".tpt-zradar-drawer { padding:6px 8px; border-radius:6.5px; border:1px solid rgba(148,163,184,0.28); border-left:3px solid #38bdf8; background:rgba(148,163,184,0.08); display:flex; flex-direction:column; gap:5px; max-height:220px; overflow-y:auto; }",
+      ".tpt-zradar-drawer { padding:6px 8px; border-radius:6.5px; border:1px solid #cbd5e1; border-left:3px solid #0284c7; background:#f8fafc; display:flex; flex-direction:column; gap:5px; max-height:220px; overflow-y:auto; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-drawer { border-color:rgba(148,163,184,0.28); border-left-color:#38bdf8; background:rgba(9,14,26,0.68); }',
       ".tpt-zradar-qitem { display:flex; flex-direction:column; gap:3px; padding-top:4px; border-top:1px solid rgba(148,163,184,0.2); }",
       ".tpt-zradar-qmeta { display:flex; justify-content:space-between; align-items:center; gap:5px; }",
       ".tpt-zradar-obj-list { display:flex; flex-direction:column; gap:4px; width:100%; min-width:0; }",
-      ".tpt-zradar-obj { display:flex; align-items:center; justify-content:space-between; gap:6px; width:100%; max-width:100%; min-width:0; box-sizing:border-box; padding:3.5px 7px; border-radius:6px; font-size:10.3px; font-weight:600; text-align:left; border:1px solid rgba(148,163,184,0.25); border-left:2.5px solid #38bdf8; background:rgba(148,163,184,0.07); color:inherit; cursor:pointer; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-obj { background:rgba(9,14,26,0.62); } }",
+      ".tpt-zradar-obj { display:flex; align-items:center; justify-content:space-between; gap:6px; width:100%; max-width:100%; min-width:0; box-sizing:border-box; padding:3.5px 7px; border-radius:5.5px; font-size:10.3px; font-weight:600; text-align:left; border:1px solid #cbd5e1; border-left:2.5px solid #0284c7; background:#ffffff; color:inherit; cursor:pointer; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-obj { border-color:rgba(148,163,184,0.25); border-left-color:#38bdf8; background:rgba(9,14,26,0.62); }',
       ".tpt-zradar-obj:hover { border-color:#38bdf8; background:rgba(56,189,248,0.12); }",
       ".tpt-zradar-obj-left { display:flex; align-items:center; gap:5px; flex:1 1 0; min-width:0; overflow:hidden; }",
       ".tpt-zradar-obj-name { flex:1 1 0; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }",
-      ".tpt-zradar-obj-pct { flex:0 0 auto; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:9.3px; font-weight:750; opacity:0.92; padding:1px 4.5px; border-radius:4px; border:1px solid rgba(148,163,184,0.22); background:rgba(148,163,184,0.14); }",
+      ".tpt-zradar-obj-pct { flex:0 0 auto; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:9.3px; font-weight:750; opacity:0.92; padding:1px 4.5px; border-radius:4.5px; border:1px solid rgba(148,163,184,0.26); background:rgba(148,163,184,0.14); }",
       ".tpt-zradar-filters { display:flex; flex-wrap:wrap; gap:3px; }",
-      ".tpt-zradar-fpill { display:inline-flex; align-items:center; gap:3px; padding:1px 6px; border-radius:999px; font-size:10px; font-weight:600; border:1px solid rgba(148,163,184,0.32); background:transparent; color:inherit; cursor:pointer; }",
-      ".tpt-zradar-fpill.is-active { border-color:#22d3ee; background:rgba(34,211,238,0.16); }",
+      ".tpt-zradar-fpill { display:inline-flex; align-items:center; gap:3px; padding:1.5px 6px; border-radius:5.5px; font-size:10px; font-weight:650; border:1px solid #cbd5e1; background:#ffffff; color:#334155; cursor:pointer; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-fpill { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.58); color:#cbd5e1; }',
+      ".tpt-zradar-fpill.is-active { border-color:#0284c7; background:rgba(56,189,248,0.16); color:#0369a1; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-fpill.is-active { border-color:#22d3ee; background:rgba(34,211,238,0.18); color:#7dd3fc; }',
       ".tpt-zradar-svg { display:flex; justify-content:center; align-items:center; width:100%; box-sizing:border-box; border-radius:8px; overflow:hidden; border:1px solid rgba(14,116,144,0.34); background:radial-gradient(circle at 50% 50%, rgba(224,242,254,0.86) 0%, rgba(241,245,249,0.98) 100%); box-shadow:inset 0 1px 2px rgba(15,23,42,0.06); }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-svg { border-color:rgba(56,189,248,0.28); background:radial-gradient(circle at 50% 50%, rgba(14,116,144,0.16) 0%, rgba(9,14,26,0.82) 100%); box-shadow:inset 0 1px 4px rgba(0,0,0,0.34); } }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-svg { border-color:rgba(56,189,248,0.28); background:radial-gradient(circle at 50% 50%, rgba(14,116,144,0.16) 0%, rgba(9,14,26,0.82) 100%); box-shadow:inset 0 1px 4px rgba(0,0,0,0.34); }',
       ".tpt-zradar-svg svg { width:100%; max-width:100%; height:auto; display:block; }",
       ".tpt-zradar-svg .tpt-ego-node { cursor:pointer; }",
-      ".tpt-zradar-micro { padding:6px 8px; border-radius:6px; border:1px solid rgba(148,163,184,0.28); border-left:3px solid #38bdf8; background:rgba(148,163,184,0.08); display:flex; flex-direction:column; gap:4px; }",
+      ".tpt-zradar-micro { padding:6px 8px; border-radius:6px; border:1px solid #cbd5e1; border-left:3px solid #0284c7; background:#f8fafc; display:flex; flex-direction:column; gap:4px; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-micro { border-color:rgba(148,163,184,0.28); border-left-color:#38bdf8; background:rgba(15,23,42,0.62); }',
       ".tpt-zradar-mhead { display:flex; justify-content:space-between; align-items:center; gap:6px; font-size:10.8px; font-weight:700; }",
       ".tpt-zradar-mnav { display:flex; justify-content:flex-end; align-items:center; gap:5px; font-size:10.2px; opacity:0.85; }",
-      ".tpt-zradar-pivot { font-size:10.2px; font-weight:600; opacity:0.82; background:rgba(148,163,184,0.12); padding:2px 5px; border-radius:4px; }",
+      ".tpt-zradar-pivot { font-size:10.2px; font-weight:600; opacity:0.88; background:rgba(148,163,184,0.14); padding:2px 5px; border-radius:4.5px; }",
       ".tpt-zradar-mquote { font-size:10.6px; line-height:1.38; opacity:0.92; overflow-wrap:anywhere; }",
       ".tpt-zradar-acts { display:flex; flex-wrap:wrap; gap:5px; margin-top:2px; min-width:0; }",
       ".tpt-zradar-dossier-acts { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:5px; width:100%; min-width:0; margin-top:1px; }",
-      ".tpt-zradar-btn { display:inline-flex; align-items:center; justify-content:center; gap:4.5px; min-width:0; padding:3.5px 7.5px; border-radius:6px; border:1px solid #cbd5e1; background:linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%); color:#0f172a; box-shadow:0 1px 2px rgba(15,23,42,0.06); font-size:10.4px; font-weight:650; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }",
+      ".tpt-zradar-btn { display:inline-flex; align-items:center; justify-content:center; gap:4.5px; min-width:0; max-width:100%; padding:3.5px 7.5px; border-radius:5.5px; border:1px solid #cbd5e1; background:linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%); color:#0f172a; box-shadow:0 1px 2px rgba(15,23,42,0.06); font-size:10.4px; font-weight:650; cursor:pointer; overflow:hidden; }",
+      ".tpt-zradar-btn-lbl { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }",
       ".tpt-zradar-btn svg { flex:0 0 auto; display:block; }",
       ".tpt-zradar-btn.is-cta { border-color:rgba(14,165,233,0.65); background:linear-gradient(180deg, #e0f2fe 0%, #bae6fd 100%); color:#0369a1; font-weight:750; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-btn { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.72); color:#f1f5f9; box-shadow:none; } .tpt-zradar-btn.is-cta { border-color:rgba(56,189,248,0.62); background:linear-gradient(135deg, rgba(14,165,233,0.28), rgba(20,184,166,0.22)); color:#7dd3fc; } }",
-      ":root[data-color-scheme=\"dark\"] .tpt-zradar-btn { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.72); color:#f1f5f9; box-shadow:none; }",
-      ":root[data-color-scheme=\"dark\"] .tpt-zradar-btn.is-cta { border-color:rgba(56,189,248,0.62); background:linear-gradient(135deg, rgba(14,165,233,0.28), rgba(20,184,166,0.22)); color:#7dd3fc; }",
-      ":root[data-color-scheme=\"light\"] .tpt-zradar-btn { border-color:#cbd5e1; background:linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%); color:#0f172a; }",
-      ":root[data-color-scheme=\"light\"] .tpt-zradar-btn.is-cta { border-color:rgba(14,165,233,0.65); background:linear-gradient(180deg, #e0f2fe 0%, #bae6fd 100%); color:#0369a1; }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-btn { border-color:rgba(148,163,184,0.32); background:rgba(15,23,42,0.72); color:#f1f5f9; box-shadow:none; }',
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-btn.is-cta { border-color:rgba(56,189,248,0.62); background:linear-gradient(135deg, rgba(14,165,233,0.28), rgba(20,184,166,0.22)); color:#7dd3fc; }',
       ".tpt-zradar-btn.is-sm { padding:1px 5px; font-size:10px; }",
       ".tpt-zradar-btn:hover:not(:disabled) { border-color:#22d3ee; }",
       ".tpt-zradar-btn:disabled { opacity:0.52; cursor:not-allowed; }",
       ".tpt-zradar-muted { font-size:10.8px; opacity:0.78; line-height:1.4; overflow-wrap:anywhere; }",
-      "@media (prefers-color-scheme: dark) { .tpt-zradar-badge.is-rose { color:#fb7185; } .tpt-zradar-badge.is-sky { color:#22d3ee; } .tpt-zradar-badge.is-amber { color:#fbbf24; } .tpt-zradar-badge.is-emerald { color:#34d399; } .tpt-zradar-badge.is-violet { color:#a78bfa; } .tpt-zradar-badge.is-warn { color:#fbbf24; } .tpt-zradar-cov-pill.is-ok { color:#34d399; } .tpt-zradar-cov-pill.is-warn { color:#fbbf24; } }",
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-badge.is-rose { color:#fb7185; }',
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-badge.is-sky { color:#22d3ee; }',
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-badge.is-amber { color:#fbbf24; }',
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-badge.is-emerald { color:#34d399; }',
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-badge.is-violet { color:#a78bfa; }',
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-badge.is-warn { color:#fbbf24; }',
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-cov-pill.is-ok { color:#34d399; }',
+      '.tpt-zradar-root[data-theme="dark"] .tpt-zradar-cov-pill.is-warn { color:#fbbf24; }',
     ].join("\n");
     const head = doc.head || doc.documentElement;
     if (!existing && head) head.appendChild(style);
@@ -12174,6 +12542,16 @@
           doc.documentElement?.getAttribute("data-color-scheme") === "dark" ||
             win?.matchMedia?.("(prefers-color-scheme: dark)")?.matches
         );
+    root.setAttribute("data-theme", isDarkTheme ? "dark" : "light");
+    const mkRadarBtn = (cls, labelText, iconNode = null) => {
+      const b = mk("button", cls);
+      b.type = "button";
+      if (iconNode) b.appendChild(iconNode);
+      const lblSpan = mk("span", "tpt-zradar-btn-lbl", labelText);
+      b.appendChild(lblSpan);
+      b._setLabel = (nextTxt) => { lblSpan.textContent = String(nextTxt ?? ""); };
+      return b;
+    };
     const SVG_NS = "http://www.w3.org/2000/svg";
     const head = mk("div", "tpt-zradar-head");
     const brand = mk("div", "tpt-zradar-brand");
@@ -12293,6 +12671,32 @@
         const p2 = doc.createElementNS(SVG_NS, "path");
         p2.setAttribute("d", "M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z");
         svg.append(p1, p2);
+      } else if (kind === "browse") {
+        svg.setAttribute("width", "12");
+        svg.setAttribute("height", "12");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "2.1");
+        svg.setAttribute("stroke-linecap", "round");
+        svg.setAttribute("stroke-linejoin", "round");
+        const r = doc.createElementNS(SVG_NS, "rect");
+        r.setAttribute("x", "3");
+        r.setAttribute("y", "4");
+        r.setAttribute("width", "18");
+        r.setAttribute("height", "16");
+        r.setAttribute("rx", "2.5");
+        const l1 = doc.createElementNS(SVG_NS, "line");
+        l1.setAttribute("x1", "3");
+        l1.setAttribute("y1", "9.5");
+        l1.setAttribute("x2", "21");
+        l1.setAttribute("y2", "9.5");
+        const l2 = doc.createElementNS(SVG_NS, "line");
+        l2.setAttribute("x1", "3");
+        l2.setAttribute("y1", "14.8");
+        l2.setAttribute("x2", "21");
+        l2.setAttribute("y2", "14.8");
+        svg.append(r, l1, l2);
       } else {
         svg.setAttribute("viewBox", "0 0 16 16");
         const txt = doc.createElementNS(SVG_NS, "text");
@@ -12630,9 +13034,9 @@
       );
       targetBar.appendChild(targetTag);
 
-      const sel = mk("select", "tpt-zradar-target-sel");
-      sel.setAttribute("aria-label", "Switch Research Radar target paper");
       const seenIds = new Set();
+      const targetOptions = [];
+      let activeTargetVal = "";
       const formatOptLabel = (ck, ttl, prefix = "") => {
         const cleanCk = String(ck || "").replace(/^@/, "").trim();
         const shortT = String(ttl || "Untitled Item").trim().slice(0, 52);
@@ -12640,11 +13044,10 @@
       };
       const addTargetOption = (itemId, label, selected = false) => {
         if (itemId == null || seenIds.has(String(itemId))) return;
-        seenIds.add(String(itemId));
-        const opt = mk("option", "", label);
-        opt.value = String(itemId);
-        if (selected) opt.selected = true;
-        sel.appendChild(opt);
+        const val = String(itemId);
+        seenIds.add(val);
+        targetOptions.push({ value: val, label });
+        if (selected || !activeTargetVal) activeTargetVal = val;
       };
       if (parent && parent.id != null) {
         const curTitle = snap?.title || safeGetField(parent, "title") || "Selected Item";
@@ -12679,8 +13082,8 @@
           }
         } catch (_) {}
       }
-      sel.addEventListener("change", async () => {
-        const nextId = Number(sel.value);
+      const switchRadarTargetById = async (rawVal) => {
+        const nextId = Number(rawVal);
         if (!Number.isFinite(nextId) || !Zotero?.Items?.get) return;
         const chosen = Zotero.Items.get(nextId);
         if (!chosen || chosen.deleted) return;
@@ -12694,8 +13097,65 @@
         } catch (e) {
           logError(e);
         }
-      });
-      targetBar.appendChild(sel);
+      };
+      const openRadarTargetBrowser = () => {
+        const libID = parent?.libraryID || getSelectedLibraryID();
+        return openContextSourcePicker({
+          parentWin: win,
+          existingKeys: parent?.key ? [parent.key] : [],
+          windowTitle: "Research Radar — Target Paper Browser",
+          heading: "Research Radar — Browse & Switch Target Paper",
+          targetBadgeText: "Research Radar Target",
+          attachedBadgeText: "✓ Active Target",
+          attachedNoun: "active",
+          itemNoun: "paper",
+          modal: false,
+          onAttachKeys: async (keys) => {
+            const firstKey = Array.isArray(keys) ? keys.find(Boolean) : null;
+            if (!firstKey) return { added: 0, updated: 0, attachedKeys: [] };
+            let chosen = null;
+            try {
+              const picked = await Zotero.Items.getByLibraryAndKeyAsync(libID, firstKey);
+              chosen = picked ? (resolveRadarParentItemSync(picked) || picked) : null;
+            } catch (_) {}
+            if (!chosen || chosen.deleted) return { added: 0, updated: 0, attachedKeys: [] };
+            _zRadarPinnedItemID = chosen.id;
+            const freshSnap = await buildItemRadarSnapshot(chosen);
+            const nextCtx = { doc, body, item: chosen, snap: freshSnap, selectedIdx: 0 };
+            body._tptRadarLiveCtx = nextCtx;
+            renderZoteroRadarDom(nextCtx);
+            return { added: 1, updated: 0, attachedKeys: [chosen.key] };
+          },
+        });
+      };
+
+      const selWrap = mk("div", "tpt-zradar-target-sel-wrap");
+      if (pgZot && typeof pgZot.createZoteroAvionicsSelect === "function") {
+        const avioSel = pgZot.createZoteroAvionicsSelect(doc, {
+          value: activeTargetVal,
+          options: targetOptions.length ? targetOptions : [{ value: "", label: "No target items" }],
+          ariaLabel: "Switch Research Radar target paper",
+          className: "tpt-zradar-target-sel",
+          onChange: (nextVal) => { switchRadarTargetById(nextVal); },
+        });
+        selWrap.appendChild(avioSel.wrapEl || avioSel);
+      } else {
+        const curOpt = targetOptions.find((o) => o.value === activeTargetVal) || targetOptions[0];
+        const fallbackBtn = mk("button", "tpt-zradar-target-sel", curOpt ? curOpt.label : "Select Target…");
+        fallbackBtn.setAttribute("type", "button");
+        fallbackBtn.setAttribute("aria-label", "Switch Research Radar target paper");
+        fallbackBtn.addEventListener("click", openRadarTargetBrowser);
+        selWrap.appendChild(fallbackBtn);
+      }
+      targetBar.appendChild(selWrap);
+
+      const browseBtn = mk("button", "tpt-zradar-pin-btn tpt-zradar-browse-btn");
+      browseBtn.setAttribute("type", "button");
+      browseBtn.setAttribute("aria-label", "Browse Zotero collections and items for Target paper");
+      browseBtn.setAttribute("title", "Browse Zotero Collections & Library to pick & pin a Target paper");
+      browseBtn.appendChild(mkSvgIcon("browse"));
+      browseBtn.addEventListener("click", openRadarTargetBrowser);
+      targetBar.appendChild(browseBtn);
 
       const pinBtn = mk("button", `tpt-zradar-pin-btn${isTargetPinned ? " is-active" : ""}`);
       pinBtn.setAttribute("type", "button");
@@ -12766,6 +13226,7 @@
       ]) {
         const tb = mk("button", "tpt-zradar-tier-btn" + (activeTier === tKey ? " is-active" : ""), tLbl);
         tb.type = "button";
+        tb.setAttribute("aria-pressed", activeTier === tKey ? "true" : "false");
         tb.disabled = !canWrite;
         tb.title = canWrite ? tTip : (caps?.readOnlyTooltip || "Read-only library");
         tb.addEventListener("click", async () => {
@@ -12827,8 +13288,7 @@
       dossierBezel.appendChild(leftPills);
 
       const dossierActs = mk("div", "tpt-zradar-dossier-acts");
-      const btnTriage = mk("button", "tpt-zradar-btn is-cta", "▶ Triage This Paper");
-      btnTriage.type = "button";
+      const btnTriage = mkRadarBtn("tpt-zradar-btn is-cta", "▶ Triage This Paper");
       btnTriage.disabled = !canWrite;
       if (!canWrite && caps?.readOnlyTooltip) btnTriage.title = caps.readOnlyTooltip;
       btnTriage.addEventListener("click", async () => {
@@ -12841,11 +13301,8 @@
       });
       dossierActs.appendChild(btnTriage);
 
-      const btnCc = mk("button", "tpt-zradar-btn");
-      btnCc.type = "button";
+      const btnCc = mkRadarBtn("tpt-zradar-btn", "Command Center", makeCcGridSvg());
       btnCc.title = "Aporia Atelier Command Center";
-      btnCc.appendChild(makeCcGridSvg());
-      btnCc.appendChild(doc.createTextNode("Command Center"));
       btnCc.addEventListener("click", () => openCommandCenterWindow({ parentWin: win, tab: "objectives" }));
       dossierActs.appendChild(btnCc);
       dossierBezel.appendChild(dossierActs);
@@ -12922,7 +13379,7 @@
         snap.auditHealthState === "healthy" ? "🛡️ Healthy" : "⚠️ Audit Review"
       );
       aBtn.type = "button";
-      aBtn.title = "Open Citation Provenance Auditor (Layer 4) to verify quotes & citations";
+      aBtn.title = "Open Citation Provenance (Layer 4) to verify quotes & citations";
       aBtn.addEventListener("click", () => {
         const cp = Zotero.CitationProvenance || (Zotero.ResearcherSuiteRegistry && typeof Zotero.ResearcherSuiteRegistry.getPlugin === "function" ? Zotero.ResearcherSuiteRegistry.getPlugin("zotero-citation-provenance") : null);
         const openAudit = cp && (cp.api?.openAuditWindow || cp.openAuditWindow);
@@ -13065,6 +13522,7 @@
         const isSel = selectedSlotNum === sb.num;
         const chip = mk("button", `tpt-zradar-slot-chip${isSel ? " is-selected" : ""}`);
         chip.type = "button";
+        chip.setAttribute("aria-pressed", isSel ? "true" : "false");
         const dot = mk("span", "", "●");
         dot.style.color = sb.hex;
         chip.appendChild(dot);
@@ -13133,10 +13591,12 @@
       if (typeof CommandCenterCore.computeNineSlotObjectiveMatrix === "function" && snap.slotTotal > 0) {
         const matBtn = mk("button", "tpt-zradar-badge is-sky", "▸ 9-Slot Matrix");
         matBtn.type = "button";
+        matBtn.setAttribute("aria-pressed", "false");
         matBtn.style.cursor = "pointer";
         matBtn.title = "Toggle 9-Slot × Multi-Objective Chromatic Alignment SVG Matrix";
         matBtn.addEventListener("click", () => {
           showMatrix = !showMatrix;
+          matBtn.setAttribute("aria-pressed", showMatrix ? "true" : "false");
           matBtn.textContent = showMatrix ? "▾ 9-Slot Matrix" : "▸ 9-Slot Matrix";
           while (matHost.firstChild) matHost.removeChild(matHost.firstChild);
           if (showMatrix) {
@@ -13223,8 +13683,10 @@
       if (activeDefs.length < 2 && allNeighbors.length <= 5) return;
       if (activeDefs.length >= 2) {
         const addPill = (def, cnt) => {
-          const b = mk("button", `tpt-zradar-fpill${curFilter === def.key ? " is-active" : ""}`);
+          const isAct = curFilter === def.key;
+          const b = mk("button", `tpt-zradar-fpill${isAct ? " is-active" : ""}`);
           b.type = "button";
+          b.setAttribute("aria-pressed", isAct ? "true" : "false");
           if (def.key !== "all") {
             const dt = mk("span", "", "●");
             dt.style.color = def.color;
@@ -13252,6 +13714,7 @@
           showAll ? `Top 5` : `Show All (${capCount})`
         );
         toggleBtn.type = "button";
+        toggleBtn.setAttribute("aria-pressed", showAll ? "true" : "false");
         toggleBtn.title = showAll ? "Show top 5 neighbors" : `Expand ring to show up to ${capCount} neighbors`;
         toggleBtn.addEventListener("click", () => {
           showAll = !showAll;
@@ -13417,15 +13880,14 @@
 
     // 1-Click Suite Action Strip
     const acts = mk("div", "tpt-zradar-acts");
-    const btnResynth = mk("button", "tpt-zradar-btn", snap.objectiveDriftWarning?.drifted ? "🔄 Re-Synth · Drift" : "🔄 Re-Synth");
-    btnResynth.type = "button";
+    const resynthInitialLbl = snap.objectiveDriftWarning?.drifted ? "🔄 Re-Synth · Drift" : "🔄 Re-Synth";
+    const btnResynth = mkRadarBtn("tpt-zradar-btn", resynthInitialLbl);
     btnResynth.disabled = !canWrite;
     if (!canWrite && caps?.readOnlyTooltip) btnResynth.title = caps.readOnlyTooltip;
     btnResynth.addEventListener("click", async () => {
       if (btnResynth.disabled) return;
-      const origTxt = btnResynth.textContent;
       btnResynth.disabled = true;
-      btnResynth.textContent = "⏳ Re-Synth…";
+      btnResynth._setLabel("⏳ Re-Synth…");
       try {
         const att = await resolveRadarPdfAttachment(item);
         if (!att) {
@@ -13449,14 +13911,13 @@
         );
       } finally {
         btnResynth.disabled = !canWrite;
-        btnResynth.textContent = origTxt;
+        btnResynth._setLabel(resynthInitialLbl);
       }
     });
     acts.appendChild(btnResynth);
 
     if (snap._summaryNoteID) {
-      const btnSum = mk("button", "tpt-zradar-btn", "📄 Summary");
-      btnSum.type = "button";
+      const btnSum = mkRadarBtn("tpt-zradar-btn", "📄 Summary");
       btnSum.addEventListener("click", async () => {
         try {
           if (win?.ZoteroPane?.selectItem) await win.ZoteroPane.selectItem(snap._summaryNoteID);
@@ -13467,8 +13928,7 @@
       acts.appendChild(btnSum);
     }
 
-    const btnCon = mk("button", "tpt-zradar-btn", "🌌 Constellation");
-    btnCon.type = "button";
+    const btnCon = mkRadarBtn("tpt-zradar-btn", "🌌 Constellation");
     btnCon.addEventListener("click", () => {
       const reg = Zotero.ResearcherSuiteRegistry;
       const query = { itemKey: parent.key, citekey: snap.citekey, title: snap.title };
@@ -13490,11 +13950,8 @@
     });
     acts.appendChild(btnCon);
 
-    const btnCc = mk("button", "tpt-zradar-btn");
-    btnCc.type = "button";
+    const btnCc = mkRadarBtn("tpt-zradar-btn", "Command Center", makeCcGridSvg());
     btnCc.title = "Aporia Atelier Command Center";
-    btnCc.appendChild(makeCcGridSvg());
-    btnCc.appendChild(doc.createTextNode("Command Center"));
     btnCc.addEventListener("click", () => openCommandCenterWindow({ parentWin: win, tab: "objectives" }));
     acts.appendChild(btnCc);
 
@@ -13745,7 +14202,7 @@
   // ── Native Zotero 7–11 Item-Tree "Suite" Column (1:1 Zotero Desk Parity) ──
   const SUITE_COLUMN_DATA_KEY = "tpt-aporia-suite";
   const SUITE_COLUMN_STYLE_ID = "tpt-suite-col-style";
-  const SUITE_COLUMN_STYLE_REV = "3";
+  const SUITE_COLUMN_STYLE_REV = "4";
   const SUITE_COLUMN_POPUP_ID = "tpt-suite-col-popup";
   let suiteColumnID = null;
   let suiteLedgerCacheRaw = null;
@@ -13766,49 +14223,49 @@
       ".tpt-suite-col-wrap { display:inline-flex; align-items:center; gap:3.5px; vertical-align:middle; overflow:hidden; max-width:100%; height:100%; }",
       ".virtualized-table-header .cell span.label[class*='tpt-aporia-suite'] { display:inline-flex; align-items:center; gap:4.5px; }",
       ".virtualized-table-header .cell span.label[class*='tpt-aporia-suite']::before { content:''; display:inline-block; width:12.5px; height:12.5px; flex:0 0 12.5px; background-repeat:no-repeat; background-position:center; background-size:12.5px 12.5px; background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M19.8 4.2A11.4 11.4 0 1 0 23.8 8.2' fill='none' stroke='%234F46E5' stroke-width='2.15' stroke-linecap='round'/%3E%3Ccircle cx='22.3' cy='5.7' r='1.75' fill='%237C3AED'/%3E%3Cpath d='M8.6 20.4L14 7.0L19.4 20.4' fill='none' stroke='%236D28D9' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cline x1='10.6' y1='15.8' x2='17.4' y2='15.8' stroke='%235B21B6' stroke-width='1.7' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='15.8' r='1.9' fill='%235B21B6' stroke='%23DDD6FE' stroke-width='0.95'/%3E%3C/svg%3E\"); }",
-      ".tpt-suite-pill { display:inline-flex; align-items:center; justify-content:center; height:16px; padding:0 4.5px; border-radius:3.5px; border:1px solid rgba(100,116,139,0.22); background:rgba(214,220,229,0.8); color:inherit; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:9.2px; font-weight:700; line-height:1; cursor:pointer; white-space:nowrap; flex-shrink:0; user-select:none; box-sizing:border-box; }",
+      ".tpt-suite-pill { display:inline-flex; align-items:center; justify-content:center; height:16px; padding:0 4.5px; border-radius:4.5px; border:1px solid rgba(100,116,139,0.28); background:rgba(241,245,249,0.92); color:#0f172a; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:9.2px; font-weight:700; line-height:1; cursor:pointer; white-space:nowrap; flex-shrink:0; user-select:none; box-sizing:border-box; }",
       ".tpt-suite-pill:hover { filter:brightness(1.08); }",
       ".tpt-suite-pill.is-full { color:#047857; }",
       ".tpt-suite-pill.is-skim { color:#0369a1; }",
-      ".tpt-suite-pill.is-park { opacity:0.82; }",
+      ".tpt-suite-pill.is-park { opacity:0.86; }",
       ".tpt-suite-pill.is-triaged { color:#6d28d9; }",
       ".tpt-suite-pill.is-vb { color:#0f766e; }",
       ".tpt-suite-pill.is-ao { color:#7e22ce; }",
       ".tpt-suite-pill.is-prov-ok { color:#047857; }",
       ".tpt-suite-pill.is-prov-warn { color:#b45309; }",
       ".tpt-suite-pill.is-prov-bad { color:#b91c1c; }",
-      ".tpt-suite-act-btn { display:inline-flex; align-items:center; justify-content:center; width:17px; height:16px; padding:0; border-radius:3.5px; border:1px solid rgba(100,116,139,0.22); background:rgba(214,220,229,0.8); color:#6d28d9; font-size:10.5px; line-height:1; cursor:pointer; flex-shrink:0; user-select:none; box-sizing:border-box; }",
+      ".tpt-suite-act-btn { display:inline-flex; align-items:center; justify-content:center; width:17px; height:16px; padding:0; border-radius:4.5px; border:1px solid rgba(100,116,139,0.28); background:rgba(241,245,249,0.92); color:#6d28d9; font-size:10.5px; line-height:1; cursor:pointer; flex-shrink:0; user-select:none; box-sizing:border-box; }",
       ".tpt-suite-act-btn:hover { border-color:rgba(124,58,237,0.55); }",
-      ".row.selected .tpt-suite-pill { background:rgba(255,255,255,0.95); border-color:rgba(15,23,42,0.32); color:#0f172a; }",
-      ".row.selected .tpt-suite-pill.is-full { color:#047857; }",
-      ".row.selected .tpt-suite-pill.is-skim { color:#0369a1; }",
-      ".row.selected .tpt-suite-pill.is-triaged { color:#5b21b6; }",
-      ".row.selected .tpt-suite-pill.is-vb { color:#0f766e; }",
-      ".row.selected .tpt-suite-pill.is-ao { color:#6b21a8; }",
-      ".row.selected .tpt-suite-pill.is-prov-ok { color:#047857; }",
-      ".row.selected .tpt-suite-pill.is-prov-warn { color:#92400e; }",
-      ".row.selected .tpt-suite-pill.is-prov-bad { color:#991b1b; }",
-      ".row.selected .tpt-suite-act-btn { background:rgba(255,255,255,0.95); border-color:rgba(109,40,217,0.45); color:#5b21b6; }",
+      ".row.selected .tpt-suite-pill { background:rgba(9,14,26,0.9); border-color:rgba(248,250,252,0.55); color:#f8fafc; }",
+      ".row.selected .tpt-suite-pill.is-full { color:#34d399; }",
+      ".row.selected .tpt-suite-pill.is-skim { color:#38bdf8; }",
+      ".row.selected .tpt-suite-pill.is-triaged { color:#c4b5fd; }",
+      ".row.selected .tpt-suite-pill.is-vb { color:#2dd4bf; }",
+      ".row.selected .tpt-suite-pill.is-ao { color:#e9d5ff; }",
+      ".row.selected .tpt-suite-pill.is-prov-ok { color:#34d399; }",
+      ".row.selected .tpt-suite-pill.is-prov-warn { color:#fbbf24; }",
+      ".row.selected .tpt-suite-pill.is-prov-bad { color:#fca5a5; }",
+      ".row.selected .tpt-suite-act-btn { background:rgba(9,14,26,0.9); border-color:rgba(221,214,254,0.65); color:#e9d5ff; }",
       "@media (prefers-color-scheme: dark) {",
       "  .virtualized-table-header .cell span.label[class*='tpt-aporia-suite']::before { background-image:url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28'%3E%3Cpath d='M19.8 4.2A11.4 11.4 0 1 0 23.8 8.2' fill='none' stroke='%236366F1' stroke-width='2.15' stroke-linecap='round'/%3E%3Ccircle cx='22.3' cy='5.7' r='1.75' fill='%23A78BFA'/%3E%3Cpath d='M8.6 20.4L14 7.0L19.4 20.4' fill='none' stroke='%238B5CF6' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cline x1='10.6' y1='15.8' x2='17.4' y2='15.8' stroke='%237C3AED' stroke-width='1.7' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='15.8' r='1.9' fill='%237C3AED' stroke='%23C4B5FD' stroke-width='0.95'/%3E%3C/svg%3E\"); }",
-      "  .tpt-suite-pill { background:rgba(51,55,64,0.8); border-color:rgba(148,163,184,0.16); }",
+      "  .tpt-suite-pill { background:rgba(15,23,42,0.84); border-color:rgba(148,163,184,0.26); color:#e2e8f0; }",
       "  .tpt-suite-pill.is-full, .row.selected .tpt-suite-pill.is-full { color:#34d399; }",
       "  .tpt-suite-pill.is-skim, .row.selected .tpt-suite-pill.is-skim { color:#38bdf8; }",
       "  .tpt-suite-pill.is-triaged, .row.selected .tpt-suite-pill.is-triaged { color:#c4b5fd; }",
       "  .tpt-suite-pill.is-vb, .row.selected .tpt-suite-pill.is-vb { color:#2dd4bf; }",
-      "  .tpt-suite-pill.is-ao, .row.selected .tpt-suite-pill.is-ao { color:#c084fc; }",
+      "  .tpt-suite-pill.is-ao, .row.selected .tpt-suite-pill.is-ao { color:#e9d5ff; }",
       "  .tpt-suite-pill.is-prov-ok, .row.selected .tpt-suite-pill.is-prov-ok { color:#34d399; }",
       "  .tpt-suite-pill.is-prov-warn, .row.selected .tpt-suite-pill.is-prov-warn { color:#fbbf24; }",
-      "  .tpt-suite-pill.is-prov-bad, .row.selected .tpt-suite-pill.is-prov-bad { color:#f87171; }",
-      "  .tpt-suite-act-btn { color:#c4b5fd; border-color:rgba(148,163,184,0.16); background:rgba(51,55,64,0.8); }",
-      "  .tpt-suite-act-btn:hover { color:#ede9fe; border-color:rgba(196,181,253,0.55); background:rgba(68,74,86,0.9); }",
-      "  .row.selected .tpt-suite-pill { background:rgba(30,41,59,0.88); border-color:rgba(255,255,255,0.28); color:#f8fafc; }",
-      "  .row.selected .tpt-suite-act-btn { background:rgba(30,41,59,0.88); border-color:rgba(221,214,254,0.45); color:#ddd6fe; }",
+      "  .tpt-suite-pill.is-prov-bad, .row.selected .tpt-suite-pill.is-prov-bad { color:#fca5a5; }",
+      "  .tpt-suite-act-btn { color:#c4b5fd; border-color:rgba(148,163,184,0.26); background:rgba(15,23,42,0.84); }",
+      "  .tpt-suite-act-btn:hover { color:#ede9fe; border-color:rgba(196,181,253,0.55); background:rgba(30,41,59,0.92); }",
+      "  .row.selected .tpt-suite-pill { background:rgba(9,14,26,0.92); border-color:rgba(248,250,252,0.55); color:#f8fafc; }",
+      "  .row.selected .tpt-suite-act-btn { background:rgba(9,14,26,0.92); border-color:rgba(221,214,254,0.65); color:#e9d5ff; }",
       "}",
-      ":root[data-color-scheme='dark'] .row.selected .tpt-suite-pill { background:rgba(30,41,59,0.88); border-color:rgba(255,255,255,0.28); color:#f8fafc; }",
-      ":root[data-color-scheme='dark'] .row.selected .tpt-suite-act-btn { background:rgba(30,41,59,0.88); border-color:rgba(221,214,254,0.45); color:#ddd6fe; }",
-      ":root[data-color-scheme='light'] .row.selected .tpt-suite-pill { background:rgba(255,255,255,0.95); border-color:rgba(15,23,42,0.32); color:#0f172a; }",
-      ":root[data-color-scheme='light'] .row.selected .tpt-suite-act-btn { background:rgba(255,255,255,0.95); border-color:rgba(109,40,217,0.45); color:#5b21b6; }",
+      ":root[data-color-scheme='dark'] .row.selected .tpt-suite-pill, :root[data-theme='dark'] .row.selected .tpt-suite-pill { background:rgba(9,14,26,0.92); border-color:rgba(248,250,252,0.55); color:#f8fafc; }",
+      ":root[data-color-scheme='dark'] .row.selected .tpt-suite-act-btn, :root[data-theme='dark'] .row.selected .tpt-suite-act-btn { background:rgba(9,14,26,0.92); border-color:rgba(221,214,254,0.65); color:#e9d5ff; }",
+      ":root[data-color-scheme='light'] .row.selected .tpt-suite-pill, :root[data-theme='light'] .row.selected .tpt-suite-pill { background:rgba(9,14,26,0.9); border-color:rgba(248,250,252,0.55); color:#f8fafc; }",
+      ":root[data-color-scheme='light'] .row.selected .tpt-suite-act-btn, :root[data-theme='light'] .row.selected .tpt-suite-act-btn { background:rgba(9,14,26,0.9); border-color:rgba(221,214,254,0.65); color:#e9d5ff; }",
     ].join("\n");
     if (!existing) (doc.head || doc.documentElement).appendChild(style);
   }

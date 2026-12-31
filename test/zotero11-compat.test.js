@@ -283,6 +283,7 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
       "KIT",
       "MAP",
       "L0",
+      "L0",
       "L1",
       "L1",
       "L1.5",
@@ -298,6 +299,7 @@ describe("Zotero 11 (Firefox 153 ESR) Suite Compatibility — A1, A2, D3 & D4", 
       "F4",
       "BAR",
     ]);
+    assert.match(menuEl.textContent, /Living Frontier/);
     assert.match(menuEl.textContent, /Qualitative Studio/);
     assert.match(menuEl.textContent, /Synthesis Matrix/);
     assert.match(menuEl.textContent, /Evidence Loom/);

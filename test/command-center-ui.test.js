@@ -641,10 +641,11 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     assert.ok(pgz && typeof pgz.getZoteroStatusBarPipelineSpecs === "function");
     assert.ok(pgz && typeof pgz.getZoteroObsidianSubmenuSpecs === "function");
     const specs = pgz.getZoteroStatusBarPipelineSpecs();
-    assert.equal(specs.length, 12, "Zotero Section 2 pipeline menu must list all 12 native Zotero L0->L5 stage workspaces");
+    assert.equal(specs.length, 13, "Zotero Section 2 pipeline menu must list all 13 native Zotero L0->L5 stage workspaces");
     const specIds = specs.map((s) => s.id);
     for (const expectedId of [
       "library-sentinel",
+      "living-frontier",
       "taxonomy-notetaker",
       "taxonomy-digest",
       "qualitative-studio",
@@ -681,6 +682,7 @@ describe("Zotero Command Center V2.5 UI load & state parity", () => {
     const obsTargets = obsSpecs.map((s) => s.obsidianTarget);
     for (const expectedTarget of [
       "zotero-desk",
+      "living-frontier",
       "qualitative-studio",
       "command-center",
       "package-builder",

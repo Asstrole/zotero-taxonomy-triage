@@ -1,5 +1,5 @@
 /* Taxonomy Triage — Stay-Open Batch Queue Window */
-/* global window, document */
+/* global window, document, Event */
 "use strict";
 
 window.TaxonomyTriageBatch = (function () {
@@ -39,15 +39,7 @@ window.TaxonomyTriageBatch = (function () {
       node.value = v;
     } catch (_) {}
     if (node.value !== v) {
-      const items = node.querySelectorAll ? node.querySelectorAll("menuitem") : [];
-      for (const mi of items) {
-        if (mi.getAttribute("value") === v) {
-          if ("selectedItem" in node) node.selectedItem = mi;
-          node.setAttribute("value", v);
-          node.setAttribute("label", mi.getAttribute("label") || v);
-          break;
-        }
-      }
+      node.setAttribute?.("value", v);
     }
   }
 
@@ -105,20 +97,13 @@ window.TaxonomyTriageBatch = (function () {
     const isLocal = prov === "openai" && Boolean(state.isLocal);
     setMenuValue(selProv, prov);
 
-    let popup = selModel.menupopup || selModel.querySelector("menupopup");
-    if (!popup) {
-      popup = document.createXULElement("menupopup");
-      selModel.appendChild(popup);
-    }
-    while (popup.firstChild) popup.removeChild(popup.firstChild);
-
     const options = [];
     const seen = new Set();
     const pushOpt = (id, label) => {
       const cleanId = String(id || "").trim();
       if (!cleanId || seen.has(cleanId)) return;
       seen.add(cleanId);
-      options.push({ id: cleanId, label: label || cleanId });
+      options.push({ id: cleanId, value: cleanId, label: label || cleanId });
     };
 
     const curModel = String(state.model || "").trim();
@@ -127,12 +112,10 @@ window.TaxonomyTriageBatch = (function () {
     if (prov === "offline") {
       pushOpt("deterministic-offline-v1", "100% Local Heuristic Triage ($0.00)");
     } else if (isLocal) {
-      // Never mix cloud OpenAI/Groq presets (e.g. llama-3.3-70b-versatile) into a local Ollama dropdown
       if (fetched.length > 0) {
         for (const m of fetched) pushOpt(m.id, m.label || m.id);
         const curInstalled = fetched.some((m) => String(m.id || "").trim() === curModel);
         if (!curInstalled && curModel) {
-          // Auto-switch away from any stale/uninstalled model so Ollama never 404s
           const firstLocal = String(fetched[0].id || "").trim();
           if (firstLocal && io && typeof io.onSwitchProviderModel === "function") {
             state = io.onSwitchProviderModel({ model: firstLocal });
@@ -156,15 +139,13 @@ window.TaxonomyTriageBatch = (function () {
       }
     }
 
-    for (const opt of options) {
-      const mi = document.createXULElement("menuitem");
-      mi.setAttribute("value", opt.id);
-      mi.setAttribute("label", opt.label);
-      popup.appendChild(mi);
-    }
     const targetModel = String(state.model || "").trim();
-    if (targetModel && seen.has(targetModel)) setMenuValue(selModel, targetModel);
-    else if (options.length) setMenuValue(selModel, options[0].id);
+    const chosenVal = targetModel && seen.has(targetModel) ? targetModel : options[0] ? options[0].id : "";
+    if (typeof selModel.setAvionicsOptions === "function") {
+      selModel.setAvionicsOptions(options, chosenVal);
+    } else {
+      setMenuValue(selModel, chosenVal);
+    }
 
     io.modelLabel = prov === "offline" ? "offline · $0.00 Deterministic" : `${prov} · ${getMenuValue(selModel, targetModel)}`;
     io.providerState = state;
@@ -189,7 +170,8 @@ window.TaxonomyTriageBatch = (function () {
   }
 
   function buildLayoutSchematicSVG(layoutKey) {
-    const isLight = Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches);
+    const rootAttr = document.documentElement ? document.documentElement.getAttribute("data-theme") : "";
+    const isLight = rootAttr === "light" || (rootAttr !== "dark" && Boolean(window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches));
     const cardFill = isLight ? "#ffffff" : "#1e2634";
     const bannerFill = isLight ? "#eff6ff" : "#263449";
     const bannerBar = isLight ? "#2563eb" : "#93c5fd";
@@ -406,7 +388,6 @@ window.TaxonomyTriageBatch = (function () {
     });
     pop.addEventListener("mouseleave", scheduleHide);
     if (selLayout) {
-      selLayout.addEventListener("command", () => { if (!pop.hidden) { renderPopover(); positionPopover(); } });
       selLayout.addEventListener("change", () => { if (!pop.hidden) { renderPopover(); positionPopover(); } });
     }
   }
@@ -504,22 +485,14 @@ window.TaxonomyTriageBatch = (function () {
             ["dark", "Dark"],
             ["light", "Light"],
           ];
-    let popup = selTheme.menupopup || selTheme.querySelector("menupopup");
-    if (!popup) {
-      popup = document.createXULElement("menupopup");
-      selTheme.appendChild(popup);
-    }
     const prev = currentTheme || getMenuValue(selTheme, "dark");
-    while (popup.firstChild) popup.removeChild(popup.firstChild);
-    const valid = new Set();
-    for (const [val, lbl] of opts) {
-      valid.add(val);
-      const mi = document.createXULElement("menuitem");
-      mi.setAttribute("value", val);
-      mi.setAttribute("label", lbl);
-      popup.appendChild(mi);
+    const valid = new Set(opts.map((pair) => pair[0]));
+    const target = valid.has(prev) ? prev : "dark";
+    if (typeof selTheme.setAvionicsOptions === "function") {
+      selTheme.setAvionicsOptions(opts, target);
+    } else {
+      setMenuValue(selTheme, target);
     }
-    setMenuValue(selTheme, valid.has(prev) ? prev : "dark");
   }
 
   let activeObjectiveProfiles = [];
@@ -562,37 +535,37 @@ window.TaxonomyTriageBatch = (function () {
     for (const p of list) {
       const pid = String(p.id || "");
       const isArmed = selectedProfileIds.has(pid);
-      const lbl = document.createElementNS(NS, "label");
-      lbl.className = `tpt-chip${isArmed ? " is-armed" : ""}`;
-      lbl.style.setProperty("--tpt-obj-accent", p.color || "#FFD400");
-      const cb = document.createElementNS(NS, "input");
-      cb.type = "checkbox";
-      cb.checked = isArmed;
-      cb.disabled = running;
-      cb.addEventListener("change", () => {
-        if (cb.checked) {
-          selectedProfileIds.add(pid);
-          lbl.classList.add("is-armed");
-        } else {
-          selectedProfileIds.delete(pid);
-          lbl.classList.remove("is-armed");
-        }
-        syncObjectivesCounter();
-      });
-      lbl.appendChild(cb);
+      const btn = document.createElementNS(NS, "button");
+      btn.type = "button";
+      btn.className = `tpt-chip${isArmed ? " is-armed" : ""}`;
+      btn.setAttribute("aria-pressed", isArmed ? "true" : "false");
+      btn.disabled = running;
+      btn.style.setProperty("--tpt-obj-accent", p.color || "#FFD400");
+      const led = document.createElementNS(NS, "span");
+      led.className = "tpt-chip-led";
+      btn.appendChild(led);
       const sw = document.createElementNS(NS, "span");
       const swColor = p.color || "#FFD400";
       sw.className = "tpt-swatch" + (isNearWhiteHex(swColor) ? " is-near-white" : "");
       sw.style.backgroundColor = swColor;
-      lbl.appendChild(sw);
+      btn.appendChild(sw);
       const metaBits = [];
       const lensCount = Array.isArray(p.lensEntries) ? p.lensEntries.length : (Array.isArray(p.lenses) ? p.lenses.length : 0);
       if (lensCount) metaBits.push(`${lensCount}L`);
       if (p.contextBrief) metaBits.push("primed");
       const txt = document.createElementNS(NS, "span");
       txt.textContent = `${p.name || p.id}${metaBits.length ? ` (${metaBits.join(", ")})` : ""}`;
-      lbl.appendChild(txt);
-      objWrap.appendChild(lbl);
+      btn.appendChild(txt);
+      btn.addEventListener("click", () => {
+        if (running) return;
+        const next = !selectedProfileIds.has(pid);
+        if (next) selectedProfileIds.add(pid);
+        else selectedProfileIds.delete(pid);
+        btn.classList.toggle("is-armed", next);
+        btn.setAttribute("aria-pressed", next ? "true" : "false");
+        syncObjectivesCounter();
+      });
+      objWrap.appendChild(btn);
     }
   }
 
@@ -1042,14 +1015,97 @@ window.TaxonomyTriageBatch = (function () {
 
   function showRowAuditDetails(r) {
     if (!r || !r.auditInfo) return;
-    const text = formatAuditDetails(r.target.title || "Untitled PDF", r.auditInfo);
+    const itemTitle = r.target.title || "Untitled PDF";
+    const text = formatAuditDetails(itemTitle, r.auditInfo);
     if (io && typeof io.onShowAuditDetails === "function") {
-      io.onShowAuditDetails(window, r.target.title || "Untitled PDF", text);
+      io.onShowAuditDetails(window, itemTitle, text, r.auditInfo);
       return;
     }
-    try {
-      window.alert(text);
-    } catch (_) {}
+    const batchRoot = el("tpt-batch-root");
+    const pgz = window.AporiaPipelineGuideZotero || null;
+    if (!batchRoot) return;
+    const existing = el("tpt-batch-audit-backdrop");
+    if (existing) existing.remove();
+    const backdrop = document.createElementNS(NS, "div");
+    backdrop.setAttribute("id", "tpt-batch-audit-backdrop");
+    backdrop.className = "tpt-audit-backdrop";
+    const dlg = document.createElementNS(NS, "div");
+    dlg.className = "tpt-audit-dialog";
+    const head = document.createElementNS(NS, "div");
+    head.className = "tpt-audit-dlg-head";
+    const h3 = document.createElementNS(NS, "h3");
+    h3.textContent = `SELF-AUDIT TELEMETRY — ${itemTitle}`;
+    head.appendChild(h3);
+    const xBtn = document.createElementNS(NS, "button");
+    xBtn.type = "button";
+    xBtn.className = "tpt-mini-btn";
+    xBtn.textContent = "×";
+    xBtn.addEventListener("click", () => backdrop.remove());
+    head.appendChild(xBtn);
+    dlg.appendChild(head);
+
+    const hud = document.createElementNS(NS, "div");
+    hud.className = "tpt-audit-hud";
+    const gaugeWrap = document.createElementNS(NS, "div");
+    gaugeWrap.className = "tpt-audit-gauge";
+    const aud = r.auditInfo;
+    const tot = (aud.verified || 0) + (aud.skipped || 0);
+    const prec = aud.precisionPct != null ? Math.round(Number(aud.precisionPct)) : tot > 0 ? Math.round(((aud.verified || 0) / tot) * 100) : 100;
+    if (pgz && typeof pgz.renderZoteroSemicircularGaugeSvg === "function" && typeof pgz.mountZoteroAvionicsSvg === "function") {
+      const th = document.documentElement?.getAttribute("data-theme") === "light" ? "light" : "dark";
+      pgz.mountZoteroAvionicsSvg(
+        document,
+        gaugeWrap,
+        pgz.renderZoteroSemicircularGaugeSvg({ value: prec, max: 100, displayValue: `${prec}%`, subLabel: "PRECISION", theme: th, width: 110, height: 64 })
+      );
+    } else {
+      gaugeWrap.textContent = `${prec}% PRECISION`;
+    }
+    hud.appendChild(gaugeWrap);
+
+    const grid = document.createElementNS(NS, "div");
+    grid.className = "tpt-audit-lcd-grid";
+    const bodyCov = aud.bodyCovered ?? aud.coveredBodyPages ?? 0;
+    const bodyPages = aud.bodyPages || 0;
+    const covPct = Math.round(aud.bodyCoveragePct ?? aud.coveragePct ?? 0);
+    const maxGap = aud.maxGap ?? aud.longestGapPages ?? 0;
+    for (const [k, v] of [
+      ["VERIFIED", String(aud.verified || 0)],
+      ["SKIPPED", String(aud.skipped || 0)],
+      ["BODY COVERAGE", bodyPages > 0 ? `${bodyCov}/${bodyPages} (${covPct}%)` : "n/a"],
+      ["MAX GAP", `${maxGap}p`],
+    ]) {
+      const tile = document.createElementNS(NS, "div");
+      tile.className = "tpt-audit-lcd-tile";
+      const kEl = document.createElementNS(NS, "span");
+      kEl.className = "tpt-audit-lcd-k";
+      kEl.textContent = k;
+      const vEl = document.createElementNS(NS, "strong");
+      vEl.className = "tpt-audit-lcd-v";
+      vEl.textContent = v;
+      tile.append(kEl, vEl);
+      grid.appendChild(tile);
+    }
+    hud.appendChild(grid);
+    dlg.appendChild(hud);
+
+    const pre = document.createElementNS(NS, "div");
+    pre.className = "tpt-audit-flags-well";
+    pre.textContent = text;
+    dlg.appendChild(pre);
+
+    const foot = document.createElementNS(NS, "div");
+    foot.className = "tpt-audit-dlg-foot";
+    const closeBtn = document.createElementNS(NS, "button");
+    closeBtn.type = "button";
+    closeBtn.className = "tpt-mini-btn";
+    closeBtn.textContent = "Close";
+    closeBtn.addEventListener("click", () => backdrop.remove());
+    foot.appendChild(closeBtn);
+    dlg.appendChild(foot);
+    backdrop.appendChild(dlg);
+    backdrop.addEventListener("click", (ev) => { if (ev.target === backdrop) backdrop.remove(); });
+    batchRoot.appendChild(backdrop);
   }
 
   function setRowAuditBadge(r, audit) {
@@ -1622,6 +1678,72 @@ window.TaxonomyTriageBatch = (function () {
 
   function init() {
     io = window.arguments && window.arguments[0] ? window.arguments[0] : {};
+    const pgz = window.AporiaPipelineGuideZotero || null;
+    const batchRootEl = el("tpt-batch-root");
+    const applyBatchTheme = (nextTheme) => {
+      let th = nextTheme === "light" || nextTheme === "dark" ? nextTheme : "dark";
+      if (nextTheme !== "light" && nextTheme !== "dark") {
+        try {
+          if (pgz && typeof pgz.detectTheme === "function") th = pgz.detectTheme(document);
+          else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) th = "light";
+        } catch (_) {}
+      }
+      if (document.documentElement) {
+        document.documentElement.setAttribute("data-theme", th);
+        document.documentElement.style.colorScheme = th;
+      }
+      if (batchRootEl) batchRootEl.setAttribute("data-theme", th);
+    };
+    applyBatchTheme();
+    const unwatchBatchTheme =
+      pgz && typeof pgz.bindZoteroThemeWatcher === "function"
+        ? pgz.bindZoteroThemeWatcher(document, (th) => applyBatchTheme(th), null, { persistent: true })
+        : null;
+
+    const createBatchRocker = (opts) => {
+      if (pgz && typeof pgz.createZoteroAvionicsRocker === "function") {
+        return pgz.createZoteroAvionicsRocker(document, opts);
+      }
+      let isOn = Boolean(opts.checked);
+      const btn = document.createElementNS(NS, "button");
+      btn.type = "button";
+      btn.className = "aa-rocker-switch is-compact" + (isOn ? " is-on" : "");
+      if (opts.id) btn.setAttribute("id", opts.id);
+      if (opts.title) btn.setAttribute("title", opts.title);
+      btn.setAttribute("aria-pressed", isOn ? "true" : "false");
+      btn.textContent = opts.label || "";
+      const sync = () => {
+        btn.classList.toggle("is-on", isOn);
+        btn.setAttribute("aria-pressed", isOn ? "true" : "false");
+      };
+      btn.addEventListener("click", (ev) => {
+        if (btn.disabled) return;
+        ev.preventDefault();
+        isOn = !isOn;
+        sync();
+        try { btn.dispatchEvent(new Event("change", { bubbles: true })); } catch (_) {}
+      });
+      Object.defineProperty(btn, "checked", {
+        configurable: true,
+        get() { return isOn; },
+        set(v) { isOn = Boolean(v); sync(); },
+      });
+      return btn;
+    };
+    for (const slot of Array.from(document.querySelectorAll(".tpt-rocker-slot"))) {
+      const btn = createBatchRocker({
+        id: slot.getAttribute("data-id") || undefined,
+        label: slot.getAttribute("data-label") || "",
+        title: slot.getAttribute("title") || "",
+        checked: slot.getAttribute("data-checked") === "true",
+        compact: true,
+      });
+      if (btn && slot.parentNode) slot.parentNode.replaceChild(btn, slot);
+    }
+    if (pgz && typeof pgz.mountZoteroAvionicsSlots === "function") {
+      pgz.mountZoteroAvionicsSlots(document, batchRootEl || document);
+    }
+
     const targets = Array.isArray(io.targets) ? io.targets : [];
     const taxonomy = io.taxonomy || { slots: [] };
     const vbOpts = io.visualOpts || {};
@@ -1704,7 +1826,6 @@ window.TaxonomyTriageBatch = (function () {
           fetchAndPopulateModels({ silent: true });
         }
       };
-      selProv.addEventListener("command", onProvChange);
       selProv.addEventListener("change", onProvChange);
     }
     if (selModel && typeof io.onSwitchProviderModel === "function") {
@@ -1718,7 +1839,6 @@ window.TaxonomyTriageBatch = (function () {
         const stLine = el("tpt-batch-status-line");
         if (stLine) stLine.textContent = `Switched active model to ${st.provider} · ${st.model}.`;
       };
-      selModel.addEventListener("command", onModelChange);
       selModel.addEventListener("change", onModelChange);
     }
     if (btnFetchModels && typeof io.onFetchModels === "function") {
@@ -1830,26 +1950,21 @@ window.TaxonomyTriageBatch = (function () {
     let availableStudyPacks = [];
     const populateStudyPackMenu = () => {
       if (!selStudyPack || typeof io.getUnifiedStudyPacks !== "function") return;
-      let popup = selStudyPack.menupopup || selStudyPack.querySelector("menupopup");
-      if (!popup) {
-        popup = document.createXULElement("menupopup");
-        selStudyPack.appendChild(popup);
-      }
-      while (popup.firstChild) popup.removeChild(popup.firstChild);
-      const blank = document.createXULElement("menuitem");
-      blank.setAttribute("value", "");
-      blank.setAttribute("label", "📦 Study Pack…");
-      popup.appendChild(blank);
-
       availableStudyPacks = io.getUnifiedStudyPacks() || [];
       const curId = typeof io.getActiveStudyPackId === "function" ? String(io.getActiveStudyPackId() || "") : "";
+      const opts = [{ value: "", label: "📦 Study Pack…" }];
       for (const p of availableStudyPacks) {
-        const mi = document.createXULElement("menuitem");
-        mi.setAttribute("value", p.id);
-        mi.setAttribute("label", `${p.icon || "📦"} ${p.name}${p.builtIn ? " (Preset)" : ""}`);
-        popup.appendChild(mi);
+        opts.push({
+          value: p.id,
+          label: `${p.icon || "📦"} ${p.name}${p.builtIn ? " (Preset)" : ""}`,
+        });
       }
-      setMenuValue(selStudyPack, curId && availableStudyPacks.some((p) => p.id === curId) ? curId : "");
+      const targetVal = curId && availableStudyPacks.some((p) => p.id === curId) ? curId : "";
+      if (typeof selStudyPack.setAvionicsOptions === "function") {
+        selStudyPack.setAvionicsOptions(opts, targetVal);
+      } else {
+        setMenuValue(selStudyPack, targetVal);
+      }
     };
     populateStudyPackMenu();
     if (btnSparkle) {
@@ -1928,7 +2043,6 @@ window.TaxonomyTriageBatch = (function () {
     if (chkNoteLayerMan) chkNoteLayerMan.checked = Boolean(noteOpts.permitLayering);
     for (const menuEl of [selNoteStyle, selNoteLayered, selNoteDensity]) {
       if (menuEl) {
-        menuEl.addEventListener("command", renderNoteStyleSample);
         menuEl.addEventListener("change", renderNoteStyleSample);
       }
     }
@@ -2212,10 +2326,6 @@ window.TaxonomyTriageBatch = (function () {
         updatePreflightEstimate();
         syncActiveRecipeHighlight();
       });
-      ctrl.addEventListener("command", () => {
-        updatePreflightEstimate();
-        syncActiveRecipeHighlight();
-      });
     }
     syncActiveRecipeHighlight();
 
@@ -2241,7 +2351,7 @@ window.TaxonomyTriageBatch = (function () {
     };
 
     if (selStudyPack && typeof io.onInstallStudyPack === "function") {
-      selStudyPack.addEventListener("command", () => {
+      selStudyPack.addEventListener("change", () => {
         if (running) return;
         const pickedId = getMenuValue(selStudyPack, "");
         if (!pickedId) return;
@@ -2708,14 +2818,13 @@ window.TaxonomyTriageBatch = (function () {
       const clearRecipeActive = () => {
         for (const rid of ["tpt-recipe-minimal", "tpt-recipe-standard", "tpt-recipe-visual", "tpt-recipe-full"]) {
           el(rid)?.classList?.remove("is-active");
+          el(rid)?.setAttribute("aria-pressed", "false");
         }
         syncModeUI();
       };
-      selMode.addEventListener("command", clearRecipeActive);
       selMode.addEventListener("change", clearRecipeActive);
     }
     if (selDelay) {
-      selDelay.addEventListener("command", updatePreflightEstimate);
       selDelay.addEventListener("change", updatePreflightEstimate);
     }
     if (chkSkip) chkSkip.addEventListener("change", updateQueueHeader);
@@ -3048,6 +3157,9 @@ window.TaxonomyTriageBatch = (function () {
     window.addEventListener("unload", () => {
       cancelled = true;
       paused = false;
+      if (typeof unwatchBatchTheme === "function") {
+        try { unwatchBatchTheme(); } catch (_) {}
+      }
       if (typeof unsubCommandCenter === "function") {
         unsubCommandCenter();
         unsubCommandCenter = null;

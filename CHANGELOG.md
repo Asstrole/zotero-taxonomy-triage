@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.32.11] - 2027-01-01
+
+- Shared Zotero Avionics custom selector infrastructure (createZoteroAvionicsSelect / mountZoteroAvionicsSlots, zero native <select>/<menulist>), live Dark/Light overlay theme watcher, 4-Archetype de-pilling across Command Center & Radar, and 41-module in-suite Component Picker.
+
 ## [1.32.10] - 2026-12-31
 
 - Guard cross-OS Windows linked-file attachmentFilename and IOUtils.exists calls across Command Center Assets, Share Kit .zip bundling, and modality page extraction against Zotero 11 PathUtils.filename NS_ERROR_FILE_UNRECOGNIZED_PATH throws.

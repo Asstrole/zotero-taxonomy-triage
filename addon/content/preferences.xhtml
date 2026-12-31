@@ -14,16 +14,16 @@
     #tpt-prefpane input.tpt-name { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
     #tpt-prefpane input.tpt-label { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
     #tpt-prefpane input.tpt-key { flex: 1 1 14em; width: auto; max-width: 100%; min-width: 10em; box-sizing: border-box; }
-    #tpt-prefpane input[type="text"], #tpt-prefpane input[type="password"], #tpt-prefpane menulist { max-width: 100%; min-width: 0; box-sizing: border-box; }
-    #tpt-prefpane .tpt-profile-card { margin-block: 8px; padding: 10px 12px; border-radius: 6px; border: 1px solid rgba(128, 128, 128, 0.35); background: rgba(128, 128, 128, 0.06); }
-    #tpt-prefpane .tpt-profile-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+    #tpt-prefpane input[type="text"], #tpt-prefpane input[type="password"], #tpt-prefpane .aa-zavio-select-btn { max-width: 100%; min-width: 0; box-sizing: border-box; }
+    #tpt-prefpane .tpt-profile-card { margin-block: 8px; padding: 10px 12px; border-radius: 6px; border: 1px solid rgba(128, 128, 128, 0.35); border-left: 2.5px solid var(--tpt-obj-accent, #38bdf8); background: rgba(128, 128, 128, 0.06); }
+    #tpt-prefpane .tpt-profile-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
     #tpt-prefpane .tpt-profile-head input[type="text"] { flex: 1; font-weight: 600; }
     #tpt-prefpane .tpt-profile-card textarea { width: 100%; min-height: 76px; margin-bottom: 6px; box-sizing: border-box; font-size: 0.94em; resize: vertical; }
     #tpt-prefpane .tpt-profile-card textarea.tpt-ta-lenses { min-height: 112px; }
     #tpt-prefpane .tpt-profile-card textarea.tpt-ta-brief { min-height: 170px; }
     #tpt-prefpane .tpt-profile-sublabel { font-size: 0.86em; font-weight: 600; opacity: 0.82; margin: 4px 0 2px 0; }
     #tpt-prefpane .tpt-profile-sources { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px 0; }
-    #tpt-prefpane .tpt-source-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 0.86em; border: 1px solid rgba(128, 128, 128, 0.45); background: rgba(128, 128, 128, 0.12); }
+    #tpt-prefpane .tpt-source-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 4.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.84em; border: 1px solid rgba(128, 128, 128, 0.45); background: rgba(128, 128, 128, 0.12); cursor: default; }
     #tpt-prefpane .tpt-source-chip button { border: none; background: transparent; cursor: pointer; font-weight: 700; padding: 0 2px; color: inherit; }
     #tpt-prefpane .tpt-profile-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px 0; }
     #tpt-prefpane .tpt-preset-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-block: 4px; }
@@ -34,11 +34,11 @@
     #tpt-prefpane .tpt-suite-strip { display: flex; flex-direction: column; gap: 6px; margin-block: 4px 10px; padding: 9px 12px; border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.35); background: rgba(14, 165, 233, 0.08); transition: box-shadow 220ms ease, border-color 220ms ease; }
     #tpt-prefpane .tpt-suite-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
     #tpt-prefpane .tpt-suite-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-    #tpt-prefpane .tpt-suite-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 0.88em; font-weight: 600; border: 1px solid rgba(128, 128, 128, 0.35); background: rgba(128, 128, 128, 0.10); }
+    #tpt-prefpane .tpt-suite-pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border-radius: 4.5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.84em; font-weight: 700; font-variant-numeric: tabular-nums; border: 1px solid rgba(128, 128, 128, 0.35); background: rgba(128, 128, 128, 0.10); cursor: default; }
     #tpt-prefpane .tpt-suite-pill.is-active { border-color: rgba(52, 211, 153, 0.55); background: rgba(16, 185, 129, 0.14); }
     #tpt-prefpane .tpt-suite-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: rgba(148, 163, 184, 0.65); }
     #tpt-prefpane .tpt-suite-pill.is-active .tpt-suite-dot { background: #22c55e; box-shadow: 0 0 5px rgba(34, 197, 94, 0.75); }
-    #tpt-prefpane .tpt-suite-provider { font-size: 0.88em; opacity: 0.85; }
+    #tpt-prefpane .tpt-suite-provider { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em; opacity: 0.88; }
     @keyframes tptPrefPrismatic {
       0% { box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.65), 0 0 14px rgba(56, 189, 248, 0.35); border-color: #38bdf8; }
       45% { box-shadow: 0 0 0 2px rgba(232, 121, 249, 0.75), 0 0 20px rgba(232, 121, 249, 0.45); border-color: #e879f9; }
@@ -46,16 +46,23 @@
       100% { box-shadow: none; }
     }
     #tpt-prefpane .is-prismatic-shimmer { animation: tptPrefPrismatic 1.5s ease-out; }
-    #tpt-prefpane .tpt-brand-row { display: flex; align-items: center; gap: 10px; margin-block: 0 10px; }
+    #tpt-prefpane .tpt-brand-row { display: flex; align-items: center; gap: 10px; margin-block: 0 10px; padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(56, 189, 248, 0.25); border-left: 2.5px solid #38bdf8; background: rgba(14, 21, 37, 0.38); }
+    #tpt-prefpane[data-theme="light"] .tpt-brand-row { background: #f8fafc; border-color: #cbd5e1; border-left: 2.5px solid #0284c7; }
     #tpt-prefpane .tpt-brand-row h2 { margin: 0; font-size: 1.25em; min-width: 0; }
+    #tpt-prefpane[data-theme="dark"] .tpt-brand-row h2, #tpt-prefpane[data-theme="dark"] .aa-stage-title-stack h2 { color: #f8fafc; }
+    #tpt-prefpane[data-theme="light"] .tpt-brand-row h2, #tpt-prefpane[data-theme="light"] .aa-stage-title-stack h2 { color: #0f172a; }
+    #tpt-prefpane[data-theme="dark"] .aa-stage-pill { background: rgba(14, 165, 233, 0.22); border-color: rgba(56, 189, 248, 0.52); color: #7dd3fc; }
+    #tpt-prefpane[data-theme="dark"] .aa-zcart-icon-btn, #tpt-prefpane[data-theme="dark"] .aa-doctor-icon-btn, #tpt-prefpane[data-theme="dark"] .aa-guide-icon-btn { background: rgba(30, 41, 59, 0.9); border-color: rgba(148, 163, 184, 0.4); color: #f1f5f9; }
+    #tpt-prefpane[data-theme="light"] .aa-zcart-icon-btn, #tpt-prefpane[data-theme="light"] .aa-doctor-icon-btn, #tpt-prefpane[data-theme="light"] .aa-guide-icon-btn { background: #ffffff; border-color: #cbd5e1; color: #0f172a; }
     #tpt-prefpane .tpt-logo-graphic { width: 76px; height: 46px; flex: 0 0 auto; display: block; }
-    #tpt-prefpane .tpt-aa-mark { display: inline-flex; align-items: center; gap: 5px; margin-inline-start: auto; flex: 0 0 auto; padding: 3px 9px 3px 6px; border-radius: 999px; border: 1px solid rgba(124, 58, 237, 0.38); background: rgba(124, 58, 237, 0.11); color: #a78bfa; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; line-height: 1; cursor: pointer; }
+    #tpt-prefpane .tpt-aa-mark { display: inline-flex; align-items: center; gap: 5px; margin-inline-start: auto; flex: 0 0 auto; padding: 3px 9px 3px 6px; border-radius: 5.5px; border: 1px solid rgba(124, 58, 237, 0.38); background: rgba(124, 58, 237, 0.11); color: #a78bfa; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; line-height: 1; cursor: pointer; }
     #tpt-prefpane .tpt-aa-mark:hover { background: rgba(124, 58, 237, 0.22); border-color: rgba(139, 92, 246, 0.72); }
     #tpt-prefpane .tpt-aa-mark img { display: block; flex: 0 0 auto; }
     #tpt-prefpane .tpt-aa-corner-seal { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border-radius: 999px; border: 1px solid rgba(124, 58, 237, 0.44); background: rgba(124, 58, 237, 0.13); cursor: pointer; flex: 0 0 auto; line-height: 0; }
     #tpt-prefpane .tpt-aa-corner-seal:hover { background: rgba(124, 58, 237, 0.24); border-color: rgba(167, 139, 250, 0.82); }
     #tpt-prefpane .tpt-aa-corner-seal img { display: block; }
-    @media (prefers-color-scheme: light) { #tpt-prefpane .tpt-aa-mark { border-color: rgba(109, 40, 217, 0.32); background: rgba(124, 58, 237, 0.08); color: #5b21b6; } #tpt-prefpane .tpt-aa-corner-seal { border-color: rgba(109, 40, 217, 0.36); background: rgba(124, 58, 237, 0.09); } }
+    #tpt-prefpane[data-theme="light"] .tpt-aa-mark { border-color: rgba(109, 40, 217, 0.32); background: rgba(124, 58, 237, 0.08); color: #5b21b6; }
+    #tpt-prefpane[data-theme="light"] .tpt-aa-corner-seal { border-color: rgba(109, 40, 217, 0.36); background: rgba(124, 58, 237, 0.09); }
   </html:style>
 
   <html:div class="tpt-brand-row">
@@ -81,7 +88,6 @@
       <button id="tpt-suite-sync-palette" label="🔄 Sync Palette Across Suite"/>
       <button id="tpt-suite-presets" label="📚 Browse Discipline Presets…"/>
       <button id="tpt-suite-playground" label="🧪 Try 60-Second Live Playground"/>
-      <button id="tpt-suite-quickstart" label="? Quick Start"/>
     </html:div>
   </html:div>
 
@@ -93,14 +99,7 @@
 
     <html:div class="tpt-row">
       <label value="AI provider:"/>
-      <menulist id="tpt-provider-select" preference="extensions.taxonomy-triage.provider" native="true">
-        <menupopup>
-          <menuitem value="gemini" label="Google Gemini API"/>
-          <menuitem value="anthropic" label="Anthropic Claude API"/>
-          <menuitem value="openai" label="OpenAI-compatible / Local Ollama / LM Studio / OpenRouter / Groq"/>
-          <menuitem value="offline" label="⚡ $0.00 Deterministic Offline (100% Local / Zero Network)"/>
-        </menupopup>
-      </menulist>
+      <html:div id="tpt-provider-select" class="aa-zavio-slot" data-aa-pref="extensions.taxonomy-triage.provider" data-aa-heading="AI Provider" data-aa-options="gemini::Google Gemini API||anthropic::Anthropic Claude API||openai::OpenAI-compatible / Local Ollama / LM Studio / OpenRouter / Groq||offline::⚡ $0.00 Deterministic Offline (100% Local / Zero Network)"></html:div>
       <button id="tpt-fetch-models" label="↻ Fetch Models"/>
       <button id="tpt-test-conn" label="Test connection"/>
     </html:div>
@@ -112,7 +111,7 @@
       </html:div>
       <html:div class="tpt-row">
         <label value="Gemini preset:"/>
-        <menulist id="tpt-gemini-preset" native="true"><menupopup/></menulist>
+        <html:div id="tpt-gemini-preset" class="aa-zavio-slot" data-aa-heading="Gemini Model Preset" data-aa-allow-unlisted="true"></html:div>
         <label value="Model ID:"/>
         <html:input id="tpt-gemini-model" type="text" style="width: 15em" preference="extensions.taxonomy-triage.gemini.model"/>
       </html:div>
@@ -125,7 +124,7 @@
       </html:div>
       <html:div class="tpt-row">
         <label value="Claude preset:"/>
-        <menulist id="tpt-anthropic-preset" native="true"><menupopup/></menulist>
+        <html:div id="tpt-anthropic-preset" class="aa-zavio-slot" data-aa-heading="Claude Model Preset" data-aa-allow-unlisted="true"></html:div>
         <label value="Model ID:"/>
         <html:input id="tpt-anthropic-model" type="text" style="width: 15em" preference="extensions.taxonomy-triage.anthropic.model"/>
       </html:div>
@@ -162,22 +161,11 @@
         <html:div class="tpt-row">
           <checkbox id="tpt-frontier-enabled" label="Enable Frontier reasoning tier" preference="extensions.taxonomy-triage.frontier.enabled" native="true"/>
           <label value="Default high-cognition tier:"/>
-          <menulist id="tpt-frontier-default-tier" preference="extensions.taxonomy-triage.frontier.defaultHighCognitionTier" native="true">
-            <menupopup>
-              <menuitem value="bulk" label="⚡ Standard (Fast Bulk Model)"/>
-              <menuitem value="frontier" label="🧠 Frontier (Reasoning Escalation)"/>
-            </menupopup>
-          </menulist>
+          <html:div id="tpt-frontier-default-tier" class="aa-zavio-slot" data-aa-pref="extensions.taxonomy-triage.frontier.defaultHighCognitionTier" data-aa-heading="Default High-Cognition Tier" data-aa-options="bulk::⚡ Standard (Fast Bulk Model)||frontier::🧠 Frontier (Reasoning Escalation)"></html:div>
         </html:div>
         <html:div class="tpt-row">
           <label value="Frontier provider:"/>
-          <menulist id="tpt-frontier-provider" preference="extensions.taxonomy-triage.frontier.provider" native="true">
-            <menupopup>
-              <menuitem value="gemini" label="Google Gemini API"/>
-              <menuitem value="anthropic" label="Anthropic Claude API"/>
-              <menuitem value="openai" label="OpenAI-compatible / Local Ollama / OpenRouter / Groq"/>
-            </menupopup>
-          </menulist>
+          <html:div id="tpt-frontier-provider" class="aa-zavio-slot" data-aa-pref="extensions.taxonomy-triage.frontier.provider" data-aa-heading="Frontier Provider" data-aa-options="gemini::Google Gemini API||anthropic::Anthropic Claude API||openai::OpenAI-compatible / Local Ollama / OpenRouter / Groq"></html:div>
           <label value="Frontier model ID:"/>
           <html:input id="tpt-frontier-model" type="text" style="width: 15em" placeholder="gemini-3.5-pro / claude-opus-4-6 / o3" preference="extensions.taxonomy-triage.frontier.model"/>
           <button id="tpt-frontier-fetch-models" label="↻ Fetch Models"/>
@@ -200,12 +188,7 @@
     <label><html:h2>Semantic Taxonomy Palette</html:h2></label>
     <html:div class="tpt-row">
       <label value="Palette source:"/>
-      <menulist id="tpt-palette-source" preference="extensions.taxonomy-triage.palette.source" native="true">
-        <menupopup>
-          <menuitem value="auto" label="Auto-inherit from Taxonomy Note-Taker (fallback to built-in)"/>
-          <menuitem value="own" label="Use built-in / custom palette below"/>
-        </menupopup>
-      </menulist>
+      <html:div id="tpt-palette-source" class="aa-zavio-slot" data-aa-pref="extensions.taxonomy-triage.palette.source" data-aa-heading="Palette Source" data-aa-options="auto::Auto-inherit from Taxonomy Note-Taker (fallback to built-in)||own::Use built-in / custom palette below"></html:div>
       <button id="tpt-export-codebook-md" label="📄 Export Codebook (.md)"/>
       <button id="tpt-export-codebook-qdc" label="🔬 Export REFI-QDA (.qdc)"/>
       <button id="tpt-export-palette" label="Copy Palette JSON"/>
@@ -256,13 +239,7 @@
       <label value="AI annotation tag:"/>
       <html:input type="text" style="width: 11em" preference="extensions.taxonomy-triage.tag"/>
       <label value="Coordinate engine:"/>
-      <menulist preference="extensions.taxonomy-triage.engine" native="true">
-        <menupopup>
-          <menuitem value="auto" label="Auto (Zotero pageData, fallback textContent)"/>
-          <menuitem value="pageData" label="Zotero pageData only"/>
-          <menuitem value="textContent" label="Standard PDF.js getTextContent"/>
-        </menupopup>
-      </menulist>
+      <html:div class="aa-zavio-slot" data-aa-pref="extensions.taxonomy-triage.engine" data-aa-heading="Coordinate Engine" data-aa-options="auto::Auto (Zotero pageData, fallback textContent)||pageData::Zotero pageData only||textContent::Standard PDF.js getTextContent"></html:div>
     </html:div>
     <checkbox label="Skip pure References / Bibliography tail pages automatically" preference="extensions.taxonomy-triage.chunk.skipReferences" native="true"/>
     <checkbox label="Prefix annotation comments with [AI]" preference="extensions.taxonomy-triage.comment.prefix" native="true"/>
@@ -282,21 +259,9 @@
     <checkbox label="Include Research Objective Brief card inside Visual Books / Boards" preference="extensions.taxonomy-triage.visualBoard.includeObjectiveBrief" native="true"/>
     <html:div class="tpt-row">
       <label value="Default visual layout:"/>
-      <menulist preference="extensions.taxonomy-triage.visualBoard.layout" native="true">
-        <menupopup>
-          <menuitem value="bento" label="Scholarly Bento Dashboard"/>
-          <menuitem value="radial" label="Concept-Flow Hub (Mind-Map)"/>
-          <menuitem value="flow" label="Research Arc Storyboard (Horizontal Lanes)"/>
-          <menuitem value="slides" label="🎞️ Seminar / Committee Slide Deck (16:9)"/>
-        </menupopup>
-      </menulist>
+      <html:div class="aa-zavio-slot" data-aa-pref="extensions.taxonomy-triage.visualBoard.layout" data-aa-heading="Default Visual Layout" data-aa-options="bento::Scholarly Bento Dashboard||radial::Concept-Flow Hub (Mind-Map)||flow::Research Arc Storyboard (Horizontal Lanes)||slides::🎞️ Seminar / Committee Slide Deck (16:9)"></html:div>
       <label value="Default theme:"/>
-      <menulist id="tpt-default-theme" preference="extensions.taxonomy-triage.visualBoard.theme" native="true">
-        <menupopup>
-          <menuitem value="dark" label="Dark canvas"/>
-          <menuitem value="light" label="Light paper canvas"/>
-        </menupopup>
-      </menulist>
+      <html:div id="tpt-default-theme" class="aa-zavio-slot" data-aa-pref="extensions.taxonomy-triage.visualBoard.theme" data-aa-heading="Default Visual Book Theme" data-aa-options="dark::Dark canvas||light::Light paper canvas"></html:div>
     </html:div>
     <html:div id="tpt-atelier-show-row" class="tpt-row" hidden="true">
       <checkbox id="tpt-atelier-show-cb" label="✨ Show unlocked Atelier Collector Visual Book themes (Cyanotype · Parchment · Bauhaus · Synthwave)" preference="extensions.taxonomy-triage.atelier.showThemes" native="true"/>
@@ -313,21 +278,9 @@
     </html:div>
     <html:div class="tpt-row">
       <label value="Color Taxonomy Key in Summary Notes:"/>
-      <menulist preference="extensions.taxonomy-triage.note.includeTaxonomyKey" native="true">
-        <menupopup>
-          <menuitem value="off" label="Off"/>
-          <menuitem value="top" label="Top of note"/>
-          <menuitem value="bottom" label="Bottom of note"/>
-        </menupopup>
-      </menulist>
+      <html:div class="aa-zavio-slot" data-aa-pref="extensions.taxonomy-triage.note.includeTaxonomyKey" data-aa-heading="Color Taxonomy Key in Summary Notes" data-aa-options="off::Off||top::Top of note||bottom::Bottom of note"></html:div>
       <label value="Research Objective Brief in Summary Notes:"/>
-      <menulist preference="extensions.taxonomy-triage.note.includeObjectiveBrief" native="true">
-        <menupopup>
-          <menuitem value="off" label="Off"/>
-          <menuitem value="top" label="Top of note"/>
-          <menuitem value="bottom" label="Bottom of note"/>
-        </menupopup>
-      </menulist>
+      <html:div class="aa-zavio-slot" data-aa-pref="extensions.taxonomy-triage.note.includeObjectiveBrief" data-aa-heading="Research Objective Brief in Summary Notes" data-aa-options="off::Off||top::Top of note||bottom::Bottom of note"></html:div>
     </html:div>
     <html:div class="tpt-row">
       <checkbox label="Auto-save Full Batch Triage Report Note (with embedded Methodology Pack)" preference="extensions.taxonomy-triage.batch.saveReportNote" native="true"/>
@@ -362,13 +315,7 @@
     <label><html:h2>Full-Modality Triage, Scanned PDF Fallback &amp; Cross-Lingual Mode</html:h2></label>
     <html:div class="tpt-row">
       <label value="Scanned PDF fallback:"/>
-      <menulist preference="extensions.taxonomy-triage.scannedPdf.fallback" native="true">
-        <menupopup>
-          <menuitem value="skip" label="Skip (default — offline)"/>
-          <menuitem value="vision" label="Vision LLM OCR (multimodal API)"/>
-          <menuitem value="ocrmypdf" label="Local ocrmypdf binary"/>
-        </menupopup>
-      </menulist>
+      <html:div class="aa-zavio-slot" data-aa-pref="extensions.taxonomy-triage.scannedPdf.fallback" data-aa-heading="Scanned PDF Fallback" data-aa-options="skip::Skip (default — offline)||vision::Vision LLM OCR (multimodal API)||ocrmypdf::Local ocrmypdf binary"></html:div>
       <label value="OCR lang:"/>
       <html:input type="text" style="width: 7em" placeholder="eng" preference="extensions.taxonomy-triage.ocr.language"/>
       <label value="ocrmypdf path:"/>
@@ -376,31 +323,12 @@
     </html:div>
     <html:div class="tpt-row">
       <label value="Cross-lingual output:"/>
-      <menulist preference="extensions.taxonomy-triage.crossLingual.outputLanguage" native="true">
-        <menupopup>
-          <menuitem value="match-source" label="Match source document (default)"/>
-          <menuitem value="English" label="English"/>
-          <menuitem value="Portuguese" label="Portuguese"/>
-          <menuitem value="Spanish" label="Spanish"/>
-          <menuitem value="French" label="French"/>
-          <menuitem value="German" label="German"/>
-          <menuitem value="Italian" label="Italian"/>
-          <menuitem value="Chinese (Simplified)" label="Chinese (Simplified)"/>
-          <menuitem value="Japanese" label="Japanese"/>
-          <menuitem value="Korean" label="Korean"/>
-          <menuitem value="Arabic" label="Arabic"/>
-        </menupopup>
-      </menulist>
+      <html:div class="aa-zavio-slot" data-aa-pref="extensions.taxonomy-triage.crossLingual.outputLanguage" data-aa-heading="Cross-Lingual Output Language" data-aa-options="match-source::Match source document (default)||English::English||Portuguese::Portuguese||Spanish::Spanish||French::French||German::German||Italian::Italian||Chinese (Simplified)::Chinese (Simplified)||Japanese::Japanese||Korean::Korean||Arabic::Arabic"></html:div>
       <checkbox label="Include translated [Gloss] under verbatim source quotes" preference="extensions.taxonomy-triage.crossLingual.includeGloss" native="true"/>
     </html:div>
     <html:div class="tpt-row">
       <label value="NotebookLM default depth:"/>
-      <menulist preference="extensions.taxonomy-triage.notebooklm.defaultDepth" native="true">
-        <menupopup>
-          <menuitem value="highlights" label="Highlights Only"/>
-          <menuitem value="fulltext" label="Full-Text (350k Chunked)"/>
-        </menupopup>
-      </menulist>
+      <html:div class="aa-zavio-slot" data-aa-pref="extensions.taxonomy-triage.notebooklm.defaultDepth" data-aa-heading="NotebookLM Default Depth" data-aa-options="highlights::Highlights Only||fulltext::Full-Text (350k Chunked)"></html:div>
       <label value="Max words/bundle:"/>
       <html:input type="number" min="5000" step="10000" style="width: 8em" preference="extensions.taxonomy-triage.notebooklm.maxWordsPerBundle"/>
     </html:div>

@@ -105,6 +105,14 @@ window#tpt-command-center-window,
   color: var(--cc-text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
   font-size: 13px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(139, 92, 246, 0.5) transparent;
+}
+
+:root[data-theme="light"] window#tpt-command-center-window,
+:root[data-theme="light"] .tpt-cc-root,
+.tpt-cc-root[data-theme="light"] {
+  scrollbar-color: rgba(124, 58, 237, 0.45) #f1f5f9;
 }
 
 .tpt-cc-root {
@@ -278,11 +286,15 @@ window#tpt-command-center-window,
 .tpt-cc-tabs {
   display: flex;
   flex-wrap: nowrap;
-  gap: 3px;
-  padding: 3px;
-  background: var(--cc-surface-2);
-  border: 1px solid var(--cc-border);
-  border-radius: 8px;
+  align-items: stretch;
+  gap: 2px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 2px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--cc-border);
+  border-radius: 0;
   width: 100%;
   max-width: 100%;
   flex-shrink: 0;
@@ -296,18 +308,23 @@ window#tpt-command-center-window,
 
 @media (max-width: 1120px) {
   .tpt-cc-tab-btn {
-    padding: 4px 7px;
-    font-size: 11px;
+    padding: 0 6.5px;
+    font-size: 11.2px;
   }
 }
 
 .tpt-cc-tab-btn {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
   border: none;
+  border-bottom: 2.5px solid transparent;
   background: transparent;
-  padding: 5px 10px;
-  border-radius: 6px;
-  font-size: 12px;
+  padding: 0 7.5px;
+  margin: 0 0 -1px 0;
+  border-radius: 0;
+  font-size: 11.6px;
   font-weight: 600;
   color: var(--cc-muted);
   cursor: pointer;
@@ -319,9 +336,11 @@ window#tpt-command-center-window,
 }
 
 .tpt-cc-tab-btn.is-active {
-  background: var(--cc-surface);
+  background: transparent;
   color: var(--cc-text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+  border-bottom-color: var(--cc-sky);
+  font-weight: 700;
+  box-shadow: none;
 }
 
 .tpt-cc-filter-bar {
@@ -350,8 +369,8 @@ window#tpt-command-center-window,
 .tpt-cc-pill {
   appearance: none;
   font-size: 11.5px;
-  padding: 4px 10px;
-  border-radius: 999px;
+  padding: 4px 9px;
+  border-radius: 5.5px;
   border: 1px solid var(--cc-border);
   background: var(--cc-surface-2);
   color: var(--cc-muted);
@@ -582,11 +601,12 @@ window#tpt-command-center-window,
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 4.5px;
   font-size: 11px;
   background: var(--cc-surface);
   border: 1px solid var(--cc-border);
+  cursor: default;
 }
 
 .tpt-cc-chip-x {
@@ -770,9 +790,10 @@ window#tpt-command-center-window,
   align-items: center;
   gap: 3px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 4.5px;
   background: var(--cc-surface-2);
   border: 1px solid var(--cc-border);
+  cursor: default;
 }
 
 .tpt-cc-dot-drift {
@@ -801,16 +822,31 @@ window#tpt-command-center-window,
   align-items: center;
   justify-content: center;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 11.5px;
-  height: 24px;
-  padding: 2px 9px;
-  border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  height: 23px;
+  padding: 2px 7px;
+  border-radius: 5.5px;
   border: 1px solid transparent;
   cursor: pointer;
 }
 
+span.tpt-cc-cell-pill,
 .tpt-cc-sat-pill {
+  border-radius: 4.5px;
   cursor: default;
+}
+
+.tpt-cc-arming-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.tpt-cc-objectives-table th,
+.tpt-cc-objectives-table td {
+  padding: 7px 8px;
 }
 
 .tpt-cc-cell-pill.is-ok,
@@ -853,13 +889,23 @@ window#tpt-command-center-window,
 }
 
 .tpt-cc-badge {
-  font-size: 11.5px;
+  display: inline-flex;
+  align-items: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
   font-weight: 600;
-  padding: 2px 9px;
-  border-radius: 999px;
+  padding: 2px 7px;
+  border-radius: 4.5px;
   background: var(--cc-surface-2);
   border: 1px solid var(--cc-border);
   color: var(--cc-muted);
+  cursor: default;
+}
+
+button.tpt-cc-badge {
+  border-radius: 5.5px;
+  cursor: pointer;
 }
 
 .tpt-cc-badge-ok {
@@ -1073,6 +1119,7 @@ window#tpt-command-center-window,
 }
 
 .tpt-cc-svg-stage {
+  position: relative;
   border: 1px solid var(--cc-border);
   border-radius: 12px;
   overflow: hidden;
@@ -1156,8 +1203,8 @@ window#tpt-command-center-window,
   align-items: center;
   gap: 4px;
   height: 23px;
-  padding: 2px 9px;
-  border-radius: 999px;
+  padding: 2px 8px;
+  border-radius: 5.5px;
   border: 1px solid var(--cc-border);
   background: var(--cc-surface-2);
   color: var(--cc-text);
@@ -1174,8 +1221,8 @@ window#tpt-command-center-window,
   gap: 0;
   height: auto;
   min-height: 26px;
-  padding: 2px 8px;
-  border-radius: 10px;
+  padding: 2px 7px;
+  border-radius: 5.5px;
   line-height: 1.12;
   text-align: center;
 }
@@ -1316,7 +1363,7 @@ window#tpt-command-center-window,
 
 .tpt-cc-blank-chip {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: 5.5px;
   border: 1px solid rgba(56, 189, 248, 0.52);
   background: rgba(56, 189, 248, 0.14);
   color: var(--cc-text);
@@ -1332,7 +1379,7 @@ window#tpt-command-center-window,
 
 .tpt-cc-pin-btn {
   padding: 1px 5px;
-  border-radius: 999px;
+  border-radius: 5.5px;
   border: 1px solid var(--cc-border);
   background: var(--cc-surface-2);
   color: var(--cc-muted);
@@ -1459,10 +1506,13 @@ window#tpt-command-center-window,
   align-items: center;
   gap: 4px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 4.5px;
   border: 1px solid var(--cc-border);
   background: var(--cc-surface-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 11px;
+  cursor: default;
 }
 
 .tpt-cc-diff-grid {
@@ -1509,12 +1559,15 @@ window#tpt-command-center-window,
 .tpt-cc-team-kpi {
   display: inline-flex;
   align-items: center;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 4.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
   border: 1px solid var(--cc-border);
   background: var(--cc-surface-2);
   color: var(--cc-text);
+  cursor: default;
 }
 
 .tpt-cc-team-kpi.is-ok {
@@ -1632,10 +1685,12 @@ window#tpt-command-center-window,
 .tpt-cc-team-coder-chip {
   display: inline-flex;
   align-items: center;
-  padding: 1px 8px;
-  border-radius: 999px;
+  padding: 1px 7px;
+  border-radius: 4.5px;
   border: 1px solid var(--cc-border);
   background: var(--cc-surface-2);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  cursor: default;
 }
 
 /* ── v1.17.0 8-Chart Analytics Gallery, Tab 7 NotebookLM Studio & Handyman's Workbench ── */
@@ -1824,15 +1879,16 @@ window#tpt-command-center-window,
 .tpt-cc-tabs {
   display: flex;
   flex-wrap: nowrap;
-  align-items: flex-end;
-  gap: 3px;
-  padding: 5px 8px 0;
-  background: var(--cc-surface-2);
-  border: 1px solid var(--cc-border);
-  border-left: 2.5px solid var(--cc-sky);
-  border-bottom: 2px solid var(--cc-border);
-  border-radius: 9px 9px 0 0;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  align-items: stretch;
+  gap: 2px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 2px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--cc-border);
+  border-radius: 0;
+  box-shadow: none;
   width: 100%;
   flex-shrink: 0;
   overflow-x: auto;
@@ -1840,21 +1896,28 @@ window#tpt-command-center-window,
 }
 
 .tpt-cc-tab-btn {
-  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  border: none;
   border-bottom: 2.5px solid transparent;
-  padding: 5px 8px 6px;
-  margin-bottom: -2px;
-  border-radius: 8px 8px 0 0;
-  font-size: 11.2px;
+  padding: 0 7.5px;
+  margin: 0 0 -1px 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 11.6px;
   font-weight: 600;
   white-space: nowrap;
+  box-shadow: none;
 }
 
 .tpt-cc-tab-btn.is-active {
-  background: var(--cc-bg);
+  background: transparent;
   color: var(--cc-text);
-  border-color: var(--cc-border);
-  border-bottom-color: var(--cc-accent);
+  border: none;
+  border-bottom: 2.5px solid var(--cc-sky);
+  font-weight: 700;
+  box-shadow: none;
 }
 
 .tpt-cc-cell-pill.is-ok {
@@ -1914,19 +1977,20 @@ window#tpt-command-center-window,
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 9.2px;
   font-weight: 800;
-  letter-spacing: 0.08em;
-  padding: 1.5px 7px;
-  border-radius: 5.5px;
-  background: rgba(56, 189, 248, 0.12);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--tpt-cc-banner-accent, var(--cc-accent));
-  border: 1px solid var(--tpt-cc-banner-accent, var(--cc-accent));
+  border: none;
 }
 
 @media (prefers-color-scheme: light) {
   .tpt-cc-page-banner-kicker {
     color: #0369a1;
-    background: rgba(2, 132, 199, 0.1);
-    border-color: rgba(2, 132, 199, 0.45);
+    background: transparent;
+    border: none;
   }
 }
 
@@ -2477,31 +2541,39 @@ window#tpt-command-center-window,
 
 .tpt-cc-chart-tabs {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 4px;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tpt-cc-chart-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .tpt-cc-chart-tab {
   appearance: none;
-  border: 1px solid transparent;
+  border: none;
   border-bottom: 2.5px solid transparent;
   background: transparent;
-  padding: 6px 11px 7px;
+  padding: 5px 8px 6px;
   margin-bottom: -2px;
-  border-radius: 8px 8px 0 0;
-  font-size: 12px;
+  border-radius: 0;
+  font-size: 11.2px;
   font-weight: 600;
   color: var(--cc-muted);
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .tpt-cc-chart-tab:hover { color: var(--cc-text); }
 .tpt-cc-chart-tab.is-active {
-  background: var(--cc-surface);
+  background: transparent;
   color: var(--cc-text);
-  border-color: var(--cc-border);
-  border-bottom-color: #f472b6;
+  border: none;
+  border-bottom: 2.5px solid #f472b6;
+  font-weight: 700;
 }
 
 /* ── v1.21.0 Round 4: Non-Wrapping Row Lead, Sub-Item Visual Hierarchy & Color-Coded Type Pills ── */
@@ -3114,12 +3186,12 @@ button.tpt-cc-share-cta.is-active::before {
 
 .tpt-cc-cart-ing-pill {
   appearance: none;
-  padding: 5px 9px;
+  padding: 4px 8px;
   height: auto;
   line-height: 1.2;
   font-size: 10.5px;
-  font-weight: 500;
-  border-radius: 999px;
+  font-weight: 600;
+  border-radius: 5.5px;
   border: 1px solid var(--cc-border);
   background: var(--cc-bg);
   color: var(--cc-muted);
@@ -3689,6 +3761,25 @@ button.tpt-cc-btn-handyman.is-cleanup {
   background: var(--cc-surface);
 }
 
+.tpt-cc-handyman-gauge-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  border-radius: 7px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-bg);
+}
+
+.tpt-cc-modal-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .tpt-cc-handyman-rail-kicker {
   margin-top: 6px;
   margin-bottom: 2px;
@@ -4107,11 +4198,14 @@ button.tpt-cc-btn-handyman.is-cleanup {
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 4.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 10px;
   font-weight: 600;
   white-space: nowrap;
   border: 1px solid transparent;
+  cursor: default;
 }
 
 .tpt-cc-diff-badge.is-added {
@@ -4204,8 +4298,8 @@ button.tpt-cc-btn-handyman.is-cleanup {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 8px 2px 5px;
-  border-radius: 999px;
+  padding: 2px 7px 2px 5px;
+  border-radius: 4.5px;
   border: 1px solid rgba(124, 58, 237, 0.38);
   background: rgba(124, 58, 237, 0.11);
   color: #a78bfa;
@@ -4287,11 +4381,14 @@ button.tpt-cc-btn-handyman.is-cleanup {
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 4.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.03em;
   border: 1px solid var(--cc-border);
+  cursor: default;
 }
 .tpt-cc-qdc-badge.is-new {
   color: #34d399;

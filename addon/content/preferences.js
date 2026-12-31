@@ -1,10 +1,30 @@
 /* Taxonomy Triage — Settings pane controller */
-/* global Zotero, Services, Components, window, document */
+/* global Zotero, Services, Components, window, document, AporiaPipelineGuideZotero */
 "use strict";
 
 window.TaxonomyTriagePrefs = {
   PREF: "extensions.taxonomy-triage.",
   _sparkleTaps: [],
+
+  resolveHostPrefTheme(pgz, paneEl) {
+    try {
+      let cur = paneEl || document.documentElement;
+      while (cur && cur.nodeType === 1) {
+        const bg = window.getComputedStyle ? window.getComputedStyle(cur).backgroundColor : "";
+        const m = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(String(bg || ""));
+        if (m) {
+          const a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+          if (a >= 0.35) {
+            const lum = (0.2126 * Number(m[1]) + 0.7152 * Number(m[2]) + 0.0722 * Number(m[3])) / 255;
+            return lum < 0.52 ? "dark" : "light";
+          }
+        }
+        cur = cur.parentElement;
+      }
+      if (pgz && typeof pgz.detectTheme === "function") return pgz.detectTheme(document);
+    } catch (_) {}
+    return "dark";
+  },
 
   init() {
     try {
@@ -12,6 +32,20 @@ window.TaxonomyTriagePrefs = {
         (typeof Zotero !== "undefined" && Zotero ? Zotero.AporiaPipelineGuideZotero : null) ||
         window.AporiaPipelineGuideZotero ||
         (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null);
+      const paneRootEl = document.getElementById("tpt-prefpane");
+      const syncPrefPaneTheme = () => {
+        const eff = this.resolveHostPrefTheme(pgz, paneRootEl);
+        if (paneRootEl) {
+          paneRootEl.setAttribute("data-theme", eff);
+          paneRootEl.setAttribute("data-aa-theme", eff);
+        }
+        const brandRow = document.querySelector("#tpt-prefpane .tpt-brand-row");
+        if (brandRow) {
+          brandRow.setAttribute("data-theme", eff);
+          brandRow.setAttribute("data-aa-theme", eff);
+        }
+      };
+      syncPrefPaneTheme();
       if (pgz && typeof pgz.enhancePreferenceBrandRow === "function") {
         pgz.enhancePreferenceBrandRow(document, {
           rowSelector: ".tpt-brand-row",
@@ -21,6 +55,14 @@ window.TaxonomyTriagePrefs = {
           sourcePluginId: "zotero-taxonomy-triage@asstrole",
           sourcePluginName: "Taxonomy Triage Preferences (Zotero)",
         });
+      }
+      if (pgz && typeof pgz.mountZoteroAvionicsSlots === "function" && paneRootEl) {
+        pgz.mountZoteroAvionicsSlots(document, paneRootEl);
+      }
+      syncPrefPaneTheme();
+      if (pgz && typeof pgz.bindZoteroThemeWatcher === "function" && paneRootEl && !paneRootEl._tptThemeWatchBound) {
+        paneRootEl._tptThemeWatchBound = true;
+        pgz.bindZoteroThemeWatcher(document, () => syncPrefPaneTheme(), paneRootEl, { persistent: true });
       }
       this.renderSuiteHealthStrip();
       this.initProviderControls();
@@ -50,7 +92,6 @@ window.TaxonomyTriagePrefs = {
       bindBtn("tpt-suite-sync-palette", this.syncSuitePalette);
       bindBtn("tpt-suite-presets", this.browseDisciplinePresets);
       bindBtn("tpt-suite-playground", this.launchPlayground);
-      bindBtn("tpt-suite-quickstart", this.showQuickStart);
       bindBtn("tpt-browse-presets-pal", this.browseDisciplinePresets);
       bindBtn("tpt-browse-presets-obj", this.browseDisciplinePresets);
       bindBtn("tpt-preview-chime", this.previewFocusChime);
@@ -140,38 +181,21 @@ window.TaxonomyTriagePrefs = {
     const fillSelect = (selId, presets, prefKey, inputId) => {
       const sel = document.getElementById(selId);
       if (!sel) return;
-      let popup = sel.menupopup || sel.querySelector("menupopup");
-      if (!popup) {
-        popup = document.createXULElement("menupopup");
-        sel.appendChild(popup);
-      }
-      while (popup.firstChild) popup.removeChild(popup.firstChild);
       const cur = String(Zotero.Prefs.get(this.PREF + prefKey, true) || "");
+      const opts = [];
       let matched = false;
       for (const m of presets || []) {
-        const mi = document.createXULElement("menuitem");
-        mi.setAttribute("value", m.id);
-        mi.setAttribute("label", m.label || m.id);
+        opts.push({ value: m.id, label: m.label || m.id });
         if (m.id === cur) matched = true;
-        popup.appendChild(mi);
       }
       if (cur && !matched) {
-        const cust = document.createXULElement("menuitem");
-        cust.setAttribute("value", cur);
-        cust.setAttribute("label", `Custom (${cur})`);
-        popup.appendChild(cust);
+        opts.push({ value: cur, label: `Custom (${cur})` });
       }
       const targetVal = cur || (presets && presets[0] ? presets[0].id : "");
-      try { sel.value = targetVal; } catch (_) {}
-      if (sel.value !== targetVal) {
-        for (const mi of popup.children) {
-          if (mi.getAttribute("value") === targetVal) {
-            if ("selectedItem" in sel) sel.selectedItem = mi;
-            sel.setAttribute("value", targetVal);
-            sel.setAttribute("label", mi.getAttribute("label") || targetVal);
-            break;
-          }
-        }
+      if (typeof sel.setAvionicsOptions === "function") {
+        sel.setAvionicsOptions(opts, targetVal);
+      } else {
+        try { sel.value = targetVal; } catch (_) {}
       }
       if (!sel._tptBound) {
         sel._tptBound = true;
@@ -182,7 +206,6 @@ window.TaxonomyTriagePrefs = {
           const inp = document.getElementById(inputId);
           if (inp) inp.value = v;
         };
-        sel.addEventListener("command", onPick);
         sel.addEventListener("change", onPick);
       }
     };
@@ -351,22 +374,13 @@ window.TaxonomyTriagePrefs = {
     if (!sel || !api?.getVisualThemeOptions) return;
     const cur = String(Zotero.Prefs.get(this.PREF + "visualBoard.theme", true) || "dark");
     const opts = api.getVisualThemeOptions(cur, { verbose: true });
-    let popup = sel.menupopup || sel.querySelector("menupopup");
-    if (!popup) {
-      popup = document.createXULElement("menupopup");
-      sel.appendChild(popup);
-    }
-    while (popup.firstChild) popup.removeChild(popup.firstChild);
-    const valid = new Set();
-    for (const [val, lbl] of opts) {
-      valid.add(val);
-      const mi = document.createXULElement("menuitem");
-      mi.setAttribute("value", val);
-      mi.setAttribute("label", lbl);
-      popup.appendChild(mi);
-    }
+    const valid = new Set(opts.map((pair) => pair[0]));
     const target = valid.has(cur) ? cur : "dark";
-    try { sel.value = target; } catch (_) {}
+    if (typeof sel.setAvionicsOptions === "function") {
+      sel.setAvionicsOptions(opts, target);
+    } else {
+      try { sel.value = target; } catch (_) {}
+    }
   },
 
   syncSuitePalette() {
@@ -740,26 +754,48 @@ window.TaxonomyTriagePrefs = {
     profiles.forEach((prof, idx) => {
       const card = document.createElementNS(NS, "div");
       card.className = "tpt-profile-card";
+      const accentHex = core.validHex(prof.color, core.DEFAULT_OBJECTIVE_COLOR);
+      card.style.setProperty("--tpt-obj-accent", accentHex);
 
       const head = document.createElementNS(NS, "div");
       head.className = "tpt-profile-head";
 
-      const enCb = document.createElementNS(NS, "input");
-      enCb.type = "checkbox";
-      enCb.checked = prof.enabled !== false;
-      enCb.title = "Include this objective during triage & synthesis";
-      enCb.addEventListener("change", () => {
-        profiles[idx].enabled = enCb.checked;
-        api.setResearchProfiles(profiles);
-      });
-      head.appendChild(enCb);
+      const pgz =
+        (typeof Zotero !== "undefined" && Zotero ? Zotero.AporiaPipelineGuideZotero : null) ||
+        window.AporiaPipelineGuideZotero ||
+        (typeof AporiaPipelineGuideZotero !== "undefined" ? AporiaPipelineGuideZotero : null);
+      if (pgz && typeof pgz.createZoteroAvionicsRocker === "function") {
+        const enRocker = pgz.createZoteroAvionicsRocker(document, {
+          checked: prof.enabled !== false,
+          compact: true,
+          label: "Enabled",
+          title: "Include this objective during triage & synthesis",
+          onChange: (isOn) => {
+            profiles[idx].enabled = isOn;
+            api.setResearchProfiles(profiles);
+          },
+        });
+        head.appendChild(enRocker);
+      } else {
+        const enCb = document.createElementNS(NS, "input");
+        enCb.type = "checkbox";
+        enCb.checked = prof.enabled !== false;
+        enCb.title = "Include this objective during triage & synthesis";
+        enCb.addEventListener("change", () => {
+          profiles[idx].enabled = enCb.checked;
+          api.setResearchProfiles(profiles);
+        });
+        head.appendChild(enCb);
+      }
 
       const colInp = document.createElementNS(NS, "input");
       colInp.type = "color";
-      colInp.value = core.validHex(prof.color, core.DEFAULT_OBJECTIVE_COLOR);
+      colInp.value = accentHex;
       colInp.title = "Block accent color in Summary Notes & Visual Books";
       colInp.addEventListener("change", () => {
-        profiles[idx].color = colInp.value.toUpperCase();
+        const nextHex = colInp.value.toUpperCase();
+        profiles[idx].color = nextHex;
+        card.style.setProperty("--tpt-obj-accent", nextHex);
         api.setResearchProfiles(profiles);
       });
       head.appendChild(colInp);

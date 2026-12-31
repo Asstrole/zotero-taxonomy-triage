@@ -1,5 +1,5 @@
 /* Taxonomy Triage — Live Multi-Select Zotero Context Source Picker */
-/* global window, document */
+/* global Zotero, window, document */
 "use strict";
 
 window.TaxonomyTriageSourcePicker = (function () {
@@ -274,18 +274,35 @@ window.TaxonomyTriageSourcePicker = (function () {
 
   function init() {
     io = window.arguments && window.arguments[0] ? window.arguments[0] : {};
-    if (document.documentElement) {
-      let th = "dark";
-      try {
-        if (window.AporiaPipelineGuideZotero && typeof window.AporiaPipelineGuideZotero.detectTheme === "function") {
-          th = window.AporiaPipelineGuideZotero.detectTheme(document);
-        } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
-          th = "light";
-        }
-      } catch (_) {}
-      document.documentElement.setAttribute("data-theme", th);
-      document.documentElement.style.colorScheme = th;
-    }
+    const pgz = window.AporiaPipelineGuideZotero || null;
+    const pickerRoot = el("tpt-picker-root");
+    const applyTheme = (nextTheme) => {
+      let th = nextTheme === "light" || nextTheme === "dark" ? nextTheme : "dark";
+      if (nextTheme !== "light" && nextTheme !== "dark") {
+        try {
+          if (pgz && typeof pgz.detectTheme === "function") {
+            th = pgz.detectTheme(document);
+          } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
+            th = "light";
+          }
+        } catch (_) {}
+      }
+      if (document.documentElement) {
+        document.documentElement.setAttribute("data-theme", th);
+        document.documentElement.style.colorScheme = th;
+      }
+      if (pickerRoot) pickerRoot.setAttribute("data-theme", th);
+    };
+    applyTheme();
+    const unwatchTheme =
+      pgz && typeof pgz.bindZoteroThemeWatcher === "function"
+        ? pgz.bindZoteroThemeWatcher(document, (th) => applyTheme(th), null, { persistent: true })
+        : null;
+    window.addEventListener("unload", () => {
+      if (typeof unwatchTheme === "function") {
+        try { unwatchTheme(); } catch (_) {}
+      }
+    });
     attachedKeys = new Set(Array.isArray(io.existingKeys) ? io.existingKeys.filter(Boolean) : []);
     selectedKeys = new Set();
 
@@ -317,6 +334,7 @@ window.TaxonomyTriageSourcePicker = (function () {
       }
       if (kBrandRight && pickSeal) {
         const pickerOpts = {
+          compact: true,
           stageId: "l2",
           sourcePluginId: "zotero-taxonomy-triage@asstrole",
           sourcePluginName: "Zotero Source Picker",
@@ -324,15 +342,27 @@ window.TaxonomyTriageSourcePicker = (function () {
         if (typeof window.AporiaPipelineGuideZotero.createBetaBadge === "function") {
           kBrandRight.insertBefore(window.AporiaPipelineGuideZotero.createBetaBadge(document, pickerOpts), pickSeal);
         }
+        if (typeof window.AporiaPipelineGuideZotero.createCaptureCartButton === "function") {
+          kBrandRight.insertBefore(window.AporiaPipelineGuideZotero.createCaptureCartButton(document, pickerOpts), pickSeal);
+        }
         if (typeof window.AporiaPipelineGuideZotero.createDoctorIconButton === "function") {
           kBrandRight.insertBefore(window.AporiaPipelineGuideZotero.createDoctorIconButton(document, pickerOpts), pickSeal);
         }
         if (typeof window.AporiaPipelineGuideZotero.createGuideIconButton === "function") {
           const gBtn = window.AporiaPipelineGuideZotero.createGuideIconButton(document, {
+            compact: true,
             title: "Open Research Objectives & Context Grounding Visual Guide",
             onClick: () => {
-              if (typeof window.AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
-                window.AporiaPipelineGuideZotero.openStudioGuideDialog(document, "research-radar");
+              const openerApi =
+                (io && io.api) ||
+                window.opener?.Zotero?.TaxonomyTriage?.api ||
+                (typeof Zotero !== "undefined" ? Zotero?.TaxonomyTriage?.api : null);
+              if (openerApi && typeof openerApi.showObjectivesGuide === "function") {
+                openerApi.showObjectivesGuide(window);
+              } else if (typeof window.AporiaPipelineGuideZotero.openPipelineGuideDialog === "function") {
+                window.AporiaPipelineGuideZotero.openPipelineGuideDialog(document, "taxonomy-triage");
+              } else if (typeof window.AporiaPipelineGuideZotero.openStudioGuideDialog === "function") {
+                window.AporiaPipelineGuideZotero.openStudioGuideDialog(document, "taxonomy-triage");
               }
             },
           });
@@ -394,7 +424,9 @@ window.TaxonomyTriageSourcePicker = (function () {
       pill.addEventListener("click", () => {
         activeKind = pill.dataset.kind || "all";
         for (const p of document.querySelectorAll(".tpt-filter-pill")) {
-          p.classList.toggle("is-active", p === pill);
+          const isAct = p === pill;
+          p.classList.toggle("is-active", isAct);
+          p.setAttribute("aria-pressed", isAct ? "true" : "false");
         }
         applyKindFilter();
       });

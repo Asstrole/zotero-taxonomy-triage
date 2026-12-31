@@ -1,5 +1,5 @@
 /* Taxonomy Triage — Research Objectives / Project Lenses Modal Dialog */
-/* global Zotero, Services, Components, window, document */
+/* global Zotero, Services, Components, window, document, Event */
 "use strict";
 
 window.TaxonomyTriageObjectives = (function () {
@@ -93,10 +93,49 @@ window.TaxonomyTriageObjectives = (function () {
     return { added, updated, attachedKeys, targetName: target.name };
   }
 
+  function createObjRocker(opts) {
+    const pgz = window.AporiaPipelineGuideZotero || null;
+    if (pgz && typeof pgz.createZoteroAvionicsRocker === "function") {
+      return pgz.createZoteroAvionicsRocker(document, opts);
+    }
+    let isOn = Boolean(opts.checked);
+    const btn = document.createElementNS(NS, "button");
+    btn.type = "button";
+    btn.className = "aa-rocker-switch is-compact" + (isOn ? " is-on" : "");
+    if (opts.id) btn.setAttribute("id", opts.id);
+    if (opts.disabled) btn.disabled = true;
+    if (opts.title) btn.setAttribute("title", opts.title);
+    btn.setAttribute("aria-pressed", isOn ? "true" : "false");
+    const lbl = document.createElementNS(NS, "span");
+    lbl.className = "aa-rocker-lbl";
+    lbl.textContent = String(opts.label || "");
+    btn.appendChild(lbl);
+    const sync = () => {
+      btn.classList.toggle("is-on", isOn);
+      btn.setAttribute("aria-pressed", isOn ? "true" : "false");
+    };
+    btn.addEventListener("click", (ev) => {
+      if (btn.disabled) return;
+      ev.preventDefault();
+      isOn = !isOn;
+      sync();
+      try { btn.dispatchEvent(new Event("change", { bubbles: true })); } catch (_) {}
+      if (typeof opts.onChange === "function") opts.onChange(isOn, ev);
+    });
+    Object.defineProperty(btn, "checked", {
+      configurable: true,
+      get() { return isOn; },
+      set(v) { isOn = Boolean(v); sync(); },
+    });
+    return btn;
+  }
+
   function updateArchivedToggle(profiles) {
     const archivedCount = (profiles || []).filter((p) => p && p.archived).length;
-    const lbl = el("tpt-obj-archived-label");
+    const archBtn = el("tpt-obj-show-archived");
+    const lbl = el("tpt-obj-archived-label") || (archBtn && archBtn.querySelector ? archBtn.querySelector(".aa-rocker-lbl") : null);
     if (lbl) lbl.textContent = `Show Archived (${archivedCount})`;
+    if (archBtn && "checked" in archBtn) archBtn.checked = showArchived;
     const wrap = el("tpt-obj-show-archived-wrap");
     if (wrap) wrap.hidden = archivedCount === 0 && !showArchived;
   }
@@ -128,33 +167,39 @@ window.TaxonomyTriageObjectives = (function () {
     visibleEntries.forEach(({ prof, idx }) => {
       const card = document.createElementNS(NS, "div");
       const isExpanded = expandedIds.has(prof.id);
+      const accentHex = core.validHex(prof.color, core.DEFAULT_OBJECTIVE_COLOR);
       card.className =
         "tpt-profile-card" +
         (prof.archived ? " is-archived" : "") +
         (isExpanded ? " is-expanded" : "");
+      card.style.setProperty("--tpt-obj-accent", accentHex);
 
       const head = document.createElementNS(NS, "div");
       head.className = "tpt-profile-head";
 
-      const enCb = document.createElementNS(NS, "input");
-      enCb.type = "checkbox";
-      enCb.checked = !prof.archived && prof.enabled !== false;
-      enCb.disabled = Boolean(prof.archived);
-      enCb.title = prof.archived
-        ? "Restore this objective before enabling"
-        : "Include this objective during triage & synthesis";
-      enCb.addEventListener("change", () => {
-        profiles[idx].enabled = enCb.checked;
-        saveProfiles(profiles);
+      const enCb = createObjRocker({
+        checked: !prof.archived && prof.enabled !== false,
+        disabled: Boolean(prof.archived),
+        compact: true,
+        label: "Enabled",
+        title: prof.archived
+          ? "Restore this objective before enabling"
+          : "Include this objective during triage & synthesis",
+        onChange: (isOn) => {
+          profiles[idx].enabled = isOn;
+          saveProfiles(profiles);
+        },
       });
       head.appendChild(enCb);
 
       const colInp = document.createElementNS(NS, "input");
       colInp.type = "color";
-      colInp.value = core.validHex(prof.color, core.DEFAULT_OBJECTIVE_COLOR);
+      colInp.value = accentHex;
       colInp.title = "Block accent color in Summary Notes & Visual Books";
       colInp.addEventListener("change", () => {
-        profiles[idx].color = colInp.value.toUpperCase();
+        const nextHex = colInp.value.toUpperCase();
+        profiles[idx].color = nextHex;
+        card.style.setProperty("--tpt-obj-accent", nextHex);
         saveProfiles(profiles);
       });
       head.appendChild(colInp);
@@ -664,6 +709,28 @@ window.TaxonomyTriageObjectives = (function () {
   function init() {
     io = window.arguments && window.arguments[0] ? window.arguments[0] : {};
     const api = getApi();
+    const pgz = window.AporiaPipelineGuideZotero || null;
+    const objRoot = el("tpt-obj-root");
+
+    const applyTheme = (nextTheme) => {
+      let th = nextTheme === "light" || nextTheme === "dark" ? nextTheme : "dark";
+      if (nextTheme !== "light" && nextTheme !== "dark") {
+        try {
+          if (pgz && typeof pgz.detectTheme === "function") th = pgz.detectTheme(document);
+          else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) th = "light";
+        } catch (_) {}
+      }
+      if (document.documentElement) {
+        document.documentElement.setAttribute("data-theme", th);
+        document.documentElement.style.colorScheme = th;
+      }
+      if (objRoot) objRoot.setAttribute("data-theme", th);
+    };
+    applyTheme();
+    const unwatchTheme =
+      pgz && typeof pgz.bindZoteroThemeWatcher === "function"
+        ? pgz.bindZoteroThemeWatcher(document, (th) => applyTheme(th), null, { persistent: true })
+        : null;
 
     el("tpt-obj-guide")?.addEventListener("click", () => {
       api?.showObjectivesGuide?.(window);
@@ -761,19 +828,38 @@ window.TaxonomyTriageObjectives = (function () {
         setStatus(`Export failed: ${e.message || e}`);
       }
     });
-    const archCb = el("tpt-obj-show-archived");
-    if (archCb) {
-      archCb.checked = showArchived;
-      archCb.addEventListener("change", () => {
-        showArchived = archCb.checked;
-        renderCards();
+    const archWrap = el("tpt-obj-show-archived-wrap");
+    if (archWrap && !el("tpt-obj-show-archived")) {
+      const archRocker = createObjRocker({
+        id: "tpt-obj-show-archived",
+        checked: showArchived,
+        compact: true,
+        label: "Show Archived (0)",
+        title: "Reveal previously archived objectives so you can inspect or restore them to your active list",
+        onChange: (isOn) => {
+          showArchived = isOn;
+          renderCards();
+        },
       });
+      archWrap.appendChild(archRocker);
+    } else {
+      const archCb = el("tpt-obj-show-archived");
+      if (archCb) {
+        archCb.checked = showArchived;
+        archCb.addEventListener("change", () => {
+          showArchived = archCb.checked;
+          renderCards();
+        });
+      }
     }
     el("tpt-obj-done")?.addEventListener("click", () => {
       window.close();
     });
 
     window.addEventListener("unload", () => {
+      if (typeof unwatchTheme === "function") {
+        try { unwatchTheme(); } catch (_) {}
+      }
       if (io && typeof io.onDone === "function") {
         try {
           io.onDone(api ? api.getResearchProfiles() : []);

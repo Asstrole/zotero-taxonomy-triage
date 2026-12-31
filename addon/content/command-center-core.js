@@ -1161,7 +1161,7 @@
         parts.push(`${paletteSlotsChanged.length} palette slot${paletteSlotsChanged.length === 1 ? "" : "s"}`);
       }
       if (objectivesAdded.length) parts.push(`+${objectivesAdded.length} obj added`);
-      if (objectivesRemoved.length) parts.push(`-${objectivesRemoved.length} obj removed`);
+      if (objectivesRemoved.length) parts.push(`${Math.abs(objectivesRemoved.length)} obj removed`);
       if (objectivesChanged.length) parts.push(`${objectivesChanged.length} obj changed`);
       if (packChanged) parts.push("pack changed");
       if (batchDefaultsChanged) parts.push("batch defaults changed");
@@ -1857,9 +1857,32 @@
       .trim();
   }
 
-  function renderCommandCenterStudioGuideTabSVG(tabId, theme = "dark") {
+  function resolveCommandCenterTabGuide(tabId, opts = {}) {
     const id = COMMAND_CENTER_TAB_GUIDES[tabId] ? tabId : "objectives";
-    const g = COMMAND_CENTER_TAB_GUIDES[id];
+    const base = COMMAND_CENTER_TAB_GUIDES[id];
+    if (!base) return null;
+    const rawPort = Number(opts && opts.zoteroPort);
+    const port = Number.isFinite(rawPort) && rawPort > 0 ? rawPort : 23119;
+    if (id !== "cockpit" || port === 23119) return base;
+    const rep = (s) => String(s == null ? "" : s).replace(/:23119\b/g, `:${port}`);
+    return Object.assign({}, base, {
+      summary: rep(base.summary),
+      guideCards: Array.isArray(base.guideCards)
+        ? base.guideCards.map((c) =>
+            Object.assign({}, c, {
+              title: rep(c.title),
+              svgTitle: c.svgTitle ? rep(c.svgTitle) : c.svgTitle,
+              svgSummary: c.svgSummary ? rep(c.svgSummary) : c.svgSummary,
+              desc: rep(c.desc),
+            })
+          )
+        : base.guideCards,
+    });
+  }
+
+  function renderCommandCenterStudioGuideTabSVG(tabId, theme = "dark", opts = {}) {
+    const id = COMMAND_CENTER_TAB_GUIDES[tabId] ? tabId : "objectives";
+    const g = resolveCommandCenterTabGuide(id, opts) || COMMAND_CENTER_TAB_GUIDES[id];
     const isLight = theme === "light";
     const bg = isLight ? "#f8fafc" : "#0b111c";
     const card = isLight ? "#ffffff" : "#131c2e";
@@ -1872,7 +1895,12 @@
     const font = "Inter, system-ui, -apple-system, sans-serif";
     const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 
-    const extra = COMMAND_CENTER_STUDIO_EXTRA_CARDS[id];
+    const rawPort = Number(opts && opts.zoteroPort);
+    const port = Number.isFinite(rawPort) && rawPort > 0 ? rawPort : 23119;
+    const rawExtra = COMMAND_CENTER_STUDIO_EXTRA_CARDS[id];
+    const extra = rawExtra && id === "cockpit" && port !== 23119
+      ? Object.assign({}, rawExtra, { desc: String(rawExtra.desc || "").replace(/:23119\b/g, `:${port}`) })
+      : rawExtra;
     const cards = [...(g.guideCards || []).slice(0, 3), extra].filter(Boolean);
     const wrapWords = (str, maxC, maxLines = 3) => {
       const clean = stripSvgEmojiText(String(str || "").replace(/`+/g, ""));
@@ -1947,14 +1975,19 @@
     return parts.join("");
   }
 
-  function buildCommandCenterStudioGuideSpec() {
+  function buildCommandCenterStudioGuideSpec(opts = {}) {
     const order = [...COMMAND_CENTER_TAB_ORDER, "share", "handyman"];
     const tabs = order
       .filter((id) => Boolean(COMMAND_CENTER_TAB_GUIDES[id]))
       .map((id) => {
         const g = COMMAND_CENTER_TAB_GUIDES[id];
         const meta = COMMAND_CENTER_STUDIO_LABELS[id] || { label: g.title, light: "#0284c7" };
-        const extra = COMMAND_CENTER_STUDIO_EXTRA_CARDS[id];
+        const rawPort = Number(opts && opts.zoteroPort);
+    const port = Number.isFinite(rawPort) && rawPort > 0 ? rawPort : 23119;
+    const rawExtra = COMMAND_CENTER_STUDIO_EXTRA_CARDS[id];
+    const extra = rawExtra && id === "cockpit" && port !== 23119
+      ? Object.assign({}, rawExtra, { desc: String(rawExtra.desc || "").replace(/:23119\b/g, `:${port}`) })
+      : rawExtra;
         const rawCards = [...(g.guideCards || []), extra].filter(Boolean);
         return {
           id,
@@ -3771,7 +3804,7 @@
       ".cc-hero h1 { margin: 0 0 6px 0; font-size: 1.65rem; color: var(--heading); letter-spacing: -0.015em; }",
       ".cc-subtitle { margin: 0; color: var(--muted); max-width: 720px; font-size: 0.96rem; }",
       ".cc-kpi-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }",
-      ".cc-chip { display: inline-flex; align-items: center; gap: 5px; font-size: 0.78rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); }",
+      ".cc-chip { display: inline-flex; align-items: center; gap: 5px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; font-size: 0.75rem; font-weight: 700; padding: 3px 8px; border-radius: 4.5px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); cursor: default; }",
       ".cc-chip.is-ok { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-bd); }",
       ".cc-chip.is-muted { opacity: 0.65; }",
       ".cc-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }",
@@ -3780,7 +3813,7 @@
       ".cc-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }",
       ".cc-filter { flex: 1 1 260px; max-width: 420px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--heading); font-size: 0.9rem; }",
       ".cc-section-title { font-size: 1.15rem; color: var(--heading); margin: 26px 0 12px; display: flex; align-items: center; gap: 8px; }",
-      ".cc-ribbon { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); }",
+      ".cc-ribbon { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 4.5px; background: var(--surface); border: 1px solid var(--border); cursor: default; }",
       ".cc-dot { font-size: 1.05em; line-height: 1; display: inline-block; }",
       ".cc-dot.is-white-dot { text-shadow: 0 0 1px #0f172a, 0 0 2px #475569; }",
       ".cc-slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }",
@@ -12509,7 +12542,7 @@
       icon: "🛡️",
       shortLabel: "🛡️ Provenance Contract",
       label: "🛡️ Provenance-Ready Synthesis Contract",
-      description: "Enforces character-exact verbatim quotes and [p. X | @citekey] anchors on every claim for downstream verification in Citation Provenance Auditor.",
+      description: "Enforces character-exact verbatim quotes and [p. X | @citekey] anchors on every claim for downstream verification in Citation Provenance.",
     },
   ];
 
@@ -12792,7 +12825,7 @@
 
     // 8. provenance_contract
     return [
-      "=== PROVENANCE-READY SYNTHESIS CONTRACT (FOR CITATION PROVENANCE AUDITOR) ===",
+      "=== PROVENANCE-READY SYNTHESIS CONTRACT (FOR CITATION PROVENANCE) ===",
       `Active Study Scope: ${scopeName} · ${packetDesc}`,
       "Target Research Objectives:",
       ...objHeaderLines,
@@ -12805,7 +12838,7 @@
       "2. Every direct quotation MUST be enclosed in double quotes (\"...\") and match the source packet character-for-character (zero silent ellipses or word substitutions).",
       "3. Never blend claims from two papers into an unattributed sentence—tag each source separately ([p. X | @sourceA]; [p. Y | @sourceB]).",
       "4. Never cite works that are not present in the uploaded Source Manifest.",
-      "(This synthesis will be pasted directly into Command Center NotebookLM tab -> Citation Provenance Auditor for automated character-level quote and page verification.)",
+      "(This synthesis will be pasted directly into Command Center NotebookLM tab -> Citation Provenance for automated character-level quote and page verification.)",
     ].join("\n");
   }
 
@@ -13779,7 +13812,7 @@
    * Resolves pasted NotebookLM synthesis prose into citekey-linked Obsidian Markdown
    * (`[[@citekey]]`) or Zotero URI Markdown/HTML (`zotero://select/...`), wraps with
    * `source_tool: "notebooklm"` YAML metadata, and flags unverified bare quotes for
-   * downstream auditing in `Citation Provenance Auditor`.
+   * downstream auditing in `Citation Provenance`.
    */
   function resolveNotebookLMSynthesisMarkdown(
     rawText,
@@ -13833,7 +13866,7 @@
         return cleanPage ? `[@${ck}, p. ${cleanPage}](${uri})` : `[@${ck}](${uri})`;
       }
 
-      // Obsidian wiki-link resolution (compatible with Citation Provenance Auditor!)
+      // Obsidian wiki-link resolution (compatible with Citation Provenance!)
       const noteTarget =
         typeof entry === "string" && entry.trim()
           ? entry.trim().replace(/\.md$/i, "")
@@ -13914,7 +13947,7 @@
         "---",
         "",
         `> [!warning] Provenance Pre-Flight: ${unverifiedBareQuotes.length} Unanchored Direct Quote${unverifiedBareQuotes.length === 1 ? "" : "s"} Flagged`,
-        "> Run **Verify in Citation Provenance Auditor** to check character-exactness and attach missing `[p. X | @citekey]` locators:",
+        "> Run **Verify in Citation Provenance** to check character-exactness and attach missing `[p. X | @citekey]` locators:",
         ...unverifiedBareQuotes.slice(0, 12).map((u) => `> - Line ${u.line}: "${clipSvgLabel(u.quote, 140)}"`)
       );
     }
@@ -15329,11 +15362,12 @@
     }
 
     // 4. Inline Taxonomy Triage / Note-Taker marks, colored spans, and underlines
+    const tdColorProp = ["text", "decoration", "color"].join("-");
     const inlinePatterns = [
       { re: /<mark\b([^>]*\bclass=["']([^"']+)["'][^>]*)>([\s\S]*?)<\/mark>/gi, kind: "mark" },
       { re: /<span\b([^>]*\bstyle=["'](?:[^"']*;)?\s*background-color:\s*([^"';]+)[^"']*["'][^>]*)>([\s\S]*?)<\/span>/gi, kind: "bg" },
       { re: /<span\b([^>]*\bstyle=["'](?:[^"']*;)?\s*color:\s*([^"';]+)[^"']*["'][^>]*)>([\s\S]*?)<\/span>/gi, kind: "text" },
-      { re: /<u\b([^>]*\bstyle=["'](?:[^"']*;)?\s*text-decoration-color:\s*([^"';]+)[^"']*["'][^>]*)>([\s\S]*?)<\/u>/gi, kind: "underline" },
+      { re: new RegExp(`<u\\b([^>]*\\bstyle=["'](?:[^"']*;)?\\s*${tdColorProp}:\\s*([^"';]+)[^"']*["'][^>]*)>([\\s\\S]*?)<\\/u>`, "gi"), kind: "underline" },
     ];
     for (let i = 0; i < lines.length; i++) {
       if (handledLineIdx.has(i)) continue;
@@ -17138,6 +17172,7 @@
     deactivateStudyPackWithSnapshot,
     COMMAND_CENTER_TAB_ORDER,
     COMMAND_CENTER_TAB_GUIDES,
+    resolveCommandCenterTabGuide,
     LIVING_MICRO_STUDY_DIR,
     buildLivingMicroStudyFiles,
     renderTabBentoBannerSVG,

@@ -32,7 +32,7 @@
     typeof window === "undefined"
   );
   const api = factory();
-  api._rev = 31;
+  api._rev = 36;
   if (isBootstrapLoad) {
     api._isBootstrapInstance = true;
   }
@@ -137,15 +137,29 @@
   let _selfApiRef = null;
 
   function getCore() {
+    let best = null;
+    let bestRev = -1;
+    const consider = (cand) => {
+      if (!cand || isDeadObj(cand)) return;
+      try {
+        const rev = Number(cand._rev) || 0;
+        if (!best || rev > bestRev) {
+          best = cand;
+          bestRev = rev;
+        }
+      } catch (_) {}
+    };
     if (typeof globalThis !== "undefined" && globalThis.AporiaPipelineGuideCore) {
-      return globalThis.AporiaPipelineGuideCore;
+      consider(globalThis.AporiaPipelineGuideCore);
     }
     if (typeof window !== "undefined" && window && window.AporiaPipelineGuideCore) {
-      return window.AporiaPipelineGuideCore;
+      consider(window.AporiaPipelineGuideCore);
     }
-    if (typeof Zotero !== "undefined" && Zotero && Zotero.AporiaPipelineGuideCore) {
-      return Zotero.AporiaPipelineGuideCore;
-    }
+    try {
+      const z = getZoteroRef(typeof window !== "undefined" ? window : null);
+      if (z && z.AporiaPipelineGuideCore) consider(z.AporiaPipelineGuideCore);
+    } catch (_) {}
+    if (best) return best;
     if (typeof require === "function") {
       try {
         return require("./pipeline-guide-core.js");
@@ -196,8 +210,24 @@
       if (userAttr) return userAttr;
 
       const win = doc && doc.defaultView;
+      if (htmlEl && htmlEl.id === "main-window" && win && typeof win.getComputedStyle === "function") {
+        try {
+          const matBg = String(win.getComputedStyle(htmlEl).getPropertyValue("--material-background") || "").trim().toLowerCase();
+          if (matBg) {
+            if (matBg === "#fff" || matBg === "#ffffff" || matBg.startsWith("rgb(255") || matBg.startsWith("rgb(245") || matBg.startsWith("rgb(248")) return "light";
+            if (matBg.startsWith("#1") || matBg.startsWith("#2") || matBg.startsWith("#0") || matBg.startsWith("rgb(30") || matBg.startsWith("rgb(48") || matBg.startsWith("rgb(24")) return "dark";
+          }
+        } catch (_) {}
+      }
       const prefs = getPrefsBranch(win);
       const z = getZoteroRef(win);
+      if (prefs && typeof prefs.getPrefType === "function") {
+        if (prefs.getPrefType("extensions.zotero.general.ui.colorScheme") === 64) {
+          const gzs = prefs.getIntPref("extensions.zotero.general.ui.colorScheme");
+          if (gzs === 1) return "light";
+          if (gzs === 2) return "dark";
+        }
+      }
       if (z && z.Prefs && typeof z.Prefs.get === "function") {
         const zScheme = z.Prefs.get("colorScheme");
         if (zScheme === 1 || zScheme === "1" || zScheme === "light") return "light";
@@ -257,11 +287,13 @@
   }
 
   const ZOTERO_THEME_PREF_TOPICS = [
+    "extensions.zotero.general.ui.colorScheme",
     "extensions.zotero.colorScheme",
     "extensions.zotero.darkMode",
     "ui.systemUsesDarkTheme",
     "layout.css.prefers-color-scheme.content-override",
     "browser.theme.toolbar-theme",
+    "browser.theme.content-theme",
   ];
 
   function bindZoteroThemeWatcher(doc, onThemeChange, anchorEl, watchOpts) {
@@ -617,7 +649,7 @@
     setCssVar(el, "--aa-stage-bd", isLight ? tok.borderLight : tok.borderDark);
   }
 
-  const ZOTERO_PIPELINE_CSS_REV = "19";
+  const ZOTERO_PIPELINE_CSS_REV = "22";
 
   function ensureZoteroPipelineStylesheet(doc, opts) {
     if (!doc) return;
@@ -629,11 +661,18 @@
       if (existingDyn && existingDyn.getAttribute("data-aa-rev") === ZOTERO_PIPELINE_CSS_REV) {
         return;
       }
-      if (!existingDyn && typeof doc.querySelector === "function" && doc.querySelector('link[href*="pipeline-guide-zotero.css"]:not(#aa-zpipe-dyn-css)')) {
-        return;
+      const staticLink =
+        !existingDyn && typeof doc.querySelector === "function"
+          ? doc.querySelector('link[href*="pipeline-guide-zotero.css"]:not(#aa-zpipe-dyn-css)')
+          : null;
+      if (staticLink) {
+        const staticHref = String(staticLink.getAttribute("href") || "");
+        if (staticHref.includes(`rev=${ZOTERO_PIPELINE_CSS_REV}`)) {
+          return;
+        }
       }
       const o = opts && typeof opts === "object" ? opts : {};
-      let href = o.cssUri || "";
+      let href = o.cssUri || (staticLink ? String(staticLink.getAttribute("href") || "") : "");
       if (!href) {
         const win = doc.defaultView;
         const z = getZoteroRef(win);
@@ -1021,6 +1060,8 @@
     ".zao-status",
     ".zao-thread-row",
     ".tct-brand-pill",
+    ".aa-zavio-sel-val",
+    ".aa-zavio-popover",
   ].join(", ");
 
   function hasValidZoteroRasterMagic(bytes) {
@@ -2035,7 +2076,9 @@
     modal.setAttribute("aria-label", "Aporia Atelier — Research Pipeline Guide");
     backdrop.appendChild(modal);
 
+    let unwatchPipeTheme = () => {};
     const close = () => {
+      unwatchPipeTheme();
       if (win) win.removeEventListener("keydown", onKey, true);
       if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
     };
@@ -2624,6 +2667,7 @@
 
     render();
     mountTarget.appendChild(backdrop);
+    unwatchPipeTheme = bindOverlayThemeWatcher(doc, win, backdrop, () => render());
     return { close };
   }
 
@@ -2689,6 +2733,9 @@
     } else if (kind === "sentinel") {
       addPath("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z");
       addPath("m9 12 2 2 4-4");
+    } else if (kind === "frontier") {
+      addCircle(11, 11, 7);
+      addPath("m21 21-4.35-4.35M11 8v6M8 11h6");
     } else if (kind === "notetaker") {
       addPath("m9 11-6 6v3h9l3-3");
       addPath("m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4");
@@ -2738,7 +2785,8 @@
     const selfTarget = String(o.selfTarget || "").trim().toLowerCase();
     const obsAvail = isZoteroObsidianBridgeAvailable(z);
     const defs = [
-      { target: "library-sentinel", stageId: "l0", tone: "sentinel", label: "L0 · Library Sentinel — Open Hygiene & Citation Chaser" },
+      { target: "library-sentinel", stageId: "l0", tone: "sentinel", icon: "sentinel", label: "L0 · Library Sentinel — Open Hygiene & Metadata Workbench" },
+      { target: "living-frontier", special: "frontier", stageId: "l0", tone: "radar", icon: "frontier", label: "L0 · Living Frontier & Citation Chaser — Open Bidirectional OpenAlex Discovery & Batch Chaser" },
       { target: "taxonomy-notetaker", stageId: "l1", tone: "notetaker", label: "L1 · Taxonomy Note-Taker — Open Nested Tag Tree & Digest" },
       { target: "qualitative-studio", stageId: "l15", tone: "qual", label: "L1.5 · Qualitative Studio — Open CAQDAS, Transcripts & REFI-QDA" },
       { target: "command-center", stageId: "l2", tone: "cc", label: "L2 · Aporia Atelier Command Center" },
@@ -2760,6 +2808,14 @@
               stageId: d.stageId,
               forceGuide: Boolean(ev && ev.altKey),
             }),
+          }));
+        }
+        continue;
+      }
+      if (d.special === "frontier") {
+        if (z.LibrarySentinel && !isDeadObj(z.LibrarySentinel)) {
+          items.push(Object.assign({}, d, {
+            open: () => launchZoteroPipelineSpec(z, win, doc, { id: "living-frontier", stageId: "l0" }),
           }));
         }
         continue;
@@ -2796,7 +2852,7 @@
       btn.setAttribute("data-suite-target", it.target);
       btn.setAttribute("title", it.label);
       btn.setAttribute("aria-label", it.label);
-      btn.appendChild(createZoteroSuiteDockIconSvg(doc, it.tone));
+      btn.appendChild(createZoteroSuiteDockIconSvg(doc, it.icon || it.tone));
       btn.addEventListener("click", (ev) => {
         ev.preventDefault();
         ev.stopPropagation();
@@ -2844,8 +2900,102 @@
     { id: "aporia-atelier-mcp", repo: "aporia-atelier-mcp", name: "Aporia Atelier MCP", platform: "mcp", layer: "L5" },
   ];
 
+  function inferZoteroSubModeFromDoc(doc, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const href = String((doc && doc.location && doc.location.href) || "").toLowerCase();
+    const rawName = String(o.sourcePluginName || "");
+    let activeTab = String(o.activeTab || "");
+    if (!activeTab && doc && typeof doc.querySelector === "function") {
+      const actTabEl = doc.querySelector(
+        ".aa-zunderline-tab.is-active, .tpt-cc-tab.is-active, .zls-channel-tab.is-active, .zls-tab.is-active, .zao-tab.is-active, [role='tab'][aria-selected='true'], button.is-active[data-tab]"
+      );
+      if (actTabEl) {
+        activeTab = String((actTabEl.getAttribute && actTabEl.getAttribute("data-tab")) || actTabEl.textContent || "").trim();
+      }
+    }
+    if (href.includes("synthesis-matrix.xhtml") || /synthesis\s+matrix/i.test(rawName)) {
+      return "zotero-synthesis-matrix";
+    }
+    if (href.includes("digest.xhtml") || /taxonomy\s+digest/i.test(rawName)) {
+      return "zotero-taxonomy-digest";
+    }
+    if (href.includes("tag-tree-window.xhtml") || /nested\s+tag\s+tree|tag\s+tree\s+explorer/i.test(rawName)) {
+      return "zotero-nested-tag-tree";
+    }
+    if (href.includes("command-center.xhtml") || /command\s+center|package\s+builder|study\s+chronicle|handyman/i.test(rawName)) {
+      if (/package|share\s*kit|share/i.test(activeTab) || /package\s+builder|share\s+kit/i.test(rawName)) {
+        return "zotero-package-builder";
+      }
+      if (/chronicle/i.test(activeTab) || /study\s+chronicle/i.test(rawName)) {
+        return "zotero-study-chronicle";
+      }
+      if (/radar/i.test(activeTab) || /research\s+radar/i.test(rawName)) {
+        return "zotero-research-radar";
+      }
+      return "zotero-command-center";
+    }
+    if (/research\s+radar/i.test(rawName)) {
+      return "zotero-research-radar";
+    }
+    if (href.includes("sentinel-window.xhtml") && (/frontier|chaser/i.test(activeTab) || /living\s+frontier|citation\s+chaser/i.test(rawName))) {
+      return "zotero-living-frontier";
+    }
+    if (href.includes("organon-window.xhtml") && (/blueprint/i.test(activeTab) || /blueprint\s+studio/i.test(rawName))) {
+      return "zotero-blueprint-studio";
+    }
+    return "";
+  }
+
+  function promoteZoteroSubModeOpts(doc, opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const core = getCore();
+    const catalog = core && Array.isArray(core.SUITE_COMPONENT_VISUAL_CATALOG) ? core.SUITE_COMPONENT_VISUAL_CATALOG : [];
+    const rawPid = String(o.sourcePluginId || "").trim();
+    if (rawPid && catalog.length) {
+      const exact = catalog.find((c) => c && String(c.id || "").toLowerCase() === rawPid.toLowerCase());
+      if (exact && !exact.isPrimaryPlugin) {
+        return Object.assign({}, o, {
+          sourcePluginId: exact.id,
+          sourcePluginName: o.sourcePluginName || exact.name,
+        });
+      }
+    }
+    const inferredId = inferZoteroSubModeFromDoc(doc, o);
+    if (inferredId && catalog.length) {
+      const subSpec = catalog.find((c) => c && c.id === inferredId);
+      if (
+        subSpec &&
+        (!rawPid ||
+          String(subSpec.pluginId || "").toLowerCase() === rawPid.toLowerCase() ||
+          String(subSpec.repo || "").toLowerCase() === rawPid.toLowerCase())
+      ) {
+        return Object.assign({}, o, {
+          sourcePluginId: subSpec.id,
+          sourcePluginName: subSpec.name,
+        });
+      }
+    }
+    return o;
+  }
+
   function resolveZoteroDoctorPlugin(opts, catalog) {
     const o = opts && typeof opts === "object" ? opts : {};
+    const core = getCore();
+    if (o.sourcePluginId && core && Array.isArray(core.SUITE_COMPONENT_VISUAL_CATALOG)) {
+      const needle = String(o.sourcePluginId).trim().toLowerCase();
+      for (const comp of core.SUITE_COMPONENT_VISUAL_CATALOG) {
+        if (comp && String(comp.id || "").toLowerCase() === needle) {
+          return {
+            id: comp.id,
+            pluginId: comp.pluginId || comp.id,
+            repo: comp.repo,
+            name: comp.name,
+            platform: comp.platform,
+            layer: comp.layer,
+          };
+        }
+      }
+    }
     const list = Array.isArray(catalog) && catalog.length ? catalog : ZOTERO_FALLBACK_SUITE_REPOS;
     if (o.sourcePluginId) {
       const needle = String(o.sourcePluginId).trim().toLowerCase();
@@ -4811,6 +4961,7 @@
     }
     const mountTarget = doc.body || doc.documentElement;
     if (!mountTarget) return null;
+    ensureZoteroPipelineStylesheet(doc);
 
     const lb = h(doc, "div", "aa-zpipe-backdrop");
     lb.setAttribute("id", "aa-zdoc-lightbox-backdrop");
@@ -6705,8 +6856,10 @@
     if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
     const mountTarget = doc.body || doc.documentElement;
     if (!mountTarget) return null;
+    ensureZoteroPipelineStylesheet(doc, o);
 
     let platformFilter = "all";
+    let stageFilter = "all";
     let query = "";
     const selectedId = String(o.selectedId || "");
     const detectedId = String(o.detectedId || "");
@@ -6720,7 +6873,9 @@
     modal.setAttribute("aria-label", "Choose Aporia Atelier Component");
     backdrop.appendChild(modal);
 
+    let unwatchCompTheme = () => {};
     const close = () => {
+      unwatchCompTheme();
       if (win) win.removeEventListener("keydown", onKey, true);
       if (backdrop.parentNode) backdrop.parentNode.removeChild(backdrop);
     };
@@ -6741,9 +6896,15 @@
 
     const render = () => {
       const theme = detectTheme(doc);
+      const isLight = theme === "light";
       backdrop.setAttribute("data-aa-theme", theme);
       modal.textContent = "";
       const catalog = core.SUITE_COMPONENT_VISUAL_CATALOG;
+      const stageSections = Array.isArray(core.SUITE_COMPONENT_STAGE_SECTIONS)
+        ? core.SUITE_COMPONENT_STAGE_SECTIONS
+        : [];
+      const resolvedSelId = selectedId ? core.resolveComponentVisualSpec(selectedId, theme).id : "";
+      const resolvedDetId = detectedId ? core.resolveComponentVisualSpec(detectedId, theme).id : "";
 
       const head = h(doc, "div", "aa-pipe-head aa-uhead is-modal");
       head.setAttribute("data-aa-tone", "aporia");
@@ -6757,7 +6918,7 @@
       const titleRow = h(doc, "div", "aa-uhead-title-row");
       titleRow.appendChild(h(doc, "h2", "aa-pipe-title aa-uhead-title", "Choose Aporia Atelier Component"));
       copy.appendChild(titleRow);
-      copy.appendChild(h(doc, "div", "aa-pipe-sub aa-uhead-sub", "Color-keyed across L0 → L5 Research Pipeline stages across Zotero, Obsidian, and CLI / MCP."));
+      copy.appendChild(h(doc, "div", "aa-pipe-sub aa-uhead-sub", `Color-keyed across L0 → L5 Research Pipeline stages (${catalog.length} plugins & workspace modes across Zotero 7–11, Obsidian, and CLI / MCP).`));
       head.appendChild(copy);
       head.appendChild(createBetaBadge(doc, { compact: true, stageId: "l5-ai", sourcePluginId: selectedId || detectedId }));
       head.appendChild(createCaptureCartButton(doc, { compact: true, stageId: "l5-ai", sourcePluginId: selectedId || detectedId, sourcePluginName: "Suite Component Picker" }));
@@ -6795,67 +6956,126 @@
       }
       const search = h(doc, "input", "aa-zdoc-input aa-zcomp-search");
       search.setAttribute("type", "search");
-      search.setAttribute("placeholder", "Filter by name, L0..L5, or role…");
+      search.setAttribute("placeholder", "Filter by name, mode (Matrix, Radar…), L0..L5, or role…");
+      search.setAttribute("aria-label", "Filter Aporia Atelier components and workspace modes");
       search.value = query;
       bar.append(tabs, search);
       modal.appendChild(bar);
 
+      if (stageSections.length > 0) {
+        const stageRail = h(doc, "div", "aa-zcomp-stage-rail");
+        stageRail.appendChild(h(doc, "span", "aa-zcomp-stage-kicker", "STAGE:"));
+        const allChip = h(doc, "button", `aa-zcomp-stage-chip${stageFilter === "all" ? " is-active" : ""}`, "All Stages");
+        allChip.setAttribute("type", "button");
+        allChip.setAttribute("aria-pressed", stageFilter === "all" ? "true" : "false");
+        allChip.addEventListener("click", () => {
+          stageFilter = "all";
+          render();
+        });
+        stageRail.appendChild(allChip);
+        for (const sec of stageSections) {
+          const countInPlat = catalog.filter(
+            (c) => c.layer === sec.layer && (platformFilter === "all" || c.platform === platformFilter)
+          ).length;
+          if (!countInPlat) continue;
+          const active = stageFilter === sec.layer;
+          const chip = h(doc, "button", `aa-zcomp-stage-chip${active ? " is-active" : ""}`, `${sec.layer} (${countInPlat})`);
+          chip.setAttribute("type", "button");
+          chip.setAttribute("aria-pressed", active ? "true" : "false");
+          setCssVar(chip, "--aa-zstage-c", isLight ? sec.colorLight : sec.colorDark);
+          setCssVar(chip, "--aa-zstage-bg", isLight ? "rgba(109, 40, 217, 0.08)" : "rgba(167, 139, 250, 0.14)");
+          chip.addEventListener("click", () => {
+            stageFilter = active ? "all" : sec.layer;
+            render();
+          });
+          stageRail.appendChild(chip);
+        }
+        modal.appendChild(stageRail);
+      }
+
       const gridWrap = h(doc, "div", "aa-pipe-body");
       let firstCardBtn = null;
+      const renderCardInto = (grid, item) => {
+        const spec = core.resolveComponentVisualSpec(item.id, theme);
+        const isSel = Boolean(resolvedSelId && item.id === resolvedSelId);
+        const isDet = Boolean(resolvedDetId && item.id === resolvedDetId);
+        const card = h(doc, "button", `aa-zcomp-card${isSel ? " is-selected" : ""}`);
+        card.setAttribute("type", "button");
+        if (!firstCardBtn) firstCardBtn = card;
+        setCssVar(card, "--aa-zcomp-c", spec.accent);
+        setCssVar(card, "--aa-zcomp-bg", spec.bg);
+        setCssVar(card, "--aa-zcomp-bd", spec.border);
+
+        const ico = h(doc, "div", "aa-zcomp-ico");
+        appendSafeSvg(doc, ico, core.renderComponentLevelIconSVG(item.id, { theme, size: 28 }));
+        card.appendChild(ico);
+
+        const col = h(doc, "div", "aa-zcomp-col");
+        const top = h(doc, "div", "aa-zcomp-top");
+        const pill = h(doc, "span", "aa-zcomp-pill", item.pillLabel);
+        setCssVar(pill, "--aa-zcomp-c", spec.accent);
+        setCssVar(pill, "--aa-zcomp-bg", spec.bg);
+        setCssVar(pill, "--aa-zcomp-bd", spec.border);
+        top.appendChild(pill);
+        top.appendChild(h(doc, "span", "aa-zcomp-plat", item.platformLabel));
+        if (isDet) top.appendChild(h(doc, "span", "aa-zcomp-det", "Active View"));
+        if (isSel) top.appendChild(h(doc, "span", "aa-zcomp-sel", "✓ Selected"));
+        col.appendChild(top);
+        col.appendChild(h(doc, "div", "aa-zcomp-name", item.name));
+        col.appendChild(h(doc, "div", "aa-zcomp-role", item.role));
+        card.appendChild(col);
+
+        card.addEventListener("click", () => {
+          if (typeof o.onSelect === "function") o.onSelect(item);
+          close();
+        });
+        grid.appendChild(card);
+      };
+
       const drawGrid = () => {
         gridWrap.textContent = "";
         firstCardBtn = null;
         const q = query.trim().toLowerCase();
         const filtered = catalog.filter((c) => {
           if (platformFilter !== "all" && c.platform !== platformFilter) return false;
+          if (stageFilter !== "all" && c.layer !== stageFilter) return false;
           if (q) {
-            const hay = `${c.name} ${c.layer} ${c.pillLabel} ${c.platformLabel} ${c.repo} ${c.role}`.toLowerCase();
+            const aliasesStr = Array.isArray(c.aliases) ? c.aliases.join(" ") : "";
+            const hay = `${c.name} ${c.layer} ${c.pillLabel} ${c.platformLabel} ${c.repo} ${c.role} ${aliasesStr}`.toLowerCase();
             if (!hay.includes(q)) return false;
           }
           return true;
         });
         if (!filtered.length) {
-          gridWrap.appendChild(h(doc, "div", "aa-zdoc-sub", `No components match "${query.trim()}". Clear the search or switch platform tab.`));
+          gridWrap.appendChild(h(doc, "div", "aa-zdoc-sub", `No plugins or workspace modes match "${query.trim()}". Clear the search or switch filters.`));
           return;
         }
-        const grid = h(doc, "div", "aa-zcomp-grid");
-        for (const item of filtered) {
-          const spec = core.resolveComponentVisualSpec(item.id, theme);
-          const isSel = item.id.toLowerCase() === selectedId.toLowerCase() || item.repo.toLowerCase() === selectedId.toLowerCase();
-          const isDet = detectedId && (item.id.toLowerCase() === detectedId.toLowerCase() || item.repo.toLowerCase() === detectedId.toLowerCase());
-          const card = h(doc, "button", `aa-zcomp-card${isSel ? " is-selected" : ""}`);
-          card.setAttribute("type", "button");
-          if (!firstCardBtn) firstCardBtn = card;
-          setCssVar(card, "--aa-zcomp-c", spec.accent);
-          setCssVar(card, "--aa-zcomp-bg", spec.bg);
-          setCssVar(card, "--aa-zcomp-bd", spec.border);
-
-          const ico = h(doc, "div", "aa-zcomp-ico");
-          appendSafeSvg(doc, ico, core.renderComponentLevelIconSVG(item.id, { theme, size: 28 }));
-          card.appendChild(ico);
-
-          const col = h(doc, "div", "aa-zcomp-col");
-          const top = h(doc, "div", "aa-zcomp-top");
-          const pill = h(doc, "span", "aa-zcomp-pill", item.pillLabel);
-          setCssVar(pill, "--aa-zcomp-c", spec.accent);
-          setCssVar(pill, "--aa-zcomp-bg", spec.bg);
-          setCssVar(pill, "--aa-zcomp-bd", spec.border);
-          top.appendChild(pill);
-          top.appendChild(h(doc, "span", "aa-zcomp-plat", item.platformLabel));
-          if (isDet) top.appendChild(h(doc, "span", "aa-zcomp-det", "Active Window"));
-          if (isSel) top.appendChild(h(doc, "span", "aa-zcomp-sel", "✓"));
-          col.appendChild(top);
-          col.appendChild(h(doc, "div", "aa-zcomp-name", item.name));
-          col.appendChild(h(doc, "div", "aa-zcomp-role", item.role));
-          card.appendChild(col);
-
-          card.addEventListener("click", () => {
-            if (typeof o.onSelect === "function") o.onSelect(item);
-            close();
-          });
-          grid.appendChild(card);
+        if (stageSections.length > 0) {
+          for (const sec of stageSections) {
+            const secItems = filtered.filter((c) => c.layer === sec.layer);
+            if (!secItems.length) continue;
+            const secWrap = h(doc, "div", "aa-zcomp-sec-wrap");
+            const secHead = h(doc, "div", "aa-zcomp-sec-head");
+            setCssVar(secHead, "--aa-zsec-c", isLight ? sec.colorLight : sec.colorDark);
+            secHead.appendChild(h(doc, "span", "aa-zcomp-sec-dot"));
+            secHead.appendChild(h(doc, "span", "aa-zcomp-sec-title", sec.title));
+            secHead.appendChild(h(doc, "span", "aa-zcomp-sec-rule"));
+            secHead.appendChild(h(doc, "span", "aa-zcomp-sec-count", String(secItems.length)));
+            secWrap.appendChild(secHead);
+            const grid = h(doc, "div", "aa-zcomp-grid");
+            for (const item of secItems) {
+              renderCardInto(grid, item);
+            }
+            secWrap.appendChild(grid);
+            gridWrap.appendChild(secWrap);
+          }
+        } else {
+          const grid = h(doc, "div", "aa-zcomp-grid");
+          for (const item of filtered) {
+            renderCardInto(grid, item);
+          }
+          gridWrap.appendChild(grid);
         }
-        gridWrap.appendChild(grid);
       };
       search.addEventListener("input", () => {
         query = search.value;
@@ -6874,16 +7094,35 @@
       modal.appendChild(gridWrap);
 
       const foot = h(doc, "div", "aa-pipe-footer");
+      foot.appendChild(h(doc, "div", "aa-zdoc-sub", "Tip: Sub-modes (Synthesis Matrix, Command Center, Radar, Digest, Tag Tree) route issues automatically to their parent repository."));
       foot.appendChild(h(doc, "div", "aa-pipe-footer-spacer"));
       const cancelBtn = h(doc, "button", "aa-pipe-nav-btn", "Cancel");
       cancelBtn.setAttribute("type", "button");
       cancelBtn.addEventListener("click", close);
       foot.appendChild(cancelBtn);
       modal.appendChild(foot);
+
+      const sched = win && typeof win.setTimeout === "function" ? win.setTimeout.bind(win) : setTimeout;
+      sched(() => {
+        const selCard = gridWrap.querySelector && gridWrap.querySelector(".aa-zcomp-card.is-selected");
+        if (selCard && typeof selCard.scrollIntoView === "function") {
+          try { selCard.scrollIntoView({ block: "nearest" }); } catch (_) {}
+        }
+        if (search && typeof search.focus === "function") {
+          try { search.focus(); } catch (_) {}
+        }
+      }, 20);
     };
 
     render();
     mountTarget.appendChild(backdrop);
+    unwatchCompTheme = bindOverlayThemeWatcher(doc, win, backdrop, () => {
+      const prevBody = modal.querySelector && modal.querySelector(".aa-pipe-body");
+      const prevScroll = prevBody ? prevBody.scrollTop : 0;
+      render();
+      const nextBody = modal.querySelector && modal.querySelector(".aa-pipe-body");
+      if (nextBody && prevScroll > 0) nextBody.scrollTop = prevScroll;
+    });
     return { close };
   }
 
@@ -6974,7 +7213,8 @@
         ? orgCore.SUITE_REPO_CATALOG
         : ZOTERO_FALLBACK_SUITE_REPOS;
 
-    let snapshot = collectZoteroLiveSnapshot(win, o);
+    const initOpts = promoteZoteroSubModeOpts(doc, o);
+    let snapshot = collectZoteroLiveSnapshot(win, initOpts);
     const zHolderRef = z || win || {};
     const savedDraft = (zHolderRef._aaDoctorDraftState && typeof zHolderRef._aaDoctorDraftState === "object")
       ? zHolderRef._aaDoctorDraftState
@@ -6984,8 +7224,8 @@
     let issueType = o.issueType === "feature" || o.issueType === "suggestion"
       ? o.issueType
       : (savedDraft && savedDraft.issueType) || "bug";
-    const resolvedMeta = resolveZoteroDoctorPlugin(o, repoCatalog);
-    let issueRepoId = o.sourcePluginId ? resolvedMeta.id : (savedDraft && savedDraft.issueRepoId) || resolvedMeta.id;
+    const resolvedMeta = resolveZoteroDoctorPlugin(initOpts, repoCatalog);
+    let issueRepoId = (initOpts.sourcePluginId || o.sourcePluginId) ? resolvedMeta.id : (savedDraft && savedDraft.issueRepoId) || resolvedMeta.id;
     let issueTitle = snapshot.activeIssue
       ? `[${resolvedMeta.name}] ${snapshot.activeIssue.slice(0, 72)}`
       : (savedDraft && savedDraft.issueTitle) || "";
@@ -7017,8 +7257,12 @@
     let editingCartId = null;
     let copiedSingleImageId = null;
 
-    const runDiag = (question, overrideOpts) => {
-      snapshot = collectZoteroLiveSnapshot(win, Object.assign({}, o, { sourcePluginId: issueRepoId }, overrideOpts || {}));
+      const runDiag = (question, overrideOpts) => {
+      const resolvedForDiag = resolveZoteroDoctorPlugin({ sourcePluginId: issueRepoId }, repoCatalog);
+      snapshot = collectZoteroLiveSnapshot(
+        win,
+        Object.assign({}, initOpts, { sourcePluginId: issueRepoId, sourcePluginName: resolvedForDiag.name }, overrideOpts || {})
+      );
       if (orgCore && typeof orgCore.runOfflineSuiteDoctor === "function") {
         return orgCore.runOfflineSuiteDoctor(snapshot, question || "");
       }
@@ -7237,6 +7481,11 @@
         return res;
       }
       const meta = resolveZoteroDoctorPlugin({ sourcePluginId: issueRepoId }, repoCatalog);
+      const parentPluginId = meta.pluginId || meta.id;
+      const instParent = Array.isArray(snapshot.installedPlugins)
+        ? snapshot.installedPlugins.find((p) => p && String(p.id || "").toLowerCase() === String(parentPluginId).toLowerCase())
+        : null;
+      const parentVerStr = instParent && instParent.version ? ` v${instParent.version}` : "";
       const lbl = issueType === "feature" ? "enhancement,organon-doctor" : issueType === "suggestion" ? "suggestion,organon-doctor" : "bug,organon-doctor";
       const prefix = issueType === "feature" ? "[Feature] " : issueType === "suggestion" ? "[Suggestion] " : "";
       const t = neutralizeZoteroBreakouts(scrubAllZotero(issueTitle || `${prefix}[${meta.name}] Report`));
@@ -7276,7 +7525,7 @@
         ...attLines,
         "",
         "### Environment (Privacy-Scrubbed)",
-        `- **Plugin:** ${meta.name} (\`${meta.id}\`)`,
+        `- **Plugin:** ${meta.name} (\`${parentPluginId}\`${parentVerStr})`,
         `- **Host:** Zotero ${snapshot.hostVersion} · ${snapshot.osFamily}`,
         `- **Local API:** ${snapshot.liveSync.localApiEnabled ? "enabled" : "disabled"} · **Write Bridge:** ${snapshot.liveSync.writeBridgeOnline ? "active" : "inactive"}`,
         ...ctxLine,
@@ -7602,11 +7851,11 @@
         const gWrap = h(doc, "div", "aa-zdoc-guide-wrap");
         const gHead = h(doc, "div", "aa-zdoc-guide-hero");
         gHead.appendChild(h(doc, "div", "aa-zdoc-card-title", "Organon Suite Doctor — Quick Guide (Zotero 7–11)"));
-        gHead.appendChild(h(doc, "div", "aa-zdoc-sub", "Instant $0.00 offline diagnostics, Study Chronicle staleness checks, 2-Compartment [🛒] Atelier Cart isolation, local blackout redaction, and privacy-scrubbed GitHub reporting across all 18 suite repos."));
+        gHead.appendChild(h(doc, "div", "aa-zdoc-sub", "Instant $0.00 offline diagnostics, Study Chronicle staleness checks, 2-Compartment [🛒] Atelier Cart isolation, local blackout redaction, and privacy-scrubbed GitHub reporting across all 41 suite plugins & workspace modes."));
         gWrap.appendChild(gHead);
         const gGrid = h(doc, "div", "aa-zdoc-guide-grid");
         const guideCards = [
-          ["1. Scoped $0.00 Help & Pre-Flight (1 · Get Help)", "Use SCOPE: to inspect any of the 18 suite components, check Zotero Local API (:23119), Write Bridge (/aporia-atelier/sync-write), Study Chronicle (🟠 stale stages), and active companions offline at $0.00."],
+          ["1. Scoped $0.00 Help & Pre-Flight (1 · Get Help)", "Use SCOPE: to inspect any of the 41 suite plugins & workspace modes, check Zotero Local API (:23119), Write Bridge (/aporia-atelier/sync-write), Study Chronicle (🟠 stale stages), and active companions offline at $0.00."],
           ["2. 2-Compartment [🛒] Atelier Cart & Privacy Veil", "🎁 Colleague Share Kit saves local IRB-shielded .zip/.md bundles (👁️ Visual Peek, never sent to GitHub); 📸 Diagnostic Snaps captures 110+-selector blurred screenshots for Suite Doctor / GitHub."],
           ["3. Batch ✨ Smart Black-out & 👁️ 1:1 Lightbox", "Run 1-click batch ✨ Smart Black-out (N) ($0.00 local scan) across unredacted screenshots, refine bars on the 25%–500% zoom canvas with 👁 Peek, and inspect full-resolution pixels in 👁️ 1:1."],
           ["4. Zero-Login 3-Mode GitHub, Quick Tags & .md Save", "Scrubs 26 privacy vectors + breakouts, preserves drafts across Esc, auto-synthesizes repro steps from Cart captions, and supports 📋 #1..#N PNG quick-copy, 💾 Save PNG(s), and 💾 Save Report (.md)."],
@@ -8553,7 +8802,7 @@
       stack.classList.add("aa-uhead-stack");
     }
     if (!stack) return null;
-    const detectedTheme = detectTheme(doc);
+    const detectedTheme = o.theme || detectTheme(doc);
     stack.setAttribute("data-aa-tone", tone);
     stack.setAttribute("data-aa-theme", detectedTheme);
 
@@ -8616,7 +8865,7 @@
     }
     if (logoCol) {
       if (!logoCol.querySelector(".aa-stage-pill")) {
-        appendStagePill(doc, logoCol, stageId, { micro: true, tone, initialPage: o.initialPage, microLabel: o.microLabel });
+        appendStagePill(doc, logoCol, stageId, { micro: true, tone, theme: detectedTheme, initialPage: o.initialPage, microLabel: o.microLabel });
       }
     } else if (!stack.querySelector(".aa-stage-pill")) {
       appendStagePill(doc, stack, stageId, { micro: true, tone, initialPage: o.initialPage, microLabel: o.microLabel });
@@ -9165,6 +9414,49 @@
     return wrap;
   }
 
+  function detectSurfaceLuminanceTheme(doc, startEl) {
+    try {
+      if (startEl && typeof startEl.closest === "function") {
+        const explicit = startEl.closest("[data-aa-theme], [data-theme]");
+        if (explicit) {
+          const av = explicit.getAttribute("data-aa-theme") || explicit.getAttribute("data-theme") || "";
+          if (av === "dark" || av === "light") return av;
+        }
+      }
+      const win = doc && doc.defaultView;
+      if (win && typeof win.getComputedStyle === "function") {
+        let cur = startEl || (doc && (doc.body || doc.documentElement));
+        let depth = 0;
+        while (cur && cur.nodeType === 1 && depth < 14) {
+          const bg = String((win.getComputedStyle(cur) && win.getComputedStyle(cur).backgroundColor) || "");
+          const m = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)/i.exec(bg);
+          if (m) {
+            const alpha = m[4] !== undefined ? Number(m[4]) : 1;
+            if (Number.isFinite(alpha) && alpha > 0.25) {
+              const lum = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
+              return lum < 128 ? "dark" : "light";
+            }
+          }
+          cur = cur.parentElement || cur.parentNode;
+          depth += 1;
+        }
+      }
+    } catch (_) {}
+    return detectTheme(doc);
+  }
+
+  function ensureZoteroPreferenceScrollbarStyle(doc) {
+    if (!doc || typeof doc.getElementById !== "function") return;
+    if (doc.getElementById("aa-zpref-scrollbar-style")) return;
+    const target = doc.head || doc.documentElement;
+    if (!target || typeof doc.createElementNS !== "function") return;
+    const st = doc.createElementNS(XHTML_NS, "style");
+    st.setAttribute("id", "aa-zpref-scrollbar-style");
+    st.textContent =
+      ":root, body, prefpane, vbox, scrollbox, #pref-content, #categories, .main-content { scrollbar-width: thin; scrollbar-color: rgba(139, 92, 246, 0.48) transparent; }";
+    target.appendChild(st);
+  }
+
   function enhancePreferenceBrandRow(doc, opts) {
     if (!doc) return;
     const win0 = doc.defaultView;
@@ -9181,11 +9473,27 @@
     }
     const o = opts && typeof opts === "object" ? opts : {};
     ensureZoteroPipelineStylesheet(doc, o);
+    ensureZoteroPreferenceScrollbarStyle(doc);
     const row = o.rowEl || (o.rowSelector ? doc.querySelector(o.rowSelector) : null);
     if (!row) return;
+    const paneRoot =
+      (typeof row.closest === "function" && row.closest("vbox[id$='-prefpane'], prefpane, vbox")) ||
+      row.parentElement ||
+      doc.documentElement;
+    const effTheme = detectSurfaceLuminanceTheme(doc, paneRoot);
+    if (paneRoot && typeof paneRoot.setAttribute === "function") {
+      paneRoot.setAttribute("data-aa-theme", effTheme);
+      paneRoot.setAttribute("data-theme", effTheme);
+    }
+    if (typeof row.setAttribute === "function") {
+      row.setAttribute("data-aa-theme", effTheme);
+    }
     const h2 = row.querySelector("h2, h1");
     if (h2 && o.stageId) {
-      stackWorkspaceTitleAndStagePill(doc, h2, o.stageId, { compact: true });
+      stackWorkspaceTitleAndStagePill(doc, h2, o.stageId, { compact: true, theme: effTheme });
+    }
+    if (paneRoot) {
+      mountZoteroAvionicsSlots(doc, paneRoot);
     }
     const textMark = o.textMarkId ? doc.getElementById(o.textMarkId) : row.querySelector("[class*='-aa-mark'], [class*='-aa-btn']");
     const seal = o.sealId ? doc.getElementById(o.sealId) : row.querySelector("[class*='-aa-corner-seal']");
@@ -10870,7 +11178,7 @@
 
   function buildStandaloneBridgeEndpoints(zotero, bridgeState) {
     const Zotero = zotero;
-    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.9");
+    const addonVersion = String((bridgeState && bridgeState.latestVersion) || "1.32.11");
     const safeGetField = (item, field) => {
       if (!item || typeof item.getField !== "function") return "";
       try {
@@ -13079,7 +13387,7 @@
       z.AporiaLocalBridge = {
         protocolVersion: 2,
         owners: new Map(),
-        latestVersion: "1.32.9",
+        latestVersion: "1.32.11",
         standaloneEndpoints: null,
       };
     }
@@ -13169,7 +13477,7 @@
 
   // ── Optional 22px Zotero Desktop Bottom Status Bar & Smart-Sorted L0->L5 Suite Menu ──
   const ZOTERO_STATUS_STYLE_ID = "aa-zotero-status-style";
-  const ZOTERO_STATUS_STYLE_REV = "6";
+  const ZOTERO_STATUS_STYLE_REV = "8";
   const ZOTERO_STATUS_BAR_ID = "aa-zotero-status-bar";
   const ZOTERO_STATUS_TOP_ORB_ID = "aa-zotero-top-orb-btn";
   const ZOTERO_STATUS_MENU_ID = "aa-zotero-status-menu";
@@ -13235,6 +13543,7 @@
       ".aa-zsmenu-pop { --aa-zorb-ring:#6366f1; --aa-zorb-spark:#a78bfa; --aa-zorb-apex:#8b5cf6; --aa-zorb-bar:#7c3aed; --aa-zorb-node:#c4b5fd; position:fixed; z-index:2147483640; box-sizing:border-box; min-width:372px; max-width:448px; max-height:calc(100vh - 34px); overflow-y:auto; scrollbar-width:thin; scrollbar-color:rgba(139,92,246,0.52) rgba(15,23,42,0.46); padding:6px; border-radius:10px; border:1px solid rgba(139,92,246,0.3); background:#0f131d; color:#e2e8f0; box-shadow:0 18px 42px rgba(2,6,23,0.66), inset 0 1px 0 rgba(255,255,255,0.05); font-family:Inter,system-ui,-apple-system,sans-serif; user-select:none; }",
       ".aa-zsmenu-pop[data-aa-theme='light'] { --aa-zorb-ring:#4f46e5; --aa-zorb-spark:#7c3aed; --aa-zorb-apex:#6d28d9; --aa-zorb-bar:#5b21b6; --aa-zorb-node:#ddd6fe; scrollbar-color:rgba(109,40,217,0.42) rgba(226,232,240,0.74); border-color:rgba(109,40,217,0.25); background:#ffffff; color:#0f172a; box-shadow:0 16px 36px rgba(15,23,42,0.18), 0 2px 8px rgba(15,23,42,0.06); }",
       ".aa-zsmenu-pop.is-pack-sub { min-width:296px; max-width:360px; z-index:2147483641; }",
+      ".aa-zsmenu-pop.is-obs-sub { min-width:348px; max-width:424px; z-index:2147483641; }",
       ".aa-zsmenu-sep { height:1px; margin:3.5px 4px; background:rgba(148,163,184,0.16); }",
       ".aa-zsmenu-pop[data-aa-theme='light'] .aa-zsmenu-sep { background:rgba(15,23,42,0.1); }",
       ".aa-zsmenu-kicker { display:flex; align-items:center; gap:5.5px; padding:3.5px 8px 2px; font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:8.8px; font-weight:760; letter-spacing:0.075em; text-transform:uppercase; color:#8b9bb4; }",
@@ -13377,6 +13686,9 @@
       addPath("m16 6 4 14M12 6v14M8 8v12M4 4v16");
     } else if (kind === "sentinel") {
       addPath("M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z");
+    } else if (kind === "frontier") {
+      addCircle(11, 11, 7);
+      addPath("m21 21-4.35-4.35M11 8v6M8 11h6");
     } else if (kind === "notetaker") {
       addPath("m9 11-6 6v3h9l3-3");
       addPath("m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4");
@@ -13719,7 +14031,8 @@
 
   function getZoteroStatusBarPipelineSpecs() {
     return [
-      { id: "library-sentinel", levelCode: "L0", sortOrder: 0, chronCode: "L0", stageId: "l0", tone: "sentinel", icon: "sentinel", label: "Library Sentinel", role: "Hygiene & Chaser", guideId: "library-sentinel" },
+      { id: "library-sentinel", levelCode: "L0", sortOrder: 0, chronCode: "L0", stageId: "l0", tone: "sentinel", icon: "sentinel", label: "Library Sentinel", role: "Hygiene Workbench", guideId: "library-sentinel" },
+      { id: "living-frontier", levelCode: "L0", sortOrder: 0.5, chronCode: "L0", stageId: "l0", tone: "radar", icon: "frontier", label: "Living Frontier", role: "OpenAlex & Chaser", guideId: "library-sentinel" },
       { id: "taxonomy-notetaker", levelCode: "L1", sortOrder: 1, chronCode: "L1", stageId: "l1", tone: "l1", icon: "notetaker", label: "Taxonomy Note-Taker", role: "Nested Tag Tree", guideId: "taxonomy-notetaker" },
       { id: "taxonomy-digest", levelCode: "L1", sortOrder: 2, chronCode: "L1", stageId: "l1", tone: "l1", icon: "digest", label: "Taxonomy Digest", role: "9-Slot Card Builder", guideId: "taxonomy-notetaker" },
       { id: "qualitative-studio", levelCode: "L1.5", widePill: true, sortOrder: 3, chronCode: "L1.5", stageId: "l15", tone: "l15", icon: "qual", label: "Qualitative Studio", role: "CAQDAS & REFI-QDA", guideId: "qualitative-studio" },
@@ -13737,6 +14050,7 @@
   function getZoteroObsidianSubmenuSpecs() {
     return [
       { id: "zotero-desk", levelCode: "L0", tone: "l0", icon: "library", label: "Zotero Desk", role: "Library & Loupe ↗", obsidianTarget: "zotero-desk", guideId: "zotero-desk", stageId: "l0" },
+      { id: "living-frontier-obs", levelCode: "L0", tone: "radar", icon: "frontier", label: "Living Frontier", role: "OpenAlex & Chaser ↗", obsidianTarget: "living-frontier", guideId: "library-sentinel", stageId: "l0" },
       { id: "qualitative-studio-obs", levelCode: "L1.5", widePill: true, tone: "l15", icon: "qual", label: "Qualitative Studio", role: "Vault CAQDAS ↗", obsidianTarget: "qualitative-studio", guideId: "qualitative-studio", stageId: "l15" },
       { id: "command-center-obs", levelCode: "L2", tone: "l2", icon: "cc", label: "Command Center", role: "Vault Hub ↗", obsidianTarget: "command-center", guideId: "command-center", stageId: "l2" },
       { id: "package-builder", levelCode: "KIT", widePill: true, tone: "share", icon: "kit", label: "Package Builder", role: "6-Bay .zip ↗", obsidianTarget: "package-builder", guideId: "command-center", stageId: "l2" },
@@ -13752,7 +14066,7 @@
   function isZoteroPipelineSpecAvailable(z, spec) {
     if (!z || !spec) return false;
     if (spec.host === "obsidian") return isZoteroObsidianBridgeAvailable(z);
-    if (spec.id === "library-sentinel") return Boolean(z.LibrarySentinel && !isDeadObj(z.LibrarySentinel));
+    if (spec.id === "library-sentinel" || spec.id === "living-frontier") return Boolean(z.LibrarySentinel && !isDeadObj(z.LibrarySentinel));
     if (spec.id === "taxonomy-notetaker" || spec.id === "taxonomy-digest") return Boolean(z.TaxonomyNotetaker && !isDeadObj(z.TaxonomyNotetaker));
     if (spec.id === "qualitative-studio") return Boolean(z.QualitativeStudio && !isDeadObj(z.QualitativeStudio));
     if (spec.id === "command-center" || spec.id === "taxonomy-triage" || spec.id === "research-radar") {
@@ -13941,7 +14255,7 @@
     return "suite-menu";
   }
 
-  const UNIFIED_ZOTERO_ORBS_REV = 20;
+  const UNIFIED_ZOTERO_ORBS_REV = 22;
 
   function bindUnifiedZoteroOrbsInDoc(doc, win) {
     const targetDoc = doc || (win && win.document) || null;
@@ -14065,6 +14379,12 @@
     const mainWin = resolveMainZoteroCompartment(win, z) || win;
     const mainDoc = (mainWin && mainWin.document) || doc;
     try {
+      if (spec.id === "living-frontier") {
+        const ls = z.LibrarySentinel;
+        const fn = ls && (ls.openWindow || ls.openWorkspace || ls.openSentinelWindow || ls.api?.openWorkspace);
+        if (fn) fn.call(ls.openWindow ? ls : (ls.api || ls), { parentWin: mainWin, tab: "frontier", initialTab: "frontier" });
+        return;
+      }
       if (spec.id === "taxonomy-digest") {
         const nt = z.TaxonomyNotetaker;
         const fn = nt && (nt.api?.openDigestForCollectionOrLibrary || nt.openDigestWindow || nt.api?.openDigestWindow || nt.openTagTreeWindow);
@@ -14446,7 +14766,7 @@
         if (obsSubEl && obsSubEl.isConnected) return;
         closePackSub();
         closeObsSub();
-        const sub = h(doc, "div", "aa-zsmenu-pop is-pack-sub");
+        const sub = h(doc, "div", "aa-zsmenu-pop is-pack-sub is-obs-sub");
         sub.setAttribute("id", ZOTERO_STATUS_OBS_SUB_ID);
         sub.setAttribute("role", "menu");
         sub.setAttribute("data-aa-theme", theme);
@@ -14647,7 +14967,8 @@
     bindUnifiedZoteroOrbsInDoc(targetDoc, targetWin);
 
     if (targetWin.__aaZoteroStatusBarCtrl && !isDeadObj(targetWin.__aaZoteroStatusBarCtrl) && !isClosedWinGlobal(targetWin.__aaZoteroStatusBarCtrl)) {
-      if ((Number(targetWin.__aaZoteroStatusBarCtrl._rev) || 0) >= 15 && !targetWin.__aaZoteroStatusBarCtrl._disposed) {
+      if ((Number(targetWin.__aaZoteroStatusBarCtrl._rev) || 0) >= 18 && !targetWin.__aaZoteroStatusBarCtrl._disposed) {
+        ensureZoteroSuiteStatusStyle(targetDoc);
         targetWin.__aaZoteroStatusBarCtrl.scheduleRefresh(15);
         return targetWin.__aaZoteroStatusBarCtrl;
       }
@@ -14825,7 +15146,7 @@
     };
 
     const ctrl = {
-      _rev: 17,
+      _rev: 18,
       _disposed: false,
       refresh,
       scheduleRefresh: (ms) => {
@@ -15162,6 +15483,7 @@
     }
     const mountTarget = doc.body || doc.documentElement;
     if (!mountTarget) return null;
+    ensureZoteroPipelineStylesheet(doc, o);
 
     let surfaceTheme = detectTheme(doc) === "light" ? "light" : "dark";
     const resolveSvgMarkup = (th) => {
@@ -15952,6 +16274,845 @@
     return cluster;
   }
 
+  /* ── Suite-Wide Zotero 7–11 Wayland-Safe Avionics Selector & 4-Archetype Primitives ── */
+
+  let _activeZoteroAvioCleanup = null;
+
+  function closeZoteroAvionicsPopovers() {
+    if (typeof _activeZoteroAvioCleanup === "function") {
+      const fn = _activeZoteroAvioCleanup;
+      _activeZoteroAvioCleanup = null;
+      try {
+        fn();
+      } catch (_) {}
+    }
+  }
+
+  function normalizeZoteroAvioOptions(rawOptions) {
+    if (!rawOptions) return [];
+    if (typeof rawOptions === "string") {
+      const trimmed = rawOptions.trim();
+      if (!trimmed) return [];
+      if (trimmed.startsWith("[")) {
+        try {
+          return normalizeZoteroAvioOptions(JSON.parse(trimmed));
+        } catch (_) {}
+      }
+      return trimmed
+        .split("||")
+        .map((seg) => seg.trim())
+        .filter(Boolean)
+        .map((seg) => {
+          const idx = seg.indexOf("::");
+          if (idx >= 0) {
+            return {
+              value: seg.slice(0, idx),
+              label: seg.slice(idx + 2),
+              desc: "",
+              swatchHex: "",
+              badge: "",
+              disabled: false,
+            };
+          }
+          return { value: seg, label: seg, desc: "", swatchHex: "", badge: "", disabled: false };
+        });
+    }
+    if (!Array.isArray(rawOptions) && typeof rawOptions === "object") {
+      return Object.entries(rawOptions).map(([k, v]) => ({
+        value: String(k),
+        label: String(v == null ? k : v),
+        desc: "",
+        swatchHex: "",
+        badge: "",
+        disabled: false,
+      }));
+    }
+    const list = Array.isArray(rawOptions) ? rawOptions : [];
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const item = list[i];
+      if (item === null || item === undefined) continue;
+      if (Array.isArray(item)) {
+        out.push({
+          value: String(item[0] == null ? "" : item[0]),
+          label: String(item[1] == null ? item[0] : item[1]),
+          desc: item[2] ? String(item[2]) : "",
+          swatchHex: item[3] ? String(item[3]) : "",
+          badge: item[4] ? String(item[4]) : "",
+          disabled: false,
+        });
+      } else if (typeof item === "object") {
+        const val = item.value !== undefined ? item.value : item.id;
+        out.push({
+          value: String(val == null ? "" : val),
+          label: String(item.label != null ? item.label : (item.text != null ? item.text : val)),
+          desc: item.desc ? String(item.desc) : "",
+          swatchHex: item.swatchHex ? String(item.swatchHex) : "",
+          badge: item.badge ? String(item.badge) : "",
+          disabled: Boolean(item.disabled),
+        });
+      } else {
+        out.push({
+          value: String(item),
+          label: String(item),
+          desc: "",
+          swatchHex: "",
+          badge: "",
+          disabled: false,
+        });
+      }
+    }
+    return out;
+  }
+
+  function readZoteroPrefTyped(win, prefKey, fallbackVal) {
+    if (!prefKey) return { value: fallbackVal, type: "string" };
+    const prefs = getPrefsBranch(win);
+    const z = getZoteroRef(win);
+    try {
+      if (prefs && typeof prefs.getPrefType === "function") {
+        const t = prefs.getPrefType(prefKey);
+        if (t === 128 && typeof prefs.getBoolPref === "function") {
+          return { value: String(prefs.getBoolPref(prefKey)), type: "bool" };
+        }
+        if (t === 64 && typeof prefs.getIntPref === "function") {
+          return { value: String(prefs.getIntPref(prefKey)), type: "int" };
+        }
+        if (t === 32 && typeof prefs.getStringPref === "function") {
+          return { value: String(prefs.getStringPref(prefKey)), type: "string" };
+        }
+      }
+      if (z && z.Prefs && typeof z.Prefs.get === "function") {
+        const v = z.Prefs.get(prefKey, true);
+        if (typeof v === "boolean") return { value: String(v), type: "bool" };
+        if (typeof v === "number") return { value: String(v), type: "int" };
+        if (v !== undefined && v !== null) return { value: String(v), type: "string" };
+      }
+    } catch (_) {}
+    return { value: fallbackVal, type: "string" };
+  }
+
+  function writeZoteroPrefTyped(win, prefKey, strVal, prefType) {
+    if (!prefKey) return;
+    const prefs = getPrefsBranch(win);
+    const z = getZoteroRef(win);
+    try {
+      if (prefType === "bool") {
+        const b = strVal === "true" || strVal === "1";
+        if (prefs && typeof prefs.setBoolPref === "function") prefs.setBoolPref(prefKey, b);
+        else if (z && z.Prefs && typeof z.Prefs.set === "function") z.Prefs.set(prefKey, b, true);
+        return;
+      }
+      if (prefType === "int" || (/^-?\d+$/.test(strVal) && prefType === "auto-int")) {
+        const n = parseInt(strVal, 10);
+        if (Number.isFinite(n)) {
+          if (prefs && typeof prefs.setIntPref === "function") prefs.setIntPref(prefKey, n);
+          else if (z && z.Prefs && typeof z.Prefs.set === "function") z.Prefs.set(prefKey, n, true);
+          return;
+        }
+      }
+      if (prefs && typeof prefs.setStringPref === "function") prefs.setStringPref(prefKey, String(strVal));
+      else if (z && z.Prefs && typeof z.Prefs.set === "function") z.Prefs.set(prefKey, String(strVal), true);
+    } catch (_) {}
+  }
+
+  function createZoteroAvionicsSelect(docOrParent, opts) {
+    const isElementArg = Boolean(docOrParent && docOrParent.nodeType === 1 && docOrParent.ownerDocument);
+    const doc = isElementArg ? docOrParent.ownerDocument : docOrParent;
+    const parentEl = isElementArg ? docOrParent : null;
+    if (!doc) return null;
+    ensureZoteroPipelineStylesheet(doc);
+    const win = doc.defaultView;
+    const o = opts && typeof opts === "object" ? opts : {};
+    let options = normalizeZoteroAvioOptions(o.options);
+
+    let prefType = o.prefType || "string";
+    let initialVal =
+      o.value !== undefined && o.value !== null
+        ? String(o.value)
+        : options[0]
+        ? options[0].value
+        : "";
+    if (o.prefKey) {
+      const pInfo = readZoteroPrefTyped(win, o.prefKey, initialVal);
+      if (pInfo.value !== undefined && pInfo.value !== null && pInfo.value !== "") {
+        initialVal = String(pInfo.value);
+      }
+      prefType = o.prefType || pInfo.type || "string";
+    }
+    let currentValue = initialVal;
+    if (options.length > 0 && !options.some((x) => x.value === currentValue) && o.allowUnlistedValue !== true) {
+      currentValue = options[0].value;
+    }
+
+    const clsParts = ["aa-zavio-select-btn"];
+    if (o.cls) clsParts.push(String(o.cls).trim());
+    if (o.compact) clsParts.push("is-compact");
+
+    const btn = h(doc, "button", clsParts.join(" "));
+    btn.setAttribute("type", "button");
+    btn.setAttribute("aria-haspopup", "listbox");
+    btn.setAttribute("aria-expanded", "false");
+    if (o.id) btn.setAttribute("id", String(o.id));
+    if (o.disabled) btn.disabled = true;
+    if (o.title || o.tip) {
+      const tStr = String(o.title || o.tip);
+      btn.setAttribute("title", tStr);
+      btn.setAttribute("aria-label", tStr);
+    } else if (o.ariaLabel) {
+      btn.setAttribute("aria-label", String(o.ariaLabel));
+    }
+
+    if (o.kicker) {
+      btn.appendChild(h(doc, "span", "aa-zavio-sel-kicker", String(o.kicker)));
+    }
+    const swatchEl = h(doc, "span", "aa-zavio-sel-swatch is-hidden");
+    btn.appendChild(swatchEl);
+    const valSpan = h(doc, "span", "aa-zavio-sel-val", "");
+    btn.appendChild(valSpan);
+    btn.appendChild(h(doc, "span", "aa-zavio-sel-caret", "▾"));
+
+    const syncDisplay = () => {
+      const active = options.find((x) => x.value === currentValue) || (o.allowUnlistedValue ? null : options[0]) || null;
+      valSpan.textContent = active
+        ? active.label
+        : currentValue && o.allowUnlistedValue
+        ? currentValue
+        : o.placeholder || "Select…";
+      btn.setAttribute("value", currentValue);
+      if (active && active.swatchHex) {
+        swatchEl.classList.remove("is-hidden");
+        swatchEl.style.backgroundColor = active.swatchHex;
+      } else {
+        swatchEl.classList.add("is-hidden");
+        swatchEl.style.backgroundColor = "";
+      }
+    };
+    syncDisplay();
+
+    const dispatchChanged = (pickedOpt) => {
+      if (o.prefKey) {
+        writeZoteroPrefTyped(win, o.prefKey, currentValue, prefType);
+      }
+      try {
+        const EvCtor = (win && win.Event) || Event;
+        btn.dispatchEvent(new EvCtor("change", { bubbles: true }));
+        btn.dispatchEvent(new EvCtor("command", { bubbles: true }));
+      } catch (_) {}
+      if (typeof o.onChange === "function") {
+        o.onChange(currentValue, pickedOpt || null);
+      }
+    };
+
+    const openPopover = () => {
+      if (btn.disabled || !options.length) return;
+      if (btn.getAttribute("aria-expanded") === "true") {
+        closeZoteroAvionicsPopovers();
+        return;
+      }
+      closeZoteroAvionicsPopovers();
+      const hostRoot = doc.body || doc.documentElement;
+      if (!hostRoot) return;
+      ensureZoteroPipelineStylesheet(doc);
+
+      const theme = detectSurfaceLuminanceTheme(doc, btn);
+      btn.setAttribute("aria-expanded", "true");
+      btn.classList.add("is-open");
+
+      const pop = h(doc, "div", "aa-zavio-popover");
+      pop.setAttribute("data-theme", theme);
+      pop.setAttribute("data-aa-theme", theme);
+      pop.setAttribute("role", "dialog");
+
+      const head = h(doc, "div", "aa-zavio-pop-head");
+      head.appendChild(h(doc, "span", "aa-zavio-pop-kicker", String(o.heading || o.kicker || o.ariaLabel || "SELECT OPTION").toUpperCase()));
+      const countEl = h(doc, "span", "aa-zavio-pop-count", String(options.length));
+      head.appendChild(countEl);
+      pop.appendChild(head);
+
+      const showSearch = o.searchable === true || (o.searchable !== false && options.length >= 7);
+      let searchInput = null;
+      let filterQuery = "";
+      if (showSearch) {
+        const sWrap = h(doc, "div", "aa-zavio-pop-search-wrap");
+        searchInput = h(doc, "input", "aa-zavio-pop-search");
+        searchInput.setAttribute("type", "text");
+        searchInput.setAttribute("placeholder", o.searchPlaceholder || "Filter options…");
+        sWrap.appendChild(searchInput);
+        pop.appendChild(sWrap);
+      }
+
+      const listEl = h(doc, "div", "aa-zavio-pop-list");
+      listEl.setAttribute("role", "listbox");
+      pop.appendChild(listEl);
+
+      let filtered = options.slice();
+      let focusIdx = Math.max(0, filtered.findIndex((x) => x.value === currentValue));
+
+      const commitOpt = (opt) => {
+        if (!opt || opt.disabled) return;
+        const nextVal = String(opt.value);
+        const changed = nextVal !== currentValue;
+        currentValue = nextVal;
+        syncDisplay();
+        closeZoteroAvionicsPopovers();
+        try {
+          btn.focus();
+        } catch (_) {}
+        if (changed || o.fireOnSameSelect) {
+          dispatchChanged(opt);
+        }
+      };
+
+      const paintRows = () => {
+        listEl.textContent = "";
+        const q = filterQuery.trim().toLowerCase();
+        filtered = q
+          ? options.filter((x) =>
+              (x.label + " " + (x.desc || "") + " " + (x.badge || "") + " " + x.value).toLowerCase().includes(q)
+            )
+          : options.slice();
+        countEl.textContent = q ? filtered.length + "/" + options.length : String(options.length);
+
+        if (!filtered.length) {
+          listEl.appendChild(h(doc, "div", "aa-zavio-pop-empty", "No matching options."));
+          return;
+        }
+        if (focusIdx >= filtered.length) focusIdx = filtered.length - 1;
+        if (focusIdx < 0) focusIdx = 0;
+
+        for (let i = 0; i < filtered.length; i++) {
+          const opt = filtered[i];
+          const isCur = opt.value === currentValue;
+          const isFoc = i === focusIdx;
+          const row = h(
+            doc,
+            "button",
+            "aa-zavio-opt" +
+              (isCur ? " is-selected" : "") +
+              (isFoc ? " is-kb-focus" : "") +
+              (opt.disabled ? " is-disabled" : "")
+          );
+          row.setAttribute("type", "button");
+          row.setAttribute("role", "option");
+          row.setAttribute("aria-selected", isCur ? "true" : "false");
+          if (opt.disabled) row.disabled = true;
+
+          if (opt.swatchHex) {
+            const sw = h(doc, "span", "aa-zavio-opt-swatch");
+            sw.style.backgroundColor = opt.swatchHex;
+            row.appendChild(sw);
+          } else {
+            row.appendChild(h(doc, "span", "aa-zavio-opt-led" + (isCur ? " is-on" : "")));
+          }
+          const copyCol = h(doc, "span", "aa-zavio-opt-copy");
+          copyCol.appendChild(h(doc, "span", "aa-zavio-opt-lbl", opt.label));
+          if (opt.desc) copyCol.appendChild(h(doc, "span", "aa-zavio-opt-desc", opt.desc));
+          row.appendChild(copyCol);
+          if (opt.badge) row.appendChild(h(doc, "span", "aa-zavio-opt-badge", opt.badge));
+          if (isCur) row.appendChild(h(doc, "span", "aa-zavio-opt-check", "✓"));
+
+          row.addEventListener("mouseenter", () => {
+            focusIdx = i;
+          });
+          row.addEventListener("click", (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            commitOpt(opt);
+          });
+          listEl.appendChild(row);
+          if (isFoc && typeof row.scrollIntoView === "function") {
+            try {
+              row.scrollIntoView({ block: "nearest" });
+            } catch (_) {}
+          }
+        }
+      };
+
+      paintRows();
+      hostRoot.appendChild(pop);
+
+      const positionPopover = () => {
+        if (btn.isConnected === false || pop.isConnected === false) {
+          closeZoteroAvionicsPopovers();
+          return;
+        }
+        const rect = btn.getBoundingClientRect();
+        const vw = (win && win.innerWidth) || (doc.documentElement && doc.documentElement.clientWidth) || 1000;
+        const vh = (win && win.innerHeight) || (doc.documentElement && doc.documentElement.clientHeight) || 680;
+        const minW = Math.max(210, Math.min(380, Math.round(rect.width || 210)));
+        pop.style.minWidth = minW + "px";
+        const popRect = pop.getBoundingClientRect();
+        const pw = Math.max(minW, Math.round(popRect.width || minW));
+        const ph = Math.round(popRect.height || 220);
+        let left = Math.round(rect.left);
+        if (left + pw > vw - 10) left = Math.max(10, vw - pw - 10);
+        if (left < 10) left = 10;
+        let top = Math.round(rect.bottom + 5);
+        if (top + ph > vh - 10 && rect.top > ph + 16) {
+          top = Math.max(10, Math.round(rect.top - ph - 5));
+        }
+        pop.style.left = left + "px";
+        pop.style.top = top + "px";
+      };
+      positionPopover();
+
+      if (searchInput) {
+        searchInput.addEventListener("input", () => {
+          filterQuery = searchInput.value || "";
+          focusIdx = 0;
+          paintRows();
+          positionPopover();
+        });
+      }
+
+      const onKeyDown = (ev) => {
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (typeof ev.stopImmediatePropagation === "function") ev.stopImmediatePropagation();
+          closeZoteroAvionicsPopovers();
+          try {
+            btn.focus();
+          } catch (_) {}
+        } else if (ev.key === "ArrowDown") {
+          ev.preventDefault();
+          if (filtered.length) {
+            focusIdx = Math.min(filtered.length - 1, focusIdx + 1);
+            paintRows();
+          }
+        } else if (ev.key === "ArrowUp") {
+          ev.preventDefault();
+          if (filtered.length) {
+            focusIdx = Math.max(0, focusIdx - 1);
+            paintRows();
+          }
+        } else if (ev.key === "Home" && !searchInput) {
+          ev.preventDefault();
+          focusIdx = 0;
+          paintRows();
+        } else if (ev.key === "End" && !searchInput) {
+          ev.preventDefault();
+          focusIdx = Math.max(0, filtered.length - 1);
+          paintRows();
+        } else if (ev.key === "Enter") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (filtered[focusIdx]) commitOpt(filtered[focusIdx]);
+        }
+      };
+
+      const onPointerDown = (ev) => {
+        const t = ev && ev.target;
+        if (t && (pop.contains(t) || btn.contains(t))) return;
+        closeZoteroAvionicsPopovers();
+      };
+
+      doc.addEventListener("pointerdown", onPointerDown, true);
+      doc.addEventListener("mousedown", onPointerDown, true);
+      doc.addEventListener("keydown", onKeyDown, true);
+      if (win && typeof win.addEventListener === "function") {
+        win.addEventListener("resize", closeZoteroAvionicsPopovers);
+      }
+
+      _activeZoteroAvioCleanup = () => {
+        btn.setAttribute("aria-expanded", "false");
+        btn.classList.remove("is-open");
+        try {
+          doc.removeEventListener("pointerdown", onPointerDown, true);
+          doc.removeEventListener("mousedown", onPointerDown, true);
+          doc.removeEventListener("keydown", onKeyDown, true);
+        } catch (_) {}
+        if (win && typeof win.removeEventListener === "function") {
+          try {
+            win.removeEventListener("resize", closeZoteroAvionicsPopovers);
+          } catch (_) {}
+        }
+        if (pop.parentNode) pop.parentNode.removeChild(pop);
+      };
+
+      const setT = (win && typeof win.setTimeout === "function" && win.setTimeout.bind(win)) || setTimeout;
+      if (searchInput) {
+        setT(() => {
+          if (searchInput.isConnected !== false) searchInput.focus();
+        }, 10);
+      } else {
+        const firstRow = listEl.querySelector(".aa-zavio-opt.is-selected") || listEl.querySelector(".aa-zavio-opt");
+        if (firstRow && typeof firstRow.focus === "function") {
+          setT(() => {
+            if (firstRow.isConnected !== false) firstRow.focus();
+          }, 10);
+        }
+      }
+    };
+
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      openPopover();
+    });
+    btn.addEventListener("keydown", (ev) => {
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        openPopover();
+      }
+    });
+
+    Object.defineProperty(btn, "value", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return currentValue;
+      },
+      set(nextVal) {
+        currentValue = String(nextVal == null ? "" : nextVal);
+        syncDisplay();
+      },
+    });
+
+    Object.defineProperty(btn, "options", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return options.map((opt) => ({
+          value: opt.value,
+          label: opt.label,
+          text: opt.label,
+          textContent: opt.label,
+        }));
+      },
+    });
+
+    Object.defineProperty(btn, "selectedIndex", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return options.findIndex((opt) => opt.value === currentValue);
+      },
+      set(idx) {
+        const n = Number(idx);
+        if (Number.isInteger(n) && n >= 0 && n < options.length) {
+          currentValue = options[n].value;
+          syncDisplay();
+        }
+      },
+    });
+
+    btn.setAvionicsOptions = (nextOptions, nextVal) => {
+      options = normalizeZoteroAvioOptions(nextOptions);
+      if (nextVal !== undefined && nextVal !== null) {
+        currentValue = String(nextVal);
+      } else if (options.length > 0 && !options.some((x) => x.value === currentValue) && o.allowUnlistedValue !== true) {
+        currentValue = options[0].value;
+      }
+      syncDisplay();
+      return btn;
+    };
+
+    if (parentEl && o.mount !== false && typeof parentEl.appendChild === "function") {
+      parentEl.appendChild(btn);
+    }
+    if (win) {
+      bindSafeWindowTeardown(win, () => {
+        if (btn.classList.contains("is-open")) closeZoteroAvionicsPopovers();
+      });
+    }
+    return btn;
+  }
+
+  function mountZoteroAvionicsSlots(doc, rootEl) {
+    const scope = rootEl || doc;
+    if (!doc || !scope || typeof scope.querySelectorAll !== "function") return [];
+    const slots = Array.from(scope.querySelectorAll(".aa-zavio-slot"));
+    const created = [];
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i];
+      if (!slot || !slot.parentNode) continue;
+      const slotId = slot.getAttribute("id") || "";
+      const prefKey = slot.getAttribute("data-aa-pref") || slot.getAttribute("preference") || "";
+      const prefType = slot.getAttribute("data-aa-pref-type") || "";
+      const heading = slot.getAttribute("data-aa-heading") || slot.getAttribute("aria-label") || "Select Option";
+      const kicker = slot.getAttribute("data-aa-kicker") || "";
+      const tip = slot.getAttribute("title") || slot.getAttribute("tooltiptext") || "";
+      const extraCls = String(slot.getAttribute("class") || "")
+        .split(/\s+/)
+        .filter((c) => c && c !== "aa-zavio-slot")
+        .join(" ");
+      const rawOpts = slot.getAttribute("data-aa-options") || "";
+      const initVal = slot.getAttribute("data-aa-value") || slot.getAttribute("value") || undefined;
+      const btn = createZoteroAvionicsSelect(doc, {
+        id: slotId || undefined,
+        cls: extraCls || undefined,
+        prefKey: prefKey || undefined,
+        prefType: prefType || undefined,
+        heading,
+        kicker: kicker || undefined,
+        title: tip || undefined,
+        options: rawOpts,
+        value: initVal,
+        allowUnlistedValue: slot.getAttribute("data-aa-allow-unlisted") === "true",
+      });
+      if (btn && slot.parentNode) {
+        slot.parentNode.replaceChild(btn, slot);
+        created.push(btn);
+      }
+    }
+    return created;
+  }
+
+  function createZoteroAvionicsRocker(doc, opts) {
+    if (!doc) return null;
+    ensureZoteroPipelineStylesheet(doc);
+    const win = doc.defaultView;
+    const o = opts && typeof opts === "object" ? opts : {};
+    let isOn = Boolean(o.value !== undefined ? o.value : o.checked);
+    if (o.prefKey) {
+      const pInfo = readZoteroPrefTyped(win, o.prefKey, isOn ? "true" : "false");
+      isOn = pInfo.value === "true" || pInfo.value === "1";
+    }
+    const onText = o.onLabel != null ? String(o.onLabel) : "ON";
+    const offText = o.offLabel != null ? String(o.offLabel) : "OFF";
+
+    const clsParts = ["aa-rocker-switch"];
+    if (isOn) clsParts.push("is-on");
+    if (o.compact) clsParts.push("is-compact");
+    if (o.cls) clsParts.push(String(o.cls).trim());
+
+    const btn = h(doc, "button", clsParts.join(" "));
+    btn.setAttribute("type", "button");
+    btn.setAttribute("aria-pressed", isOn ? "true" : "false");
+    if (o.id) btn.setAttribute("id", String(o.id));
+    if (o.disabled) btn.disabled = true;
+    if (o.title || o.tip) {
+      const t = String(o.title || o.tip);
+      btn.setAttribute("title", t);
+      btn.setAttribute("aria-label", t);
+    }
+
+    btn.appendChild(h(doc, "span", "aa-rocker-led"));
+    btn.appendChild(h(doc, "span", "aa-rocker-lbl", String(o.label || "")));
+    let stateEl = null;
+    if (!o.hideStateStamp) {
+      stateEl = h(doc, "span", "aa-rocker-state", isOn ? onText : offText);
+      btn.appendChild(stateEl);
+    }
+
+    const syncUi = () => {
+      btn.classList.toggle("is-on", isOn);
+      btn.setAttribute("aria-pressed", isOn ? "true" : "false");
+      if (stateEl) stateEl.textContent = isOn ? onText : offText;
+    };
+
+    btn.addEventListener("click", (ev) => {
+      if (btn.disabled) return;
+      ev.preventDefault();
+      if (o.stopPropagation) ev.stopPropagation();
+      isOn = !isOn;
+      syncUi();
+      if (o.prefKey) {
+        writeZoteroPrefTyped(win, o.prefKey, isOn ? "true" : "false", "bool");
+      }
+      try {
+        const EvCtor = (win && win.Event) || Event;
+        btn.dispatchEvent(new EvCtor("change", { bubbles: true }));
+        btn.dispatchEvent(new EvCtor("command", { bubbles: true }));
+      } catch (_) {}
+      if (typeof o.onChange === "function") {
+        o.onChange(isOn, ev);
+      }
+    });
+
+    Object.defineProperty(btn, "checked", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return isOn;
+      },
+      set(v) {
+        isOn = Boolean(v);
+        syncUi();
+      },
+    });
+
+    btn.setRockerState = (v) => {
+      isOn = Boolean(v);
+      syncUi();
+      return btn;
+    };
+
+    if (o.parent && typeof o.parent.appendChild === "function") {
+      o.parent.appendChild(btn);
+    }
+    return btn;
+  }
+
+  function renderZoteroSemicircularGaugeSvg(opts) {
+    const o = opts && typeof opts === "object" ? opts : {};
+    const rawVal = Number.isFinite(Number(o.value)) ? Number(o.value) : 0;
+    const maxVal = Number.isFinite(Number(o.max)) && Number(o.max) > 0 ? Number(o.max) : 100;
+    const ratio = Math.max(0, Math.min(1, rawVal / maxVal));
+    const pct100 = Math.round(ratio * 100);
+    const isLight = o.theme === "light";
+    const arcColor =
+      o.accentHex ||
+      (pct100 >= 85
+        ? isLight
+          ? "#059669"
+          : "#34d399"
+        : pct100 >= 50
+        ? isLight
+          ? "#d97706"
+          : "#fbbf24"
+        : isLight
+        ? "#dc2626"
+        : "#f87171");
+    const trackColor = isLight ? "#cbd5e1" : "rgba(148,163,184,0.22)";
+    const textColor = isLight ? "#0f172a" : "#f8fafc";
+    const subColor = isLight ? "#475569" : "#94a3b8";
+
+    const cx = 56;
+    const cy = 50;
+    const r = 38;
+    const startX = cx - r;
+    const startY = cy;
+    const endAngle = Math.PI * (1 - ratio);
+    const endX = (cx + r * Math.cos(endAngle)).toFixed(2);
+    const endY = (cy - r * Math.sin(endAngle)).toFixed(2);
+    const needleR = r - 7;
+    const nx = (cx + needleR * Math.cos(endAngle)).toFixed(2);
+    const ny = (cy - needleR * Math.sin(endAngle)).toFixed(2);
+    const displayVal = String(o.displayValue != null ? o.displayValue : `${pct100}%`)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    const subLbl = String(o.subLabel != null ? o.subLabel : "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    const activePath =
+      ratio <= 0.004
+        ? ""
+        : `<path d="M ${startX} ${startY} A ${r} ${r} 0 0 1 ${endX} ${endY}" fill="none" stroke="${arcColor}" stroke-width="6.5" stroke-linecap="round"/>`;
+
+    return [
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 66" width="${Number(o.width) || 104}" height="${Number(o.height) || 61}" data-aa-no-chart-hud="true">`,
+      `<path d="M ${startX} ${startY} A ${r} ${r} 0 0 1 ${cx + r} ${cy}" fill="none" stroke="${trackColor}" stroke-width="6.5" stroke-linecap="round"/>`,
+      activePath,
+      `<line x1="${cx}" y1="${cy}" x2="${nx}" y2="${ny}" stroke="${arcColor}" stroke-width="2" stroke-linecap="round" opacity="0.9"/>`,
+      `<circle cx="${cx}" cy="${cy}" r="3.4" fill="${arcColor}"/>`,
+      `<text x="${cx}" y="${subLbl ? 41 : 45}" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13.5" font-weight="800" fill="${textColor}">${displayVal}</text>`,
+      subLbl
+        ? `<text x="${cx}" y="62" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="7.8" font-weight="800" letter-spacing="0.06em" fill="${subColor}">${subLbl}</text>`
+        : "",
+      `</svg>`,
+    ].join("");
+  }
+
+  function mountZoteroAvionicsSvg(doc, hostEl, svgMarkup) {
+    if (!doc || !hostEl || !svgMarkup) return null;
+    const win = doc.defaultView;
+    const ParserCtor = (win && win.DOMParser) || (typeof DOMParser === "function" ? DOMParser : null);
+    if (!ParserCtor) return null;
+    try {
+      const parsed = new ParserCtor().parseFromString(String(svgMarkup), "image/svg+xml");
+      const root = parsed && parsed.documentElement;
+      if (!root || String(root.nodeName || "").toLowerCase() !== "svg") return null;
+      root.removeAttribute("aria-label");
+      const imported = typeof doc.importNode === "function" ? doc.importNode(root, true) : root;
+      hostEl.textContent = "";
+      hostEl.appendChild(imported);
+      return imported;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function bindZoteroShareKitToggle(doc, btn, spec) {
+    if (!doc || !btn) return btn;
+    ensureZoteroPipelineStylesheet(doc);
+    const win = doc.defaultView;
+    const z = getZoteroRef(win);
+    const o = spec && typeof spec === "object" ? spec : {};
+    const idleLabel = String(o.labelIdle || "🎁 + Share Kit");
+    const loadedLabel = String(o.labelLoaded || "✓ Share Kit");
+    btn.classList.add("aa-zshare-toggle-btn");
+
+    const checkLoaded = () => {
+      try {
+        const store = getZoteroShareKitCartStore(z);
+        const items = (store && Array.isArray(store.items) && store.items) || [];
+        if (typeof o.matchItem === "function") {
+          return items.some((it) => it && o.matchItem(it));
+        }
+        if (o.fileName) {
+          return items.some((it) => it && (it.fileName === o.fileName || it.relPath === o.fileName));
+        }
+        if (o.itemKey) {
+          return items.some((it) => it && (it.key === o.itemKey || it.id === o.itemKey || it.dedupeKey === o.itemKey));
+        }
+      } catch (_) {}
+      return false;
+    };
+
+    const syncVisual = () => {
+      const loaded = checkLoaded();
+      btn.classList.toggle("is-loaded-toggle", loaded);
+      btn.setAttribute("aria-pressed", loaded ? "true" : "false");
+      btn.textContent = loaded ? loadedLabel : idleLabel;
+      const tip = loaded
+        ? String(o.tipLoaded || "Loaded in Colleague Share Kit — click again to unload")
+        : String(o.tipIdle || "Stage into Colleague Share Kit");
+      btn.setAttribute("title", tip);
+      btn.setAttribute("aria-label", tip);
+    };
+    syncVisual();
+
+    btn.addEventListener("click", async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (checkLoaded()) {
+        const pred =
+          typeof o.matchItem === "function"
+            ? o.matchItem
+            : o.fileName
+            ? (it) => Boolean(it && (it.fileName === o.fileName || it.relPath === o.fileName))
+            : (it) => Boolean(it && (it.key === o.itemKey || it.id === o.itemKey || it.dedupeKey === o.itemKey));
+        unstageZoteroShareKitAssets(doc, pred);
+        syncVisual();
+        if (typeof o.onToggled === "function") o.onToggled(false);
+        return;
+      }
+      const built = typeof o.buildAssets === "function" ? await o.buildAssets() : o.assets;
+      const list = Array.isArray(built) ? built : built ? [built] : [];
+      if (list.length) {
+        await stageZoteroShareKitAssets(doc, list, {
+          sourcePluginId: o.sourcePluginId || "",
+          sourcePluginName: o.sourcePluginName || "",
+          stageId: o.stageId || "",
+        });
+      }
+      syncVisual();
+      if (typeof o.onToggled === "function") o.onToggled(true);
+    });
+
+    if (z) {
+      if (!z._aaDoctorCaptureCartListeners) z._aaDoctorCaptureCartListeners = new Set();
+      const listener = () => {
+        if (btn.isConnected === false || (win && win.closed)) {
+          try {
+            z._aaDoctorCaptureCartListeners.delete(listener);
+          } catch (_) {}
+          return;
+        }
+        syncVisual();
+      };
+      listener._win = win;
+      listener._btn = btn;
+      z._aaDoctorCaptureCartListeners.add(listener);
+    }
+    btn.syncShareKitToggle = syncVisual;
+    return btn;
+  }
+
   const exportedApi = {
     seedCalmItemPaneDefault,
     registerAporiaLocalBridgeOwner,
@@ -15975,6 +17136,14 @@
     openZoteroPdfTarget,
     pairZoteroButtonWithPopout,
     renderZoteroDualOpenCluster,
+    createZoteroAvionicsSelect,
+    closeZoteroAvionicsPopovers,
+    mountZoteroAvionicsSlots,
+    createZoteroAvionicsRocker,
+    renderZoteroSemicircularGaugeSvg,
+    mountZoteroAvionicsSvg,
+    bindZoteroShareKitToggle,
+    detectSurfaceLuminanceTheme,
     openZoteroCommandCenterFromOrb,
     bindUnifiedZoteroOrbsInDoc,
     detectTheme,

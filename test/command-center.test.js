@@ -1932,7 +1932,7 @@ describe("Pillar 6 (v1.17.0): Tab 7 NotebookLM Studio, Delta Sync Ledger, 8 Prom
       } else if (tpl.id === "viva_examiner") {
         assert.ok(prompt.includes("N_eff = 2.65") && prompt.includes("[p. 14 | @lindqvist2021]") && prompt.includes("[p. 29 | @ferreira2025]"));
       } else if (tpl.id === "provenance_contract") {
-        assert.ok(prompt.includes("Citation Provenance Auditor"));
+        assert.ok(prompt.includes("Citation Provenance"));
       }
     }
 
@@ -3089,7 +3089,8 @@ describe("Command Center V2.1 (v1.19.0): Pack Deactivate/Uninstall, Interactive 
     assert.equal(richDiff.objectivesUnchanged[0].id, "o_stay");
     assert.ok(richDiff.summaryLine.includes("2 palette slots"));
     assert.ok(richDiff.summaryLine.includes("+1 obj added"));
-    assert.ok(richDiff.summaryLine.includes("-1 obj removed"));
+    assert.ok(richDiff.summaryLine.includes("1 obj removed"));
+    assert.ok(!richDiff.summaryLine.includes("-1 obj removed"));
     assert.ok(richDiff.summaryLine.includes("pack changed"));
 
     // restoreWorkspaceSnapshotWithSafety preserves pre-restore state with distinct id
