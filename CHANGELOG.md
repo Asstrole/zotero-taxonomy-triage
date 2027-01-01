@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.32.12] - 2027-01-01
+
+- Synced 17-way Visual Studio Guide catalog (api._rev = 5: new 4-tab Synthesis Matrix guide, upgraded Living Frontier, Bibliography Chaser & Suite Doctor guides) and updated GitHub README documentation.
+
 ## [1.32.11] - 2027-01-01
 
 - Shared Zotero Avionics custom selector infrastructure (createZoteroAvionicsSelect / mountZoteroAvionicsSlots, zero native <select>/<menulist>), live Dark/Light overlay theme watcher, 4-Archetype de-pilling across Command Center & Radar, and 41-module in-suite Component Picker.
